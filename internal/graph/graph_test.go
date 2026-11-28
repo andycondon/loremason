@@ -560,15 +560,3 @@ func TestNodeLinksTo(t *testing.T) {
 		t.Errorf("LinksTo to the other belief = %d links, want 1", n)
 	}
 }
-
-func TestNodeSuccessors(t *testing.T) {
-	g := load(t,
-		file("dec_d1d1d1", "status: superseded"),
-		file("dec_d2d2d2", "status: accepted", "supersedes: [dec_d1d1d1]"),
-		file("dec_d3d3d3", "status: rejected", "supersedes: [dec_d1d1d1]"),
-	)
-	got := ids(g.Node("dec_d1d1d1").Successors())
-	if !slices.Equal(got, []string{"dec_d2d2d2"}) {
-		t.Errorf("Successors = %v, want only the accepted decision", got)
-	}
-}

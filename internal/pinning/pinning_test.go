@@ -149,18 +149,6 @@ func TestRecheckRefusesATargetThatIsNoLongerInForce(t *testing.T) {
 	}
 }
 
-// The error names the successors that replace a closed target.
-func TestClosedTargetErrorNamesTheSuccessors(t *testing.T) {
-	e := &ClosedTargetError{
-		Target:     &graph.Node{ID: "dec_x"},
-		Status:     "superseded",
-		Successors: []*graph.Node{{ID: "dec_y"}, {ID: "dec_z"}},
-	}
-	if want := "dec_x is superseded, so it can't still hold; drop the link, or point it at its successor dec_y or dec_z"; e.Error() != want {
-		t.Errorf("error = %q, want %q", e.Error(), want)
-	}
-}
-
 // A link with no concern needs no re-check.
 func TestRecheckNeedsAConcern(t *testing.T) {
 	w := beliefChangeBefore(t)

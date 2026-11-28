@@ -751,9 +751,6 @@ func (n *Node) Identity() (id Identity, ok bool) {
 	return Identity{Key: strings.Join(parts, "\x00"), Fields: fields, At: n.File.At(n.Fields.KeyLine(fields[0]))}, true
 }
 
-// EdgeSupersedes is a decision's edge to the older decision it replaces.
-const EdgeSupersedes = "supersedes"
-
 // LinksTo returns the node's own links whose target is t, in file order. A
 // sub-record's links aren't included, since sub-records aren't pinned (see
 // Pinnable).
@@ -764,19 +761,5 @@ func (n *Node) LinksTo(t *Node) []*Edge {
 			out = append(out, e)
 		}
 	}
-	return out
-}
-
-// Successors returns the records that supersede the node and are still in
-// force, sorted by ID. A superseded decision's replacement that was rejected
-// or never accepted isn't one.
-func (n *Node) Successors() []*Node {
-	var out []*Node
-	for _, e := range n.Incoming {
-		if e.Name == EdgeSupersedes && e.From.InForce() {
-			out = append(out, e.From)
-		}
-	}
-	slices.SortFunc(out, func(a, b *Node) int { return strings.Compare(a.ID, b.ID) })
 	return out
 }

@@ -274,21 +274,12 @@ var ErrNoConcern = errors.New("the link needs no re-check")
 // is no longer in force, so there is nothing to re-pin the link to: the link
 // has to be dropped, or pointed at what replaced the target.
 type ClosedTargetError struct {
-	Target     *graph.Node
-	Status     string
-	Successors []*graph.Node
+	Target *graph.Node
+	Status string
 }
 
 func (e *ClosedTargetError) Error() string {
-	msg := fmt.Sprintf("%s is %s, so it can't still hold; drop the link", e.Target.ID, e.Status)
-	if len(e.Successors) == 0 {
-		return msg + ", or point it at what replaced it"
-	}
-	var ids []string
-	for _, s := range e.Successors {
-		ids = append(ids, s.ID)
-	}
-	return msg + ", or point it at its successor " + strings.Join(ids, " or ")
+	return fmt.Sprintf("%s is %s, so it can't still hold; drop the link, or point it at what replaced it", e.Target.ID, e.Status)
 }
 
 // Recheck records the outcome "still holds" for the links from one record to
@@ -312,7 +303,7 @@ func Recheck(edges []*graph.Edge, via graph.Ref) (*Plan, error) {
 	}
 	for _, e := range kept {
 		if c := e.Concerns(); c.Has(graph.Reopens) || c.Has(graph.Orphaned) {
-			return nil, &ClosedTargetError{Target: e.Target, Status: e.Target.Status(), Successors: e.Target.Successors()}
+			return nil, &ClosedTargetError{Target: e.Target, Status: e.Target.Status()}
 		}
 	}
 	p := newPlan()
