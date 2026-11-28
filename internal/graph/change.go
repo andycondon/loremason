@@ -33,11 +33,7 @@ func (e *Edge) Change() Change {
 	if ch.From >= ch.To {
 		return ch
 	}
-	for _, r := range e.Target.Revisions {
-		if r.Rev > ch.From && r.Rev <= ch.To {
-			ch.Between = append(ch.Between, r)
-		}
-	}
+	ch.Between = e.behind()
 	if old := e.Target.Revision(ch.From); old != nil {
 		if e.Target.KeepsWordingInline() {
 			ch.Before = old.Kept
