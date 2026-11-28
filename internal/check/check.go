@@ -52,6 +52,7 @@ func Graph(g *graph.Graph, loaded diag.List, reg *registry.Registry) *Result {
 		c.sealed(f)
 		c.fixed(f)
 		c.disputedBelief(f)
+		c.timeNoOffset(f)
 	}
 	for _, e := range g.Edges {
 		c.target(e)
