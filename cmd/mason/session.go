@@ -17,10 +17,11 @@ import (
 var attached = map[string]bool{"finding": true, "evidence": true}
 
 // attachSession returns the ID of the session's activity for a new record of
-// type typ, making the activity if it isn't there yet; made is its path when
-// this call made it, so a command that then fails can remove it. It returns "" when the
-// type isn't attached, or no session is named; for an attached type it then
-// notes that the record isn't attached.
+// type typ, making the activity if it isn't there yet. made is the
+// activity's path when this call made it, so a command that then fails can
+// remove it. The ID is "" when the type isn't attached or no session is
+// named; in the second case, for an attached type, it notes that the record
+// isn't attached.
 func attachSession(env *cli.Env, w *workspace.Workspace, typ *registry.Type, now time.Time) (actv, made string, err error) {
 	sess, err := session.FromEnv()
 	if err != nil {

@@ -8,6 +8,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// lockFile waits for an exclusive lock on f, retrying when a signal
+// interrupts the wait.
 func lockFile(f *os.File) error {
 	for {
 		err := unix.Flock(int(f.Fd()), unix.LOCK_EX)

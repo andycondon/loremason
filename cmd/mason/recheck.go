@@ -112,7 +112,8 @@ func removeIf(path string) error {
 	return os.Remove(path)
 }
 
-// withCleanup is err, noting a failure to clean up after it.
+// withCleanup returns err, adding cleanup's error when what was written
+// couldn't be removed.
 func withCleanup(err, cleanup error) error {
 	if cleanup != nil {
 		return fmt.Errorf("%w (and what was written couldn't be removed: %v)", err, cleanup)

@@ -17,9 +17,11 @@ const lockName = "lock"
 // it. Commands that write hold it from before they read the graph to after
 // their last write, so they run one at a time; commands that only read don't
 // take it. The returned function releases the lock, and may be called more
-// than once. When the folder can't be written, because of permissions or a
-// read-only file system, no process can write there, so Lock succeeds and
-// the returned function does nothing. The lock is also released if the process ends.
+// than once. The lock is also released if the process ends.
+//
+// When the lock file can't be created because the folder can't be written
+// (permissions or a read-only file system), this process can't write the
+// workspace either, so Lock succeeds and the returned function does nothing.
 func (w *Workspace) Lock() (unlock func(), err error) {
 	path := filepath.Join(w.Root, marker, lockName)
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
