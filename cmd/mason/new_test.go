@@ -483,7 +483,7 @@ func TestNewEdgeFlagMistakesWriteNothing(t *testing.T) {
 		"did you mean `--part-of`":            {"new", "task", "--title", "X", "--part-off", "search"},
 		"flag provided but not defined: -foo": {"new", "task", "--title", "X", "--foo", "search"},
 		"did you mean `search`?":              {"new", "task", "--title", "X", "--part-of", "serch"},
-		"is a belief, but part_of takes":      {"new", "task", "--title", "X", "--part-of", "bel_7k3m9q"},
+		"of type belief, but part_of takes":      {"new", "task", "--title", "X", "--part-of", "bel_7k3m9q"},
 		"--generated-by takes one":            {"new", "finding", "--title", "X", "--generated-by", "search", "--generated-by", "search"},
 	} {
 		code, _, errOut := mason(args...)
@@ -580,6 +580,28 @@ func TestNewPartOfAcceptsAnInitiativeSlug(t *testing.T) {
 	}
 	// A record that isn't an initiative is still refused.
 	if code, _, errOut := mason("new", "task", "--title", "X", "--part-of", "nonesuch"); code != 2 {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+}
+
+func TestNewTypeAfterItsFlagsIsAUsageError(t *testing.T) {
+	w := edgeWorkspace(t)
+	// "question" is --part-of's value here, so the type's flags are
+	// question's; the type the command got is task.
+	code, _, errOut := mason("new", "--part-of", "question", "task", "--title", "X")
+	if code != 2 || !strings.Contains(errOut, "put the record type before its flags") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+	if fs, _ := filepath.Glob(filepath.Join(w.Root, "graph", "task", "*.md")); len(fs) != 1 {
+		t.Errorf("tasks: %v", fs) // the one the workspace started with
+	}
+}
+
+func TestNewWarnsWhenTheGraphHasErrors(t *testing.T) {
+	w := edgeWorkspace(t)
+	w.Write("nonesuch/x.md", "---\nid: x\n---\n")
+	code, _, errOut := mason("new", "task", "--title", "X", "--part-of", "search")
+	if code != 0 || !strings.Contains(errOut, "run mason validate") {
 		t.Errorf("exit %d, stderr %q", code, errOut)
 	}
 }

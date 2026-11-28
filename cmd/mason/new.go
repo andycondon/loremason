@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/andycondon/loremason/internal/cli"
+	"github.com/andycondon/loremason/internal/diag"
 	"github.com/andycondon/loremason/internal/graph"
-	"github.com/andycondon/loremason/internal/index"
 	"github.com/andycondon/loremason/internal/registry"
 )
 
@@ -35,7 +35,7 @@ var newCmd = &cli.Command{
 		// A flag for each edge of the type, so a link is made as the record
 		// is. An unknown type has none: the action reports it.
 		links := map[string]*refs{}
-		typ, _ := registry.Load().Find(first)
+		typ, typErr := registry.Load().Find(first)
 		if typ != nil {
 			for _, name := range slices.Sorted(maps.Keys(typ.Edges)) {
 				r := &refs{}
@@ -44,9 +44,11 @@ var newCmd = &cli.Command{
 			}
 		}
 		return func(env *cli.Env, args []string) error {
-			typ, err := registry.Load().Find(args[0])
-			if err != nil {
-				return cli.Usagef("%v", err)
+			if typ == nil {
+				return cli.Usagef("%v", typErr)
+			}
+			if args[0] != first {
+				return cli.Usagef("put the record type before its flags: `new %s ...`, not `new ... %s`", args[0], args[0])
 			}
 			if *title == "" {
 				return cli.Usagef("new needs --title")
@@ -62,7 +64,7 @@ var newCmd = &cli.Command{
 			if err != nil {
 				return cli.Usagef("%v", err)
 			}
-			given, err := resolveLinks(w.Root, typ, links)
+			given, err := resolveLinks(env, w.Root, typ, links)
 			if err != nil {
 				return err
 			}
@@ -96,8 +98,11 @@ var newCmd = &cli.Command{
 
 // resolveLinks checks the references the edge flags were given and returns
 // their IDs by edge. Each must name a record of a type its edge allows, and a
-// single-link edge takes one. It loads the graph only when a flag was used.
-func resolveLinks(root string, typ *registry.Type, links map[string]*refs) (map[string][]string, error) {
+// single-link edge takes one. It loads the graph only when a flag was used,
+// and warns when the graph has errors, since a link into a broken graph may
+// not mean what it says; it doesn't refuse, so one bad record elsewhere
+// doesn't stop new work.
+func resolveLinks(env *cli.Env, root string, typ *registry.Type, links map[string]*refs) (map[string][]string, error) {
 	var g *graph.Graph
 	out := map[string][]string{}
 	for _, name := range slices.Sorted(maps.Keys(links)) {
@@ -110,44 +115,22 @@ func resolveLinks(root string, typ *registry.Type, links map[string]*refs) (map[
 			return nil, cli.Usagef("%s takes one record, not %d", flagName, len(given))
 		}
 		if g == nil {
+			var ds diag.List
 			var err error
-			if g, _, err = graph.Load(root, registry.Load()); err != nil {
+			if g, ds, err = graph.Load(root, registry.Load()); err != nil {
 				return nil, err
+			}
+			if errs, _ := ds.Count(); errs > 0 {
+				env.Warnf("the graph has %s; run mason validate", plural(errs, "error"))
 			}
 		}
 		for _, text := range given {
 			n, err := g.LinkTarget(name, typ.Edges[name], text)
-			if err == nil {
-				out[name] = append(out[name], n.ID)
-				continue
+			if err != nil {
+				return nil, cli.Usagef("%s: %v", flagName, err)
 			}
-			// An initiative can also be named by slug, as --initiative does,
-			// so a name the graph doesn't know is tried that way.
-			if _, lookupErr := g.Lookup(text); lookupErr != nil && slices.Contains(typ.Edges[name].To, "initiative") {
-				ini, ierr := resolveInitiative(root, text)
-				if ierr != nil {
-					return nil, cli.Usagef("%s: %v", flagName, ierr)
-				}
-				out[name] = append(out[name], ini)
-				continue
-			}
-			return nil, cli.Usagef("%s: %v", flagName, err)
+			out[name] = append(out[name], n.ID)
 		}
 	}
 	return out, nil
-}
-
-// resolveInitiative returns the ID of the initiative a slug, ID or alias
-// names, by the lookup the session uses for --initiative.
-func resolveInitiative(root, name string) (string, error) {
-	x, err := index.Open(root, registry.Load())
-	if err != nil {
-		return "", err
-	}
-	defer x.Close()
-	ini, err := x.ResolveInitiative(name)
-	if err != nil {
-		return "", err
-	}
-	return ini.ID, nil
 }
