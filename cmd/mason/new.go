@@ -12,6 +12,7 @@ import (
 
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/graph"
+	"github.com/andycondon/loremason/internal/index"
 	"github.com/andycondon/loremason/internal/registry"
 )
 
@@ -116,11 +117,37 @@ func resolveLinks(root string, typ *registry.Type, links map[string]*refs) (map[
 		}
 		for _, text := range given {
 			n, err := g.LinkTarget(name, typ.Edges[name], text)
-			if err != nil {
-				return nil, cli.Usagef("%s: %v", flagName, err)
+			if err == nil {
+				out[name] = append(out[name], n.ID)
+				continue
 			}
-			out[name] = append(out[name], n.ID)
+			// An initiative can also be named by slug, as --initiative does,
+			// so a name the graph doesn't know is tried that way.
+			if _, lookupErr := g.Lookup(text); lookupErr != nil && slices.Contains(typ.Edges[name].To, "initiative") {
+				ini, ierr := resolveInitiative(root, text)
+				if ierr != nil {
+					return nil, cli.Usagef("%s: %v", flagName, ierr)
+				}
+				out[name] = append(out[name], ini)
+				continue
+			}
+			return nil, cli.Usagef("%s: %v", flagName, err)
 		}
 	}
 	return out, nil
+}
+
+// resolveInitiative returns the ID of the initiative a slug, ID or alias
+// names, by the lookup the session uses for --initiative.
+func resolveInitiative(root, name string) (string, error) {
+	x, err := index.Open(root, registry.Load())
+	if err != nil {
+		return "", err
+	}
+	defer x.Close()
+	ini, err := x.ResolveInitiative(name)
+	if err != nil {
+		return "", err
+	}
+	return ini.ID, nil
 }

@@ -544,3 +544,28 @@ func TestNewGeneratedByFlagOnAnAttachedType(t *testing.T) {
 		t.Errorf("activities: %v", acts)
 	}
 }
+
+func TestNewPartOfAcceptsAnInitiativeSlug(t *testing.T) {
+	newWorkspace(t, map[string]string{
+		"initiative/" + edgeIni + ".md": "---\nid: " + edgeIni + "\ntitle: Search\nslug: search-tools\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
+	})
+	code, out, errOut := mason("new", "task", "--title", "Mine", "--part-of", "search-tools")
+	if code != 0 || errOut != "" {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if data, _ := os.ReadFile(strings.TrimSuffix(out, "\n")); !strings.Contains(string(data), "part_of:\n  - "+edgeIni+"\n") {
+		t.Errorf("not the ID:\n%s", data)
+	}
+	mason("sync")
+	if code, out, errOut := mason("validate"); code != 0 {
+		t.Errorf("validate: exit %d\n%s%s", code, out, errOut)
+	}
+	// A near miss offers the slug.
+	if code, _, errOut := mason("new", "task", "--title", "X", "--part-of", "search-tool"); code != 2 || !strings.Contains(errOut, "did you mean `search-tools`?") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+	// A record that isn't an initiative is still refused.
+	if code, _, errOut := mason("new", "task", "--title", "X", "--part-of", "nonesuch"); code != 2 {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+}
