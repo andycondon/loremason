@@ -38,6 +38,10 @@ type Session struct {
 
 	// Warn is where Ensure writes a note about what it ignored. Nil writes none.
 	Warn io.Writer
+
+	// Created is set by Ensure: true when this call wrote the activity's
+	// file, false when it was already there.
+	Created bool
 }
 
 // FromEnv returns the session the environment names, or nil when
@@ -75,6 +79,7 @@ func (s *Session) Ensure(root string, reg *registry.Registry, now time.Time) (st
 	if err != nil {
 		return "", err
 	}
+	s.Created = false
 	rid := s.ActivityID()
 	rel := graph.RecordPath(typ, rid)
 	p := filepath.Join(root, filepath.FromSlash(rel))
@@ -102,6 +107,7 @@ func (s *Session) Ensure(root string, reg *registry.Registry, now time.Time) (st
 	}
 
 	err = publish(p, s.render(rid, ini, now))
+	s.Created = err == nil
 	if errors.Is(err, fs.ErrExist) {
 		_, err = s.check(p, rid) // another command got there first
 		return rel, err

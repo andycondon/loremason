@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"time"
 
 	"github.com/andycondon/loremason/internal/cli"
@@ -16,26 +17,31 @@ import (
 var attached = map[string]bool{"finding": true, "evidence": true}
 
 // attachSession returns the ID of the session's activity for a new record of
-// type typ, making the activity if it isn't there yet. It returns "" when the
+// type typ, making the activity if it isn't there yet; made is its path when
+// this call made it, so a command that then fails can remove it. It returns "" when the
 // type isn't attached, or no session is named; for an attached type it then
 // notes that the record isn't attached.
-func attachSession(env *cli.Env, w *workspace.Workspace, typ *registry.Type, now time.Time) (string, error) {
+func attachSession(env *cli.Env, w *workspace.Workspace, typ *registry.Type, now time.Time) (actv, made string, err error) {
 	sess, err := session.FromEnv()
 	if err != nil {
-		return "", cli.Usagef("%v", err) // the environment is wrong, as a flag would be
+		return "", "", cli.Usagef("%v", err) // the environment is wrong, as a flag would be
 	}
 	if !attached[typ.Name] {
-		return "", nil
+		return "", "", nil
 	}
 	if sess == nil {
 		fmt.Fprintf(env.Stderr, "note: this %s isn't attached to a session; set %s to attach records you write\n", typ.Name, session.EnvSession)
-		return "", nil
+		return "", "", nil
 	}
 	sess.Warn = env.Stderr
-	if _, err := sess.Ensure(w.Root, registry.Load(), now); errors.Is(err, session.ErrNoInitiative) {
-		return "", cli.Usagef("%v", err)
+	rel, err := sess.Ensure(w.Root, registry.Load(), now)
+	if errors.Is(err, session.ErrNoInitiative) {
+		return "", "", cli.Usagef("%v", err)
 	} else if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return sess.ActivityID(), nil
+	if sess.Created {
+		made = filepath.Join(w.Root, filepath.FromSlash(rel))
+	}
+	return sess.ActivityID(), made, nil
 }

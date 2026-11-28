@@ -492,9 +492,25 @@ func writeFile(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	tmp := filepath.Join(filepath.Dir(real), "."+filepath.Base(real)+".tmp") // hidden, so a crash can't leave a stray record
-	if err := os.WriteFile(tmp, data, info.Mode().Perm()); err != nil {
+	// A hidden name, so a crash can't leave a stray record, and a unique one,
+	// so two processes never rename each other's file.
+	f, err := os.CreateTemp(filepath.Dir(real), "."+filepath.Base(real)+".*.tmp")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, real)
+	tmp := f.Name()
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if err == nil {
+		err = f.Chmod(info.Mode().Perm())
+	}
+	if err = errors.Join(err, f.Close()); err == nil {
+		err = os.Rename(tmp, real)
+	}
+	if err != nil {
+		os.Remove(tmp)
+	}
+	return err
 }

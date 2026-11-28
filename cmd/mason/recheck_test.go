@@ -1,12 +1,14 @@
 package main
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -350,5 +352,57 @@ func TestRecheckIsWired(t *testing.T) {
 		if code != 1 || !strings.Contains(errOut, "did you mean") {
 			t.Errorf("%v: exit %d, stderr %q", args, code, errOut)
 		}
+	}
+}
+
+func TestParallelRechecksWriteOneEvidence(t *testing.T) {
+	// Six processes re-check the same stale link at once. They take turns:
+	// the first writes the evidence and re-pins, and the rest then find the
+	// link needs no re-check. Nothing is left half-written.
+	bin := filepath.Join(t.TempDir(), "mason")
+	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	w := staleBelief(t, workedExample)
+	runMason := func(args ...string) (int, string) {
+		cmd := exec.Command(bin, args...)
+		cmd.Env = append(os.Environ(), "LOREMASON_WORKSPACE="+w.Root)
+		out, err := cmd.CombinedOutput()
+		if ee, ok := err.(*exec.ExitError); ok {
+			return ee.ExitCode(), string(out)
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		return 0, string(out)
+	}
+	const n = 6
+	codes, outs := make([]int, n), make([]string, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			codes[i], outs[i] = runMason("recheck", "task_9w4hzd", "bel_7k3m9q", "-m", fmt.Sprintf("r%d", i))
+		}()
+	}
+	wg.Wait()
+	wins := 0
+	for i := range n {
+		switch {
+		case codes[i] == 0:
+			wins++
+		case codes[i] != 1 || !strings.Contains(outs[i], "needs no re-check"):
+			t.Errorf("run %d: exit %d\n%s", i, codes[i], outs[i])
+		}
+	}
+	if wins != 1 {
+		t.Errorf("%d runs succeeded, want 1", wins)
+	}
+	files, _ := filepath.Glob(filepath.Join(w.Root, "graph", "evidence", "*.md"))
+	if len(files) != 1 {
+		t.Errorf("evidence files: %v", files)
+	}
+	if code, out := runMason("validate"); code != 0 {
+		t.Errorf("validate: exit %d\n%s", code, out)
 	}
 }

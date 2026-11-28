@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func newWorkspace(t *testing.T, config string) string {
@@ -43,5 +44,54 @@ func TestErrors(t *testing.T) {
 		if _, err := Find(c.dir, c.override); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: got %v", name, err)
 		}
+	}
+}
+
+func TestLockWaitsForTheHolder(t *testing.T) {
+	w, err := Find(newWorkspace(t, "version: 1\n"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := w.Lock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan func())
+	go func() {
+		u, err := w.Lock() // its own file descriptor, so it contends
+		if err != nil {
+			t.Error(err)
+		}
+		got <- u
+	}()
+	select {
+	case <-got:
+		t.Fatal("a second Lock returned while the first was held")
+	case <-time.After(200 * time.Millisecond):
+	}
+	unlock()
+	unlock() // harmless twice
+	select {
+	case u := <-got:
+		u()
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second Lock never returned after the first unlocked")
+	}
+}
+
+func TestLockOnAReadOnlyWorkspaceSaysSo(t *testing.T) {
+	root := newWorkspace(t, "version: 1\n")
+	w, err := Find(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(root, ".loremason")
+	os.Chmod(dir, 0o555)
+	defer os.Chmod(dir, 0o755)
+	if os.Geteuid() == 0 {
+		t.Skip("root can write anywhere")
+	}
+	if _, err := w.Lock(); err == nil || !strings.Contains(err.Error(), "can't be written") {
+		t.Errorf("got %v", err)
 	}
 }

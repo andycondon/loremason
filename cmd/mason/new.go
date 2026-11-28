@@ -36,7 +36,7 @@ var newCmd = &cli.Command{
 			if err != nil {
 				return cli.Usagef("%v", err)
 			}
-			actv, err := attachSession(env, w, typ, now)
+			actv, _, err := attachSession(env, w, typ, now)
 			if err != nil {
 				return err
 			}

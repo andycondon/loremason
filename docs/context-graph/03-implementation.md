@@ -406,7 +406,7 @@ When `mason new` creates a finding or a piece of evidence, it attaches the sessi
 - **A session with no initiative** is a usage error when its activity doesn't exist yet, naming `LOREMASON_INITIATIVE`. Once the activity exists, the initiative is read from it, and a `LOREMASON_INITIATIVE` that names another one is ignored, with a note to stderr.
 - **Ending a session** (`ended_at`, `status`) is left to the harness for now, for example a session-end hook. Nothing reads them yet.
 
-Nothing is kept outside the records, so parallel sessions in one checkout don't collide.
+Nothing is kept outside the records, so parallel sessions in one checkout don't collide. The writing commands (`sync`, `revise` and `recheck -m`) also take a lock on `.loremason/lock` before they read the graph and hold it until their last write, so they run one at a time; reading commands don't wait for it.
 
 ## 7. Generated pages
 

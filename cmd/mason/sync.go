@@ -23,6 +23,13 @@ var syncCmd = &cli.Command{
 			if err != nil {
 				return err
 			}
+			if !*dryRun {
+				unlock, err := w.Lock()
+				if err != nil {
+					return err
+				}
+				defer unlock()
+			}
 			res, x, err := load(w.Root)
 			if err != nil {
 				return err
@@ -85,6 +92,11 @@ var reviseCmd = &cli.Command{
 			if err != nil {
 				return err
 			}
+			unlock, err := w.Lock()
+			if err != nil {
+				return err
+			}
+			defer unlock()
 			res, err := check.Run(w.Root, registry.Load())
 			if err != nil {
 				return err
