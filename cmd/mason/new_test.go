@@ -6,8 +6,10 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/workspace"
 )
 
 func TestNew(t *testing.T) {
@@ -275,5 +277,37 @@ func TestREADMEListsFindingsOfEverySessionOfTheInitiative(t *testing.T) {
 		if !strings.Contains(string(data), "["+title+"](") {
 			t.Errorf("%s missing:\n%s", title, data)
 		}
+	}
+}
+
+func TestNewWaitsForTheWorkspaceLock(t *testing.T) {
+	w := newWorkspace(t, nil)
+	ws, err := workspace.Find(w.Root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := ws.Lock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	done := make(chan int, 1)
+	go func() {
+		code, _, _ := mason("new", "belief", "--title", "Waits")
+		done <- code
+	}()
+	select {
+	case <-done:
+		t.Fatal("new finished while the lock was held")
+	case <-time.After(300 * time.Millisecond):
+	}
+	unlock()
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Errorf("exit %d", code)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("new never finished after the lock was released")
 	}
 }

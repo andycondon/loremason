@@ -36,6 +36,13 @@ var newCmd = &cli.Command{
 			if err != nil {
 				return cli.Usagef("%v", err)
 			}
+			// Hold the lock from before the session is attached until the record
+			// is written, so a recheck -m can't remove the activity in between.
+			unlock, err := w.Lock()
+			if err != nil {
+				return err
+			}
+			defer unlock()
 			actv, _, err := attachSession(env, w, typ, now)
 			if err != nil {
 				return err
