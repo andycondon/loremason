@@ -156,3 +156,24 @@ func TestCreateEvidenceObservedAtIsAFullTime(t *testing.T) {
 		t.Errorf("observed_at parsed to %v, %v; want %v", at, ok, day)
 	}
 }
+
+func TestCreateThatCantWriteLeavesNothing(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write anywhere")
+	}
+	belief, _ := registry.Load().Find("belief")
+	root := t.TempDir()
+	dir := filepath.Join(root, "graph", "belief")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	os.Chmod(dir, 0o555)
+	defer os.Chmod(dir, 0o755)
+	if _, err := Create(root, belief, "X", day, CreateOptions{}); err == nil {
+		t.Fatal("Create into an unwritable folder succeeded")
+	}
+	os.Chmod(dir, 0o755)
+	if es, _ := os.ReadDir(dir); len(es) != 0 {
+		t.Errorf("left behind: %v", es)
+	}
+}

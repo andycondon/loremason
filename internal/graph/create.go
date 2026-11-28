@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -12,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/andycondon/loremason/internal/id"
+	"github.com/andycondon/loremason/internal/publish"
 	"github.com/andycondon/loremason/internal/record"
 	"github.com/andycondon/loremason/internal/registry"
 )
@@ -45,18 +45,11 @@ func Create(root string, t *registry.Type, title string, now time.Time, opts Cre
 		rid := id.New(t.Prefix)
 		rel := RecordPath(t, rid)
 		p := filepath.Join(root, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			return Created{}, err
-		}
-		f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		err := publish.File(p, render(t, rid, title, now, opts))
 		if errors.Is(err, fs.ErrExist) {
 			continue // another record has this ID; draw again
 		}
 		if err != nil {
-			return Created{}, err
-		}
-		_, err = f.WriteString(render(t, rid, title, now, opts))
-		if err := errors.Join(err, f.Close()); err != nil {
 			return Created{}, err
 		}
 		return Created{ID: rid, Path: rel}, nil
