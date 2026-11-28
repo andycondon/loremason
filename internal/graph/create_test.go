@@ -104,7 +104,7 @@ func TestCreateWithoutOptionsAddsNoLink(t *testing.T) {
 func TestCreateWritesAboutAsABlockList(t *testing.T) {
 	evidence, _ := registry.Load().Find("evidence")
 	root := t.TempDir()
-	created, err := Create(root, evidence, "Seen", day, CreateOptions{About: []string{"bel_7k3m9q", "fnd_k3m9qx"}})
+	created, err := Create(root, evidence, "Seen", day, CreateOptions{Links: map[string][]string{"about": {"bel_7k3m9q", "fnd_k3m9qx"}}})
 	rel := created.Path
 	if err != nil {
 		t.Fatal(err)
@@ -175,5 +175,63 @@ func TestCreateThatCantWriteLeavesNothing(t *testing.T) {
 	os.Chmod(dir, 0o755)
 	if es, _ := os.ReadDir(dir); len(es) != 0 {
 		t.Errorf("left behind: %v", es)
+	}
+}
+
+func TestCreateLinksReplaceTemplateLinesAndKeepOrder(t *testing.T) {
+	task, _ := registry.Load().Find("task")
+	root := t.TempDir()
+	created, err := Create(root, task, "Do it", day, CreateOptions{Links: map[string][]string{
+		"part_of":    {"ini_a1b2c3"},
+		"blocked_by": {"tsk_zzzzzz", "tsk_aaaaaa"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(root, created.Path))
+	for _, want := range []string{"blocked_by:\n  - tsk_zzzzzz\n  - tsk_aaaaaa\n", "part_of:\n  - ini_a1b2c3\n"} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("missing %q in:\n%s", want, data)
+		}
+	}
+	for _, key := range []string{"part_of", "blocked_by"} {
+		if n := strings.Count(string(data), "\n"+key+":"); n != 1 {
+			t.Errorf("%s appears %d times:\n%s", key, n, data)
+		}
+	}
+}
+
+func TestCreateWritesASingleLinkAsOneValue(t *testing.T) {
+	finding, _ := registry.Load().Find("finding")
+	if !finding.SingleLink("generated_by") {
+		t.Skip("generated_by takes several here")
+	}
+	root := t.TempDir()
+	created, err := Create(root, finding, "Seen", day, CreateOptions{Links: map[string][]string{"generated_by": {"actv_k3m9qx"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(root, created.Path))
+	if !strings.Contains(string(data), "generated_by: actv_k3m9qx\n") {
+		t.Errorf("got:\n%s", data)
+	}
+}
+
+func TestLinkTarget(t *testing.T) {
+	reg := registry.Load()
+	g := load(t,
+		file("ini_a1b2c3", "slug: search"),
+		file("bel_7k3m9q"),
+	)
+	task, _ := reg.Find("task")
+	edge := task.Edges["part_of"]
+	if n, err := g.LinkTarget("part_of", edge, "ini_a1b2c3"); err != nil || n.ID != "ini_a1b2c3" {
+		t.Errorf("initiative: %v, %v", n, err)
+	}
+	if _, err := g.LinkTarget("part_of", edge, "bel_7k3m9q"); err == nil || !strings.Contains(err.Error(), "is a belief") {
+		t.Errorf("wrong type: %v", err)
+	}
+	if _, err := g.LinkTarget("part_of", edge, "ini_zzzzzz"); err == nil || !strings.Contains(err.Error(), "no record") {
+		t.Errorf("unresolved: %v", err)
 	}
 }

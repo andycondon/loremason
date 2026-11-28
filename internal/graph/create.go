@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -28,9 +30,14 @@ type Created struct {
 // CreateOptions are extras for a new record: header links and a body. The
 // zero value adds none.
 type CreateOptions struct {
-	GeneratedBy string   // the ID of the activity that produced the record
-	About       []string // IDs the record is about; written as a block list
-	Body        string   // replaces the type's body when set
+	GeneratedBy string // the ID of the activity that produced the record
+	// Links are IDs by the edge, and so the header field, they go under, in
+	// the order given. A field that takes several is written as a block
+	// list, and one that takes one (see registry.Type.SingleLink) as a
+	// value. An empty line in the type's template for the field, such as
+	// `part_of: []`, is replaced.
+	Links map[string][]string
+	Body  string // replaces the type's body when set
 }
 
 // Create writes a new record of type t with a fresh ID, filled in from the
@@ -72,8 +79,8 @@ func CleanTitle(s string) (string, error) {
 
 // render writes a new record: id, title, the type's template, created, and
 // the type's body. A generated_by link is added after the template, as one
-// value, since a record comes from one activity. The about links follow as a
-// block list, and opts.Body replaces the type's body when set.
+// value, since a record comes from one activity. The links follow, by field
+// name, and opts.Body replaces the type's body when set.
 func render(t *registry.Type, rid, title string, now time.Time, opts CreateOptions) string {
 	fill := strings.NewReplacer(
 		"{title}", record.Quote(title),
@@ -81,13 +88,24 @@ func render(t *registry.Type, rid, title string, now time.Time, opts CreateOptio
 		"{today}", now.Format(time.DateOnly),
 		"{now}", now.Format(time.RFC3339))
 	header := fill.Replace(t.Template)
+	fields := slices.Sorted(maps.Keys(opts.Links))
+	for _, field := range fields {
+		header = strings.Replace(header, field+": []\n", "", 1)
+	}
 	if opts.GeneratedBy != "" {
 		header += "generated_by: " + opts.GeneratedBy + "\n"
 	}
-	if len(opts.About) > 0 {
-		header += "about:\n"
-		for _, a := range opts.About {
-			header += "  - " + a + "\n"
+	for _, field := range fields {
+		ids := opts.Links[field]
+		switch {
+		case len(ids) == 0:
+		case t.SingleLink(field):
+			header += field + ": " + ids[0] + "\n"
+		default:
+			header += field + ":\n"
+			for _, id := range ids {
+				header += "  - " + id + "\n"
+			}
 		}
 	}
 	body := t.Body
@@ -112,4 +130,18 @@ func slug(title, rid string) string {
 		return strings.ReplaceAll(rid, "_", "-")
 	}
 	return strings.Join(words, "-")
+}
+
+// LinkTarget returns the record that text names, for a link along the edge
+// called name: text must name a record of a type the edge allows. The error
+// says which of those it got wrong.
+func (g *Graph) LinkTarget(name string, e registry.Edge, text string) (*Node, error) {
+	n, err := g.Lookup(text)
+	if err != nil {
+		return nil, err
+	}
+	if !e.Allows(n.Kind) {
+		return nil, fmt.Errorf("`%s` is a %s, but %s takes %s", text, n.Kind.Name, name, strings.Join(e.To, " or "))
+	}
+	return n, nil
 }
