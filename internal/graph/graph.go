@@ -446,14 +446,14 @@ func (n *Node) InForce() bool {
 	return !t.IsClosed(h.Status()) && !t.IsFallen(h.Status())
 }
 
-// doubtedBy returns the evidence that makes a belief doubted, sorted by ID:
+// DoubtedBy returns the evidence that makes a belief doubted, sorted by ID:
 // evidence that `undercuts` one of the belief's support links, or that
 // `undermines` evidence a support link cites. Only a link that supports the
 // belief counts; evidence undercutting a link that disputes it says nothing
 // against the belief. A belief that has fallen or is closed is settled, not
 // doubted, so it has none. The rule is for beliefs; see 01-model.md, section
 // 3.2.
-func (n *Node) doubtedBy() []*Node {
+func (n *Node) DoubtedBy() []*Node {
 	if !n.HasSupport() || !n.InForce() {
 		return nil
 	}
@@ -485,9 +485,9 @@ func (n *Node) doubtedBy() []*Node {
 }
 
 // Doubted reports whether a belief that still stands has lost some of its
-// footing: see doubtedBy. It stays so until the link is removed, the belief's
+// footing: see DoubtedBy. It stays so until the link is removed, the belief's
 // status changes, or a link that relies on it is re-checked (see doubts).
-func (n *Node) Doubted() bool { return len(n.doubtedBy()) > 0 }
+func (n *Node) Doubted() bool { return len(n.DoubtedBy()) > 0 }
 
 // observedAt parses the node's observed_at (see registry.ParseTime). It is
 // false when there is none or it can't be parsed.
@@ -511,7 +511,7 @@ func (n *Node) observedNotAfter(other *Node) bool {
 // doubted (see observedAt). A newer undermining or undercutting doubts it
 // again.
 func (e *Edge) doubts() bool {
-	by := e.Target.doubtedBy()
+	by := e.Target.DoubtedBy()
 	if len(by) == 0 {
 		return false
 	}
