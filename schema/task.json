@@ -45,6 +45,9 @@
     "relies_on": {
       "$ref": "common.json#/$defs/links"
     },
+    "tracked_in": {
+      "$ref": "common.json#/$defs/links"
+    },
     "mentions": {
       "$ref": "common.json#/$defs/links"
     },

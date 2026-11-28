@@ -462,6 +462,20 @@ func TestNewEdgeFlagsRepeatInOrder(t *testing.T) {
 	}
 }
 
+func TestNewTrackedInWritesTheArtifactLink(t *testing.T) {
+	newWorkspace(t, map[string]string{"artifact/art_5g0wxe.md": "---\nid: art_5g0wxe\ntitle: validate\nkind: code\nurl: https://example.com/validate\ncreated: 2026-11-22\n---\n"})
+	code, out, errOut := mason("new", "task", "--title", "Ship it", "--tracked-in", "art_5g0wxe")
+	if code != 0 || errOut != "" {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if data, _ := os.ReadFile(strings.TrimSuffix(out, "\n")); !strings.Contains(string(data), "tracked_in:\n  - art_5g0wxe\n") {
+		t.Errorf("got:\n%s", data)
+	}
+	if code, out, errOut := mason("validate"); code != 0 {
+		t.Errorf("validate: exit %d\n%s%s", code, out, errOut)
+	}
+}
+
 func TestNewEdgeFlagMistakesWriteNothing(t *testing.T) {
 	w := edgeWorkspace(t)
 	before, _ := filepath.Glob(filepath.Join(w.Root, "graph", "*", "*.md"))
