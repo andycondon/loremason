@@ -96,3 +96,56 @@ func TestCreateWithoutOptionsAddsNoLink(t *testing.T) {
 		t.Errorf("got:\n%s", data)
 	}
 }
+
+func TestCreateWritesAboutAsABlockList(t *testing.T) {
+	evidence, _ := registry.Load().Find("evidence")
+	root := t.TempDir()
+	rel, err := Create(root, evidence, "Seen", day, CreateOptions{About: []string{"bel_7k3m9q", "fnd_k3m9qx"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(root, rel))
+	if want := "about:\n  - bel_7k3m9q\n  - fnd_k3m9qx\ncreated:"; !strings.Contains(string(data), want) {
+		t.Errorf("got:\n%s\nwant it to contain:\n%s", data, want)
+	}
+	if _, ds := loadRoot(t, root); len(ds) != 0 {
+		t.Errorf("diagnostics: %v", ds)
+	}
+}
+
+func TestCreateBodyReplacesTheTemplateBody(t *testing.T) {
+	initiative, _ := registry.Load().Find("initiative")
+	root := t.TempDir()
+	rel, err := Create(root, initiative, "Reading files: safely", day, CreateOptions{Body: "Only this.\n\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(root, rel))
+	if !strings.HasSuffix(string(data), "---\n\nOnly this.\n") {
+		t.Errorf("got:\n%s", data)
+	}
+	if _, ds := loadRoot(t, root); len(ds) != 0 {
+		t.Errorf("diagnostics: %v", ds)
+	}
+}
+
+func TestCreateEvidenceObservedAtIsAFullTime(t *testing.T) {
+	evidence, _ := registry.Load().Find("evidence")
+	root := t.TempDir()
+	rel, err := Create(root, evidence, "Seen", day, CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(root, rel))
+	if !strings.Contains(string(data), "observed_at: 2026-11-25T09:00:00Z\n") {
+		t.Errorf("got:\n%s", data)
+	}
+	g, ds := loadRoot(t, root)
+	if len(ds) != 0 || len(g.Files) != 1 {
+		t.Fatalf("diagnostics %v, files %+v", ds, g.Files)
+	}
+	at, ok := registry.ParseTime(g.Files[0].Node.Fields.Text("observed_at"))
+	if !ok || !at.Equal(day) {
+		t.Errorf("observed_at parsed to %v, %v; want %v", at, ok, day)
+	}
+}

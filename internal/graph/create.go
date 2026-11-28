@@ -22,7 +22,9 @@ var ErrTitle = errors.New("a title must be one line of text")
 // CreateOptions are extra header links for a new record. The zero value adds
 // none.
 type CreateOptions struct {
-	GeneratedBy string // the ID of the activity that produced the record
+	GeneratedBy string   // the ID of the activity that produced the record
+	About       []string // IDs the record is about; written as a block list
+	Body        string   // replaces the type's body when set
 }
 
 // Create writes a new record of type t with a fresh ID, filled in from the
@@ -47,7 +49,7 @@ func Create(root string, t *registry.Type, title string, today time.Time, opts C
 		if err != nil {
 			return "", err
 		}
-		_, err = f.WriteString(render(t, rid, title, today.Format(time.DateOnly), opts))
+		_, err = f.WriteString(render(t, rid, title, today, opts))
 		if err := errors.Join(err, f.Close()); err != nil {
 			return "", err
 		}
@@ -71,17 +73,32 @@ func CleanTitle(s string) (string, error) {
 
 // render writes a new record: id, title, the type's template, created, and
 // the type's body. A generated_by link is added after the template, as one
-// value, since a record comes from one activity.
-func render(t *registry.Type, rid, title, today string, opts CreateOptions) string {
-	fill := strings.NewReplacer("{title}", record.Quote(title), "{slug}", record.Quote(slug(title, rid)), "{today}", today)
+// value, since a record comes from one activity. The about links follow as a
+// block list, and opts.Body replaces the type's body when set.
+func render(t *registry.Type, rid, title string, today time.Time, opts CreateOptions) string {
+	fill := strings.NewReplacer(
+		"{title}", record.Quote(title),
+		"{slug}", record.Quote(slug(title, rid)),
+		"{today}", today.Format(time.DateOnly),
+		"{now}", today.Format(time.RFC3339))
 	header := fill.Replace(t.Template)
 	if opts.GeneratedBy != "" {
 		header += "generated_by: " + opts.GeneratedBy + "\n"
 	}
+	if len(opts.About) > 0 {
+		header += "about:\n"
+		for _, a := range opts.About {
+			header += "  - " + a + "\n"
+		}
+	}
+	body := t.Body
+	if opts.Body != "" {
+		body = strings.TrimRight(opts.Body, "\n") + "\n"
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "---\nid: %s\ntitle: %s\n%screated: %s\n---\n", rid, record.Quote(title), header, today)
-	if t.Body != "" {
-		b.WriteString("\n" + t.Body)
+	fmt.Fprintf(&b, "---\nid: %s\ntitle: %s\n%screated: %s\n---\n", rid, record.Quote(title), header, today.Format(time.DateOnly))
+	if body != "" {
+		b.WriteString("\n" + body)
 	}
 	return b.String()
 }
