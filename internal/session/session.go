@@ -29,13 +29,53 @@ const (
 
 // ErrNoInitiative is returned by Ensure when the session's activity doesn't
 // exist yet and no initiative says where to put it.
-var ErrNoInitiative = errors.New(EnvInitiative + " must name the initiative, since this session has no activity yet")
+var ErrNoInitiative = errors.New("the session has no activity yet and no initiative says where to put it")
+
+// InitiativeError is returned when the initiative a session names doesn't
+// resolve. Flag is true when it came from a flag, which callers report as a
+// usage error.
+type InitiativeError struct {
+	Flag bool
+	Err  error
+}
+
+func (e *InitiativeError) Error() string { return sourceName(e.Flag) + ": " + e.Err.Error() }
+func (e *InitiativeError) Unwrap() error { return e.Err }
+
+func sourceName(flag bool) string {
+	if flag {
+		return "--initiative"
+	}
+	return EnvInitiative
+}
+
+// CheckInitiative reports whether ref names an initiative in the workspace at
+// root, for a flag when no session is there to resolve it.
+func CheckInitiative(root string, reg *registry.Registry, ref string) error {
+	x, err := index.Open(root, reg)
+	if err != nil {
+		return err
+	}
+	defer x.Close()
+	if _, err := x.ResolveInitiative(ref); err != nil {
+		return &InitiativeError{Flag: true, Err: err}
+	}
+	return nil
+}
+
+// ErrElsewhere is returned by Ensure when the initiative was named by flag
+// and the session's activity belongs to another one.
+var ErrElsewhere = errors.New("the session's activity belongs to another initiative")
 
 // Session is the session a command runs in, as the environment names it.
 type Session struct {
 	Key        string // whatever the harness calls the session
 	Initiative string // slug, ID or alias; "" when unset
-	Actor      string // who the activity is associated with; "" when unset
+	// Flag is true when Initiative came from a flag rather than the
+	// environment. A flag that disagrees with the activity is an error, where
+	// the variable is only noted.
+	Flag  bool
+	Actor string // who the activity is associated with; "" when unset
 
 	// Warn is where Ensure writes a note about what it ignored. Nil writes none.
 	Warn io.Writer
@@ -101,7 +141,7 @@ func (s *Session) Ensure(root string, reg *registry.Registry, now time.Time) (st
 	ini, err := x.ResolveInitiative(s.Initiative)
 	x.Close()
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", EnvInitiative, err)
+		return "", &InitiativeError{Flag: s.Flag, Err: err}
 	}
 	if ini.Slug == "" {
 		ini.Slug = ini.ID
@@ -116,12 +156,12 @@ func (s *Session) Ensure(root string, reg *registry.Registry, now time.Time) (st
 	return rel, err
 }
 
-// warnIfElsewhere writes a note when LOREMASON_INITIATIVE names a different
-// initiative from the activity's. Once the activity exists its initiative
-// wins, so the variable is ignored. It opens the index only when the variable
-// is set.
+// warnIfElsewhere handles an initiative that differs from the activity's.
+// Once the activity exists its initiative wins: a variable is noted and
+// ignored, and a flag is an error wrapping ErrElsewhere. It opens the index
+// only when an initiative is named.
 func (s *Session) warnIfElsewhere(root string, reg *registry.Registry, partOf string) error {
-	if s.Initiative == "" || s.Warn == nil {
+	if s.Initiative == "" || (s.Warn == nil && !s.Flag) {
 		return nil
 	}
 	x, err := index.Open(root, reg)
@@ -131,7 +171,7 @@ func (s *Session) warnIfElsewhere(root string, reg *registry.Registry, partOf st
 	defer x.Close()
 	asked, err := x.ResolveInitiative(s.Initiative)
 	if err != nil {
-		return fmt.Errorf("%s: %w", EnvInitiative, err)
+		return &InitiativeError{Flag: s.Flag, Err: err}
 	}
 	if asked.ID == partOf {
 		return nil
@@ -139,6 +179,9 @@ func (s *Session) warnIfElsewhere(root string, reg *registry.Registry, partOf st
 	has := partOf
 	if cur, err := x.ResolveInitiative(partOf); err == nil && cur.Slug != "" {
 		has = cur.Slug
+	}
+	if s.Flag {
+		return fmt.Errorf("%w: it belongs to %s, not %s", ErrElsewhere, has, s.Initiative)
 	}
 	fmt.Fprintf(s.Warn, "note: this session's activity belongs to %s already, so %s=%s is ignored\n", has, EnvInitiative, s.Initiative)
 	return nil

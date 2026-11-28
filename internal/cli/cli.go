@@ -39,6 +39,11 @@ type Command struct {
 	// Setup declares the command's flags and returns what it does. The
 	// action reads the flags' values through the variables Setup made.
 	Setup func(fs *flag.FlagSet) Action
+	// SetupFor is Setup for a command whose flags depend on its first
+	// argument, such as a record type: it replaces Setup when set. first is
+	// that argument, or "" when the command has none yet (as with --help
+	// alone). It runs more than once for one call, so it must only declare.
+	SetupFor func(fs *flag.FlagSet, first string) Action
 }
 
 // Action runs a command. args are the arguments that aren't flags, already
@@ -101,19 +106,66 @@ func (a *App) Run(args []string, stdout, stderr io.Writer) int {
 
 func (c *Command) run(a *App, env *Env, args []string) error {
 	fs := quietFlags(a.Name + " " + c.Name)
-	action := c.Setup(fs)
+	var action Action
+	if c.SetupFor != nil {
+		action = c.SetupFor(fs, c.firstArg(a, args))
+	} else {
+		action = c.Setup(fs)
+	}
 	rest, err := parseInterspersed(fs, args)
 	if errors.Is(err, flag.ErrHelp) {
 		c.help(a, env.Stdout, fs)
 		return nil
 	}
 	if err != nil {
-		return &usageError{err.Error()}
+		return &usageError{unknownFlagHint(fs, err)}
 	}
 	if len(rest) < len(c.Args) || (len(rest) > len(c.Args) && !c.Variadic) {
 		return c.wrongCount(fs, len(rest))
 	}
 	return action(env, rest)
+}
+
+// firstArg returns the first argument of args that isn't a flag or a flag's
+// value, or "" when there is none. It reads the flags SetupFor declares with
+// no first argument, so a flag that only a particular first argument adds
+// is taken to be a switch: its value, if it has one, is read as the first
+// argument. Callers put the first argument before such flags.
+func (c *Command) firstArg(a *App, args []string) string {
+	probe := quietFlags(a.Name + " " + c.Name)
+	c.SetupFor(probe, "")
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--" {
+			if i+1 < len(args) {
+				return args[i+1]
+			}
+			return ""
+		}
+		if len(arg) < 2 || arg[0] != '-' {
+			return arg
+		}
+		name, _, hasValue := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+		if f := probe.Lookup(name); f != nil && !hasValue {
+			if b, ok := f.Value.(interface{ IsBoolFlag() bool }); !ok || !b.IsBoolFlag() {
+				i++ // the flag's value
+			}
+		}
+	}
+	return ""
+}
+
+// unknownFlagHint words a parse error. A flag nobody declared gets a
+// suggestion when it is close to one that was.
+func unknownFlagHint(fs *flag.FlagSet, err error) string {
+	msg := err.Error()
+	name, ok := strings.CutPrefix(msg, "flag provided but not defined: -")
+	if !ok {
+		return msg
+	}
+	names := []string{"--help"}
+	fs.VisitAll(func(f *flag.Flag) { names = append(names, "--"+f.Name) })
+	return msg + suggest.Hint(suggest.Near("--"+strings.TrimLeft(name, "-"), names))
 }
 
 // parseInterspersed parses flags that may come before, between or after the

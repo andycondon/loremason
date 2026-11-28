@@ -1,0 +1,33 @@
+#!/bin/sh
+# SessionStart hook: exports the Claude session ID as LOREMASON_SESSION for
+# later Bash commands, and prints one line of context for the session.
+# Always exits 0.
+
+# Bytes, not characters: sed's bracket expressions must not choke on input
+# that isn't valid in the user's locale.
+export LC_ALL=C
+
+input=$(cat 2>/dev/null | tr "\n\r" "  ")
+
+# Pull the first "session_id":"<value>" out of the JSON, which may span lines.
+# The first key is marked by starting a line at it (the newlines in the input
+# are already spaces), so a later, nested one is never read. A value that
+# doesn't match the safe pattern below is never written.
+id=$(printf '%s' "$input" | sed 's/"session_id"/\
+&/' | sed -n '2{s/^"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p;q;}')
+
+if [ -n "$CLAUDE_ENV_FILE" ] && [ -n "$id" ]; then
+	case $id in
+	*[!A-Za-z0-9_-]*) ;;
+	*) printf 'export LOREMASON_SESSION=%s\n' "$id" >>"$CLAUDE_ENV_FILE" ;;
+	esac
+fi
+
+if ! command -v mason >/dev/null 2>&1; then
+	printf '%s\n' "loremason: the mason command is not on PATH; install it with: go install github.com/andycondon/loremason/cmd/mason@latest"
+elif [ -n "$LOREMASON_INITIATIVE" ]; then
+	printf "loremason: this session's initiative is %s.\n" "$LOREMASON_INITIATIVE"
+else
+	printf '%s\n' "loremason: pass --initiative <slug> when recording a finding."
+fi
+exit 0

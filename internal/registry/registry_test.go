@@ -537,3 +537,17 @@ func TestCheckDocumentFindsABrokenShape(t *testing.T) {
 		}
 	}
 }
+
+// An edge field in a template is written as `name: []`, which is the line
+// `mason new` replaces when it links the field.
+func TestEveryTemplateWritesItsEdgeFieldsAsEmptyLists(t *testing.T) {
+	for _, typ := range Load().Types {
+		for name := range typ.Edges {
+			for _, line := range strings.Split(typ.Template, "\n") {
+				if strings.HasPrefix(line, name+":") && line != name+": []" {
+					t.Errorf("%s: template has %q, want %q", typ.Name, line, name+": []")
+				}
+			}
+		}
+	}
+}

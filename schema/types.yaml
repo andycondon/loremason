@@ -278,6 +278,7 @@ types:
       derived_from: {to: [design_doc], propagates: true}
       blocked_by: {to: [any], propagates: false}
       relies_on: {to: [belief], propagates: true}
+      tracked_in: {to: [artifact], propagates: false}
     template: |
       status: proposed
       progress: todo

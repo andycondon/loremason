@@ -82,11 +82,11 @@ var recheckCmd = &cli.Command{
 				return err
 			}
 			title := fmt.Sprintf("Re-check of %s against %s@r%d", rec.ID, target.ID, target.Current().Rev)
-			actv, madeActv, err := attachSession(env, w, typ, now)
+			actv, madeActv, err := attachSession(env, w, typ, "", false, "set LOREMASON_INITIATIVE to attach it", now)
 			if err != nil {
 				return err
 			}
-			created, err := graph.Create(w.Root, typ, title, now, graph.CreateOptions{GeneratedBy: actv, About: []string{rec.ID}, Body: *reason})
+			created, err := graph.Create(w.Root, typ, title, now, graph.CreateOptions{GeneratedBy: actv, Links: map[string][]string{"about": {rec.ID}}, Body: *reason})
 			if err != nil {
 				return withCleanup(err, removeIf(madeActv))
 			}

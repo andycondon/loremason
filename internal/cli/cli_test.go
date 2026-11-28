@@ -226,3 +226,86 @@ func TestVariadicHelpShowsTheRepeat(t *testing.T) {
 		t.Errorf("help:\n%s", out)
 	}
 }
+
+// ---- flags that depend on the first argument ----
+
+// paint takes a colour, and a colour adds flags: red has --shade, blue has
+// --depth. The action reports the colour and the flags it read.
+func paint(got *[]string) *App {
+	return &App{
+		Name:    "paint",
+		Version: "1",
+		Summary: "paint paints.",
+		Commands: []*Command{{
+			Name:    "mix",
+			Summary: "mix a colour",
+			Args:    []string{"colour"},
+			SetupFor: func(fs *flag.FlagSet, first string) Action {
+				name := fs.String("name", "", "the `name` of the mix")
+				var extra *string
+				switch first {
+				case "red":
+					extra = fs.String("shade", "", "the `shade`")
+				case "blue":
+					extra = fs.String("depth", "", "the `depth`")
+				}
+				return func(env *Env, args []string) error {
+					*got = append(*got, args[0], *name)
+					if extra != nil {
+						*got = append(*got, *extra)
+					}
+					return nil
+				}
+			},
+		}},
+	}
+}
+
+func runPaint(args ...string) (code int, got []string, stdout, stderr string) {
+	var out, errb bytes.Buffer
+	code = paint(&got).Run(args, &out, &errb)
+	return code, got, out.String(), errb.String()
+}
+
+func TestFlagsDependOnTheFirstArgument(t *testing.T) {
+	for _, args := range [][]string{
+		{"mix", "red", "--shade", "dark", "--name", "n"},
+		{"mix", "--name", "n", "red", "--shade", "dark"}, // a known flag's value isn't the first argument
+		{"mix", "--name=n", "red", "--shade=dark"},
+	} {
+		code, got, _, stderr := runPaint(args...)
+		if code != 0 || !slices.Equal(got, []string{"red", "n", "dark"}) {
+			t.Errorf("%v: exit %d, got %v, stderr %q", args, code, got, stderr)
+		}
+	}
+	if code, got, _, _ := runPaint("mix", "blue", "--depth", "deep"); code != 0 || !slices.Equal(got, []string{"blue", "", "deep"}) {
+		t.Errorf("blue: exit %d, got %v", code, got)
+	}
+}
+
+func TestFlagsOfAnotherArgumentAreUnknown(t *testing.T) {
+	code, _, _, stderr := runPaint("mix", "blue", "--shade", "dark")
+	if code != 2 || !strings.Contains(stderr, "not defined: -shade") {
+		t.Errorf("exit %d, stderr %q", code, stderr)
+	}
+}
+
+func TestHelpListsTheFlagsOfTheFirstArgumentOnly(t *testing.T) {
+	_, _, out, _ := runPaint("mix", "red", "--help")
+	if !strings.Contains(out, "--shade <shade>") || !strings.Contains(out, "--name <name>") || strings.Contains(out, "--depth") {
+		t.Errorf("red:\n%s", out)
+	}
+	for _, args := range [][]string{{"mix", "--help"}, {"mix", "purple", "--help"}} {
+		code, _, out, _ := runPaint(args...)
+		if code != 0 || !strings.Contains(out, "--name <name>") || strings.Contains(out, "--shade") || strings.Contains(out, "--depth") {
+			t.Errorf("%v: exit %d\n%s", args, code, out)
+		}
+	}
+}
+
+func TestUnknownFlagSuggestsTheNearestOne(t *testing.T) {
+	code, _, _, stderr := runPaint("mix", "red", "--shaed", "dark")
+	if code != 2 || !strings.Contains(stderr, "did you mean `--shade`?") {
+		t.Errorf("exit %d, stderr %q", code, stderr)
+	}
+}

@@ -1,0 +1,1 @@
+graph/task/task_k3m9qx.md:5: error: `tracked_in[0]` points at `q_3fz8km`, which is of type question; it must point at artifact

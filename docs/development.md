@@ -84,3 +84,7 @@ Each milestone, or each task within one, goes through the same steps:
 2. **Build** against the model. Report any departure from it, and why.
 3. **Review** by someone who didn't write it, on four concerns: correctness, design (the principles above), tests (each rule proven in its own package) and doc comments.
 4. **Comment pass.** After the review's fixes, re-read every comment on code that changed.
+
+## Developing the plugin
+
+The repo is a Claude Code plugin: `.claude-plugin/plugin.json` names it, `skills/` and `agents/` hold what it ships, and `hooks/` holds the session-start hook. To try your checkout in one session, run `claude --plugin-dir <checkout>`; nothing is installed. The hook's tests are in `cmd/mason/hook_test.go`.

@@ -104,7 +104,7 @@ func TestCreateWithoutOptionsAddsNoLink(t *testing.T) {
 func TestCreateWritesAboutAsABlockList(t *testing.T) {
 	evidence, _ := registry.Load().Find("evidence")
 	root := t.TempDir()
-	created, err := Create(root, evidence, "Seen", day, CreateOptions{About: []string{"bel_7k3m9q", "fnd_k3m9qx"}})
+	created, err := Create(root, evidence, "Seen", day, CreateOptions{Links: map[string][]string{"about": {"bel_7k3m9q", "fnd_k3m9qx"}}})
 	rel := created.Path
 	if err != nil {
 		t.Fatal(err)
@@ -175,5 +175,134 @@ func TestCreateThatCantWriteLeavesNothing(t *testing.T) {
 	os.Chmod(dir, 0o755)
 	if es, _ := os.ReadDir(dir); len(es) != 0 {
 		t.Errorf("left behind: %v", es)
+	}
+}
+
+func TestCreateLinksReplaceTemplateLinesAndKeepOrder(t *testing.T) {
+	task, _ := registry.Load().Find("task")
+	root := t.TempDir()
+	created, err := Create(root, task, "Do it", day, CreateOptions{Links: map[string][]string{
+		"part_of":    {"ini_a1b2c3"},
+		"blocked_by": {"tsk_zzzzzz", "tsk_aaaaaa"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(root, created.Path))
+	for _, want := range []string{"blocked_by:\n  - tsk_zzzzzz\n  - tsk_aaaaaa\n", "part_of:\n  - ini_a1b2c3\n"} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("missing %q in:\n%s", want, data)
+		}
+	}
+	for _, key := range []string{"part_of", "blocked_by"} {
+		if n := strings.Count(string(data), "\n"+key+":"); n != 1 {
+			t.Errorf("%s appears %d times:\n%s", key, n, data)
+		}
+	}
+}
+
+func TestCreateWritesASingleLinkAsOneValue(t *testing.T) {
+	finding, _ := registry.Load().Find("finding")
+	if !finding.SingleLink("generated_by") {
+		t.Skip("generated_by takes several here")
+	}
+	root := t.TempDir()
+	created, err := Create(root, finding, "Seen", day, CreateOptions{Links: map[string][]string{"generated_by": {"actv_k3m9qx"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(root, created.Path))
+	if !strings.Contains(string(data), "generated_by: actv_k3m9qx\n") {
+		t.Errorf("got:\n%s", data)
+	}
+}
+
+func TestLinkTarget(t *testing.T) {
+	reg := registry.Load()
+	g := load(t,
+		file("ini_a1b2c3", "slug: search"),
+		file("bel_7k3m9q"),
+	)
+	task, _ := reg.Find("task")
+	edge := task.Edges["part_of"]
+	if n, err := g.LinkTarget("part_of", edge, "ini_a1b2c3"); err != nil || n.ID != "ini_a1b2c3" {
+		t.Errorf("initiative: %v, %v", n, err)
+	}
+	if _, err := g.LinkTarget("part_of", edge, "bel_7k3m9q"); err == nil || !strings.Contains(err.Error(), "of type belief") {
+		t.Errorf("wrong type: %v", err)
+	}
+	if _, err := g.LinkTarget("part_of", edge, "ini_zzzzzz"); err == nil || !strings.Contains(err.Error(), "no record") {
+		t.Errorf("unresolved: %v", err)
+	}
+}
+
+func TestCreateNeverWritesGeneratedByTwice(t *testing.T) {
+	finding, _ := registry.Load().Find("finding")
+	root := t.TempDir()
+	created, err := Create(root, finding, "Seen", day, CreateOptions{
+		GeneratedBy: "actv_k3m9qx",
+		Links:       map[string][]string{"generated_by": {"actv_k3m9qx"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(root, created.Path))
+	if n := strings.Count(string(data), "generated_by:"); n != 1 {
+		t.Errorf("generated_by appears %d times:\n%s", n, data)
+	}
+}
+
+func TestLinkTargetAcceptsAnInitiativeSlug(t *testing.T) {
+	reg := registry.Load()
+	g := load(t,
+		file("ini_a1b2c3", "slug: search-tools"),
+		file("ini_d4e5f6", "slug: other", "aliases: [search]"),
+		file("ini_g7h8j9", "slug: search"),
+		file("bel_7k3m9q", "slug: not-an-initiative"),
+	)
+	task, _ := reg.Find("task")
+	// part_of names initiatives; mentions names any record.
+	for _, edge := range []string{"part_of", "mentions"} {
+		e, ok := task.Edges[edge]
+		if !ok {
+			t.Fatalf("task has no %s", edge)
+		}
+		if n, err := g.LinkTarget(edge, e, "search-tools"); err != nil || n.ID != "ini_a1b2c3" {
+			t.Errorf("%s by slug: %v, %v", edge, n, err)
+		}
+		// An alias wins over another initiative's slug.
+		if n, err := g.LinkTarget(edge, e, "search"); err != nil || n.ID != "ini_d4e5f6" {
+			t.Errorf("%s alias: %v, %v", edge, n, err)
+		}
+	}
+	// A slug on a record that isn't an initiative, or on an edge that takes no
+	// initiative, doesn't count.
+	if _, err := g.LinkTarget("part_of", task.Edges["part_of"], "not-an-initiative"); err == nil {
+		t.Error("a belief's slug was accepted")
+	}
+	belief, _ := reg.Find("belief")
+	if _, err := g.LinkTarget("answers", belief.Edges["answers"], "search-tools"); err == nil {
+		t.Error("a slug was accepted on an edge that takes tasks")
+	}
+	// A near miss offers the slug.
+	if _, err := g.LinkTarget("part_of", task.Edges["part_of"], "search-tool"); err == nil || !strings.Contains(err.Error(), "did you mean `search-tools`?") {
+		t.Errorf("near miss: %v", err)
+	}
+}
+
+func TestLinkTargetErrorWords(t *testing.T) {
+	reg := registry.Load()
+	g := load(t, file("who_a1b2c3"), file("bel_7k3m9q"))
+	task, _ := reg.Find("task")
+	_, err := g.LinkTarget("part_of", task.Edges["part_of"], "who_a1b2c3")
+	if err == nil || !strings.Contains(err.Error(), "of type actor") || strings.Contains(err.Error(), "is a actor") {
+		t.Errorf("got %v", err)
+	}
+	_, err = g.LinkTarget("odd", registry.Edge{}, "bel_7k3m9q")
+	if err == nil || strings.Contains(err.Error(), "takes ") && strings.HasSuffix(err.Error(), "takes ") {
+		t.Errorf("empty list: %v", err)
+	}
+	if err != nil && !strings.Contains(err.Error(), "takes no links") {
+		t.Errorf("empty list: %v", err)
 	}
 }

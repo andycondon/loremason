@@ -1,0 +1,11 @@
+{
+  "name": "loremason",
+  "owner": { "name": "andycondon" },
+  "plugins": [
+    {
+      "name": "loremason",
+      "source": "./",
+      "description": "Skills and agents for recording and rechecking findings in a loremason workspace."
+    }
+  ]
+}

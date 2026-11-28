@@ -1,6 +1,8 @@
 package main
 
 import (
+	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -8,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
 	"github.com/andycondon/loremason/internal/workspace"
 )
@@ -115,15 +118,151 @@ func TestNewWithoutASessionSaysSo(t *testing.T) {
 	}
 }
 
-func TestNewSessionNeedsAnInitiative(t *testing.T) {
-	sessionWorkspace(t)
+func TestNewSessionWithoutAnInitiativeIsUnattachedWithANote(t *testing.T) {
+	w := sessionWorkspace(t)
 	t.Setenv("LOREMASON_INITIATIVE", "")
-	if code, _, errOut := mason("new", "finding", "--title", "X"); code != 2 || !strings.Contains(errOut, "LOREMASON_INITIATIVE") {
-		t.Errorf("exit %d, stderr %q", code, errOut)
+	code, out, errOut := mason("new", "finding", "--title", "X")
+	if code != 0 || strings.Count(errOut, "\n") != 1 || !strings.Contains(errOut, "--initiative") {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
+	if data, _ := os.ReadFile(strings.TrimSuffix(out, "\n")); strings.Contains(string(data), "generated_by") {
+		t.Errorf("attached:\n%s", data)
+	}
+	if _, err := os.Stat(filepath.Join(w.Root, "graph", "activity")); err == nil {
+		t.Error("an activity was written")
+	}
+	mason("sync")
+	if code, out, errOut := mason("validate"); code != 0 {
+		t.Errorf("validate: exit %d\n%s%s", code, out, errOut)
+	}
+}
+
+func TestNewBadInitiativeFlagIsAUsageError(t *testing.T) {
+	for _, session := range []string{"sess-1", ""} {
+		t.Run("session="+session, func(t *testing.T) {
+			w := sessionWorkspace(t)
+			t.Setenv("LOREMASON_SESSION", session)
+			code, _, errOut := mason("new", "finding", "--title", "X", "--initiative", "serch")
+			if code != 2 || !strings.Contains(errOut, "--initiative") || !strings.Contains(errOut, "did you mean `search`?") {
+				t.Errorf("exit %d, stderr %q", code, errOut)
+			}
+			if fs, _ := filepath.Glob(filepath.Join(w.Root, "graph", "*", "*.md")); len(fs) != 1 {
+				t.Errorf("written: %v", fs) // only the initiative
+			}
+		})
+	}
+}
+
+func TestNewWithGeneratedByDoesNotSayItIsUnattached(t *testing.T) {
+	w := sessionWorkspace(t)
+	t.Setenv("LOREMASON_SESSION", "")
+	w.Write("activity/actv_k3m9qx.md", "---\nid: actv_k3m9qx\ntitle: A\nsession: s\nstarted_at: 2026-11-22\ncreated: 2026-11-22\n---\n")
+	code, _, errOut := mason("new", "finding", "--title", "X", "--generated-by", "actv_k3m9qx")
+	if code != 0 || errOut != "" {
+		t.Errorf("no session: exit %d, stderr %q", code, errOut)
+	}
+	t.Setenv("LOREMASON_SESSION", "sess-1")
+	t.Setenv("LOREMASON_INITIATIVE", "")
+	code, _, errOut = mason("new", "finding", "--title", "X", "--generated-by", "actv_k3m9qx")
+	if code != 0 || errOut != "" {
+		t.Errorf("no initiative: exit %d, stderr %q", code, errOut)
+	}
+}
+
+func TestNewUnknownInitiativeIsAnError(t *testing.T) {
+	sessionWorkspace(t)
 	t.Setenv("LOREMASON_INITIATIVE", "serch")
 	if code, _, errOut := mason("new", "finding", "--title", "X"); code == 0 || !strings.Contains(errOut, "did you mean `search`?") {
 		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+	if code, _, errOut := mason("new", "finding", "--title", "X", "--initiative", "serch"); code == 0 || !strings.Contains(errOut, "--initiative") || !strings.Contains(errOut, "did you mean `search`?") {
+		t.Errorf("flag: exit %d, stderr %q", code, errOut)
+	}
+}
+
+const otherIni = "ini_d4e5f6"
+
+func addOtherInitiative(w *testws.Workspace) {
+	w.Write("initiative/"+otherIni+".md", "---\nid: "+otherIni+"\ntitle: Other\nslug: other\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n")
+}
+
+func activityOf(t *testing.T, w *testws.Workspace) string {
+	t.Helper()
+	acts, _ := filepath.Glob(filepath.Join(w.Root, "graph", "activity", "*.md"))
+	if len(acts) != 1 {
+		t.Fatalf("activities: %v", acts)
+	}
+	data, _ := os.ReadFile(acts[0])
+	return string(data)
+}
+
+func TestNewInitiativeFlagMakesTheActivity(t *testing.T) {
+	for _, typ := range []string{"finding", "evidence"} {
+		t.Run(typ, func(t *testing.T) {
+			w := newWorkspace(t, map[string]string{
+				"initiative/" + sessionIni + ".md": "---\nid: " + sessionIni + "\ntitle: Search\nslug: search\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
+			})
+			t.Setenv("LOREMASON_SESSION", "sess-1")
+			t.Setenv("LOREMASON_INITIATIVE", "")
+			code, out, errOut := mason("new", typ, "--title", "X", "--initiative", "search")
+			if code != 0 || errOut != "" {
+				t.Fatalf("exit %d, stderr %q", code, errOut)
+			}
+			if data, _ := os.ReadFile(strings.TrimSuffix(out, "\n")); !strings.Contains(string(data), "generated_by: actv_") {
+				t.Errorf("not attached:\n%s", data)
+			}
+			if !strings.Contains(activityOf(t, w), "part_of: "+sessionIni) {
+				t.Errorf("activity:\n%s", activityOf(t, w))
+			}
+			mason("sync")
+			if code, out, errOut := mason("validate"); code != 0 {
+				t.Errorf("validate: exit %d\n%s%s", code, out, errOut)
+			}
+		})
+	}
+}
+
+func TestNewInitiativeFlagBeatsTheEnvironment(t *testing.T) {
+	w := sessionWorkspace(t) // LOREMASON_INITIATIVE=search
+	addOtherInitiative(w)
+	if code, _, errOut := mason("new", "finding", "--title", "X", "--initiative", "other"); code != 0 || errOut != "" {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if !strings.Contains(activityOf(t, w), "part_of: "+otherIni) {
+		t.Errorf("activity:\n%s", activityOf(t, w))
+	}
+}
+
+func TestNewInitiativeFlagAgainstAnExistingActivity(t *testing.T) {
+	w := sessionWorkspace(t)
+	addOtherInitiative(w)
+	if code, _, errOut := mason("new", "finding", "--title", "One"); code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	// The same initiative is a no-op.
+	if code, _, errOut := mason("new", "finding", "--title", "Two", "--initiative", "search"); code != 0 || errOut != "" {
+		t.Errorf("same: exit %d, stderr %q", code, errOut)
+	}
+	// Another is a usage error, and writes no record.
+	code, _, errOut := mason("new", "finding", "--title", "Three", "--initiative", "other")
+	if code != 2 || !strings.Contains(errOut, "search") || !strings.Contains(errOut, "other") {
+		t.Errorf("other: exit %d, stderr %q", code, errOut)
+	}
+	if fs, _ := filepath.Glob(filepath.Join(w.Root, "graph", "finding", "*.md")); len(fs) != 2 {
+		t.Errorf("findings: %v", fs)
+	}
+}
+
+func TestNewInitiativeFlagOnAnotherTypeIsAnError(t *testing.T) {
+	w := sessionWorkspace(t)
+	code, _, errOut := mason("new", "belief", "--title", "X", "--initiative", "search")
+	if code != 2 || !strings.Contains(errOut, "--initiative only applies to evidence or finding") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+	for _, dir := range []string{"belief", "activity"} {
+		if _, err := os.Stat(filepath.Join(w.Root, "graph", dir)); err == nil {
+			t.Errorf("graph/%s was written", dir)
+		}
 	}
 }
 
@@ -309,5 +448,212 @@ func TestNewWaitsForTheWorkspaceLock(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("new never finished after the lock was released")
+	}
+}
+
+const edgeIni = "ini_a1b2c3"
+
+func edgeWorkspace(t *testing.T) *testws.Workspace {
+	t.Helper()
+	return newWorkspace(t, map[string]string{
+		"initiative/" + edgeIni + ".md": "---\nid: " + edgeIni + "\ntitle: Search\nslug: search\naliases: [search]\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
+		"task/task_k3m9qx.md":           "---\nid: task_k3m9qx\ntitle: First\nstatus: proposed\nprogress: todo\npart_of: [" + edgeIni + "]\ncreated: 2026-11-22\n---\n\nBody.\n",
+		"belief/bel_7k3m9q.md":          "---\nid: bel_7k3m9q\ntitle: A belief\nclaim: A belief\nstatus: held\nasserted_by: agent\ncreated: 2026-11-22\n---\n\nBody.\n",
+	})
+}
+
+func TestNewPartOfValidates(t *testing.T) {
+	for _, typ := range []string{"question", "task", "plan"} {
+		t.Run(typ, func(t *testing.T) {
+			edgeWorkspace(t)
+			code, out, errOut := mason("new", typ, "--title", "Mine", "--part-of", "search")
+			if code != 0 || errOut != "" {
+				t.Fatalf("exit %d, stderr %q", code, errOut)
+			}
+			data, _ := os.ReadFile(strings.TrimSuffix(out, "\n"))
+			if !strings.Contains(string(data), "part_of:\n  - "+edgeIni+"\n") || strings.Count(string(data), "part_of:") != 1 {
+				t.Errorf("got:\n%s", data)
+			}
+			if code, out, errOut := mason("sync"); code != 0 {
+				t.Fatalf("sync: exit %d, %s%s", code, out, errOut)
+			}
+			if code, out, errOut := mason("validate"); code != 0 {
+				t.Errorf("validate: exit %d\n%s%s", code, out, errOut)
+			}
+		})
+	}
+}
+
+func TestNewEdgeFlagsRepeatInOrder(t *testing.T) {
+	edgeWorkspace(t)
+	code, out, errOut := mason("new", "task", "--part-of", "search", "--title", "Second", "--blocked-by", "task_k3m9qx", "--blocked-by", "task_k3m9qx")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if data, _ := os.ReadFile(strings.TrimSuffix(out, "\n")); !strings.Contains(string(data), "blocked_by:\n  - task_k3m9qx\n  - task_k3m9qx\n") {
+		t.Errorf("got:\n%s", data)
+	}
+}
+
+func TestNewTrackedInWritesTheArtifactLink(t *testing.T) {
+	newWorkspace(t, map[string]string{"artifact/art_5g0wxe.md": "---\nid: art_5g0wxe\ntitle: validate\nkind: code\nurl: https://example.com/validate\ncreated: 2026-11-22\n---\n"})
+	code, out, errOut := mason("new", "task", "--title", "Ship it", "--tracked-in", "art_5g0wxe")
+	if code != 0 || errOut != "" {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if data, _ := os.ReadFile(strings.TrimSuffix(out, "\n")); !strings.Contains(string(data), "tracked_in:\n  - art_5g0wxe\n") {
+		t.Errorf("got:\n%s", data)
+	}
+	if code, out, errOut := mason("validate"); code != 0 {
+		t.Errorf("validate: exit %d\n%s%s", code, out, errOut)
+	}
+}
+
+func TestNewEdgeFlagMistakesWriteNothing(t *testing.T) {
+	for _, session := range []bool{false, true} {
+		t.Run(fmt.Sprintf("session=%v", session), func(t *testing.T) {
+			w := edgeWorkspace(t)
+			if session {
+				t.Setenv("LOREMASON_SESSION", "sess-1")
+				t.Setenv("LOREMASON_INITIATIVE", "search")
+			}
+			edgeFlagMistakesWriteNothing(t, w)
+			if fs, _ := filepath.Glob(filepath.Join(w.Root, "graph", "activity", "*.md")); len(fs) != 0 {
+				t.Errorf("an activity was written: %v", fs)
+			}
+		})
+	}
+}
+
+func edgeFlagMistakesWriteNothing(t *testing.T, w *testws.Workspace) {
+	t.Helper()
+	before, _ := filepath.Glob(filepath.Join(w.Root, "graph", "*", "*.md"))
+	for want, args := range map[string][]string{
+		"did you mean `--part-of`":            {"new", "task", "--title", "X", "--part-off", "search"},
+		"flag provided but not defined: -foo": {"new", "task", "--title", "X", "--foo", "search"},
+		"did you mean `search`?":              {"new", "task", "--title", "X", "--part-of", "serch"},
+		"of type belief, but part_of takes":   {"new", "task", "--title", "X", "--part-of", "bel_7k3m9q"},
+		"--generated-by takes one":            {"new", "finding", "--title", "X", "--generated-by", "search", "--generated-by", "search"},
+	} {
+		code, _, errOut := mason(args...)
+		if code != 2 || !strings.Contains(errOut, want) {
+			t.Errorf("%v: exit %d, stderr %q; want %q", args, code, errOut, want)
+		}
+	}
+	// A flag of another type is unknown here.
+	if code, _, errOut := mason("new", "belief", "--title", "X", "--blocked-by", "task_k3m9qx"); code != 2 || !strings.Contains(errOut, "not defined") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+	after, _ := filepath.Glob(filepath.Join(w.Root, "graph", "*", "*.md"))
+	if len(after) != len(before) {
+		t.Errorf("files before %v, after %v", before, after)
+	}
+}
+
+func TestNewHelpListsOnlyTheTypesFlags(t *testing.T) {
+	newWorkspace(t, nil)
+	code, out, _ := mason("new", "task", "--help")
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	for _, want := range []string{"--part-of", "--blocked-by", "--title", "--initiative", "--mentions"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("task help lacks %s:\n%s", want, out)
+		}
+	}
+	if !strings.Contains(out, "--part-of <record>") || !strings.Contains(out, "an initiative may be named by its slug") {
+		t.Errorf("task help doesn't say --part-of takes a slug:\n%s", out)
+	}
+	for _, not := range []string{"--about", "--from"} {
+		if strings.Contains(out, not) {
+			t.Errorf("task help has %s:\n%s", not, out)
+		}
+	}
+	// Flags may come before the type's own flags are known.
+	if code, out, _ := mason("new", "--help"); code != 0 || !strings.Contains(out, "--title") || strings.Contains(out, "--part-of") {
+		t.Errorf("exit %d:\n%s", code, out)
+	}
+}
+
+func TestNewGeneratedFlagsNeverCollideWithItsOwn(t *testing.T) {
+	own := map[string]bool{"title": true, "initiative": true, "help": true, "h": true}
+	reg := registry.Load()
+	for _, typ := range reg.Types {
+		seen := map[string]string{}
+		for name := range typ.Edges {
+			f := edgeFlag(name)
+			if own[f] {
+				t.Errorf("%s: edge %s makes --%s, which new uses", typ.Name, name, f)
+			}
+			if prev, ok := seen[f]; ok {
+				t.Errorf("%s: edges %s and %s both make --%s", typ.Name, prev, name, f)
+			}
+			seen[f] = name
+		}
+		// And declaring them all must not panic on a repeated name.
+		fs := flag.NewFlagSet(typ.Name, flag.ContinueOnError)
+		newCmd.SetupFor(fs, typ.Name)
+	}
+}
+
+func TestNewGeneratedByFlagOnAnAttachedType(t *testing.T) {
+	w := sessionWorkspace(t)
+	w.Write("activity/actv_k3m9qx.md", "---\nid: actv_k3m9qx\ntitle: A\nsession: s\nstarted_at: 2026-11-22\ncreated: 2026-11-22\n---\n")
+	code, _, errOut := mason("new", "finding", "--title", "X", "--generated-by", "actv_k3m9qx")
+	if code != 2 || !strings.Contains(errOut, "--generated-by") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+	if fs, _ := filepath.Glob(filepath.Join(w.Root, "graph", "finding", "*.md")); len(fs) != 0 {
+		t.Errorf("written: %v", fs)
+	}
+	if acts, _ := filepath.Glob(filepath.Join(w.Root, "graph", "activity", "*.md")); len(acts) != 1 {
+		t.Errorf("activities: %v", acts)
+	}
+}
+
+func TestNewPartOfAcceptsAnInitiativeSlug(t *testing.T) {
+	newWorkspace(t, map[string]string{
+		"initiative/" + edgeIni + ".md": "---\nid: " + edgeIni + "\ntitle: Search\nslug: search-tools\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
+	})
+	code, out, errOut := mason("new", "task", "--title", "Mine", "--part-of", "search-tools")
+	if code != 0 || errOut != "" {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if data, _ := os.ReadFile(strings.TrimSuffix(out, "\n")); !strings.Contains(string(data), "part_of:\n  - "+edgeIni+"\n") {
+		t.Errorf("not the ID:\n%s", data)
+	}
+	mason("sync")
+	if code, out, errOut := mason("validate"); code != 0 {
+		t.Errorf("validate: exit %d\n%s%s", code, out, errOut)
+	}
+	// A near miss offers the slug.
+	if code, _, errOut := mason("new", "task", "--title", "X", "--part-of", "search-tool"); code != 2 || !strings.Contains(errOut, "did you mean `search-tools`?") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+	// A record that isn't an initiative is still refused.
+	if code, _, errOut := mason("new", "task", "--title", "X", "--part-of", "nonesuch"); code != 2 {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+}
+
+func TestNewTypeAfterItsFlagsIsAUsageError(t *testing.T) {
+	w := edgeWorkspace(t)
+	// "question" is --part-of's value here, so the type's flags are
+	// question's; the type the command got is task.
+	code, _, errOut := mason("new", "--part-of", "question", "task", "--title", "X")
+	if code != 2 || !strings.Contains(errOut, "put the record type before its flags") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+	if fs, _ := filepath.Glob(filepath.Join(w.Root, "graph", "task", "*.md")); len(fs) != 1 {
+		t.Errorf("tasks: %v", fs) // the one the workspace started with
+	}
+}
+
+func TestNewWarnsWhenTheGraphHasErrors(t *testing.T) {
+	w := edgeWorkspace(t)
+	w.Write("nonesuch/x.md", "---\nid: x\n---\n")
+	code, _, errOut := mason("new", "task", "--title", "X", "--part-of", "search")
+	if code != 0 || !strings.Contains(errOut, "run mason validate") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
 	}
 }

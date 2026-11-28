@@ -137,7 +137,7 @@ func TestEnsureUnknownInitiative(t *testing.T) {
 func TestEnsureNeedsAnInitiativeForANewActivity(t *testing.T) {
 	w := workspace(t)
 	_, err := (&Session{Key: "k"}).Ensure(w.Root, registry.Load(), now)
-	if !errors.Is(err, ErrNoInitiative) || !strings.Contains(err.Error(), "LOREMASON_INITIATIVE") {
+	if !errors.Is(err, ErrNoInitiative) || strings.Contains(err.Error(), "--") {
 		t.Errorf("got %v", err)
 	}
 }
@@ -241,5 +241,35 @@ func TestStartedAtIsLocal(t *testing.T) {
 	got := read(w, rel)
 	if err != nil || !strings.Contains(got, "started_at: 2026-11-28T23:30:00-05:00\n") || !strings.Contains(got, "created: 2026-11-28\n") {
 		t.Errorf("%v:\n%s", err, got)
+	}
+}
+
+func TestEnsureWithAFlagRefusesAnotherInitiative(t *testing.T) {
+	w := workspace(t)
+	w.Write("initiative/ini_d4e5f6.md", "---\nid: ini_d4e5f6\ntitle: Other\nslug: other\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n")
+	if _, err := (&Session{Key: "k", Initiative: "search"}).Ensure(w.Root, registry.Load(), now); err != nil {
+		t.Fatal(err)
+	}
+	var warn strings.Builder
+	_, err := (&Session{Key: "k", Initiative: "other", Flag: true, Warn: &warn}).Ensure(w.Root, registry.Load(), now)
+	if !errors.Is(err, ErrElsewhere) || !strings.Contains(err.Error(), "search") || !strings.Contains(err.Error(), "other") {
+		t.Errorf("got %v", err)
+	}
+	if warn.Len() != 0 {
+		t.Errorf("warning: %q", warn.String())
+	}
+	// The same initiative, by an alias, is a no-op.
+	for _, name := range []string{"find", "search"} {
+		if _, err := (&Session{Key: "k", Initiative: name, Flag: true}).Ensure(w.Root, registry.Load(), now); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestEnsureNamesTheFlagWhenItsInitiativeIsUnknown(t *testing.T) {
+	w := workspace(t)
+	_, err := (&Session{Key: "k", Initiative: "serch", Flag: true}).Ensure(w.Root, registry.Load(), now)
+	if err == nil || !strings.HasPrefix(err.Error(), "--initiative:") || !strings.Contains(err.Error(), "did you mean `search`?") {
+		t.Errorf("got %v", err)
 	}
 }

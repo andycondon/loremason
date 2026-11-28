@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -14,6 +16,7 @@ import (
 	"github.com/andycondon/loremason/internal/publish"
 	"github.com/andycondon/loremason/internal/record"
 	"github.com/andycondon/loremason/internal/registry"
+	"github.com/andycondon/loremason/internal/suggest"
 )
 
 // ErrTitle is returned by Create when a title isn't one line of text.
@@ -28,9 +31,14 @@ type Created struct {
 // CreateOptions are extras for a new record: header links and a body. The
 // zero value adds none.
 type CreateOptions struct {
-	GeneratedBy string   // the ID of the activity that produced the record
-	About       []string // IDs the record is about; written as a block list
-	Body        string   // replaces the type's body when set
+	GeneratedBy string // the ID of the activity that produced the record; it is Links["generated_by"]
+	// Links are IDs by the edge, and so the header field, they go under, in
+	// the order given. A field that takes several is written as a block
+	// list, and one that takes one (see registry.Type.SingleLink) as a
+	// value. The template's line for each field (`part_of: []`) is removed,
+	// and the fields are written after the template's lines, sorted by name.
+	Links map[string][]string
+	Body  string // replaces the type's body when set
 }
 
 // Create writes a new record of type t with a fresh ID, filled in from the
@@ -71,9 +79,10 @@ func CleanTitle(s string) (string, error) {
 }
 
 // render writes a new record: id, title, the type's template, created, and
-// the type's body. A generated_by link is added after the template, as one
-// value, since a record comes from one activity. The about links follow as a
-// block list, and opts.Body replaces the type's body when set.
+// the type's body. opts.GeneratedBy counts as the generated_by link, so the
+// field is written once. Each field of the links, in name order, replaces
+// its empty line in the template, or follows the template when it has none.
+// opts.Body replaces the type's body when set.
 func render(t *registry.Type, rid, title string, now time.Time, opts CreateOptions) string {
 	fill := strings.NewReplacer(
 		"{title}", record.Quote(title),
@@ -81,13 +90,28 @@ func render(t *registry.Type, rid, title string, now time.Time, opts CreateOptio
 		"{today}", now.Format(time.DateOnly),
 		"{now}", now.Format(time.RFC3339))
 	header := fill.Replace(t.Template)
+	links := maps.Clone(opts.Links)
 	if opts.GeneratedBy != "" {
-		header += "generated_by: " + opts.GeneratedBy + "\n"
+		if links == nil {
+			links = map[string][]string{}
+		}
+		links["generated_by"] = []string{opts.GeneratedBy}
 	}
-	if len(opts.About) > 0 {
-		header += "about:\n"
-		for _, a := range opts.About {
-			header += "  - " + a + "\n"
+	fields := slices.Sorted(maps.Keys(links))
+	for _, field := range fields {
+		header = strings.Replace(header, field+": []\n", "", 1)
+	}
+	for _, field := range fields {
+		ids := links[field]
+		switch {
+		case len(ids) == 0:
+		case t.SingleLink(field):
+			header += field + ": " + ids[0] + "\n"
+		default:
+			header += field + ":\n"
+			for _, id := range ids {
+				header += "  - " + id + "\n"
+			}
 		}
 	}
 	body := t.Body
@@ -112,4 +136,52 @@ func slug(title, rid string) string {
 		return strings.ReplaceAll(rid, "_", "-")
 	}
 	return strings.Join(words, "-")
+}
+
+// LinkTarget returns the record that text names, for a link along the edge
+// called name: text must name a record of a type the edge allows. An ID or
+// alias is tried first; failing that, when the edge allows initiatives, text
+// may be an initiative's slug. The error says which of those it got wrong.
+func (g *Graph) LinkTarget(name string, e registry.Edge, text string) (*Node, error) {
+	n, err := g.Lookup(text)
+	if err != nil {
+		if s := g.initiativeBySlug(e, text); s != nil {
+			return s, nil
+		}
+		// The slugs are names too, so a near miss can offer one.
+		if hint := suggest.Near(text, g.slugs(e)); hint != "" {
+			return nil, fmt.Errorf("no record is called `%s`%s", text, suggest.Hint(hint))
+		}
+		return nil, err
+	}
+	if !e.Allows(n.Kind) {
+		if len(e.To) == 0 {
+			return nil, fmt.Errorf("`%s` is of type %s, but %s takes no links", text, n.Kind.Name, name)
+		}
+		return nil, fmt.Errorf("`%s` is of type %s, but %s takes %s", text, n.Kind.Name, name, strings.Join(e.To, " or "))
+	}
+	return n, nil
+}
+
+// initiativeBySlug returns the initiative with the slug, when e allows
+// initiatives.
+func (g *Graph) initiativeBySlug(e registry.Edge, slug string) *Node {
+	for _, n := range g.nodes {
+		if n.Kind.Name == "initiative" && e.Allows(n.Kind) && n.Fields.Text("slug") == slug {
+			return n
+		}
+	}
+	return nil
+}
+
+// slugs lists the slugs of the initiatives e allows, with the other names,
+// for a suggestion.
+func (g *Graph) slugs(e registry.Edge) []string {
+	names := g.Names()
+	for _, n := range g.nodes {
+		if s := n.Fields.Text("slug"); s != "" && n.Kind.Name == "initiative" && e.Allows(n.Kind) {
+			names = append(names, s)
+		}
+	}
+	return names
 }

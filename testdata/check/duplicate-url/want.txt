@@ -1,0 +1,1 @@
+graph/artifact/art_000002.md:5: warning: same url as art_000001; if they're the same thing, use that record instead
