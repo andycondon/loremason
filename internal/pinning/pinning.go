@@ -267,24 +267,66 @@ func Revise(n *graph.Node, breaking bool, broken Broken, today, commit string) (
 	return p, nil
 }
 
-// Recheck records the outcome "still holds" for a stale link: its pin moves
-// to the target's current revision, with via naming the evidence that says
-// why. The record holding the link gets no new revision, so nothing built on
-// it is touched (early cutoff).
-func Recheck(e *graph.Edge, evidence *graph.Node) (*Plan, error) {
-	switch {
-	case e.Pin == nil || e.Target == nil:
-		return nil, fmt.Errorf("`%s` in %s isn't a pinned link", e.Item.Path, e.From.File.Path)
-	case !graph.ViaEdge.Allows(evidence.Kind):
-		return nil, fmt.Errorf("%s is of type %s; the reason for a re-check is evidence", evidence.ID, evidence.Kind.Name)
+// ErrNoConcern is returned by Recheck for a link that needs no re-check.
+var ErrNoConcern = errors.New("the link needs no re-check")
+
+// ClosedTargetError is returned by Recheck when a link's target has fallen or
+// is no longer in force, so there is nothing to re-pin the link to: the link
+// has to be dropped, or pointed at what replaced the target.
+type ClosedTargetError struct {
+	Target     *graph.Node
+	Status     string
+	Successors []*graph.Node
+}
+
+func (e *ClosedTargetError) Error() string {
+	msg := fmt.Sprintf("%s is %s, so it can't still hold; drop the link", e.Target.ID, e.Status)
+	if len(e.Successors) == 0 {
+		return msg + ", or point it at what replaced it"
 	}
-	cur := e.Target.Current()
-	if cur == nil || cur.FP.IsZero() {
-		return nil, fmt.Errorf("%s has no recorded revision to pin yet; run `mason sync`", e.Target.ID)
+	var ids []string
+	for _, s := range e.Successors {
+		ids = append(ids, s.ID)
+	}
+	return msg + ", or point it at its successor " + strings.Join(ids, " or ")
+}
+
+// Recheck records the outcome "still holds" for the links from one record to
+// one target, as (*graph.Node).LinksTo returns them, and re-pins them together.
+// Only links with a concern are re-pinned: each one's pin moves to the
+// target's current revision, with via naming the evidence that says why. A
+// doubted link whose pin is current is re-pinned to the same revision and
+// fingerprint. If no link has a concern, the error is ErrNoConcern. If a link's
+// target has fallen or is no longer in force, nothing is planned and the error
+// is a *ClosedTargetError. The record holding the links gets no new revision,
+// so nothing built on it is touched (early cutoff).
+func Recheck(edges []*graph.Edge, via graph.Ref) (*Plan, error) {
+	var kept []*graph.Edge
+	for _, e := range edges {
+		if e.Concerns() != 0 {
+			kept = append(kept, e)
+		}
+	}
+	if len(kept) == 0 {
+		return nil, ErrNoConcern
+	}
+	for _, e := range kept {
+		if c := e.Concerns(); c.Has(graph.Reopens) || c.Has(graph.Orphaned) {
+			return nil, &ClosedTargetError{Target: e.Target, Status: e.Target.Status(), Successors: e.Target.Successors()}
+		}
 	}
 	p := newPlan()
-	p.edit(e.From.File).pins[e] = graph.Pin{Rev: cur.Rev, FP: cur.FP, Via: &graph.Ref{Name: evidence.ID}}
-	p.say(e.From.File, "re-pin `%s` to %s@r%d: it still holds, as %s says", e.Item.Path, e.Target.ID, cur.Rev, evidence.ID)
+	for _, e := range kept {
+		if e.Pin == nil || e.Target == nil {
+			return nil, fmt.Errorf("`%s` in %s isn't a pinned link", e.Item.Path, e.From.File.Path)
+		}
+		cur := e.Target.Current()
+		if cur == nil || cur.FP.IsZero() {
+			return nil, fmt.Errorf("%s has no recorded revision to pin yet; run `mason sync`", e.Target.ID)
+		}
+		p.edit(e.From.File).pins[e] = graph.Pin{Rev: cur.Rev, FP: cur.FP, Via: &via}
+		p.say(e.From.File, "re-pin `%s` to %s@r%d: it still holds, as %s says", e.Item.Path, e.Target.ID, cur.Rev, via.Name)
+	}
 	return p, nil
 }
 
