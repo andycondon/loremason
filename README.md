@@ -48,6 +48,10 @@ mason validate                                                      # checks eve
 
 Each record type's fields are defined by a JSON Schema in [`schema/`](schema/), and [`schema/types.yaml`](schema/types.yaml) holds what JSON Schema can't say: ID prefixes, which edges point where, and which fields make up a record's meaning.
 
+## Working conventions
+
+[docs/conventions.md](docs/conventions.md) is the short guide to working in a workspace: IDs, links, revising, re-checking, and who decides.
+
 ## Development
 
 See [docs/development.md](docs/development.md) for how the code is organised and the principles it follows.
