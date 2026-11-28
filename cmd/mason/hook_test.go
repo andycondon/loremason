@@ -111,3 +111,26 @@ func TestHookContextLine(t *testing.T) {
 		t.Errorf("no initiative: %q", out)
 	}
 }
+
+func TestHookTakesTheFirstSessionID(t *testing.T) {
+	_, got := runHook(t, `{"session_id":"abc","nested":{"session_id":"evil"}}`, true, true)
+	if want := "export LOREMASON_SESSION=abc\n"; got != want {
+		t.Errorf("env file = %q, want %q", got, want)
+	}
+}
+
+func TestHookRefusesNonASCIIInAnyLocale(t *testing.T) {
+	for _, loc := range []string{"LC_ALL=en_US.UTF-8", "LC_ALL=C", "LANG=en_US.UTF-8"} {
+		_, got := runHook(t, `{"session_id":"abcé"}`, true, true, loc)
+		if got != "" {
+			t.Errorf("%s: wrote %q", loc, got)
+		}
+	}
+}
+
+func TestHookContextLineIsOneLineWhateverTheInitiative(t *testing.T) {
+	out, _ := runHook(t, `{}`, true, false, `LOREMASON_INITIATIVE=x\c`)
+	if want := "loremason: this session's initiative is x\\c.\n"; out != want {
+		t.Errorf("out = %q, want %q", out, want)
+	}
+}
