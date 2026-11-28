@@ -17,7 +17,8 @@ var day = time.Date(2026, 11, 25, 9, 0, 0, 0, time.UTC)
 func TestCreateFillsTheTemplate(t *testing.T) {
 	initiative, _ := registry.Load().Find("initiative")
 	root := t.TempDir()
-	rel, err := Create(root, initiative, "Reading files: safely", day, CreateOptions{})
+	created, err := Create(root, initiative, "Reading files: safely", day, CreateOptions{})
+	rel := created.Path
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +44,8 @@ func TestCreateKeepsToTheTitleRule(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, Dir)); err == nil {
 		t.Error("a bad title still wrote to graph/")
 	}
-	rel, err := Create(root, belief, "  spaced  ", day, CreateOptions{})
+	created, err := Create(root, belief, "  spaced  ", day, CreateOptions{})
+	rel := created.Path
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +78,8 @@ func TestCreateWritesGeneratedBy(t *testing.T) {
 	} {
 		ty, _ := reg.Find(typ)
 		root := t.TempDir()
-		rel, err := Create(root, ty, "Caching helps", day, CreateOptions{GeneratedBy: "actv_k3m9qx"})
+		created, err := Create(root, ty, "Caching helps", day, CreateOptions{GeneratedBy: "actv_k3m9qx"})
+		rel := created.Path
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -90,7 +93,8 @@ func TestCreateWritesGeneratedBy(t *testing.T) {
 func TestCreateWithoutOptionsAddsNoLink(t *testing.T) {
 	finding, _ := registry.Load().Find("finding")
 	root := t.TempDir()
-	rel, _ := Create(root, finding, "Caching helps", day, CreateOptions{})
+	created, _ := Create(root, finding, "Caching helps", day, CreateOptions{})
+	rel := created.Path
 	data, _ := os.ReadFile(filepath.Join(root, rel))
 	if strings.Contains(string(data), "generated_by") {
 		t.Errorf("got:\n%s", data)
@@ -100,7 +104,8 @@ func TestCreateWithoutOptionsAddsNoLink(t *testing.T) {
 func TestCreateWritesAboutAsABlockList(t *testing.T) {
 	evidence, _ := registry.Load().Find("evidence")
 	root := t.TempDir()
-	rel, err := Create(root, evidence, "Seen", day, CreateOptions{About: []string{"bel_7k3m9q", "fnd_k3m9qx"}})
+	created, err := Create(root, evidence, "Seen", day, CreateOptions{About: []string{"bel_7k3m9q", "fnd_k3m9qx"}})
+	rel := created.Path
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +121,8 @@ func TestCreateWritesAboutAsABlockList(t *testing.T) {
 func TestCreateBodyReplacesTheTemplateBody(t *testing.T) {
 	initiative, _ := registry.Load().Find("initiative")
 	root := t.TempDir()
-	rel, err := Create(root, initiative, "Reading files: safely", day, CreateOptions{Body: "Only this.\n\n"})
+	created, err := Create(root, initiative, "Reading files: safely", day, CreateOptions{Body: "Only this.\n\n"})
+	rel := created.Path
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +138,8 @@ func TestCreateBodyReplacesTheTemplateBody(t *testing.T) {
 func TestCreateEvidenceObservedAtIsAFullTime(t *testing.T) {
 	evidence, _ := registry.Load().Find("evidence")
 	root := t.TempDir()
-	rel, err := Create(root, evidence, "Seen", day, CreateOptions{})
+	created, err := Create(root, evidence, "Seen", day, CreateOptions{})
+	rel := created.Path
 	if err != nil {
 		t.Fatal(err)
 	}

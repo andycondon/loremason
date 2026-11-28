@@ -485,8 +485,9 @@ func (n *Node) DoubtedBy() []*Node {
 }
 
 // Doubted reports whether a belief that still stands has lost some of its
-// footing: see DoubtedBy. It stays so until the link is removed, the belief's
-// status changes, or a link that relies on it is re-checked (see doubts).
+// footing: see DoubtedBy. The belief stays doubted until the support is
+// changed or its status does; a re-check clears the concern only on the one
+// link it re-pins (see doubts).
 func (n *Node) Doubted() bool { return len(n.DoubtedBy()) > 0 }
 
 // observedAt parses the node's observed_at (see registry.ParseTime). It is
@@ -495,14 +496,17 @@ func (n *Node) observedAt() (time.Time, bool) {
 	return registry.ParseTime(n.Fields.Text("observed_at"))
 }
 
-// observedNotAfter reports whether evidence was observed no later than
-// other, comparing the instants of their observed_at. Equal times count, so
-// a tie clears a doubt. Either one's observed_at missing or unparsable is
-// false: such evidence clears nothing.
-func (n *Node) observedNotAfter(other *Node) bool {
-	a, ok := n.observedAt()
-	b, ok2 := other.observedAt()
-	return ok && ok2 && !a.After(b)
+// doubtNotCleared returns the first of the doubting evidence by that was
+// observed after at, or has no observed_at that can be read, and so doesn't
+// clear the doubt. Equal instants count as not after, so a tie clears. It
+// is nil when at clears every one: the one home of the time rule.
+func doubtNotCleared(by []*Node, at time.Time) *Node {
+	for _, ev := range by {
+		if seen, ok := ev.observedAt(); !ok || seen.After(at) {
+			return ev
+		}
+	}
+	return nil
 }
 
 // doubts is the doubted part of Concerns: the target is doubted, and no
@@ -518,12 +522,38 @@ func (e *Edge) doubts() bool {
 	if e.Via == nil || e.Via.Target == nil {
 		return true
 	}
-	for _, ev := range by {
-		if !ev.observedNotAfter(e.Via.Target) {
-			return true
-		}
+	at, ok := e.Via.Target.observedAt()
+	return !ok || doubtNotCleared(by, at) != nil
+}
+
+// ClearedBy reports whether the link, re-pinned to pin with re-check
+// evidence observed at at, would have no concern. See NotClearedBy.
+func (e *Edge) ClearedBy(pin Pin, at time.Time) bool { return e.NotClearedBy(pin, at) == "" }
+
+// NotClearedBy says why a re-check to pin, with evidence observed at at,
+// would leave the link with a concern, or "" when it would clear it. Stale
+// clears only when pin is the target's current revision and its computed
+// fingerprint, so a target edited without a revision doesn't clear. A target
+// that has fallen or is out of force never clears. Doubted clears when at is
+// not before any of the evidence that doubts the target (see
+// doubtNotCleared).
+func (e *Edge) NotClearedBy(pin Pin, at time.Time) string {
+	t := e.Target
+	if t == nil {
+		return ""
 	}
-	return false
+	if t.Type().IsFallen(t.Status()) || !t.InForce() {
+		return fmt.Sprintf("%s is %s", t.ID, t.Status())
+	}
+	if cur := t.Current(); cur != nil && pin.Rev == cur.Rev && pin.FP != t.Fingerprint() {
+		return fmt.Sprintf("%s changed without a new revision; run mason validate", t.ID)
+	} else if cur != nil && pin.Rev != cur.Rev {
+		return fmt.Sprintf("%s is at revision %d, not %d", t.ID, cur.Rev, pin.Rev)
+	}
+	if ev := doubtNotCleared(t.DoubtedBy(), at); ev != nil {
+		return fmt.Sprintf("%s is doubted by %s, observed after the re-check", t.ID, ev.ID)
+	}
+	return ""
 }
 
 // Settles reports whether the link settles its target: its edge lists the

@@ -72,12 +72,12 @@ var recheckCmd = &cli.Command{
 			if err != nil {
 				return err
 			}
-			rel, err := graph.Create(w.Root, typ, clean, now, graph.CreateOptions{GeneratedBy: actv, About: []string{rec.ID}, Body: *reason})
+			created, err := graph.Create(w.Root, typ, clean, now, graph.CreateOptions{GeneratedBy: actv, About: []string{rec.ID}, Body: *reason})
 			if err != nil {
 				return err
 			}
-			path := filepath.Join(w.Root, filepath.FromSlash(rel))
-			plan, err := pinning.Recheck(edges, graph.Ref{Name: strings.TrimSuffix(filepath.Base(rel), ".md")})
+			path := filepath.Join(w.Root, filepath.FromSlash(created.Path))
+			plan, err := pinning.Recheck(edges, graph.Ref{Name: created.ID})
 			if err == nil {
 				err = pinning.Apply(w.Root, plan)
 			}

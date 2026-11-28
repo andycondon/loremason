@@ -10,7 +10,7 @@ type Change struct {
 	Between   []Revision            // the target's revisions after From, up to To, oldest first
 	Before    map[string]record.Out // the target's meaning fields at From, when its type keeps them inline and From < To
 	After     map[string]record.Out // the target's meaning fields now (Node.Wording)
-	Commit    string                // for a long record, the commit holding From's text, when From < To
+	Commit    string                // for a long record, the commit holding From's text, when From < To; "" outside git or when unknown
 	DoubtedBy []*Node               // when Concerns has Doubted: the target's DoubtedBy
 }
 

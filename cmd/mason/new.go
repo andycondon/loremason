@@ -41,14 +41,14 @@ var newCmd = &cli.Command{
 				return err
 			}
 			opts := graph.CreateOptions{GeneratedBy: actv}
-			rel, err := graph.Create(w.Root, typ, clean, now, opts)
+			created, err := graph.Create(w.Root, typ, clean, now, opts)
 			if errors.Is(err, graph.ErrTitle) {
 				return cli.Usagef("%v", err)
 			}
 			if err != nil {
 				return err
 			}
-			fmt.Fprintln(env.Stdout, filepath.Join(w.Root, filepath.FromSlash(rel)))
+			fmt.Fprintln(env.Stdout, filepath.Join(w.Root, filepath.FromSlash(created.Path)))
 			return nil
 		}
 	},
