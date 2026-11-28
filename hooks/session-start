@@ -3,10 +3,10 @@
 # later Bash commands, and prints one line of context for the session.
 # Always exits 0.
 
-input=$(cat 2>/dev/null)
+input=$(cat 2>/dev/null | tr "\n\r" "  ")
 
-# Pull "session_id":"<value>" out of the JSON. A value that doesn't match the
-# safe pattern below is never written.
+# Pull "session_id":"<value>" out of the JSON, which may span lines. A value
+# that doesn't match the safe pattern below is never written.
 id=$(printf '%s' "$input" | sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
 
 if [ -n "$CLAUDE_ENV_FILE" ] && [ -n "$id" ]; then

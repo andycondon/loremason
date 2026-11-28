@@ -23,7 +23,7 @@ func runHook(t *testing.T, stdin string, withMason, setEnvFile bool, extraEnv ..
 	}
 	// A PATH of one directory: symlinks to the tools the script uses, and mason only if asked.
 	bin := t.TempDir()
-	tools := []string{"cat", "sed", "printf"}
+	tools := []string{"cat", "tr", "sed", "printf"}
 	if withMason {
 		tools = append(tools, "mason")
 	}
@@ -56,6 +56,13 @@ func runHook(t *testing.T, stdin string, withMason, setEnvFile bool, extraEnv ..
 
 func TestHookWritesValidSessionID(t *testing.T) {
 	_, got := runHook(t, `{"session_id":"abc-123_DEF","source":"startup"}`, true, true)
+	if want := "export LOREMASON_SESSION=abc-123_DEF\n"; got != want {
+		t.Errorf("env file = %q, want %q", got, want)
+	}
+}
+
+func TestHookReadsPrettyPrintedJSON(t *testing.T) {
+	_, got := runHook(t, "{\n  \"session_id\": \"abc-123_DEF\",\n  \"source\": \"startup\"\n}\n", true, true)
 	if want := "export LOREMASON_SESSION=abc-123_DEF\n"; got != want {
 		t.Errorf("env file = %q, want %q", got, want)
 	}
