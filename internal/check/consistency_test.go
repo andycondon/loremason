@@ -131,3 +131,17 @@ func TestStepPendingSealNamesItsPlan(t *testing.T) {
 		t.Errorf("diagnostics:\n%s", got)
 	}
 }
+
+// An observed_at with a time but no offset warns, since it is read as UTC; a
+// date alone, or a time with Z or an offset, doesn't.
+func TestTimeWithoutOffsetWarns(t *testing.T) {
+	ev := func(observed string) map[string]string {
+		return map[string]string{
+			"evidence/ev_e1e1e1.md": rec("ev_e1e1e1", "E", "observed_at: "+observed, "from: []"),
+		}
+	}
+	wantWarning(t, "no offset", warnings(t, ev("2026-11-28T13:19")), "has a time but no offset")
+	for _, observed := range []string{"2026-11-28", "2026-11-28T13:19Z", "2026-11-28T13:19:00-06:00"} {
+		wantWarning(t, observed, warnings(t, ev(observed)), "")
+	}
+}
