@@ -42,8 +42,8 @@ type Session struct {
 	// Flag is true when Initiative came from a flag rather than the
 	// environment. A flag that disagrees with the activity is an error, where
 	// the variable is only noted.
-	Flag bool
-	Actor      string // who the activity is associated with; "" when unset
+	Flag  bool
+	Actor string // who the activity is associated with; "" when unset
 
 	// Warn is where Ensure writes a note about what it ignored. Nil writes none.
 	Warn io.Writer
