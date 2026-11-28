@@ -282,7 +282,7 @@ When a pinned link no longer matches its target, the record holding it is stale.
 | Outcome | What changes on disk |
 |---|---|
 | **Still holds** | The pin is updated to the target's current revision and fingerprint, with `via` pointing at a new evidence record that says why (`about` the record, `generated_by` the agent's session). The record itself gets no new revision, so nothing below it is touched. That's early cutoff. |
-| **Needs to change** | The record gets a new revision through `mason revise`, and its pins are updated. Whatever pins *it* now becomes stale, one step further down. |
+| **Needs to change** | The record gets a new revision through `mason revise` and is edited. Revising doesn't move its pin to the target, so the link is then closed with `mason recheck … -m`, naming the new revision: every pin that moves past a breaking revision has evidence behind it. Whatever pins *it* now becomes stale, one step further down. |
 
 **Non-breaking revisions re-pin quietly.** If every revision between a pin and its target's current one is `non_breaking`, `mason sync` moves the pin forward with no re-check and no evidence. The revision's own `change` value is the record of why, so the pin keeps its `via`: it still names the evidence from the last re-check.
 

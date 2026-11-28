@@ -47,7 +47,7 @@ Run `mason validate` before committing. It only reads, and exits 1 on any error.
 `mason stale` lists the links that need a re-check, grouped by the record that changed. Re-check one step at a time, starting at the record directly built on what changed. There are two outcomes:
 
 - **Still holds:** run `mason recheck <record> <target> -m "<why>"`. It writes evidence saying why and moves the pin to the target's current revision with `via` naming that evidence. The record gets no new revision, so nothing below it is touched.
-- **Needs to change:** revise the record (`mason revise`), edit it, and sync. What was built on it is now stale, one step further down.
+- **Needs to change:** revise the record (`mason revise`), edit it, and sync. Then close its link to the target with `mason recheck <record> <target> -m "revised in rN against the change"`, and sync again: revising doesn't move that pin. What was built on the record is now stale, one step further down.
 
 Record "still holds" only after reading the record against the change. If you're unsure, treat it as needing to change.
 
