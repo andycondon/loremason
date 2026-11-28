@@ -29,7 +29,7 @@ var app = &cli.App{
 		"Set " + session.EnvSession + " to name a session; `new` then attaches each finding and\n" +
 		"evidence it writes to the session's activity. " + session.EnvInitiative + " says which\n" +
 		"initiative the session is for, and " + session.EnvActor + " who ran it.",
-	Commands: []*cli.Command{validateCmd, newCmd, syncCmd, reviseCmd, findCmd, showCmd, dependentsCmd, staleCmd, reopenedCmd, whereCmd},
+	Commands: []*cli.Command{validateCmd, newCmd, syncCmd, reviseCmd, recheckCmd, findCmd, showCmd, dependentsCmd, staleCmd, reopenedCmd, whereCmd},
 }
 
 func main() {
