@@ -80,7 +80,8 @@ func TestGraphLookup(t *testing.T) {
 	}
 	for in, want := range map[string]string{
 		"bel_nope00": "no record is called `bel_nope00`",
-		"bel@r0":     "bel@r0", // not a reference
+		"bel@r0":     "bel@r0",                    // not a reference
+		"bel_7k3m9p": "did you mean `bel_7k3m9q`", // a near miss
 	} {
 		if _, err := g.Lookup(in); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("Lookup(%q): %v", in, err)
@@ -534,5 +535,28 @@ func TestGraphMembersEndsOnACycle(t *testing.T) {
 	want := []string{"prd_3vb6ne", "req_m2xqd9"}
 	if got := ids(g.Members(g.Node("ini_c5d7ab"))); !slices.Equal(got, want) {
 		t.Errorf("members = %v, want %v", got, want)
+	}
+}
+
+func TestNodeLinksTo(t *testing.T) {
+	g := load(t,
+		file("bel_7k3m9q"),
+		file("bel_2b4cdf"),
+		file("task_9w4hzd", "relies_on:", "  - bel_7k3m9q", "  - bel_2b4cdf", "  - bel_7k3m9q"),
+	)
+	got := g.Node("task_9w4hzd").LinksTo(g.Node("bel_7k3m9q"))
+	if len(got) != 2 {
+		t.Fatalf("LinksTo returned %d links, want 2", len(got))
+	}
+	for _, e := range got {
+		if e.Target != g.Node("bel_7k3m9q") || e.Name != "relies_on" {
+			t.Errorf("LinksTo returned %s %s to %v", e.From.ID, e.Name, e.Target)
+		}
+	}
+	if got[0].At.Line >= got[1].At.Line {
+		t.Errorf("LinksTo isn't in file order: lines %d, %d", got[0].At.Line, got[1].At.Line)
+	}
+	if n := len(g.Node("task_9w4hzd").LinksTo(g.Node("bel_2b4cdf"))); n != 1 {
+		t.Errorf("LinksTo to the other belief = %d links, want 1", n)
 	}
 }

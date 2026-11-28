@@ -17,7 +17,8 @@ var day = time.Date(2026, 11, 25, 9, 0, 0, 0, time.UTC)
 func TestCreateFillsTheTemplate(t *testing.T) {
 	initiative, _ := registry.Load().Find("initiative")
 	root := t.TempDir()
-	rel, err := Create(root, initiative, "Reading files: safely", day, CreateOptions{})
+	created, err := Create(root, initiative, "Reading files: safely", day, CreateOptions{})
+	rel := created.Path
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +44,8 @@ func TestCreateKeepsToTheTitleRule(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, Dir)); err == nil {
 		t.Error("a bad title still wrote to graph/")
 	}
-	rel, err := Create(root, belief, "  spaced  ", day, CreateOptions{})
+	created, err := Create(root, belief, "  spaced  ", day, CreateOptions{})
+	rel := created.Path
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +78,8 @@ func TestCreateWritesGeneratedBy(t *testing.T) {
 	} {
 		ty, _ := reg.Find(typ)
 		root := t.TempDir()
-		rel, err := Create(root, ty, "Caching helps", day, CreateOptions{GeneratedBy: "actv_k3m9qx"})
+		created, err := Create(root, ty, "Caching helps", day, CreateOptions{GeneratedBy: "actv_k3m9qx"})
+		rel := created.Path
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -90,9 +93,87 @@ func TestCreateWritesGeneratedBy(t *testing.T) {
 func TestCreateWithoutOptionsAddsNoLink(t *testing.T) {
 	finding, _ := registry.Load().Find("finding")
 	root := t.TempDir()
-	rel, _ := Create(root, finding, "Caching helps", day, CreateOptions{})
+	created, _ := Create(root, finding, "Caching helps", day, CreateOptions{})
+	rel := created.Path
 	data, _ := os.ReadFile(filepath.Join(root, rel))
 	if strings.Contains(string(data), "generated_by") {
 		t.Errorf("got:\n%s", data)
+	}
+}
+
+func TestCreateWritesAboutAsABlockList(t *testing.T) {
+	evidence, _ := registry.Load().Find("evidence")
+	root := t.TempDir()
+	created, err := Create(root, evidence, "Seen", day, CreateOptions{About: []string{"bel_7k3m9q", "fnd_k3m9qx"}})
+	rel := created.Path
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(root, rel))
+	if want := "about:\n  - bel_7k3m9q\n  - fnd_k3m9qx\ncreated:"; !strings.Contains(string(data), want) {
+		t.Errorf("got:\n%s\nwant it to contain:\n%s", data, want)
+	}
+	if _, ds := loadRoot(t, root); len(ds) != 0 {
+		t.Errorf("diagnostics: %v", ds)
+	}
+}
+
+func TestCreateBodyReplacesTheTemplateBody(t *testing.T) {
+	initiative, _ := registry.Load().Find("initiative")
+	root := t.TempDir()
+	created, err := Create(root, initiative, "Reading files: safely", day, CreateOptions{Body: "Only this.\n\n"})
+	rel := created.Path
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(root, rel))
+	if !strings.HasSuffix(string(data), "---\n\nOnly this.\n") {
+		t.Errorf("got:\n%s", data)
+	}
+	if _, ds := loadRoot(t, root); len(ds) != 0 {
+		t.Errorf("diagnostics: %v", ds)
+	}
+}
+
+func TestCreateEvidenceObservedAtIsAFullTime(t *testing.T) {
+	evidence, _ := registry.Load().Find("evidence")
+	root := t.TempDir()
+	created, err := Create(root, evidence, "Seen", day, CreateOptions{})
+	rel := created.Path
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(root, rel))
+	if !strings.Contains(string(data), "observed_at: 2026-11-25T09:00:00Z\n") {
+		t.Errorf("got:\n%s", data)
+	}
+	g, ds := loadRoot(t, root)
+	if len(ds) != 0 || len(g.Files) != 1 {
+		t.Fatalf("diagnostics %v, files %+v", ds, g.Files)
+	}
+	at, ok := registry.ParseTime(g.Files[0].Node.Fields.Text("observed_at"))
+	if !ok || !at.Equal(day) {
+		t.Errorf("observed_at parsed to %v, %v; want %v", at, ok, day)
+	}
+}
+
+func TestCreateThatCantWriteLeavesNothing(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write anywhere")
+	}
+	belief, _ := registry.Load().Find("belief")
+	root := t.TempDir()
+	dir := filepath.Join(root, "graph", "belief")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	os.Chmod(dir, 0o555)
+	defer os.Chmod(dir, 0o755)
+	if _, err := Create(root, belief, "X", day, CreateOptions{}); err == nil {
+		t.Fatal("Create into an unwritable folder succeeded")
+	}
+	os.Chmod(dir, 0o755)
+	if es, _ := os.ReadDir(dir); len(es) != 0 {
+		t.Errorf("left behind: %v", es)
 	}
 }

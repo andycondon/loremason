@@ -373,7 +373,7 @@ func TestOpenWritesGitignoreOnce(t *testing.T) {
 	}
 	// Every file a build or a crashed one can leave is covered, and the
 	// config isn't.
-	for _, name := range []string{"index.db", "index.db.123456.tmp", "index.db-journal", "index.db-wal"} {
+	for _, name := range []string{"index.db", "index.db.123456.tmp", "index.db-journal", "index.db-wal", "lock"} {
 		if !ignored(string(data), name) {
 			t.Errorf(".gitignore doesn't cover %s:\n%s", name, data)
 		}
@@ -388,8 +388,18 @@ func TestOpenWritesGitignoreOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	open(t, w).Close()
-	if data, _ = os.ReadFile(p); string(data) != "mine\n" {
-		t.Errorf("an existing .gitignore was overwritten:\n%s", data)
+	// An older file without the lock line gets it appended; the user's own
+	// lines stay, and a further open adds nothing.
+	if data, _ = os.ReadFile(p); string(data) != "mine\nindex.db*\nlock\n" {
+		t.Errorf("an existing .gitignore was not extended:\n%s", data)
+	}
+	if err := os.WriteFile(p, []byte("mine\nindex.db*"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	open(t, w).Close()
+	open(t, w).Close()
+	if data, _ = os.ReadFile(p); string(data) != "mine\nindex.db*\nlock\n" {
+		t.Errorf("a missing line wasn't appended once:\n%s", data)
 	}
 }
 

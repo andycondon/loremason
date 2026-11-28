@@ -15,6 +15,7 @@ import (
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/id"
 	"github.com/andycondon/loremason/internal/index"
+	"github.com/andycondon/loremason/internal/publish"
 	"github.com/andycondon/loremason/internal/record"
 	"github.com/andycondon/loremason/internal/registry"
 )
@@ -38,6 +39,10 @@ type Session struct {
 
 	// Warn is where Ensure writes a note about what it ignored. Nil writes none.
 	Warn io.Writer
+
+	// Created is set by Ensure: true when this call wrote the activity's
+	// file, false when it was already there.
+	Created bool
 }
 
 // FromEnv returns the session the environment names, or nil when
@@ -75,6 +80,7 @@ func (s *Session) Ensure(root string, reg *registry.Registry, now time.Time) (st
 	if err != nil {
 		return "", err
 	}
+	s.Created = false
 	rid := s.ActivityID()
 	rel := graph.RecordPath(typ, rid)
 	p := filepath.Join(root, filepath.FromSlash(rel))
@@ -101,7 +107,8 @@ func (s *Session) Ensure(root string, reg *registry.Registry, now time.Time) (st
 		ini.Slug = ini.ID
 	}
 
-	err = publish(p, s.render(rid, ini, now))
+	err = publish.File(p, s.render(rid, ini, now))
+	s.Created = err == nil
 	if errors.Is(err, fs.ErrExist) {
 		_, err = s.check(p, rid) // another command got there first
 		return rel, err
@@ -169,30 +176,4 @@ func (s *Session) render(rid string, ini index.Initiative, now time.Time) string
 	}
 	fmt.Fprintf(&b, "created: %s\n---\n", day)
 	return b.String()
-}
-
-// publish writes text to a new file at p, failing with fs.ErrExist when the
-// file is already there. It writes a temporary file and then links it, so no
-// other command reads a half-written file. It needs a file system with hard
-// links: a link fails when the name is taken, which is how commands that
-// start together agree on one file.
-func publish(p, text string) error {
-	dir := filepath.Dir(p)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, ".new-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	_, err = f.WriteString(text)
-	if err := errors.Join(err, f.Close()); err != nil {
-		return err
-	}
-	// CreateTemp makes the file 0600; records are 0644, as graph.Create writes them.
-	if err := os.Chmod(f.Name(), 0o644); err != nil {
-		return err
-	}
-	return os.Link(f.Name(), p)
 }

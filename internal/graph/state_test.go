@@ -256,3 +256,91 @@ func TestConcernsIgnoreASourceNotInForce(t *testing.T) {
 		t.Errorf("link that doesn't propagate: Concerns = %q, want none", got)
 	}
 }
+
+func mustTime(t *testing.T, s string) time.Time {
+	t.Helper()
+	at, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return at
+}
+
+// currentPin is the pin a re-check would write for e's target.
+func currentPin(e *Edge) Pin {
+	return Pin{Rev: e.Target.Current().Rev, FP: e.Target.Fingerprint()}
+}
+
+func TestClearedByAStaleLink(t *testing.T) {
+	original := load(t, file("bel_7k3m9q", "claim: a claim")).Node("bel_7k3m9q").Fingerprint()
+	g := load(t,
+		file("bel_7k3m9q", "claim: a claim", "revisions:", "  - {rev: 1}", "  - {rev: 2}"),
+		file("task_9w4hzd", "status: accepted", "relies_on:", "  - {to: bel_7k3m9q, rev: 1, fp: \"fp1:000000000000\"}"),
+	)
+	e := edge(t, g, "task_9w4hzd", "relies_on")
+	now := time.Now()
+	if !e.ClearedBy(Pin{Rev: 2, FP: g.Node("bel_7k3m9q").Fingerprint()}, now) {
+		t.Error("the current pin should clear a stale link")
+	}
+	if e.ClearedBy(Pin{Rev: 1, FP: g.Node("bel_7k3m9q").Fingerprint()}, now) {
+		t.Error("an old revision shouldn't clear")
+	}
+
+	edited := load(t,
+		file("bel_7k3m9q", "claim: another claim", "revisions:", "  - {rev: 1}", "  - {rev: 2}"),
+		file("task_9w4hzd", "status: accepted", "relies_on:", "  - {to: bel_7k3m9q, rev: 2, fp: \""+original.String()+"\"}"),
+	)
+	e = edge(t, edited, "task_9w4hzd", "relies_on")
+	if e.ClearedBy(Pin{Rev: 2, FP: original}, now) {
+		t.Error("a target edited without a revision shouldn't clear")
+	}
+	if got := e.NotClearedBy(Pin{Rev: 2, FP: original}, now); got != "bel_7k3m9q changed without a new revision; run mason validate" {
+		t.Errorf("reason = %q", got)
+	}
+}
+
+func TestClearedByADoubtedLink(t *testing.T) {
+	g := doubtGraph(t, "supports", "", ev("ev_e2e2e2", "2026-11-28T08:00:00-06:00", "undermines: [ev_e1e1e1]"))
+	e := edge(t, g, "dec_d1d1d1", "relies_on")
+	for _, c := range []struct {
+		name, at string
+		want     bool
+	}{
+		{"after", "2026-11-28T12:49:00-06:00", true},
+		{"tie", "2026-11-28T08:00:00-06:00", true},
+		{"before", "2026-11-28T07:00:00-06:00", false},
+	} {
+		got := e.ClearedBy(currentPin(e), mustTime(t, c.at))
+		if got != c.want {
+			t.Errorf("%s: ClearedBy = %v, want %v", c.name, got, c.want)
+		}
+	}
+	if got := e.NotClearedBy(currentPin(e), mustTime(t, "2026-11-28T07:00:00-06:00")); got != "bel_b1b1b1 is doubted by ev_e2e2e2, observed after the re-check" {
+		t.Errorf("reason = %q", got)
+	}
+}
+
+func TestClearedByTreatsADateAsMidnightUTC(t *testing.T) {
+	g := doubtGraph(t, "supports", "", ev("ev_e2e2e2", "2026-11-29", "undermines: [ev_e1e1e1]"))
+	e := edge(t, g, "dec_d1d1d1", "relies_on")
+	if e.ClearedBy(currentPin(e), mustTime(t, "2026-11-29T08:00:00+14:00")) { // 2026-11-28T18:00Z
+		t.Error("an undermine dated 2026-11-29 is midnight UTC, after this")
+	}
+	if !e.ClearedBy(currentPin(e), mustTime(t, "2026-11-29T00:00:00Z")) {
+		t.Error("midnight UTC ties and clears")
+	}
+}
+
+func TestClearedByNeverClearsAClosedTarget(t *testing.T) {
+	g := load(t,
+		file("task_t1t1t1", "status: superseded"),
+		file("plan_p2p2p2", "status: accepted", "derived_from: [task_t1t1t1]"),
+		file("bel_b1b1b1", "status: incorrect"),
+		file("dec_d1d1d1", "status: accepted", "relies_on: [bel_b1b1b1]"),
+	)
+	for _, e := range []*Edge{edge(t, g, "plan_p2p2p2", "derived_from"), edge(t, g, "dec_d1d1d1", "relies_on")} {
+		if e.ClearedBy(Pin{Rev: 1}, time.Now()) {
+			t.Errorf("%s: a closed or fallen target never clears", e.To)
+		}
+	}
+}

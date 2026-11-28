@@ -1,10 +1,17 @@
 package check
 
 import (
+	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/andycondon/loremason/internal/graph"
+	"github.com/andycondon/loremason/internal/registry"
 )
+
+// offsetAtEnd matches a UTC designator or a numeric offset at the end of a
+// time, once its spaces are removed.
+var offsetAtEnd = regexp.MustCompile(`([zZ]|[+-]\d\d:\d\d)$`)
 
 // Rules about records that agree with themselves and each other: a belief's
 // status against its support, and the constraints an edge declares in
@@ -22,6 +29,24 @@ func (c *checker) disputedBelief(f *graph.File) {
 	for _, link := range n.SupportLinks(graph.Disputes) {
 		c.ds.Warnf(f.At(link.Fields.KeyLine(graph.DirectionField)), "the belief is %s, but %s disputes it; a rebut means the belief is incorrect: set its status, or remove the link", statusOf(n), link.ID)
 	}
+}
+
+// timeNoOffset warns about an observed_at that has a time but no offset. Such
+// a time is read as UTC, which is surprising for a hand-written local time.
+// A date alone is midnight UTC on purpose, so it doesn't warn.
+func (c *checker) timeNoOffset(f *graph.File) {
+	n := f.Node
+	if f.Misplaced() || n.Fields.KeyLine("observed_at") == 0 {
+		return
+	}
+	s := strings.TrimSpace(n.Fields.Text("observed_at"))
+	if _, ok := registry.ParseTime(s); !ok || len(s) <= len("2006-01-02") {
+		return
+	}
+	if offsetAtEnd.MatchString(strings.Join(strings.Fields(s[len("2006-01-02"):]), "")) {
+		return
+	}
+	c.ds.Warnf(f.At(n.Fields.KeyLine("observed_at")), "`observed_at` has a time but no offset, so it is read as UTC; add the offset, such as `2026-11-28T13:19-06:00`, or `Z` if it is UTC")
 }
 
 // constraints checks the per-link constraints of an edge: within and

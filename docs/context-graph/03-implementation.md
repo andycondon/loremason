@@ -20,8 +20,9 @@ Its value:
 workspace/
 ├── .loremason/
 │   ├── config.yaml        # which loremason version this workspace uses
-│   ├── .gitignore         # ignores index.db
-│   └── index.db           # the SQLite index, rebuilt from graph/
+│   ├── .gitignore         # ignores index.db and lock
+│   ├── index.db           # the SQLite index, rebuilt from graph/
+│   └── lock               # the write lock, held by commands that write
 ├── graph/
 │   ├── belief/
 │   │   └── bel_7k3m9q.md
@@ -282,9 +283,11 @@ When a pinned link no longer matches its target, the record holding it is stale.
 | Outcome | What changes on disk |
 |---|---|
 | **Still holds** | The pin is updated to the target's current revision and fingerprint, with `via` pointing at a new evidence record that says why (`about` the record, `generated_by` the agent's session). The record itself gets no new revision, so nothing below it is touched. That's early cutoff. |
-| **Needs to change** | The record gets a new revision through `mason revise`, and its pins are updated. Whatever pins *it* now becomes stale, one step further down. |
+| **Needs to change** | The record gets a new revision through `mason revise` and is edited. Revising doesn't move its pin to the target, so the link is then closed with `mason recheck … -m`, naming the new revision: every pin that moves past a breaking revision has evidence behind it. Whatever pins *it* now becomes stale, one step further down. |
 
 **Non-breaking revisions re-pin quietly.** If every revision between a pin and its target's current one is `non_breaking`, `mason sync` moves the pin forward with no re-check and no evidence. The revision's own `change` value is the record of why, so the pin keeps its `via`: it still names the evidence from the last re-check.
+
+**The command.** `mason recheck <record> <target>` with no `-m` prints, for each link from the record to the target that needs a re-check, the target's claim as pinned and as it is now, and changes nothing. With `-m "<reason>"` it writes the evidence (`about` the record, `generated_by` the session's activity, with the reason as its body) and re-pins every link from the record to the target to the target's current revision and fingerprint, with `via` naming that evidence. Only links that need a re-check move, and they move together because one reason covers them all. The command refuses a broken record or target, links from more than one record, and a link whose pin can't be cleared by re-pinning (for example, a target edited without a revision), and says why. A blank `-m` is a usage error. The evidence's `observed_at` is the local time with its offset, not a bare date, so that it can be compared with an undermine made earlier the same day (section 6). A closed or fallen target (for example, a task that was superseded) can't still hold: the command refuses, and the link is dropped or retargeted by editing the record in place, with no revision.
 
 Pins, `via` links and re-check evidence all live in record files, never only in the index. So a rebuild from the files always gives the same answer to "what is stale?".
 
@@ -366,7 +369,7 @@ The same goes for where work stands: a task's progress (with its default), wheth
 
 A link **reopens** its source when it propagates, its source is a commitment still in force, and its target's status is one its type marks as fallen. Which statuses count as fallen is data, declared in `types.yaml` beside each type's statuses: for a belief, `incorrect` and `insufficient`. Which statuses close a record is data too (for commitments, `rejected`, `deprecated` and `superseded`; for a belief, `withdrawn`), so a commitment already turned down or replaced isn't listed again. A belief that is withdrawn reopens nothing, but a commitment in force that relies on one is reported separately ("rests on bel_x, which is withdrawn"). Generally, a propagating link from a record in force to a closed record is reported as needing a re-check, like a stale link ("rests on X, which is <status>"), and it is one of the link's concerns, so `mason stale` and `mason where` list it.
 
-A belief is doubted when evidence undermines evidence one of its `supports` links cites, or undercuts one of those links. The commitments relying on a doubted belief show in `where`'s re-check list. The quiet re-check writes evidence and sets `via` on the `relies_on` pin. Once that evidence is observed on or after every undermining or undercutting evidence (compared as instants of `observed_at`: a date alone is midnight UTC, a time with no offset is UTC, and a tie clears the doubt), the doubt clears; a newer undermine brings it back. Only `supports` links count. Evidence whose `observed_at` is missing or unreadable clears nothing. Until a `mason recheck` command exists, `via` is set by hand.
+A belief is doubted when evidence undermines evidence one of its `supports` links cites, or undercuts one of those links. The commitments relying on a doubted belief show in `where`'s re-check list. The quiet re-check writes evidence and sets `via` on the `relies_on` pin. Once that evidence is observed on or after every undermining or undercutting evidence (compared as instants of `observed_at`: a date alone is midnight UTC, a time with no offset is UTC, and a tie clears the doubt), the doubt clears; a newer undermine brings it back. `validate` warns about a time with no offset, since a hand-written local time would be read as UTC; `mason new` writes the local time with its offset. Only `supports` links count. Evidence whose `observed_at` is missing or unreadable clears nothing.
 
 `validate` warns about records that disagree with each other: a `held` belief with a support link whose direction is `disputes` (it prompts setting the belief to `incorrect`); a decision whose `chooses` names an option of a question it doesn't `answers`; two decisions in force that settle one question; a decision that `supersedes` another that isn't `superseded`; and a task with more than one plan in force. The edge-shaped ones are data in `types.yaml` (`within`, `target_status`, `one_in_force`, documented in its header) and checked generically; the belief ones are written in the check and the index. `target_status` applies only when the source is in force and sealed by its status (for a decision, accepted). A question is open until an answer settles it (an accepted decision, or a held belief); while a decision answering it is `proposed` or `leaning`, it stays listed with the answer waiting, whatever else answers it; a dropped question isn't listed. Evidence's fingerprint is recorded by the first `mason sync` after it is written (not while the body is still the template), and `validate` fails if it changes. A plan is `part_of` its initiative, like every commitment (the plan template has a `part_of` field).
 
@@ -387,7 +390,7 @@ Following links is done in Go, not in SQL. `mason dependents` loads the links th
 
 Queries print plain text, one stable line per result, which people and agents both read. Structured output can come with the MCP server (section 10).
 
-Writing commands are kept separate and few. `mason new <type>` creates a record with a fresh ID, `mason revise <id>` makes a new revision, and `mason sync` fills pins, refreshes unsealed fingerprints, re-pins across non-breaking revisions and regenerates views. `validate` only reads, and fails on any error.
+Writing commands are kept separate and few. `mason new <type>` creates a record with a fresh ID, `mason revise <id>` makes a new revision, `mason recheck <record> <target> -m "<why>"` writes the evidence for a re-check and re-pins the links, and `mason sync` fills pins, refreshes unsealed fingerprints, re-pins across non-breaking revisions and regenerates views. `validate` only reads, and fails on any error.
 
 `mason sync` works in a fixed order, because a propagating pin (or a status that seals) fixes the revision it names: first it writes revision 1 where it's missing, then it records fingerprints of revisions that aren't sealed yet, then it pins bare links, then it re-pins across non-breaking revisions. It leaves a file with errors alone and says so, because re-writing a link list it can't read could lose what a person wrote. `mason sync --dry-run` says what it would do. Rewritten fields always take one form: links as a block list of `{to, rev, fp, via}` maps, revisions as a block list of maps. Every other line keeps its bytes, comments and spacing.
 
@@ -398,13 +401,13 @@ Writing commands are kept separate and few. `mason new <type>` creates a record 
 
 A `LOREMASON_ACTOR` that isn't a reference, or a `LOREMASON_SESSION` that spans lines, is a usage error, since either would break the activity's header.
 
-When `mason new` creates a finding or a piece of evidence, it attaches the session's activity, creating it on first use. These are the knowledge with no other path to its initiative. Design docs, PRDs and plans are commitments, already `part_of` the initiative. They have a `generated_by` link that can be filled in by hand, but `mason new` doesn't fill it. A new activity is `part_of` the initiative, has a `started_at`, is `associated_with` the actor when one is given (written as a block list), and holds the key in its `session` field. `started_at` is local time with its offset.
+When `mason new` creates a finding or a piece of evidence, it attaches the session's activity, creating it on first use. `mason recheck -m` attaches the evidence it writes the same way. These are the knowledge with no other path to its initiative. Design docs, PRDs and plans are commitments, already `part_of` the initiative. They have a `generated_by` link that can be filled in by hand, but `mason new` doesn't fill it. A new activity is `part_of` the initiative, has a `started_at`, is `associated_with` the actor when one is given (written as a block list), and holds the key in its `session` field. `started_at` is local time with its offset.
 - **One activity per session.** Its ID is derived from the session key, so concurrent commands find the same file and never create two. A command that finds the file already there uses it, and a file whose `session` doesn't match the key is an error. `validate` warns when two activities claim one session, since `session` is the activity's identity field.
 - **Without a session, nothing fails.** The record is created unattached and `mason new` prints a one-line note to stderr saying so. `validate` doesn't warn about an unattached document, so a hand-written finding stays free.
 - **A session with no initiative** is a usage error when its activity doesn't exist yet, naming `LOREMASON_INITIATIVE`. Once the activity exists, the initiative is read from it, and a `LOREMASON_INITIATIVE` that names another one is ignored, with a note to stderr.
 - **Ending a session** (`ended_at`, `status`) is left to the harness for now, for example a session-end hook. Nothing reads them yet.
 
-Nothing is kept outside the records, so parallel sessions in one checkout don't collide.
+Nothing is kept outside the records, so parallel sessions in one checkout don't collide. The writing commands (`sync`, `revise`, `new` and `recheck -m`) also take a lock on `.loremason/lock` before they read the graph and hold it until their last write, so they run one at a time; reading commands don't wait for it. In a workspace that can't be written (no permission, or a read-only file system) the lock is skipped, since no process can write there anyway.
 
 ## 7. Generated pages
 
@@ -457,7 +460,7 @@ bel_7k3m9q  belief  held  validate doesn't handle Latin-1 input  r2
 
 The output groups links by the record that changed, one line per link with the revision it still pins. Only the task appears. The plan and steps aren't stale: their pins point at the task, and the task hasn't changed.
 
-**4. The re-check stops early.** An agent re-reads the task against the new claim. Reporting unreadable files clearly is still the right outcome. The agent writes evidence `ev_m3q8vb` ("still holds: the outcome doesn't depend on which encodings fail") and moves the task's pin to `{to: bel_7k3m9q, rev: 2, fp: "fp1:91bd04e6c2a8", via: ev_m3q8vb}`. The task gets no new revision, so the plan is never touched.
+**4. The re-check stops early.** An agent re-reads the task against the new claim. Reporting unreadable files clearly is still the right outcome. The agent runs `mason recheck <task> bel_7k3m9q -m "..."`, which writes evidence `ev_m3q8vb` ("still holds: the outcome doesn't depend on which encodings fail") and moves the task's pin to `{to: bel_7k3m9q, rev: 2, fp: "fp1:91bd04e6c2a8", via: ev_m3q8vb}`. The task gets no new revision, so the plan is never touched.
 
 **5. Had it gone the other way.** Say the task's approach named UTF-16 detection specifically. The agent revises the task (`task_9w4hzd@r2`, breaking). Now the plan's pin is stale, and the plan is re-checked. If its steps need to change, the plan gets a revision and each step is re-checked in turn. A step that still holds re-pins and stops.
 

@@ -45,7 +45,7 @@ import (
 const (
 	dir      = ".loremason"
 	fileName = "index.db"
-	ignore   = "index.db*\n" // the index, and the temporary and journal files beside it
+	ignore   = "index.db*\nlock\n" // the index and its temporary and journal files, and the write lock
 )
 
 // SchemaVersion is the version of the index's own tables. Raise it whenever
@@ -342,13 +342,36 @@ func Signature(root string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-// writeIgnore writes .loremason/.gitignore, unless it is already there. It
-// covers the index and every temporary or journal file beside it, but not
-// config.yaml.
+// writeIgnore makes .loremason/.gitignore cover the index, its temporary and
+// journal files, and the lock, but not config.yaml. It writes the file when
+// it is missing, and otherwise appends any of those lines it lacks, keeping
+// the lines already there.
 func writeIgnore(root string) error {
 	p := filepath.Join(root, dir, ".gitignore")
-	if _, err := os.Stat(p); err == nil {
+	data, err := os.ReadFile(p)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	have := map[string]bool{}
+	for _, l := range strings.Split(string(data), "\n") {
+		have[strings.TrimSpace(l)] = true
+	}
+	var add string
+	for _, l := range strings.Fields(ignore) {
+		if !have[l] {
+			add += l + "\n"
+		}
+	}
+	if add == "" {
 		return nil
 	}
-	return os.WriteFile(p, []byte(ignore), 0o644)
+	if len(data) > 0 && data[len(data)-1] != '\n' {
+		add = "\n" + add
+	}
+	f, err := os.OpenFile(p, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(add)
+	return errors.Join(err, f.Close())
 }

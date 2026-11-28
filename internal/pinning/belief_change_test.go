@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/testws"
@@ -71,18 +72,12 @@ func TestBeliefChangeStopsAtTheTaskThatStillHolds(t *testing.T) {
 	// Step 4: an agent re-reads the task, finds it still holds, writes
 	// evidence saying why, and moves the pin with via pointing at it.
 	w.Write("evidence/ev_m3q8vb.md", "---\nid: ev_m3q8vb\ntitle: The task still holds\nobserved_at: 2026-11-29\nabout: task_9w4hzd\ncreated: 2026-11-29\n---\n\nStill holds: the outcome doesn't depend on which encodings fail.\n")
-	g := w.Load()
-	var link *graph.Edge
-	for _, e := range g.Edges {
-		if e.Concerns().Has(graph.Stale) {
-			link = e
-		}
-	}
-	plan, err := Recheck(link, g.Node("ev_m3q8vb"))
+	res := checked(t, w)
+	re, err := NewRecheck(res.Graph.Node("task_9w4hzd").LinksTo(res.Graph.Node("bel_7k3m9q")), res.Broken(), time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Apply(w.Root, plan); err != nil {
+	if err := Apply(w.Root, re.Plan(graph.Ref{Name: "ev_m3q8vb"})); err != nil {
 		t.Fatal(err)
 	}
 
