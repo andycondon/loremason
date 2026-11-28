@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Link this clone's skills and agents into Claude's config dirs, and check link health.
+
+Usage:
+  skills link [name...]   Link named skills/agents (default: all in skills/ and agents/)
+  skills check            Report status of every skill and agent in this clone, and any broken links
+
+Skills: skills/<name>/ (with SKILL.md)  ->  $CLAUDE_SKILLS_DIR or ~/.claude/skills/<name>
+Agents: agents/<name>.md                ->  $CLAUDE_AGENTS_DIR or ~/.claude/agents/<name>.md
+Never overwrites or removes anything; conflicts are reported. Exit 1 if any problem.
+"""
+import os
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+KINDS = {
+    "skill": (ROOT / "skills", Path(os.environ.get("CLAUDE_SKILLS_DIR", Path.home() / ".claude" / "skills")).expanduser()),
+    "agent": (ROOT / "agents", Path(os.environ.get("CLAUDE_AGENTS_DIR", Path.home() / ".claude" / "agents")).expanduser()),
+}
+
+
+def items() -> dict:
+    """name -> (kind, source path, link path)"""
+    out = {}
+    src, dst = KINDS["skill"]
+    for p in sorted(src.iterdir()) if src.is_dir() else []:
+        if (p / "SKILL.md").is_file():
+            out[p.name] = ("skill", p, dst / p.name)
+    src, dst = KINDS["agent"]
+    for p in sorted(src.glob("*.md")) if src.is_dir() else []:
+        out.setdefault(p.stem, ("agent", p, dst / p.name))
+    return out
+
+
+def status(src: Path, dest: Path) -> tuple:
+    if dest.is_symlink():
+        if not dest.exists():
+            return "broken", f"-> {os.readlink(dest)} (missing)"
+        if dest.resolve() == src.resolve():
+            return "ok", f"-> {src}"
+        return "conflict", f"symlink to {dest.resolve()}, not this clone"
+    if dest.exists():
+        return "conflict", "exists and is not a symlink"
+    return "unlinked", ""
+
+
+def link(names: list) -> int:
+    known, bad = items(), 0
+    for name in names or known:
+        if name not in known:
+            print(f"error    {name}: not a skill or agent in this clone")
+            bad += 1
+            continue
+        kind, src, dest = known[name]
+        state, detail = status(src, dest)
+        if state == "unlinked":
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.symlink_to(src)
+            print(f"linked   {kind} {name}")
+        elif state == "ok":
+            print(f"ok       {kind} {name}")
+        else:
+            print(f"{state:<8} {kind} {name}: {detail} (left untouched)")
+            bad += 1
+    return 1 if bad else 0
+
+
+def check() -> int:
+    known, bad = items(), 0
+    for name, (kind, src, dest) in known.items():
+        state, detail = status(src, dest)
+        print(f"{state:<8} {kind} {name} {detail}".rstrip())
+        bad += state != "ok"
+    # Broken links in target dirs that point into this clone (e.g. a deleted skill or agent)
+    for kind, (src, dst) in KINDS.items():
+        for p in sorted(dst.iterdir()) if dst.is_dir() else []:
+            if p.is_symlink() and not p.exists() and str(ROOT) in os.readlink(p):
+                print(f"broken   {kind} {p.name} -> {os.readlink(p)} (missing)")
+                bad += 1
+    return 1 if bad else 0
+
+
+def main() -> int:
+    if len(sys.argv) < 2 or sys.argv[1] not in {"link", "check"}:
+        print(__doc__.strip())
+        return 2
+    return link(sys.argv[2:]) if sys.argv[1] == "link" else check()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
