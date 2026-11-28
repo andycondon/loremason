@@ -543,7 +543,7 @@ func (e *Edge) NotClearedBy(pin Pin, at time.Time) string {
 		return ""
 	}
 	if t.Type().IsFallen(t.Status()) || !t.InForce() {
-		return fmt.Sprintf("%s is %s", t.ID, t.Status())
+		return fmt.Sprintf("%s is %s", t.ID, t.statusHolder().Status())
 	}
 	if cur := t.Current(); cur != nil && pin.Rev == cur.Rev && pin.FP != t.Fingerprint() {
 		return fmt.Sprintf("%s changed without a new revision; run mason validate", t.ID)
