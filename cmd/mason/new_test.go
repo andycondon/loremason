@@ -136,6 +136,38 @@ func TestNewSessionWithoutAnInitiativeIsUnattachedWithANote(t *testing.T) {
 	}
 }
 
+func TestNewBadInitiativeFlagIsAUsageError(t *testing.T) {
+	for _, session := range []string{"sess-1", ""} {
+		t.Run("session="+session, func(t *testing.T) {
+			w := sessionWorkspace(t)
+			t.Setenv("LOREMASON_SESSION", session)
+			code, _, errOut := mason("new", "finding", "--title", "X", "--initiative", "serch")
+			if code != 2 || !strings.Contains(errOut, "--initiative") || !strings.Contains(errOut, "did you mean `search`?") {
+				t.Errorf("exit %d, stderr %q", code, errOut)
+			}
+			if fs, _ := filepath.Glob(filepath.Join(w.Root, "graph", "*", "*.md")); len(fs) != 1 {
+				t.Errorf("written: %v", fs) // only the initiative
+			}
+		})
+	}
+}
+
+func TestNewWithGeneratedByDoesNotSayItIsUnattached(t *testing.T) {
+	w := sessionWorkspace(t)
+	t.Setenv("LOREMASON_SESSION", "")
+	w.Write("activity/actv_k3m9qx.md", "---\nid: actv_k3m9qx\ntitle: A\nsession: s\nstarted_at: 2026-11-22\ncreated: 2026-11-22\n---\n")
+	code, _, errOut := mason("new", "finding", "--title", "X", "--generated-by", "actv_k3m9qx")
+	if code != 0 || errOut != "" {
+		t.Errorf("no session: exit %d, stderr %q", code, errOut)
+	}
+	t.Setenv("LOREMASON_SESSION", "sess-1")
+	t.Setenv("LOREMASON_INITIATIVE", "")
+	code, _, errOut = mason("new", "finding", "--title", "X", "--generated-by", "actv_k3m9qx")
+	if code != 0 || errOut != "" {
+		t.Errorf("no initiative: exit %d, stderr %q", code, errOut)
+	}
+}
+
 func TestNewUnknownInitiativeIsAnError(t *testing.T) {
 	sessionWorkspace(t)
 	t.Setenv("LOREMASON_INITIATIVE", "serch")
@@ -483,7 +515,7 @@ func TestNewEdgeFlagMistakesWriteNothing(t *testing.T) {
 		"did you mean `--part-of`":            {"new", "task", "--title", "X", "--part-off", "search"},
 		"flag provided but not defined: -foo": {"new", "task", "--title", "X", "--foo", "search"},
 		"did you mean `search`?":              {"new", "task", "--title", "X", "--part-of", "serch"},
-		"of type belief, but part_of takes":      {"new", "task", "--title", "X", "--part-of", "bel_7k3m9q"},
+		"of type belief, but part_of takes":   {"new", "task", "--title", "X", "--part-of", "bel_7k3m9q"},
 		"--generated-by takes one":            {"new", "finding", "--title", "X", "--generated-by", "search", "--generated-by", "search"},
 	} {
 		code, _, errOut := mason(args...)

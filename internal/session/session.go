@@ -29,7 +29,39 @@ const (
 
 // ErrNoInitiative is returned by Ensure when the session's activity doesn't
 // exist yet and no initiative says where to put it.
-var ErrNoInitiative = errors.New("--initiative or " + EnvInitiative + " must name the initiative, since this session has no activity yet")
+var ErrNoInitiative = errors.New("the session has no activity yet and no initiative says where to put it")
+
+// InitiativeError is returned when the initiative a session names doesn't
+// resolve. Flag is true when it came from a flag, which callers report as a
+// usage error.
+type InitiativeError struct {
+	Flag bool
+	Err  error
+}
+
+func (e *InitiativeError) Error() string { return sourceName(e.Flag) + ": " + e.Err.Error() }
+func (e *InitiativeError) Unwrap() error { return e.Err }
+
+func sourceName(flag bool) string {
+	if flag {
+		return "--initiative"
+	}
+	return EnvInitiative
+}
+
+// CheckInitiative reports whether ref names an initiative in the workspace at
+// root, for a flag when no session is there to resolve it.
+func CheckInitiative(root string, reg *registry.Registry, ref string) error {
+	x, err := index.Open(root, reg)
+	if err != nil {
+		return err
+	}
+	defer x.Close()
+	if _, err := x.ResolveInitiative(ref); err != nil {
+		return &InitiativeError{Flag: true, Err: err}
+	}
+	return nil
+}
 
 // ErrElsewhere is returned by Ensure when the initiative was named by flag
 // and the session's activity belongs to another one.
@@ -109,7 +141,7 @@ func (s *Session) Ensure(root string, reg *registry.Registry, now time.Time) (st
 	ini, err := x.ResolveInitiative(s.Initiative)
 	x.Close()
 	if err != nil {
-		return "", fmt.Errorf("%s: %w", s.source(), err)
+		return "", &InitiativeError{Flag: s.Flag, Err: err}
 	}
 	if ini.Slug == "" {
 		ini.Slug = ini.ID
@@ -122,14 +154,6 @@ func (s *Session) Ensure(root string, reg *registry.Registry, now time.Time) (st
 		return rel, err
 	}
 	return rel, err
-}
-
-// source names where Initiative came from, for messages.
-func (s *Session) source() string {
-	if s.Flag {
-		return "--initiative"
-	}
-	return EnvInitiative
 }
 
 // warnIfElsewhere handles an initiative that differs from the activity's.
@@ -147,7 +171,7 @@ func (s *Session) warnIfElsewhere(root string, reg *registry.Registry, partOf st
 	defer x.Close()
 	asked, err := x.ResolveInitiative(s.Initiative)
 	if err != nil {
-		return fmt.Errorf("%s: %w", s.source(), err)
+		return &InitiativeError{Flag: s.Flag, Err: err}
 	}
 	if asked.ID == partOf {
 		return nil

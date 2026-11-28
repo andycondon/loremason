@@ -82,7 +82,7 @@ var recheckCmd = &cli.Command{
 				return err
 			}
 			title := fmt.Sprintf("Re-check of %s against %s@r%d", rec.ID, target.ID, target.Current().Rev)
-			actv, madeActv, err := attachSession(env, w, typ, "", now)
+			actv, madeActv, err := attachSession(env, w, typ, "", false, "set LOREMASON_INITIATIVE to attach it", now)
 			if err != nil {
 				return err
 			}

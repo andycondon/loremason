@@ -137,7 +137,7 @@ func TestEnsureUnknownInitiative(t *testing.T) {
 func TestEnsureNeedsAnInitiativeForANewActivity(t *testing.T) {
 	w := workspace(t)
 	_, err := (&Session{Key: "k"}).Ensure(w.Root, registry.Load(), now)
-	if !errors.Is(err, ErrNoInitiative) || !strings.Contains(err.Error(), "LOREMASON_INITIATIVE") {
+	if !errors.Is(err, ErrNoInitiative) || strings.Contains(err.Error(), "--") {
 		t.Errorf("got %v", err)
 	}
 }

@@ -75,7 +75,7 @@ var newCmd = &cli.Command{
 				return err
 			}
 			defer unlock()
-			actv, madeActv, err := attachSession(env, w, typ, *initiative, now)
+			actv, madeActv, err := attachSession(env, w, typ, *initiative, len(given["generated_by"]) > 0, "pass --initiative to attach it", now)
 			if err != nil {
 				return err
 			}

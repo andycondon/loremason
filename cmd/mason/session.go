@@ -27,7 +27,11 @@ var attached = map[string]bool{"finding": true, "evidence": true}
 // usage error. The ID is "" when the type isn't attached, no session is
 // named, or the session has no initiative and no activity yet; in the last
 // two cases, for an attached type, it notes that the record isn't attached.
-func attachSession(env *cli.Env, w *workspace.Workspace, typ *registry.Type, initiative string, now time.Time) (actv, made string, err error) {
+//
+// generated is true when the record already names what generated it, so
+// there is nothing to note. hint finishes the note about a missing
+// initiative, in the caller's terms: the flag or variable that would supply it.
+func attachSession(env *cli.Env, w *workspace.Workspace, typ *registry.Type, initiative string, generated bool, hint string, now time.Time) (actv, made string, err error) {
 	sess, err := session.FromEnv()
 	if err != nil {
 		return "", "", cli.Usagef("%v", err) // the environment is wrong, as a flag would be
@@ -39,7 +43,14 @@ func attachSession(env *cli.Env, w *workspace.Workspace, typ *registry.Type, ini
 		return "", "", nil
 	}
 	if sess == nil {
-		fmt.Fprintf(env.Stderr, "note: this %s isn't attached to a session; set %s to attach records you write\n", typ.Name, session.EnvSession)
+		if initiative != "" {
+			if err := session.CheckInitiative(w.Root, registry.Load(), initiative); err != nil {
+				return "", "", cli.Usagef("%v", err)
+			}
+		}
+		if !generated {
+			fmt.Fprintf(env.Stderr, "note: this %s isn't attached to a session; set %s to attach records you write\n", typ.Name, session.EnvSession)
+		}
 		return "", "", nil
 	}
 	sess.Warn = env.Stderr
@@ -47,10 +58,13 @@ func attachSession(env *cli.Env, w *workspace.Workspace, typ *registry.Type, ini
 		sess.Initiative, sess.Flag = initiative, true
 	}
 	rel, err := sess.Ensure(w.Root, registry.Load(), now)
+	var bad *session.InitiativeError
 	if errors.Is(err, session.ErrNoInitiative) {
-		fmt.Fprintf(env.Stderr, "note: this %s isn't attached to a session activity, since no initiative is named; pass --initiative to attach it\n", typ.Name)
+		if !generated {
+			fmt.Fprintf(env.Stderr, "note: this %s isn't attached to a session activity, since no initiative is named; %s\n", typ.Name, hint)
+		}
 		return "", "", nil
-	} else if errors.Is(err, session.ErrElsewhere) {
+	} else if errors.Is(err, session.ErrElsewhere) || (errors.As(err, &bad) && bad.Flag) {
 		return "", "", cli.Usagef("%v", err)
 	} else if err != nil {
 		return "", "", err
