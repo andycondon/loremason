@@ -34,6 +34,17 @@ mason --version
 
 `go install` puts `mason` in `$(go env GOPATH)/bin` (usually `~/go/bin`), which needs to be on your `PATH`.
 
+### Skills
+
+The record skills (`new-initiative`, `capture-question`, `new-task`, `promote-task`, `record-finding` and `recheck`), the agents and a session-start hook ship as a Claude Code plugin. In Claude Code:
+
+```
+/plugin marketplace add andycondon/loremason
+/plugin install loremason@loremason
+```
+
+Skills are namespaced by the plugin, for example `/loremason:new-task`. They call `mason`, so install it as above first. `promote-task` also needs the [GitHub CLI](https://cli.github.com/) (`gh`).
+
 ## Use
 
 A workspace is any folder with a `.loremason/config.yaml` naming the loremason version it uses:

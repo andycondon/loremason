@@ -390,13 +390,24 @@ Following links is done in Go, not in SQL. `mason dependents` loads the links th
 
 Queries print plain text, one stable line per result, which people and agents both read. Structured output can come with the MCP server (section 10).
 
-Writing commands are kept separate and few. `mason new <type>` creates a record with a fresh ID, `mason revise <id>` makes a new revision, `mason recheck <record> <target> -m "<why>"` writes the evidence for a re-check and re-pins the links, and `mason sync` fills pins, refreshes unsealed fingerprints, re-pins across non-breaking revisions and regenerates views. `validate` only reads, and fails on any error.
+Writing commands are kept separate and few. `mason new <type>` creates a record with a fresh ID (links can be filled in as it goes; see below), `mason revise <id>` makes a new revision, `mason recheck <record> <target> -m "<why>"` writes the evidence for a re-check and re-pins the links, and `mason sync` fills pins, refreshes unsealed fingerprints, re-pins across non-breaking revisions and regenerates views. `validate` only reads, and fails on any error.
+
+**Links at creation.** Each edge of a type gets a flag on `mason new`, with underscores as dashes: `part_of` becomes `--part-of`, `blocked_by` becomes `--blocked-by`. The flags are generated from `types.yaml`, so a schema change needs no code. They cover a type's own edges and the common ones, not sub-record edges. Each flag takes one reference and is repeatable:
+
+```sh
+mason new task --title "Index the titles" --part-of search --blocked-by q_7k3m9q
+```
+
+`mason new <type> --help` lists that type's flags. Each reference must resolve, and its target must be a type the edge allows. The ID is written bare under the edge's field, and `mason sync` pins it as usual. A flag that isn't an edge of the type (with a "did you mean"), a reference that doesn't resolve, or a target of the wrong type is a usage error, and nothing is written.
+
+A link to an existing record has no command yet: add the bare ID under the field by hand and run `mason sync`, which checks and pins it. A task records the GitHub issue made from it this way: the issue is an `artifact` (`kind: issue`, with its `url`), and the task points at it along `tracked_in`, which never propagates. `mason show` lists it like any link. The task stays whole; the issue is a copy.
 
 `mason sync` works in a fixed order, because a propagating pin (or a status that seals) fixes the revision it names: first it writes revision 1 where it's missing, then it records fingerprints of revisions that aren't sealed yet, then it pins bare links, then it re-pins across non-breaking revisions. It leaves a file with errors alone and says so, because re-writing a link list it can't read could lose what a person wrote. `mason sync --dry-run` says what it would do. Rewritten fields always take one form: links as a block list of `{to, rev, fp, via}` maps, revisions as a block list of maps. Every other line keeps its bytes, comments and spacing.
 
-**Sessions attach what they write to an activity.** Knowledge belongs to no initiative (part 1, section 3.4), so a finding's trail to its initiative goes through the activity of the session that wrote it. `mason new` attaches that activity itself for findings and evidence, so nobody has to remember to. The session is named by environment variables:
-- `LOREMASON_SESSION` is any key the harness gives the session, such as an agent's session ID set by a session-start hook.
-- `LOREMASON_INITIATIVE` names the initiative by slug, ID or alias, as `mason where` accepts.
+**Sessions attach what they write to an activity.** Knowledge belongs to no initiative (part 1, section 3.4), so a finding's trail to its initiative goes through the activity of the session that wrote it. `mason new` attaches that activity itself for findings and evidence, so nobody has to remember to. The session and its initiative are named like this:
+- `LOREMASON_SESSION` is any key the harness gives the session. The plugin's session-start hook (`hooks/session-start`) sets it to the agent's session ID, in every session.
+- `--initiative <slug>` on `mason new` names the initiative, by slug, ID or alias as `mason where` accepts. It is valid only on `finding` and `evidence`, the types a session attaches; on any other type it is a usage error, since a record's own initiative is `--part-of`. The flag wins over `LOREMASON_INITIATIVE`.
+- `LOREMASON_INITIATIVE` is the fallback when the flag isn't given, for example from direnv in a checkout.
 - `LOREMASON_ACTOR` is optional, and names who the activity is `associated_with`. It must be a reference such as `who_4d9snc`.
 
 A `LOREMASON_ACTOR` that isn't a reference, or a `LOREMASON_SESSION` that spans lines, is a usage error, since either would break the activity's header.
@@ -404,7 +415,8 @@ A `LOREMASON_ACTOR` that isn't a reference, or a `LOREMASON_SESSION` that spans 
 When `mason new` creates a finding or a piece of evidence, it attaches the session's activity, creating it on first use. `mason recheck -m` attaches the evidence it writes the same way. These are the knowledge with no other path to its initiative. Design docs, PRDs and plans are commitments, already `part_of` the initiative. They have a `generated_by` link that can be filled in by hand, but `mason new` doesn't fill it. A new activity is `part_of` the initiative, has a `started_at`, is `associated_with` the actor when one is given (written as a block list), and holds the key in its `session` field. `started_at` is local time with its offset.
 - **One activity per session.** Its ID is derived from the session key, so concurrent commands find the same file and never create two. A command that finds the file already there uses it, and a file whose `session` doesn't match the key is an error. `validate` warns when two activities claim one session, since `session` is the activity's identity field.
 - **Without a session, nothing fails.** The record is created unattached and `mason new` prints a one-line note to stderr saying so. `validate` doesn't warn about an unattached document, so a hand-written finding stays free.
-- **A session with no initiative** is a usage error when its activity doesn't exist yet, naming `LOREMASON_INITIATIVE`. Once the activity exists, the initiative is read from it, and a `LOREMASON_INITIATIVE` that names another one is ignored, with a note to stderr.
+- **A session with no initiative** gives an unattached record with a note, the same as no session at all. The hook sets the session in every session, so an error here would block findings in sessions that aren't tied to an initiative.
+- **One initiative per activity.** The initiative takes effect when the activity is first made. Once the activity exists, naming the same initiative is a no-op, and naming a different one with `--initiative` is a usage error. A `LOREMASON_INITIATIVE` that names another one is ignored, with a note to stderr.
 - **Ending a session** (`ended_at`, `status`) is left to the harness for now, for example a session-end hook. Nothing reads them yet.
 
 Nothing is kept outside the records, so parallel sessions in one checkout don't collide. The writing commands (`sync`, `revise`, `new` and `recheck -m`) also take a lock on `.loremason/lock` before they read the graph and hold it until their last write, so they run one at a time; reading commands don't wait for it. In a workspace that can't be written (no permission, or a read-only file system) the lock is skipped, since no process can write there anyway.
