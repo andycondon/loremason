@@ -81,9 +81,10 @@ A comment is checked like code: it must be true of the code as it is now.
 Each milestone, or each task within one, goes through the same steps:
 
 1. **Code model first.** The task says what should happen; it doesn't name types or packages. Before any code, the builder writes down the new types, the package each lives in, the methods callers will use, and which package's tests will prove each acceptance criterion. A person reviews it before any code is written. Criteria describe behavior, so code with no model at all can meet them; this step is what prevents that.
-2. **Build** against the model. Report any departure from it, and why.
-3. **Review** by someone who didn't write it, on four concerns: correctness, design (the principles above), tests (each rule proven in its own package) and doc comments.
-4. **Comment pass.** After the review's fixes, re-read every comment on code that changed.
+2. **Plan the steps.** `loremason:planner` cuts the accepted model into step briefs, in waves that can run in parallel, and reports any gap the model leaves. Fix or settle each gap before building.
+3. **Build** against the model, one implementer per brief. Report any departure from it, and why.
+4. **Review** by someone who didn't write it, on four concerns: correctness, design (the principles above), tests (each rule proven in its own package) and doc comments.
+5. **Comment pass.** After the review's fixes, re-read every comment on code that changed.
 
 ## Developing the plugin
 
