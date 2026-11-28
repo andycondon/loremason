@@ -22,6 +22,15 @@ type refs []string
 func (r *refs) String() string     { return strings.Join(*r, ",") }
 func (r *refs) Set(v string) error { *r = append(*r, v); return nil }
 
+// slugNote says, for an edge that can point at an initiative, that the
+// initiative may be named by its slug.
+func slugNote(e registry.Edge) string {
+	if ini, err := registry.Load().Find("initiative"); err == nil && e.Allows(&ini.Kind) {
+		return "; an initiative may be named by its slug"
+	}
+	return ""
+}
+
 // edgeFlag is the flag for an edge: its name with underscores as dashes.
 func edgeFlag(edge string) string { return strings.ReplaceAll(edge, "_", "-") }
 
@@ -40,7 +49,7 @@ var newCmd = &cli.Command{
 			for _, name := range slices.Sorted(maps.Keys(typ.Edges)) {
 				r := &refs{}
 				links[name] = r
-				fs.Var(r, edgeFlag(name), fmt.Sprintf("a `record` to link along %s, one of %s; repeatable", name, strings.Join(typ.Edges[name].To, ", ")))
+				fs.Var(r, edgeFlag(name), fmt.Sprintf("a `record` to link along %s, one of %s; repeatable%s", name, strings.Join(typ.Edges[name].To, ", "), slugNote(typ.Edges[name])))
 			}
 		}
 		return func(env *cli.Env, args []string) error {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -509,7 +510,23 @@ func TestNewTrackedInWritesTheArtifactLink(t *testing.T) {
 }
 
 func TestNewEdgeFlagMistakesWriteNothing(t *testing.T) {
-	w := edgeWorkspace(t)
+	for _, session := range []bool{false, true} {
+		t.Run(fmt.Sprintf("session=%v", session), func(t *testing.T) {
+			w := edgeWorkspace(t)
+			if session {
+				t.Setenv("LOREMASON_SESSION", "sess-1")
+				t.Setenv("LOREMASON_INITIATIVE", "search")
+			}
+			edgeFlagMistakesWriteNothing(t, w)
+			if fs, _ := filepath.Glob(filepath.Join(w.Root, "graph", "activity", "*.md")); len(fs) != 0 {
+				t.Errorf("an activity was written: %v", fs)
+			}
+		})
+	}
+}
+
+func edgeFlagMistakesWriteNothing(t *testing.T, w *testws.Workspace) {
+	t.Helper()
 	before, _ := filepath.Glob(filepath.Join(w.Root, "graph", "*", "*.md"))
 	for want, args := range map[string][]string{
 		"did you mean `--part-of`":            {"new", "task", "--title", "X", "--part-off", "search"},
@@ -543,6 +560,9 @@ func TestNewHelpListsOnlyTheTypesFlags(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("task help lacks %s:\n%s", want, out)
 		}
+	}
+	if !strings.Contains(out, "--part-of <record>") || !strings.Contains(out, "an initiative may be named by its slug") {
+		t.Errorf("task help doesn't say --part-of takes a slug:\n%s", out)
 	}
 	for _, not := range []string{"--about", "--from"} {
 		if strings.Contains(out, not) {

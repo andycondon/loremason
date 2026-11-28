@@ -28,7 +28,8 @@ var app = &cli.App{
 		"\n" +
 		"Set " + session.EnvSession + " to name a session; `new` and `recheck` attach each finding\n" +
 		"and evidence they write to the session's activity. " + session.EnvInitiative + " says which\n" +
-		"initiative the session is for, and " + session.EnvActor + " who ran it.",
+		"initiative the session is for (`new --initiative` overrides it), and " + session.EnvActor + "\n" +
+		"who ran it.",
 	Commands: []*cli.Command{validateCmd, newCmd, syncCmd, reviseCmd, recheckCmd, findCmd, showCmd, dependentsCmd, staleCmd, reopenedCmd, whereCmd},
 }
 
