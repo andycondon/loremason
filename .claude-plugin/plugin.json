@@ -1,0 +1,6 @@
+{
+  "name": "loremason",
+  "description": "Skills and agents for recording and rechecking findings in a loremason workspace.",
+  "repository": "https://github.com/andycondon/loremason",
+  "license": "MIT"
+}
