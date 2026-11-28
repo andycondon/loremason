@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/graph"
@@ -267,10 +268,10 @@ func Revise(n *graph.Node, breaking bool, broken Broken, today, commit string) (
 	return p, nil
 }
 
-// ErrNoConcern is returned by Recheck for a link that needs no re-check.
+// ErrNoConcern is returned by NewRecheck for a link that needs no re-check.
 var ErrNoConcern = errors.New("the link needs no re-check")
 
-// ClosedTargetError is returned by Recheck when a link's target has fallen or
+// ClosedTargetError is returned by NewRecheck when a link's target has fallen or
 // is no longer in force, so there is nothing to re-pin the link to: the link
 // has to be dropped, or pointed at what replaced the target.
 type ClosedTargetError struct {
@@ -282,32 +283,70 @@ func (e *ClosedTargetError) Error() string {
 	return fmt.Sprintf("%s is %s, so it can't still hold; drop the link, or point it at what replaced it", e.Target.ID, e.Status)
 }
 
-// Recheck records the outcome "still holds" for the links from one record to
-// one target, as (*graph.Node).LinksTo returns them, and re-pins them together.
-// Only links with a concern are re-pinned: each one's pin moves to the
-// target's current revision, with via naming the evidence that says why. A
-// doubted link whose pin is current is re-pinned to the same revision and
-// fingerprint. If no link has a concern, the error is ErrNoConcern. If a link's
-// target has fallen or is no longer in force, nothing is planned and the error
-// is a *ClosedTargetError. The record holding the links gets no new revision,
-// so nothing built on it is touched (early cutoff).
-func Recheck(edges []*graph.Edge, via graph.Ref) (*Plan, error) {
-	var kept []*graph.Edge
-	for _, e := range edges {
-		if e.Concerns() != 0 {
-			kept = append(kept, e)
-		}
-	}
-	if len(kept) == 0 {
+// NotClearedError is returned by NewRecheck when re-pinning a link wouldn't
+// leave it free of concerns, so a re-check recorded now would not settle it.
+type NotClearedError struct {
+	Link *graph.Edge
+	Why  string
+}
+
+func (e *NotClearedError) Error() string {
+	return fmt.Sprintf("a re-check wouldn't clear `%s` in %s: %s", e.Link.Item.Path, e.Link.From.File.Path, e.Why)
+}
+
+// Recheck is a re-check that can be recorded: the links from one record to
+// one target that have a concern, each known to be cleared by re-pinning.
+type Recheck struct {
+	Links []*graph.Edge // the links with a concern, in the order given
+
+	pins map[*graph.Edge]graph.Pin
+}
+
+// NewRecheck checks that the links from one record to one target, as
+// (*graph.Node).LinksTo returns them, can be re-pinned together, with
+// evidence observed at at. Only links with a concern are re-pinned: each
+// one's pin moves to the target's current revision. A doubted link whose pin
+// is current is re-pinned to the same revision and fingerprint. The errors
+// are:
+//
+//   - ErrNoConcern, when no link has a concern;
+//   - a *ClosedTargetError, when a target has fallen or is no longer in force;
+//   - a *NotClearedError, when re-pinning wouldn't clear a link, for instance
+//     because the target changed without a new revision;
+//   - others, for links from different records or to different targets, a
+//     file with errors, or a target with no recorded revision.
+//
+// The record holding the links gets no new revision, so nothing built on it
+// is touched (early cutoff).
+func NewRecheck(edges []*graph.Edge, broken Broken, at time.Time) (*Recheck, error) {
+	if len(edges) == 0 {
 		return nil, ErrNoConcern
 	}
-	for _, e := range kept {
+	for _, e := range edges {
+		if e.From != edges[0].From || e.Target != edges[0].Target {
+			return nil, errors.New("a re-check covers the links from one record to one target")
+		}
+	}
+	for _, f := range []*graph.File{edges[0].From.File, edges[0].Target.File} {
+		if broken[f.Path] {
+			return nil, fmt.Errorf("%s has errors; fix them first (see `mason validate`)", f.Path)
+		}
+	}
+	r := &Recheck{pins: map[*graph.Edge]graph.Pin{}}
+	for _, e := range edges {
+		if e.Concerns() != 0 {
+			r.Links = append(r.Links, e)
+		}
+	}
+	if len(r.Links) == 0 {
+		return nil, ErrNoConcern
+	}
+	for _, e := range r.Links {
 		if c := e.Concerns(); c.Has(graph.Reopens) || c.Has(graph.Orphaned) {
 			return nil, &ClosedTargetError{Target: e.Target, Status: e.Target.Status()}
 		}
 	}
-	p := newPlan()
-	for _, e := range kept {
+	for _, e := range r.Links {
 		if e.Pin == nil || e.Target == nil {
 			return nil, fmt.Errorf("`%s` in %s isn't a pinned link", e.Item.Path, e.From.File.Path)
 		}
@@ -315,10 +354,26 @@ func Recheck(edges []*graph.Edge, via graph.Ref) (*Plan, error) {
 		if cur == nil || cur.FP.IsZero() {
 			return nil, fmt.Errorf("%s has no recorded revision to pin yet; run `mason sync`", e.Target.ID)
 		}
-		p.edit(e.From.File).pins[e] = graph.Pin{Rev: cur.Rev, FP: cur.FP, Via: &via}
-		p.say(e.From.File, "re-pin `%s` to %s@r%d: it still holds, as %s says", e.Item.Path, e.Target.ID, cur.Rev, via.Name)
+		pin := graph.Pin{Rev: cur.Rev, FP: cur.FP}
+		if why := e.NotClearedBy(pin, at); why != "" {
+			return nil, &NotClearedError{Link: e, Why: why}
+		}
+		r.pins[e] = pin
 	}
-	return p, nil
+	return r, nil
+}
+
+// Plan re-pins each link, with via naming the evidence that says it still
+// holds.
+func (r *Recheck) Plan(via graph.Ref) *Plan {
+	p := newPlan()
+	for _, e := range r.Links {
+		pin := r.pins[e]
+		pin.Via = &via
+		p.edit(e.From.File).pins[e] = pin
+		p.say(e.From.File, "re-pin `%s` to %s@r%d: it still holds, as %s says", e.Item.Path, e.Target.ID, pin.Rev, via.Name)
+	}
+	return p
 }
 
 // Apply writes a plan's changes under root. It prepares every file first

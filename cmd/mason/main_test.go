@@ -45,7 +45,7 @@ const help = "mason creates and checks the records of a context graph, keeps the
 	"  new          create a record and print its path\n" +
 	"  sync         pin links, record fingerprints and regenerate the pages\n" +
 	"  revise       open a new revision before changing a record's meaning\n" +
-	"  recheck      show what changed in a link's target, or record that the link still holds\n" +
+	"  recheck      show what changed in a link's target, or with -m record that it still holds, moving every link that needs a re-check; a closed or fallen target is refused\n" +
 	"  find         list the records whose title or body has all of the words\n" +
 	"  show         print a record's text and its links in both directions\n" +
 	"  dependents   list the records that rely on a record, directly or through others\n" +

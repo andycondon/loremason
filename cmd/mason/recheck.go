@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -21,11 +22,16 @@ import (
 
 var recheckCmd = &cli.Command{
 	Name:    "recheck",
-	Summary: "show what changed in a link's target, or record that the link still holds",
+	Summary: "show what changed in a link's target, or with -m record that it still holds, moving every link that needs a re-check; a closed or fallen target is refused",
 	Args:    []string{"record", "target"},
 	Setup: func(fs *flag.FlagSet) cli.Action {
-		reason := fs.String("m", "", "why the links still hold; writes the evidence and re-pins them")
+		reason := fs.String("m", "", "why the links still hold; writes the evidence and re-pins every link from the record to the target that needs a re-check. A closed or fallen target is refused")
 		return func(env *cli.Env, args []string) error {
+			reasonSet := false
+			fs.Visit(func(f *flag.Flag) { reasonSet = reasonSet || f.Name == "m" })
+			if reasonSet && strings.TrimSpace(*reason) == "" {
+				return cli.Usagef("-m needs a reason: say why the links still hold")
+			}
 			w, err := open(env)
 			if err != nil {
 				return err
@@ -33,6 +39,9 @@ var recheckCmd = &cli.Command{
 			res, err := check.Run(w.Root, registry.Load())
 			if err != nil {
 				return err
+			}
+			if errs, _ := res.Diagnostics.Count(); errs > 0 {
+				env.Warnf("the graph has %s; run mason validate", plural(errs, "error"))
 			}
 			rec, err := res.Graph.Lookup(args[0])
 			if err != nil {
@@ -43,19 +52,21 @@ var recheckCmd = &cli.Command{
 				return err
 			}
 			edges := rec.LinksTo(target)
-			// Plan with a stand-in for the evidence, to learn before writing
-			// anything whether there's a re-check to make and it can hold.
-			if _, err := pinning.Recheck(edges, graph.Ref{Name: "ev_pending"}); err != nil {
-				if err == pinning.ErrNoConcern {
-					return fmt.Errorf("the link from %s to %s needs no re-check", rec.ID, target.ID)
-				}
+			if len(edges) == 0 {
+				return fmt.Errorf("%s has no link to %s", rec.ID, target.ID)
+			}
+			// Evidence is rendered with whole seconds, so that is the time
+			// the re-check is judged at.
+			now := time.Now().Truncate(time.Second)
+			r, err := pinning.NewRecheck(edges, res.Broken(), now)
+			if errors.Is(err, pinning.ErrNoConcern) {
+				return fmt.Errorf("the link from %s to %s needs no re-check", rec.ID, target.ID)
+			} else if err != nil {
 				return err
 			}
-			if *reason == "" {
-				for _, e := range edges {
-					if e.Concerns() != 0 {
-						printChange(env.Stdout, e)
-					}
+			if !reasonSet {
+				for _, e := range r.Links {
+					printChange(env.Stdout, e)
 				}
 				return nil
 			}
@@ -63,26 +74,19 @@ var recheckCmd = &cli.Command{
 			if err != nil {
 				return err
 			}
-			now := time.Now()
-			clean, err := graph.CleanTitle(fmt.Sprintf("Re-check of %s against %s@r%d", rec.ID, target.ID, target.Current().Rev))
-			if err != nil {
-				return err
-			}
+			title := fmt.Sprintf("Re-check of %s against %s@r%d", rec.ID, target.ID, target.Current().Rev)
 			actv, err := attachSession(env, w, typ, now)
 			if err != nil {
 				return err
 			}
-			created, err := graph.Create(w.Root, typ, clean, now, graph.CreateOptions{GeneratedBy: actv, About: []string{rec.ID}, Body: *reason})
+			created, err := graph.Create(w.Root, typ, title, now, graph.CreateOptions{GeneratedBy: actv, About: []string{rec.ID}, Body: *reason})
 			if err != nil {
 				return err
 			}
 			path := filepath.Join(w.Root, filepath.FromSlash(created.Path))
-			plan, err := pinning.Recheck(edges, graph.Ref{Name: created.ID})
-			if err == nil {
-				err = pinning.Apply(w.Root, plan)
-			}
-			if err != nil {
-				return errorsJoin(err, os.Remove(path))
+			plan := r.Plan(graph.Ref{Name: created.ID})
+			if err := pinning.Apply(w.Root, plan); err != nil {
+				return withCleanup(err, os.Remove(path))
 			}
 			fmt.Fprintln(env.Stdout, path)
 			for _, a := range plan.Actions {
@@ -93,8 +97,8 @@ var recheckCmd = &cli.Command{
 	},
 }
 
-// errorsJoin is err, noting a failure to clean up after it.
-func errorsJoin(err, cleanup error) error {
+// withCleanup is err, noting a failure to clean up after it.
+func withCleanup(err, cleanup error) error {
 	if cleanup != nil {
 		return fmt.Errorf("%w (and the evidence couldn't be removed: %v)", err, cleanup)
 	}

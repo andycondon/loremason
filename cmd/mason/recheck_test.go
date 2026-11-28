@@ -3,6 +3,7 @@ package main
 import (
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -79,14 +80,33 @@ func TestRecheckShowsWhatChanged(t *testing.T) {
 	sameFiles(t, w, before)
 }
 
+// git runs git in dir, as a person with a name, and returns its output.
+func git(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
 func TestRecheckOfALongRecordNamesTheCommit(t *testing.T) {
 	// A task keeps old revisions in git, not inline: the plan relies on it.
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
 	w := newWorkspace(t, map[string]string{
 		"belief/bel_7k3m9q.md": testws.Belief,
 		"task/task_9w4hzd.md":  testws.Task,
 		"plan/plan_k2x8wd.md":  "---\nid: plan_k2x8wd\ntitle: Plan\nstatus: accepted\nderived_from: task_9w4hzd\ncreated: 2026-11-22\n---\n\nCatch the error.\n",
 	})
+	git(t, w.Root, "init", "-q")
 	mustMason(t, "sync")
+	git(t, w.Root, "add", ".")
+	git(t, w.Root, "commit", "-q", "-m", "r1")
+	commit := git(t, w.Root, "rev-parse", "HEAD")
 	mustMason(t, "revise", "task_9w4hzd", "--breaking")
 	w.Edit("task/task_9w4hzd.md", "validate names any file it can't read.", "validate names any file it can't read, and why.")
 	mustMason(t, "sync")
@@ -95,11 +115,70 @@ func TestRecheckOfALongRecordNamesTheCommit(t *testing.T) {
 	if code != 0 || errOut != "" || !strings.HasPrefix(out, "plan_k2x8wd derived_from task_9w4hzd: stale, pinned r1, now r2 (breaking)\n") {
 		t.Fatalf("exit %d, stderr %q, stdout:\n%s", code, errOut, out)
 	}
-	// Outside git, the text of r1 has no commit to point at.
-	if !strings.Contains(out, "  r1's text isn't in a commit; see git log -- graph/task/task_9w4hzd.md\n") && !strings.Contains(out, "  r1 is in commit ") {
-		t.Errorf("no word on where r1 is:\n%s", out)
+	want := "  r1 is in commit " + commit + "; see git diff " + commit + " -- graph/task/task_9w4hzd.md\n"
+	if !strings.Contains(out, want) {
+		t.Errorf("want %q in:\n%s", want, out)
 	}
 	sameFiles(t, w, before)
+}
+
+func TestRecheckLeavesOutALinkWithNoConcern(t *testing.T) {
+	// A mentions link beside the relies_on link needs nothing, so it isn't shown.
+	task := strings.Replace(testws.Task, "relies_on: [bel_7k3m9q]", "relies_on: [bel_7k3m9q]\nmentions: [bel_7k3m9q]", 1)
+	staleBelief(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief, "task/task_9w4hzd.md": task})
+	out := mustMason(t, "recheck", "task_9w4hzd", "bel_7k3m9q")
+	if strings.Contains(out, "mentions") || strings.Count(out, "relies_on") != 1 {
+		t.Errorf("output:\n%s", out)
+	}
+}
+
+func TestRecheckWithABlankReasonIsAUsageError(t *testing.T) {
+	w := staleBelief(t, workedExample)
+	before := snapshot(t, w)
+	for _, m := range []string{"", "  \t"} {
+		code, out, errOut := mason("recheck", "task_9w4hzd", "bel_7k3m9q", "-m", m)
+		if code != 2 || out != "" || !strings.Contains(errOut, "-m needs a reason") {
+			t.Errorf("-m %q: exit %d, stdout %q, stderr %q", m, code, out, errOut)
+		}
+	}
+	sameFiles(t, w, before)
+}
+
+func TestRecheckOfRecordsWithNoLinkSaysSo(t *testing.T) {
+	w := newWorkspace(t, workedExample)
+	mustMason(t, "sync")
+	before := snapshot(t, w)
+	code, out, errOut := mason("recheck", "bel_7k3m9q", "task_9w4hzd", "-m", "No link at all.")
+	if code != 1 || out != "" || !strings.Contains(errOut, "bel_7k3m9q has no link to task_9w4hzd") || strings.Contains(errOut, "needs no re-check") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	sameFiles(t, w, before)
+}
+
+func TestRecheckWritesNothingWhenTheRecordCannotBeWritten(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can write anywhere")
+	}
+	t.Setenv("LOREMASON_SESSION", "")
+	w := staleBelief(t, workedExample)
+	dir := filepath.Dir(w.Path("task/task_9w4hzd.md"))
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	code, out, errOut := mason("recheck", "task_9w4hzd", "bel_7k3m9q", "-m", "Still holds.")
+	if code != 1 || out != "" || errOut == "" {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	os.Chmod(dir, 0o755)
+	for _, sub := range []string{"evidence", "activity"} {
+		if entries, _ := os.ReadDir(filepath.Dir(w.Path(sub + "/x"))); len(entries) != 0 {
+			t.Errorf("%s was left behind: %v", sub, entries)
+		}
+	}
+	if !strings.Contains(w.Read("task/task_9w4hzd.md"), "{to: bel_7k3m9q, rev: 1, fp: \""+testws.BeliefFP+"\"}") {
+		t.Errorf("the task changed:\n%s", w.Read("task/task_9w4hzd.md"))
+	}
 }
 
 func TestRecheckStillHoldsStopsEarly(t *testing.T) {
@@ -132,6 +211,12 @@ func TestRecheckStillHoldsStopsEarly(t *testing.T) {
 	}
 	if n := w.Node("task_9w4hzd"); len(n.Revisions) != 1 {
 		t.Errorf("the task got a new revision: %+v", n.Revisions)
+	}
+	if out := mustMason(t, "stale"); strings.Contains(out, "task_9w4hzd") {
+		t.Errorf("stale before sync:\n%s", out)
+	}
+	if out := mustMason(t, "where", "search"); strings.Contains(out, "task_9w4hzd") {
+		t.Errorf("where before sync:\n%s", out)
 	}
 	mustMason(t, "sync")
 	if out := mustMason(t, "stale"); strings.Contains(out, "task_9w4hzd") {
@@ -174,10 +259,9 @@ func TestRecheckMovesEveryLinkToTheTargetTogether(t *testing.T) {
 }
 
 func TestRecheckClearsAnUnderminedSupport(t *testing.T) {
-	// The undermining evidence was seen earlier today, as a timed value, so
-	// the re-check made now is observed after it.
-	y, m, d := time.Now().Date()
-	earlier := time.Date(y, m, d, 0, 0, 1, 0, time.Now().Location())
+	// The undermining evidence was seen a minute ago, as a timed value with
+	// its offset, so the re-check made now is observed after it.
+	earlier := time.Now().Add(-time.Minute)
 	sessionWorkspaceWith(t, map[string]string{
 		"belief/bel_b1b1b1.md": rec("bel_b1b1b1", "Belief", "claim: it is so", "status: held", "asserted_by: agent",
 			"support: [{id: s1, evidence: ev_e1e1e1, direction: supports}]"),
@@ -194,6 +278,12 @@ func TestRecheckClearsAnUnderminedSupport(t *testing.T) {
 		t.Errorf("without a reason:\n%s", out)
 	}
 	mustMason(t, "recheck", "dec_d1d1d1", "bel_b1b1b1", "-m", "The new reading doesn't change the claim.")
+	if out := mustMason(t, "where", "search"); strings.Contains(out, "dec_d1d1d1") {
+		t.Errorf("where before sync:\n%s", out)
+	}
+	if out := mustMason(t, "stale"); strings.Contains(out, "dec_d1d1d1") {
+		t.Errorf("stale before sync:\n%s", out)
+	}
 	mustMason(t, "sync")
 	if out := mustMason(t, "where", "search"); strings.Contains(out, "dec_d1d1d1") {
 		t.Errorf("where after:\n%s", out)
@@ -240,7 +330,6 @@ func TestRecheckWithNothingToRecheck(t *testing.T) {
 	for _, args := range [][]string{
 		{"recheck", "task_9w4hzd", "bel_7k3m9q", "-m", "Fine."},
 		{"recheck", "task_9w4hzd", "bel_7k3m9q"},
-		{"recheck", "bel_7k3m9q", "task_9w4hzd", "-m", "No link at all."},
 	} {
 		code, out, errOut := mason(args...)
 		want := "the link from " + args[1] + " to " + args[2] + " needs no re-check"

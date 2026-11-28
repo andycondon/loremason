@@ -108,11 +108,12 @@ func TestRecheckRepinsEveryLinkToTheBeliefTogether(t *testing.T) {
 	}
 
 	w.Write("evidence/ev_m3q8vb.md", "---\nid: ev_m3q8vb\ntitle: The task still holds\nobserved_at: 2026-11-29\nabout: task_9w4hzd\ncreated: 2026-11-29\n---\n\nStill holds: the outcome doesn't depend on which encodings fail.\n")
-	g := w.Load()
-	plan, err := Recheck(g.Node("task_9w4hzd").LinksTo(g.Node("bel_7k3m9q")), graph.Ref{Name: "ev_m3q8vb"})
+	edges, broken := recheckLinks(t, w, "task_9w4hzd", "bel_7k3m9q")
+	re, err := NewRecheck(edges, broken, recheckAt)
 	if err != nil {
 		t.Fatal(err)
 	}
+	plan := re.Plan(graph.Ref{Name: "ev_m3q8vb"})
 	if n := strings.Count(actions(plan), "re-pin"); n != 2 {
 		t.Errorf("one plan should re-pin both links, got %d:\n%s", n, actions(plan))
 	}
@@ -135,14 +136,14 @@ func TestRecheckRefusesATargetThatIsNoLongerInForce(t *testing.T) {
 		"task/task_9w4hzd.md":  strings.Replace(testws.Task, "status: accepted", "status: superseded", 1),
 		"plan/plan_k2x8wd.md":  beliefChangePlan,
 	})
-	g := w.Load()
-	plan, err := Recheck(g.Node("plan_k2x8wd").LinksTo(g.Node("task_9w4hzd")), graph.Ref{Name: "ev_m3q8vb"})
+	edges, broken := recheckLinks(t, w, "plan_k2x8wd", "task_9w4hzd")
+	re, err := NewRecheck(edges, broken, recheckAt)
 	var closed *ClosedTargetError
 	if !errors.As(err, &closed) {
 		t.Fatalf("want a *ClosedTargetError, got %v", err)
 	}
-	if plan != nil {
-		t.Errorf("no plan should be made, got %s", actions(plan))
+	if re != nil {
+		t.Error("no re-check should be made")
 	}
 	if want := "task_9w4hzd is superseded, so it can't still hold; drop the link, or point it at what replaced it"; err.Error() != want {
 		t.Errorf("error = %q, want %q", err.Error(), want)
@@ -152,12 +153,12 @@ func TestRecheckRefusesATargetThatIsNoLongerInForce(t *testing.T) {
 // A link with no concern needs no re-check.
 func TestRecheckNeedsAConcern(t *testing.T) {
 	w := beliefChangeBefore(t)
-	g := w.Load()
-	plan, err := Recheck(g.Node("task_9w4hzd").LinksTo(g.Node("bel_7k3m9q")), graph.Ref{Name: "ev_m3q8vb"})
+	edges, broken := recheckLinks(t, w, "task_9w4hzd", "bel_7k3m9q")
+	re, err := NewRecheck(edges, broken, recheckAt)
 	if !errors.Is(err, ErrNoConcern) {
 		t.Errorf("want ErrNoConcern, got %v", err)
 	}
-	if plan != nil {
-		t.Errorf("no plan should be made, got %s", actions(plan))
+	if re != nil {
+		t.Error("no re-check should be made")
 	}
 }
