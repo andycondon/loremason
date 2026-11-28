@@ -1,0 +1,265 @@
+package main
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/andycondon/loremason/internal/testws"
+)
+
+// snapshot is every file under the workspace, by path, with its bytes.
+func snapshot(t *testing.T, w *testws.Workspace) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	err := filepath.WalkDir(w.Root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		files[p] = string(b)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return files
+}
+
+func sameFiles(t *testing.T, w *testws.Workspace, before map[string]string) {
+	t.Helper()
+	after := snapshot(t, w)
+	if len(after) != len(before) {
+		t.Errorf("the files changed: %d before, %d after", len(before), len(after))
+	}
+	for p, b := range before {
+		if after[p] != b {
+			t.Errorf("%s changed", p)
+		}
+	}
+}
+
+// staleBelief is the worked example after the belief narrows to Latin-1, as a
+// breaking revision: the task's link to it is stale.
+func staleBelief(t *testing.T, records map[string]string) *testws.Workspace {
+	t.Helper()
+	w := newWorkspace(t, records)
+	mustMason(t, "sync")
+	mustMason(t, "revise", "bel_7k3m9q", "--breaking")
+	w.Edit("belief/bel_7k3m9q.md", "claim: validate doesn't handle non-UTF-8 input", "claim: validate doesn't handle Latin-1 input")
+	mustMason(t, "sync")
+	return w
+}
+
+func mustMason(t *testing.T, args ...string) string {
+	t.Helper()
+	code, out, errOut := mason(args...)
+	if code != 0 {
+		t.Fatalf("mason %v: exit %d\n%s%s", args, code, out, errOut)
+	}
+	return out
+}
+
+var workedExample = map[string]string{"belief/bel_7k3m9q.md": testws.Belief, "task/task_9w4hzd.md": testws.Task}
+
+func TestRecheckShowsWhatChanged(t *testing.T) {
+	w := staleBelief(t, workedExample)
+	before := snapshot(t, w)
+	code, out, errOut := mason("recheck", "task_9w4hzd", "bel_7k3m9q")
+	want := "task_9w4hzd relies_on bel_7k3m9q: stale, pinned r1, now r2 (breaking)\n" +
+		"  r1 claim: validate doesn't handle non-UTF-8 input\n" +
+		"  r2 claim: validate doesn't handle Latin-1 input\n"
+	if code != 0 || errOut != "" || out != want {
+		t.Errorf("exit %d, stderr %q, stdout:\n%s\nwant:\n%s", code, errOut, out, want)
+	}
+	sameFiles(t, w, before)
+}
+
+func TestRecheckOfALongRecordNamesTheCommit(t *testing.T) {
+	// A task keeps old revisions in git, not inline: the plan relies on it.
+	w := newWorkspace(t, map[string]string{
+		"belief/bel_7k3m9q.md": testws.Belief,
+		"task/task_9w4hzd.md":  testws.Task,
+		"plan/plan_k2x8wd.md":  "---\nid: plan_k2x8wd\ntitle: Plan\nstatus: accepted\nderived_from: task_9w4hzd\ncreated: 2026-11-22\n---\n\nCatch the error.\n",
+	})
+	mustMason(t, "sync")
+	mustMason(t, "revise", "task_9w4hzd", "--breaking")
+	w.Edit("task/task_9w4hzd.md", "validate names any file it can't read.", "validate names any file it can't read, and why.")
+	mustMason(t, "sync")
+	before := snapshot(t, w)
+	code, out, errOut := mason("recheck", "plan_k2x8wd", "task_9w4hzd")
+	if code != 0 || errOut != "" || !strings.HasPrefix(out, "plan_k2x8wd derived_from task_9w4hzd: stale, pinned r1, now r2 (breaking)\n") {
+		t.Fatalf("exit %d, stderr %q, stdout:\n%s", code, errOut, out)
+	}
+	// Outside git, the text of r1 has no commit to point at.
+	if !strings.Contains(out, "  r1's text isn't in a commit; see git log -- graph/task/task_9w4hzd.md\n") && !strings.Contains(out, "  r1 is in commit ") {
+		t.Errorf("no word on where r1 is:\n%s", out)
+	}
+	sameFiles(t, w, before)
+}
+
+func TestRecheckStillHoldsStopsEarly(t *testing.T) {
+	w := sessionWorkspaceWith(t, workedExample)
+	mustMason(t, "sync")
+	mustMason(t, "revise", "bel_7k3m9q", "--breaking")
+	w.Edit("belief/bel_7k3m9q.md", "claim: validate doesn't handle non-UTF-8 input", "claim: validate doesn't handle Latin-1 input")
+	mustMason(t, "sync")
+
+	out := mustMason(t, "recheck", "task_9w4hzd", "bel_7k3m9q", "-m", "The outcome doesn't depend on which encodings fail.")
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 2 || !strings.Contains(lines[1], "re-pin `relies_on[0]` to bel_7k3m9q@r2") {
+		t.Fatalf("output:\n%s", out)
+	}
+	ev := lines[0]
+	id := strings.TrimSuffix(filepath.Base(ev), ".md")
+	text, err := os.ReadFile(ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`(?m)^generated_by: actv_[0-9a-z]{6}$`).Match(text) ||
+		!regexp.MustCompile(`(?m)^about:\n  - task_9w4hzd$`).Match(text) ||
+		!strings.Contains(string(text), "The outcome doesn't depend on which encodings fail.") ||
+		!strings.Contains(string(text), "title: Re-check of task_9w4hzd against bel_7k3m9q@r2\n") {
+		t.Errorf("the evidence:\n%s", text)
+	}
+	fp := w.Node("bel_7k3m9q").Fingerprint().String()
+	if task := w.Read("task/task_9w4hzd.md"); !strings.Contains(task, "{to: bel_7k3m9q, rev: 2, fp: \""+fp+"\", via: "+id+"}") {
+		t.Errorf("the pin:\n%s", task)
+	}
+	if n := w.Node("task_9w4hzd"); len(n.Revisions) != 1 {
+		t.Errorf("the task got a new revision: %+v", n.Revisions)
+	}
+	mustMason(t, "sync")
+	if out := mustMason(t, "stale"); strings.Contains(out, "task_9w4hzd") {
+		t.Errorf("stale:\n%s", out)
+	}
+	if code, out, errOut := mason("validate"); code != 0 {
+		t.Errorf("validate: exit %d\n%s%s", code, out, errOut)
+	}
+}
+
+// sessionWorkspaceWith is sessionWorkspace, with more records.
+func sessionWorkspaceWith(t *testing.T, records map[string]string) *testws.Workspace {
+	t.Helper()
+	all := map[string]string{
+		"initiative/" + sessionIni + ".md": "---\nid: " + sessionIni + "\ntitle: Search\nslug: search\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
+	}
+	for k, v := range records {
+		all[k] = v
+	}
+	w := newWorkspace(t, all)
+	t.Setenv("LOREMASON_SESSION", "sess-1")
+	t.Setenv("LOREMASON_INITIATIVE", "search")
+	return w
+}
+
+func TestRecheckMovesEveryLinkToTheTargetTogether(t *testing.T) {
+	two := strings.Replace(testws.Task, "relies_on: [bel_7k3m9q]", "relies_on: [bel_7k3m9q, bel_7k3m9q]", 1)
+	w := staleBelief(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief, "task/task_9w4hzd.md": two})
+	if out := mustMason(t, "recheck", "task_9w4hzd", "bel_7k3m9q"); strings.Count(out, "stale, pinned r1") != 2 {
+		t.Errorf("both links should show:\n%s", out)
+	}
+	out := mustMason(t, "recheck", "task_9w4hzd", "bel_7k3m9q", "-m", "Both still hold.")
+	id := strings.TrimSuffix(filepath.Base(strings.Split(out, "\n")[0]), ".md")
+	if n := strings.Count(w.Read("task/task_9w4hzd.md"), "via: "+id+"}"); n != 2 {
+		t.Errorf("both pins should name %s, got %d:\n%s", id, n, w.Read("task/task_9w4hzd.md"))
+	}
+	if stale := w.Stale(); len(stale) != 0 {
+		t.Errorf("still stale: %v", stale)
+	}
+}
+
+func TestRecheckClearsAnUnderminedSupport(t *testing.T) {
+	// The undermining evidence was seen earlier today, as a timed value, so
+	// the re-check made now is observed after it.
+	y, m, d := time.Now().Date()
+	earlier := time.Date(y, m, d, 0, 0, 1, 0, time.Now().Location())
+	sessionWorkspaceWith(t, map[string]string{
+		"belief/bel_b1b1b1.md": rec("bel_b1b1b1", "Belief", "claim: it is so", "status: held", "asserted_by: agent",
+			"support: [{id: s1, evidence: ev_e1e1e1, direction: supports}]"),
+		"evidence/ev_e1e1e1.md":  rec("ev_e1e1e1", "Old", "observed_at: 2026-11-22T10:00:00Z", "from: []"),
+		"evidence/ev_e2e2e2.md":  rec("ev_e2e2e2", "New", "observed_at: "+earlier.Format(time.RFC3339), "from: []", "undermines: [ev_e1e1e1]"),
+		"decision/dec_d1d1d1.md": rec("dec_d1d1d1", "Dec", "status: accepted", "part_of: "+sessionIni, "relies_on: [bel_b1b1b1]"),
+	})
+	mustMason(t, "sync")
+	if out := mustMason(t, "where", "search"); !strings.Contains(out, "dec_d1d1d1") {
+		t.Fatalf("where before:\n%s", out)
+	}
+	out := mustMason(t, "recheck", "dec_d1d1d1", "bel_b1b1b1")
+	if !strings.HasPrefix(out, "dec_d1d1d1 relies_on bel_b1b1b1: doubted\n") || !strings.Contains(out, "  doubted by:\n    ev_e2e2e2  New\n") {
+		t.Errorf("without a reason:\n%s", out)
+	}
+	mustMason(t, "recheck", "dec_d1d1d1", "bel_b1b1b1", "-m", "The new reading doesn't change the claim.")
+	mustMason(t, "sync")
+	if out := mustMason(t, "where", "search"); strings.Contains(out, "dec_d1d1d1") {
+		t.Errorf("where after:\n%s", out)
+	}
+}
+
+func TestRecheckOfAClosedTargetWritesNothing(t *testing.T) {
+	w := sessionWorkspaceWith(t, map[string]string{
+		"task/task_t1t1t1.md": rec("task_t1t1t1", "Old", "status: superseded", "part_of: "+sessionIni),
+		"task/task_t2t2t2.md": rec("task_t2t2t2", "New", "status: accepted", "part_of: "+sessionIni),
+		"plan/plan_p1p1p1.md": rec("plan_p1p1p1", "Live", "status: accepted", "part_of: "+sessionIni, "derived_from: [task_t1t1t1]"),
+	})
+	mustMason(t, "sync")
+	before := snapshot(t, w)
+	for _, args := range [][]string{
+		{"recheck", "plan_p1p1p1", "task_t1t1t1", "-m", "Still fine."},
+		{"recheck", "plan_p1p1p1", "task_t1t1t1"},
+	} {
+		code, out, errOut := mason(args...)
+		if code != 1 || out != "" || !strings.Contains(errOut, "task_t1t1t1 is superseded, so it can't still hold; drop the link, or point it at what replaced it") {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, code, out, errOut)
+		}
+		sameFiles(t, w, before)
+	}
+	if out := mustMason(t, "where", "search"); !strings.Contains(out, "plan_p1p1p1") {
+		t.Fatalf("where before:\n%s", out)
+	}
+	// Retarget with a bare ID: sync pins it afresh.
+	plan := regexp.MustCompile(`(?s)derived_from:.*?\n(\w+:)`).ReplaceAllString(w.Read("plan/plan_p1p1p1.md"), "derived_from: [task_t2t2t2]\n$1")
+	w.Write("plan/plan_p1p1p1.md", plan)
+	mustMason(t, "sync")
+	if out := mustMason(t, "stale"); strings.Contains(out, "plan_p1p1p1") {
+		t.Errorf("stale:\n%s", out)
+	}
+	if out := mustMason(t, "where", "search"); strings.Contains(out, "plan_p1p1p1") {
+		t.Errorf("where after:\n%s", out)
+	}
+}
+
+func TestRecheckWithNothingToRecheck(t *testing.T) {
+	w := newWorkspace(t, workedExample)
+	mustMason(t, "sync")
+	before := snapshot(t, w)
+	for _, args := range [][]string{
+		{"recheck", "task_9w4hzd", "bel_7k3m9q", "-m", "Fine."},
+		{"recheck", "task_9w4hzd", "bel_7k3m9q"},
+		{"recheck", "bel_7k3m9q", "task_9w4hzd", "-m", "No link at all."},
+	} {
+		code, out, errOut := mason(args...)
+		want := "the link from " + args[1] + " to " + args[2] + " needs no re-check"
+		if code != 1 || out != "" || !strings.Contains(errOut, want) {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, code, out, errOut)
+		}
+		sameFiles(t, w, before)
+	}
+}
+
+func TestRecheckIsWired(t *testing.T) {
+	newWorkspace(t, workedExample)
+	if code, out, _ := mason("recheck", "--help"); code != 0 || !strings.Contains(out, "mason recheck <record> <target>") || !strings.Contains(out, "-m") {
+		t.Errorf("--help: exit %d\n%s", code, out)
+	}
+	for _, args := range [][]string{{"recheck", "tsk_9w4hzd", "bel_7k3m9q"}, {"recheck", "task_9w4hzd", "bel_7k3m9r"}} {
+		code, _, errOut := mason(args...)
+		if code != 1 || !strings.Contains(errOut, "did you mean") {
+			t.Errorf("%v: exit %d, stderr %q", args, code, errOut)
+		}
+	}
+}
