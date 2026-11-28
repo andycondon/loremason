@@ -53,7 +53,7 @@
 # one_in_force      On an edge: at most one source in force (neither closed nor fallen; for an edge
 #                   that settles, one that settles) per target. Validate warns on a second. Optional.
 # subrecords        Header field holding a list of sub-records, each with its own short id.
-# template          Header lines `mason new` writes after id and title. {title}, {slug} and {today} are replaced.
+# template          Header lines `mason new` writes after id and title. {title}, {slug}, {today} and {now} (the local time with its offset) are replaced.
 # body              Body `mason new` writes.
 
 common_edges:
@@ -108,7 +108,7 @@ types:
       undermines: {to: [evidence], propagates: false}
       undercuts: {to: [support_link], propagates: false}
     template: |
-      observed_at: {today}
+      observed_at: {now}
       from: []
     body: |
       The verbatim quote or observation. Never edited once written.
