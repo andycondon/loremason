@@ -12,7 +12,7 @@ A task says what behavior is wanted, not how to build it.
 3. Edit the file's body:
    - `## Outcome`: what will be true when the task is done, in terms of behavior someone can observe.
    - `## Approach`: how the user wants it done, if they said. Leave it empty rather than guess, and keep it to direction, not code.
-4. Run `mason sync`, then `mason validate`. Fix what `validate` reports.
+4. Run `mason sync`, then `mason validate`. Fix what it reports about the record you just wrote. Report any other error without editing those records.
 5. Report the new task's ID.
 
 ## Rules
