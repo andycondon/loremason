@@ -79,7 +79,7 @@ func TestLockWaitsForTheHolder(t *testing.T) {
 	}
 }
 
-func TestLockOnAReadOnlyWorkspaceSaysSo(t *testing.T) {
+func TestLockOnAReadOnlyWorkspaceIsANoOp(t *testing.T) {
 	root := newWorkspace(t, "version: 1\n")
 	w, err := Find(root, "")
 	if err != nil {
@@ -91,7 +91,10 @@ func TestLockOnAReadOnlyWorkspaceSaysSo(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root can write anywhere")
 	}
-	if _, err := w.Lock(); err == nil || !strings.Contains(err.Error(), "can't be written") {
-		t.Errorf("got %v", err)
+	unlock, err := w.Lock()
+	if err != nil {
+		t.Fatalf("got %v", err)
 	}
+	unlock()
+	unlock()
 }
