@@ -46,12 +46,12 @@ Run `mason validate` before committing. It only reads, and exits 1 on any error.
 
 `mason stale` lists the links that need a re-check, grouped by the record that changed. Re-check one step at a time, starting at the record directly built on what changed. There are two outcomes:
 
-- **Still holds:** write evidence saying why, and move the pin to the target's current revision with `via` naming that evidence. The record gets no new revision, so nothing below it is touched.
+- **Still holds:** run `mason recheck <record> <target> -m "<why>"`. It writes evidence saying why and moves the pin to the target's current revision with `via` naming that evidence. The record gets no new revision, so nothing below it is touched.
 - **Needs to change:** revise the record (`mason revise`), edit it, and sync. What was built on it is now stale, one step further down.
 
 Record "still holds" only after reading the record against the change. If you're unsure, treat it as needing to change.
 
-Until `mason recheck` exists, a re-check moves the pin by hand, in both outcomes. Copy `rev` and `fp` from the target's latest `revisions` entry and add `via` naming the evidence. "Still holds" is a pin plus `via`. "Needs to change" re-pins the revised record's own stale links the same way. This is the one exception to "never type a fingerprint".
+`mason recheck <record> <target>` without `-m` shows what changed. If the target is closed or fallen, drop the link or retarget it with a bare ID, then sync. The [`recheck` skill](../skills/recheck/SKILL.md) walks through all of this.
 
 Never re-bare a stale pin to clear it: sync would quietly re-pin it with no evidence.
 
@@ -69,6 +69,7 @@ Run `go run ./cmd/mason --help` (or `mason --help` once installed) for the full 
 | Command | Use it to |
 |---|---|
 | `new` | create a record with a fresh ID |
+| `recheck` | see what changed in a link's target, or record that the link still holds |
 | `revise` | open a new revision before changing a sealed record's meaning |
 | `sync` | pin links, record fingerprints, regenerate pages |
 | `validate` | check every record |
@@ -77,4 +78,4 @@ Run `go run ./cmd/mason --help` (or `mason --help` once installed) for the full 
 | `stale`, `reopened` | see what needs a re-check |
 | `where` | see where an initiative stands |
 
-The workspace is the nearest folder, here or above, with a `.loremason/` folder; set `LOREMASON_WORKSPACE` to use another. Set `LOREMASON_SESSION` and `LOREMASON_INITIATIVE` so that `mason new` attaches the findings and evidence it writes to the session (see the implementation part, section 6).
+The workspace is the nearest folder, here or above, with a `.loremason/` folder; set `LOREMASON_WORKSPACE` to use another. Set `LOREMASON_SESSION` and `LOREMASON_INITIATIVE` so that `mason new` attaches the findings and evidence that `new` and `recheck` write to the session (see the implementation part, section 6).

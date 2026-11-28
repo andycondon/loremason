@@ -355,7 +355,7 @@ Two independent sources support it, so it is *corroborated* (computed, not store
 
 **4. Task, plan, steps.** A task `implements` the requirement "validate reports unreadable files clearly" and also `relies_on` `bel_7k3m9q`. A plan and its steps follow. Each step run is an activity that `corresponds_to` its step; its output is evidence `generated_by` that run.
 
-**5a. An undermine arrives.** A later observation shows the file behind `ev_p4n2xa` was corrupted, so that observation proves nothing. New evidence `undermines` `ev_p4n2xa`. Link `s1` stops counting, but `s2` still carries the belief. An agent re-checks quietly, records "unaffected because `s2` holds", and nothing reaches a person.
+**5a. An undermine arrives.** A later observation shows the file behind `ev_p4n2xa` was corrupted, so that observation proves nothing. New evidence `undermines` `ev_p4n2xa`. Link `s1` stops counting, but `s2` still carries the belief. An agent re-checks quietly with `mason recheck`, records "unaffected because `s2` holds", and nothing reaches a person.
 
 **5b. A rebut arrives instead.** A new session shows `validate` reading the same non-UTF-8 file cleanly. It is added as a `disputes` link. `validate` now warns that a `held` belief has a disputing link, which prompts setting it to `incorrect`, until it is revised or withdrawn. Invalidation travels up:
 
