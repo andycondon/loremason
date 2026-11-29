@@ -1,4 +1,4 @@
-// Package workspace finds a loremason workspace and reads its configuration.
+// Package workspace finds or creates a loremason workspace and reads its configuration.
 package workspace
 
 import (
@@ -17,6 +17,10 @@ import (
 const Env = "LOREMASON_WORKSPACE"
 
 const marker = ".loremason"
+
+// ErrExists and ErrNested are the reasons Create refuses a folder.
+var ErrExists = errors.New("already a workspace")
+var ErrNested = errors.New("inside another workspace")
 
 // Workspace is a folder with a .loremason marker.
 type Workspace struct {
@@ -38,20 +42,66 @@ func Find(dir, override string) (*Workspace, error) {
 		}
 		return open(override)
 	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	root, err := Nearest(abs)
+	if err != nil {
+		return nil, err
+	}
+	if root == "" {
+		return nil, fmt.Errorf("no workspace here: no %s folder in %s or any folder above it", marker, abs)
+	}
+	return open(root)
+}
+
+// Nearest returns the root of the nearest workspace at or above dir, or "" when
+// there is none. Unlike Find, it doesn't read the config, so a broken
+// workspace still counts.
+func Nearest(dir string) (string, error) {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	for d := dir; ; {
+		if isMarked(d) {
+			return d, nil
+		}
+		parent := filepath.Dir(d)
+		if parent == d {
+			return "", nil
+		}
+		d = parent
+	}
+}
+
+// Create makes dir a workspace whose config names version, creating dir and its
+// parents as needed. It refuses a dir that is already a workspace (ErrExists),
+// or one inside another (ErrNested, naming the outer root) unless nested is
+// set. A refused dir is left unchanged.
+func Create(dir, version string, nested bool) (*Workspace, error) {
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, err
 	}
-	for d := dir; ; {
-		if isMarked(d) {
-			return open(d)
-		}
-		parent := filepath.Dir(d)
-		if parent == d {
-			return nil, fmt.Errorf("no workspace here: no %s folder in %s or any folder above it", marker, dir)
-		}
-		d = parent
+	if isMarked(dir) {
+		return nil, fmt.Errorf("%s is %w", dir, ErrExists)
 	}
+	outer, err := Nearest(dir)
+	if err != nil {
+		return nil, err
+	}
+	if outer != "" && !nested {
+		return nil, fmt.Errorf("%s is inside the workspace %s: %w", dir, outer, ErrNested)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, marker), 0o755); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(dir, marker, "config.yaml"), []byte("version: "+version+"\n"), 0o644); err != nil {
+		return nil, err
+	}
+	return open(dir)
 }
 
 // CheckVersion returns an error when the workspace's config names a
