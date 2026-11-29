@@ -16,7 +16,7 @@ AI agents are good at writing code and bad at remembering why. Once a project ou
 loremason keeps a project on course with three things:
 
 - **A build loop.** You agree what to build and how the code should be shaped. A planner splits that into small, exact steps, so most of the code is written by cheaper, faster models, and an independent reviewer checks the result.
-- **A memory you can read.** Tasks, decisions, questions and findings are short linked Markdown files in your repo. Any session, or any person, can pick up where the last one left off.
+- **A memory you can read.** Tasks, decisions, questions and findings are short linked Markdown files in your repo. Agents load only the records a step needs, and any session, or any person, can pick up where the last one left off.
 - **Only the calls that need you.** When an assumption changes, loremason lists exactly the work that rests on it, so you re-check that and nothing else.
 
 It's made for solo developers using Claude Code, and loremason is built with loremason. The records and the `mason` command don't depend on Claude Code, so other agents can follow later.
@@ -55,7 +55,13 @@ You make the calls: what to build, the answers to open questions, how the code s
 
 ## Why not just CLAUDE.md?
 
-CLAUDE.md and memory files are notes: useful, but nothing checks them, and nothing tells you when one has gone stale. loremason's records are linked to what they rely on and checked on every change, and when something they rest on changes, they're flagged for a re-check. They also hold the work itself, such as tasks, open questions and what was found along the way, not only rules. Keep CLAUDE.md for how to work in your repo, and let loremason hold what the project knows. [The landscape](docs/context-graph/02-landscape.md) compares other tools and what loremason borrowed from them.
+CLAUDE.md is the right place for how to work in your repo: build commands, style, rules. It's a poor home for what the project knows:
+
+- **It's loaded whole into every session.** As it grows, every session pays for all of it in tokens and attention, and the part that matters gets lost. loremason's records stay out of context until an agent asks for them: `mason where` for where an initiative stands, `mason show` for one record and what it links to.
+- **Nothing checks it.** A stale note reads just as true as a fresh one. Each loremason record is linked to what it relies on, and when one of those changes, the record is flagged for a re-check.
+- **It holds rules, not work.** Tasks, decisions, open questions and findings each get a small record of their own, linked to the others, so the reasons behind the code survive the chat they came from.
+
+Keep CLAUDE.md for how to work, and let loremason hold what the project knows and why. [The landscape](docs/context-graph/02-landscape.md) compares other tools and what loremason borrowed from them.
 
 ## Quick start
 
