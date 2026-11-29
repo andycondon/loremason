@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 540" width="860" height="540" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="title desc">
+  <title id="title">The loremason build loop</title>
+  <desc id="desc">A loop of six steps: task, code model, plan, build, review, pull request, then back to the next task. You approve the code model and merge the pull request; agents plan, build and review.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#6e7781"/>
+    </marker>
+    <style>
+      .agent rect { fill: #388bfd1a; stroke: #388bfd; }
+      .you rect { fill: #d299221f; stroke: #d29922; }
+      rect { stroke-width: 2; }
+      .agent .name { fill: #388bfd; }
+      .you .name { fill: #c08414; }
+      .name { font-size: 22px; font-weight: 600; text-anchor: middle; }
+      .note { font-size: 14px; fill: #6e7781; text-anchor: middle; }
+      .flow { fill: none; stroke: #6e7781; stroke-width: 2; marker-end: url(#arrow); }
+      .centre { font-size: 18px; text-anchor: middle; font-weight: 600; }
+    </style>
+  </defs>
+
+  <!-- arrows, clockwise -->
+  <path class="flow" d="M382 80 L478 80"/>
+  <path class="flow" d="M642 123 Q735 140 748 224"/>
+  <path class="flow" d="M748 316 Q735 400 642 417"/>
+  <path class="flow" d="M478 460 L382 460"/>
+  <path class="flow" d="M218 417 Q125 400 112 316"/>
+  <path class="flow" d="M112 224 Q125 140 218 123"/>
+
+  <g class="agent"><rect x="180" y="38" width="200" height="84" rx="14"/>
+    <text class="name" x="280" y="74">Task</text><text class="note" x="280" y="100">what to build, and why</text></g>
+  <g class="you"><rect x="480" y="38" width="200" height="84" rx="14"/>
+    <text class="name" x="580" y="74">Code model</text><text class="note" x="580" y="100">its shape; you approve it</text></g>
+  <g class="agent"><rect x="650" y="228" width="200" height="84" rx="14"/>
+    <text class="name" x="750" y="264">Plan</text><text class="note" x="750" y="290">small, exact steps</text></g>
+  <g class="agent"><rect x="480" y="418" width="200" height="84" rx="14"/>
+    <text class="name" x="580" y="454">Build</text><text class="note" x="580" y="480">one agent per step</text></g>
+  <g class="agent"><rect x="180" y="418" width="200" height="84" rx="14"/>
+    <text class="name" x="280" y="454">Review</text><text class="note" x="280" y="480">an independent check</text></g>
+  <g class="you"><rect x="10" y="228" width="200" height="84" rx="14"/>
+    <text class="name" x="110" y="264">Pull request</text><text class="note" x="110" y="290">you read it and merge</text></g>
+
+  <text class="centre" x="430" y="256" fill="#c08414">You make the calls.</text>
+  <text class="centre" x="430" y="284" fill="#388bfd">Agents do the work.</text>
+</svg>

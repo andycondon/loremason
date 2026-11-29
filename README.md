@@ -23,10 +23,7 @@ It's made for solo developers using Claude Code, and loremason is built with lor
 
 ## What it looks like
 
-```mermaid
-flowchart LR
-    T[Task] --> M[Code model] --> P[Plan] --> B[Build] --> R[Review] --> PR[Pull request]
-```
+<p align="center"><img src="docs/images/loop.svg" alt="The build loop: task, code model, plan, build, review, pull request, then the next task. You approve the code model and merge the pull request; agents plan, build and review." width="760"></p>
 
 A session on a small app. An *initiative* is a feature or goal that groups the work, and a *code model* is the types and where they live, agreed before any code. Lines starting with `>` are what you type.
 
