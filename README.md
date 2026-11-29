@@ -32,26 +32,26 @@ A session on a small app. An *initiative* is a feature or goal that groups the w
 
 ```
 > Start an initiative for user accounts
-    an initiative: what it's for and what done looks like
+  → an initiative: what it's for and what done looks like
 > Write up a task to let users reset their password
-    a task: why it matters, what's in scope, and how we'll know it works
+  → a task: why it matters, what's in scope, and how we'll know it works
 > Capture a question: should reset links expire after an hour or a day?
-    a question for you to decide; mason where lists it until it's answered
+  → a question for you to decide; mason where lists it until it's answered
 > Draft the code model for the task
-    the types, where they live, and which tests prove each criterion
-    you review it before any code is written
+  → the types, where they live, and which tests prove each criterion
+  → you review it before any code is written
 > Plan it
-    loremason:planner splits the model into small steps, and flags anything it leaves open
+  → loremason:planner splits the model into small steps, and flags anything it leaves open
 > Build the steps
-    loremason:implementer builds each step on a branch, on a cheaper model where it can
+  → loremason:implementer builds each step on a branch, on a cheaper model where it can
 > Review it
-    loremason:reviewer checks the change against the task, not the author's reasoning
+  → loremason:reviewer checks the change against the task, not the author's reasoning
 > Fix what the review found and open a PR
-    you read the pull request and merge it
+  → you read the pull request and merge it
 > Record that the email service allows 100 sends an hour
-    a finding, linked to this session; if it's ever revised, mason stale lists what relied on it
+  → a finding, linked to this session; if it's ever revised, mason stale lists what relied on it
 > Where are we on user accounts?
-    mason where: what's in progress, blocked and still open
+  → mason where: what's in progress, blocked and still open
 ```
 
 You make the calls: what to build, the answers to open questions, how the code should be shaped, and whether to merge. The agents do the rest, and the records keep track of why.
