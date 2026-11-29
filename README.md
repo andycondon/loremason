@@ -2,6 +2,8 @@
 
 # loremason
 
+*lore: everything your project knows, and why. mason: the one who builds with it.*
+
 **Build real projects with Claude Code without losing the thread.**
 
 AI agents are good at writing code and bad at remembering why. Once a project outgrows a single session, the same problems keep coming back:
