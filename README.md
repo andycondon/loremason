@@ -53,8 +53,6 @@ A session on a small app. An *initiative* is a feature or goal that groups the w
 
 You make the calls: what to build, the answers to open questions, how the code should be shaped, and whether to merge. The agents do the rest, and the records keep track of why.
 
-> **Status: early.** The record format may still change between versions. `mason` warns when a workspace was made by a different version.
-
 ## Why not just CLAUDE.md?
 
 CLAUDE.md and memory files are notes: useful, but nothing checks them, and nothing tells you when one has gone stale. loremason's records are linked to what they rely on and checked on every change, and when something they rest on changes, they're flagged for a re-check. They also hold the work itself, such as tasks, open questions and what was found along the way, not only rules. Keep CLAUDE.md for how to work in your repo, and let loremason hold what the project knows. [The landscape](docs/context-graph/02-landscape.md) compares other tools and what loremason borrowed from them.
@@ -75,7 +73,7 @@ mason --version
 mason init
 ```
 
-The records live beside your code and change in the same pull requests. loremason adds three folders: `.loremason/` (settings, plus an index that git ignores), `graph/` (the records) and `initiatives/` (a generated page per initiative). Commit all three.
+The records live beside your code and change in the same pull requests. loremason adds three folders: `.loremason/` (settings, plus an index that git ignores), `graph/` (the records) and `initiatives/` (a generated page per initiative). Commit all three. The workspace records which version of `mason` made it. loremason is early, so the record format may still change between versions, and `mason` warns when a workspace was made by a different one.
 
 **3. Install the plugin** in Claude Code:
 
