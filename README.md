@@ -1,12 +1,71 @@
+<img src="docs/images/loremason-icon.png" alt="loremason icon: a beaver with crab claws in a cap and tool belt, laying code blocks into a wall" width="160" align="right">
+
 # loremason
 
-A context graph for AI agent work: small, typed, linked records in plain files that track what we believe and why, what we chose to do, and what to reopen when a belief turns out to be wrong. `mason` is the command that creates, checks and queries them.
+*lore: everything your project knows, and why. mason: the one who builds with it.*
 
-> **Status: early.** The tool is being built up milestone by milestone. Nothing here is stable yet.
+**Build real projects with Claude Code without losing the thread.**
+
+AI agents are good at writing code and bad at remembering why. Once a project outgrows a single session, the same problems keep coming back:
+
+- the reasons behind a choice disappear with the chat they were made in;
+- a vague task gets a confident guess, and you find out at review;
+- you re-explain the same context to every new session;
+- an assumption changes, and nothing tells you which work relied on it.
+
+loremason keeps a project on course with three things:
+
+- **A build loop.** You agree what to build and how the code should be shaped. A planner splits that into small, exact steps, so most of the code is written by cheaper, faster models, and an independent reviewer checks the result.
+- **A memory you can read.** Tasks, decisions, questions and findings are short linked Markdown files in your repo. Agents load only the records a step needs, and any session, or any person, can pick up where the last one left off.
+- **Only the calls that need you.** When an assumption changes, loremason lists exactly the work that rests on it, so you re-check that and nothing else.
+
+It's made for solo developers using Claude Code, and loremason is built with loremason. The records and the `mason` command don't depend on Claude Code, so other agents can follow later.
+
+## What it looks like
+
+<p align="center"><img src="docs/images/loop.svg" alt="The build loop: task, code model, plan, build, review, pull request, then the next task. You approve the code model and merge the pull request; agents plan, build and review." width="760"></p>
+
+A session on a small app. An *initiative* is a feature or goal that groups the work, and a *code model* is the types and where they live, agreed before any code. Lines starting with `>` are what you type.
+
+```
+> Start an initiative for user accounts
+  → an initiative: what it's for and what done looks like
+> Write up a task to let users reset their password
+  → a task: why it matters, what's in scope, and how we'll know it works
+> Capture a question: should reset links expire after an hour or a day?
+  → a question for you to decide; mason where lists it until it's answered
+> Draft the code model for the task
+  → the types, where they live, and which tests prove each criterion
+  → you review it before any code is written
+> Plan it
+  → loremason:planner splits the model into small steps, and flags anything it leaves open
+> Build the steps
+  → loremason:implementer builds each step on a branch, on a cheaper model where it can
+> Review it
+  → loremason:reviewer checks the change against the task, not the author's reasoning
+> Fix what the review found and open a PR
+  → you read the pull request and merge it
+> Record that the email service allows 100 sends an hour
+  → a finding, linked to this session; if it's ever revised, mason stale lists what relied on it
+> Where are we on user accounts?
+  → mason where: what's in progress, blocked and still open
+```
+
+You make the calls: what to build, the answers to open questions, how the code should be shaped, and whether to merge. The agents do the rest, and the records keep track of why.
+
+## Why not just CLAUDE.md?
+
+CLAUDE.md is the right place for how to work in your repo: build commands, style, rules. It's a poor home for what the project knows:
+
+- **It's loaded whole into every session.** As it grows, every session pays for all of it in tokens and attention, and the part that matters gets lost. loremason's records stay out of context until an agent asks for them: `mason where` for where an initiative stands, `mason show` for one record and what it links to.
+- **Nothing checks it.** A stale note reads just as true as a fresh one. Each loremason record is linked to what it relies on, and when one of those changes, the record is flagged for a re-check.
+- **It holds rules, not work.** Tasks, decisions, open questions and findings each get a small record of their own, linked to the others, so the reasons behind the code survive the chat they came from.
+
+Keep CLAUDE.md for how to work, and let loremason hold what the project knows and why. [The landscape](docs/context-graph/02-landscape.md) compares other tools and what loremason borrowed from them.
 
 ## Quick start
 
-Needs [Go](https://go.dev/dl/) 1.21 or later. The toolchain named in `go.mod` (Go 1.27) is fetched automatically.
+**1. Install `mason`.** It needs [Go](https://go.dev/dl/) 1.21 or later. The toolchain named in `go.mod` (Go 1.27) is fetched automatically.
 
 ```sh
 go install github.com/andycondon/loremason/cmd/mason@latest
@@ -14,31 +73,32 @@ export PATH="$(go env GOPATH)/bin:$PATH"   # add to your shell profile if `mason
 mason --version
 ```
 
-A workspace is any folder with a `.loremason/config.yaml` naming the loremason version it uses:
+**2. Make your project a workspace.** At the root of your project's repo:
 
 ```sh
-mkdir my-graph && cd my-graph
-mkdir .loremason && echo "version: 0.0.1" > .loremason/config.yaml
-
-mason new initiative --title "Smoke test"                      # prints graph/initiative/ini_….md
-mason new task --title "Make the widget blue" --part-of smoke-test
-mason sync                                                     # pin links and write the pages
-mason validate                                                 # check every record; exits 1 on errors
-mason where smoke-test                                         # what's in progress, blocked and open
+mason init
 ```
 
-Records are Markdown files with YAML front matter under `graph/<type>/`. Edit them in your editor, then run `mason sync`. `mason` finds the workspace by walking up from the current folder, the way git finds `.git`. Set `LOREMASON_WORKSPACE` to point it at another.
+The records live beside your code and change in the same pull requests. loremason adds three folders: `.loremason/` (settings, plus an index that git ignores), `graph/` (the records) and `initiatives/` (a generated page per initiative). Commit all three.
 
-## Using it with Claude Code
+The workspace records which version of `mason` made it. loremason is early, so the record format may still change between versions, and `mason` warns when a workspace was made by a different one.
 
-loremason ships as a Claude Code plugin with the record skills, two agents and a session-start hook:
+**3. Install the plugin** in Claude Code:
 
 ```
 /plugin marketplace add andycondon/loremason
 /plugin install loremason@loremason
 ```
 
-Install `mason` first (above), since the skills call it. `promote-task` also needs the [GitHub CLI](https://cli.github.com/) (`gh`). Skills are namespaced by the plugin, for example `/loremason:new-task`, and most trigger from a plain request:
+**4. Start.** Open Claude Code in your project and ask:
+
+```
+> Start an initiative for <something you're about to build>
+```
+
+## Using it with Claude Code
+
+The plugin ships the skills, three agents and a session-start hook. The skills call `mason`, so install it first. `promote-task` also needs the [GitHub CLI](https://cli.github.com/) (`gh`). Skills are namespaced by the plugin, for example `/loremason:new-task`, and most trigger from a plain request:
 
 | Skill | Ask for example | Writes |
 |---|---|---|
@@ -47,9 +107,15 @@ Install `mason` first (above), since the skills call it. `promote-task` also nee
 | `new-task` | "Write up a task to add retries" | a task, part of the initiative, with its outcome and approach |
 | `record-finding` | "Record that the cache is never warm on deploy" | a finding, attached to this session |
 | `recheck` | "Re-check what `mason stale` lists" | for each link: drop it, retarget it, record that it still holds, or revise the record |
-| `promote-task` | `/loremason:promote-task <task> [owner/repo]` (run only by you) | a GitHub issue, and an artifact the task is `tracked_in` |
+| `promote-task` | `/loremason:promote-task <task> [owner/repo]` (run only by you) | a GitHub issue for the task, and a link from the task to it |
 
-Each skill finishes with `mason sync` and `mason validate` and reports the new record's ID. The agents are `loremason:implementer` and `loremason:reviewer`.
+Each skill finishes with `mason sync` and `mason validate` and reports the new record's ID.
+
+| Agent | Does |
+|---|---|
+| `loremason:planner` | Cuts an accepted code model into small step briefs, in waves that can run in parallel, and reports any gaps |
+| `loremason:implementer` | Builds one task or brief against its acceptance criteria, committing as it goes |
+| `loremason:reviewer` | Reviews a change against its intent, and tries to break it |
 
 The hook names each Claude session to `mason` (`LOREMASON_SESSION`), so findings recorded in it trace back to the session and its initiative. It prints one line of context at startup, including a warning if `mason` isn't on your `PATH`.
 
@@ -57,10 +123,13 @@ Plugin updates aren't automatic for this marketplace. Turn auto-update on in `/p
 
 ## Everyday commands
 
+The skills run these for you, but every record is a plain file and `mason` works on its own.
+
 | Command | Does |
 |---|---|
+| `mason init [folder]` | Make a folder (by default this one) a workspace. It refuses a folder inside another workspace, or one that already holds a workspace further down, unless you pass `--nested` |
 | `mason new <type> --title "…"` | Create a record and print its path. Links are flags named after the type's edges (`--part-of`, `--blocked-by`, …), each repeatable. `mason new <type> --help` lists them |
-| `mason sync` | Pin links, record fingerprints and regenerate the pages. Run it after editing records |
+| `mason sync` | Pin links, record fingerprints and regenerate the initiative pages. Run it after editing records |
 | `mason validate` | Check every record against its schema and the graph |
 | `mason show <id>` | Print a record and its links in both directions |
 | `mason find <words>` | List the records whose title or body has all the words |
@@ -69,9 +138,22 @@ Plugin updates aren't automatic for this marketplace. Turn auto-update on in `/p
 | `mason stale` | List links that need a re-check because their target changed |
 | `mason recheck <id> <target>` | Show what changed in a link's target, or with `-m` record that it still holds |
 | `mason revise <id>` | Open a new revision before changing a record's meaning |
-| `mason reopened` | List commitments resting on a belief that has fallen |
+| `mason reopened` | List the work resting on an assumption that has turned out wrong |
 
 An `<id>` is a record's ID, such as `task_v6420t`. Link flags on `mason new` also take an initiative's slug. Run `mason <command> --help` for a command's flags.
+
+A first run by hand, in a scratch folder:
+
+```sh
+mason init smoke-test && cd smoke-test
+mason new initiative --title "Smoke test"                      # prints graph/initiative/ini_….md
+mason new task --title "Make the widget blue" --part-of smoke-test
+mason sync                                                     # pin links and write the pages
+mason validate                                                 # check every record; exits 1 on errors
+mason where smoke-test                                         # what's in progress, blocked and open
+```
+
+`mason` finds the workspace by walking up from the current folder, the way git finds `.git`. Edit records in your editor, then run `mason sync`.
 
 | Variable | Means |
 |---|---|
@@ -82,7 +164,17 @@ An `<id>` is a record's ID, such as `task_v6420t`. Link flags on `mason new` als
 
 [docs/conventions.md](docs/conventions.md) is the short guide to working in a workspace: IDs, links, revising, re-checking, and who decides. Each type's fields are defined by a JSON Schema in [`schema/`](schema/), and [`schema/types.yaml`](schema/types.yaml) holds the rest: ID prefixes, which edges point where, and which fields make up a record's meaning.
 
-## Developing
+## How it works
+
+Each record is a Markdown file with YAML front matter under `graph/<type>/`, linked to the records it relies on. The files are the source of truth: readable in an editor, reviewable in a pull request, and mergeable like code. `mason` checks them against their schemas and answers questions such as "what is stale?" and "what relies on this?" from a SQLite index it builds from the files. Links are pinned to the version of the record they point at, so when a record changes, everything that relied on it is flagged for a re-check.
+
+| Design | What it covers |
+|---|---|
+| [1. The model](docs/context-graph/01-model.md) | The record types, how they link, and the principles behind them |
+| [2. The landscape](docs/context-graph/02-landscape.md) | How others solve the same problems, and what we borrowed |
+| [3. The implementation](docs/context-graph/03-implementation.md) | Files, schemas, pins and fingerprints, the index, and the `mason` command |
+
+## Contributing
 
 ```sh
 go test ./...                       # run the tests
@@ -95,25 +187,6 @@ claude --plugin-dir .               # run Claude Code with the plugin loaded fro
 With `--plugin-dir`, edits to skills, agents and the hook take effect in the next session or after `/reload-plugins`. Run `mason` against a scratch workspace while you develop, never your real one.
 
 [docs/development.md](docs/development.md) covers how the code is organised, the principles it follows, and the loop for building a milestone.
-
-## Why
-
-Agents doing real work need the right context at the right moment. Hand-kept notes go stale, mix everything together, and rely on someone remembering what matters. loremason replaces them with records that:
-
-- **trace every claim** back to the evidence and source behind it;
-- **know what a change touches**, so a fallen belief reopens only the work built on it;
-- **stay quiet**, so most changes are handled by agents and a person sees only proposals worth their attention;
-- **survive interruption**, so any agent can pick up where another left off, from the files alone.
-
-The files are the source of truth: readable in an editor, reviewable in a pull request, and mergeable like code. A SQLite index built from them answers questions such as "what is stale?" and "what relies on this?".
-
-## Design
-
-| Part | What it covers |
-|---|---|
-| [1. The model](docs/context-graph/01-model.md) | The record types, how they link, and the principles behind them |
-| [2. The landscape](docs/context-graph/02-landscape.md) | How others solve the same problems, and what we borrowed |
-| [3. The implementation](docs/context-graph/03-implementation.md) | Files, schemas, pins and fingerprints, the index, and the `mason` command |
 
 ## Licence
 

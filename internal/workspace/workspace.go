@@ -1,4 +1,4 @@
-// Package workspace finds a loremason workspace and reads its configuration.
+// Package workspace finds or creates a loremason workspace and reads its configuration.
 package workspace
 
 import (
@@ -17,6 +17,14 @@ import (
 const Env = "LOREMASON_WORKSPACE"
 
 const marker = ".loremason"
+
+// The reasons Create refuses a folder.
+var (
+	ErrExists    = errors.New("already a workspace")    // the folder is a workspace
+	ErrNested    = errors.New("inside the workspace")   // a folder above it is one
+	ErrContains  = errors.New("contains the workspace") // a folder below it is one
+	ErrNotFolder = errors.New("not a folder")           // a file is in the way
+)
 
 // Workspace is a folder with a .loremason marker.
 type Workspace struct {
@@ -38,20 +46,170 @@ func Find(dir, override string) (*Workspace, error) {
 		}
 		return open(override)
 	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	root, err := Nearest(abs)
+	if err != nil {
+		return nil, err
+	}
+	if root == "" {
+		return nil, fmt.Errorf("no workspace here: no %s folder in %s or any folder above it", marker, abs)
+	}
+	return open(root)
+}
+
+// Nearest returns the root of the nearest workspace at or above dir, or "" when
+// there is none. Unlike Find, it doesn't read the config, so a broken
+// workspace still counts.
+func Nearest(dir string) (string, error) {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	for d := dir; ; {
+		if isMarked(d) {
+			return d, nil
+		}
+		parent := filepath.Dir(d)
+		if parent == d {
+			return "", nil
+		}
+		d = parent
+	}
+}
+
+// Create makes dir a workspace whose config names version, creating dir and its
+// parents as needed. It follows symlinks when looking for an outer workspace.
+// It refuses a dir that is already a workspace (ErrExists), one inside another
+// (ErrNested, naming the outer root) or around one (ErrContains, naming the
+// inner root) unless nested is set, and a dir or
+// .loremason that is a file or a broken symlink (ErrNotFolder). A refused dir
+// is left unchanged.
+func Create(dir, version string, nested bool) (*Workspace, error) {
+	if version == "" {
+		return nil, errors.New("no version given")
+	}
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, err
 	}
-	for d := dir; ; {
-		if isMarked(d) {
-			return open(d)
+	if !folderOrAbsent(dir) {
+		return nil, fmt.Errorf("%s is %w", dir, ErrNotFolder)
+	}
+	markerPath := filepath.Join(dir, marker)
+	if !folderOrAbsent(markerPath) {
+		return nil, fmt.Errorf("%s is %w", markerPath, ErrNotFolder)
+	}
+	resolved, err := realPath(dir)
+	if err != nil {
+		return nil, err
+	}
+	var outers []string
+	for _, d := range []string{dir, resolved} {
+		outer, err := Nearest(d)
+		if err != nil {
+			return nil, err
+		}
+		if outer == d {
+			if _, why := open(dir); why != nil {
+				return nil, fmt.Errorf("%s is %w (%v)", dir, ErrExists, why)
+			}
+			return nil, fmt.Errorf("%s is %w", dir, ErrExists)
+		}
+		if outer != "" {
+			outers = append(outers, outer)
+		}
+	}
+	if len(outers) > 0 && !nested {
+		return nil, fmt.Errorf("%s is %w %s", dir, ErrNested, outers[0])
+	}
+	if !nested {
+		found, err := inner(resolved)
+		if err != nil {
+			return nil, err
+		}
+		if found != "" {
+			return nil, fmt.Errorf("%s %w %s", dir, ErrContains, found)
+		}
+	}
+	if err := os.MkdirAll(markerPath, 0o755); err != nil {
+		return nil, err
+	}
+	data, err := yaml.Marshal(Config{Version: version})
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(markerPath, "config.yaml"), data, 0o644); err != nil {
+		return nil, err
+	}
+	return open(dir)
+}
+
+// inner returns the first workspace root below dir (not dir itself), or "" when
+// there is none or dir doesn't exist. It doesn't follow symlinks, doesn't look
+// inside .git, node_modules, a .loremason folder or a folder it can't read,
+// and stops at the first workspace it finds.
+func inner(dir string) (string, error) {
+	found := ""
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if path == dir && errors.Is(err, fs.ErrNotExist) {
+				return filepath.SkipAll
+			}
+			if path != dir && errors.Is(err, fs.ErrPermission) {
+				return filepath.SkipDir
+			}
+			return err
+		}
+		if !d.IsDir() || path == dir {
+			return nil
+		}
+		switch d.Name() {
+		case ".git", "node_modules", marker:
+			return filepath.SkipDir
+		}
+		if isMarked(path) {
+			found = path
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found, err
+}
+
+// folderOrAbsent reports whether path is absent or a folder (after following
+// symlinks). A file, or a symlink that leads nowhere, is neither.
+func folderOrAbsent(path string) bool {
+	if _, err := os.Lstat(path); err != nil {
+		return true
+	}
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+// realPath resolves symlinks in dir, which needn't exist: it resolves the
+// deepest existing ancestor and joins the missing parts back on.
+func realPath(dir string) (string, error) {
+	var rest []string
+	d := dir
+	for {
+		if _, err := os.Lstat(d); err == nil {
+			break
 		}
 		parent := filepath.Dir(d)
 		if parent == d {
-			return nil, fmt.Errorf("no workspace here: no %s folder in %s or any folder above it", marker, dir)
+			break
 		}
+		rest = append([]string{filepath.Base(d)}, rest...)
 		d = parent
 	}
+	resolved, err := filepath.EvalSymlinks(d)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(append([]string{resolved}, rest...)...), nil
 }
 
 // CheckVersion returns an error when the workspace's config names a

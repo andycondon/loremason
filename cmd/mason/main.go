@@ -30,7 +30,7 @@ var app = &cli.App{
 		"and evidence they write to the session's activity. " + session.EnvInitiative + " says which\n" +
 		"initiative the session is for (`new --initiative` overrides it), and " + session.EnvActor + "\n" +
 		"who ran it.",
-	Commands: []*cli.Command{validateCmd, newCmd, syncCmd, reviseCmd, recheckCmd, findCmd, showCmd, dependentsCmd, staleCmd, reopenedCmd, whereCmd},
+	Commands: []*cli.Command{initCmd, validateCmd, newCmd, syncCmd, reviseCmd, recheckCmd, findCmd, showCmd, dependentsCmd, staleCmd, reopenedCmd, whereCmd},
 }
 
 func main() {
