@@ -18,9 +18,10 @@ const Env = "LOREMASON_WORKSPACE"
 
 const marker = ".loremason"
 
-// ErrExists and ErrNested are the reasons Create refuses a folder.
+// ErrExists, ErrNested and ErrNotFolder are the reasons Create refuses a folder.
 var ErrExists = errors.New("already a workspace")
-var ErrNested = errors.New("inside another workspace")
+var ErrNested = errors.New("inside the workspace")
+var ErrNotFolder = errors.New("not a folder")
 
 // Workspace is a folder with a .loremason marker.
 type Workspace struct {
@@ -77,31 +78,94 @@ func Nearest(dir string) (string, error) {
 }
 
 // Create makes dir a workspace whose config names version, creating dir and its
-// parents as needed. It refuses a dir that is already a workspace (ErrExists),
-// or one inside another (ErrNested, naming the outer root) unless nested is
-// set. A refused dir is left unchanged.
+// parents as needed. It follows symlinks when looking for an outer workspace.
+// It refuses a dir that is already a workspace (ErrExists), one inside another
+// (ErrNested, naming the outer root) unless nested is set, and a dir or
+// .loremason that is a file or a broken symlink (ErrNotFolder). A refused dir
+// is left unchanged.
 func Create(dir, version string, nested bool) (*Workspace, error) {
+	if version == "" {
+		return nil, errors.New("no version given")
+	}
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, err
 	}
-	if isMarked(dir) {
-		return nil, fmt.Errorf("%s is %w", dir, ErrExists)
+	if !folderOrAbsent(dir) {
+		return nil, fmt.Errorf("%s is %w", dir, ErrNotFolder)
 	}
-	outer, err := Nearest(dir)
+	markerPath := filepath.Join(dir, marker)
+	if !folderOrAbsent(markerPath) {
+		return nil, fmt.Errorf("%s is %w", markerPath, ErrNotFolder)
+	}
+	real, err := realPath(dir)
 	if err != nil {
 		return nil, err
 	}
-	if outer != "" && !nested {
-		return nil, fmt.Errorf("%s is %w (%s)", dir, ErrNested, outer)
+	var outers []string
+	for _, d := range []string{dir, real} {
+		outer, err := Nearest(d)
+		if err != nil {
+			return nil, err
+		}
+		if outer == d {
+			msg := fmt.Errorf("%s is %w", dir, ErrExists)
+			if _, openErr := open(dir); openErr != nil {
+				msg = fmt.Errorf("%s is %w (%v)", dir, ErrExists, openErr)
+			}
+			return nil, msg
+		}
+		if outer != "" {
+			outers = append(outers, outer)
+		}
 	}
-	if err := os.MkdirAll(filepath.Join(dir, marker), 0o755); err != nil {
+	if len(outers) > 0 && !nested {
+		return nil, fmt.Errorf("%s is %w %s", dir, ErrNested, outers[0])
+	}
+	if err := os.MkdirAll(markerPath, 0o755); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(dir, marker, "config.yaml"), []byte("version: "+version+"\n"), 0o644); err != nil {
+	data, err := yaml.Marshal(Config{Version: version})
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(markerPath, "config.yaml"), data, 0o644); err != nil {
 		return nil, err
 	}
 	return open(dir)
+}
+
+// folderOrAbsent reports whether path is absent or a folder (after following
+// symlinks). A file, or a symlink that leads nowhere, is neither.
+func folderOrAbsent(path string) bool {
+	if _, err := os.Lstat(path); err != nil {
+		return true
+	}
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+// realPath resolves symlinks in dir, which needn't exist: it resolves the
+// deepest existing ancestor and joins the missing parts back on.
+func realPath(dir string) (string, error) {
+	var rest []string
+	d := dir
+	for {
+		if _, err := os.Lstat(d); err == nil {
+			break
+		}
+		parent := filepath.Dir(d)
+		if parent == d {
+			break
+		}
+		rest = append([]string{filepath.Base(d)}, rest...)
+		d = parent
+	}
+	resolved, err := filepath.EvalSymlinks(d)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(append([]string{resolved}, rest...)...), nil
 }
 
 // CheckVersion returns an error when the workspace's config names a
