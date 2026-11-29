@@ -93,7 +93,7 @@ func Create(dir, version string, nested bool) (*Workspace, error) {
 		return nil, err
 	}
 	if outer != "" && !nested {
-		return nil, fmt.Errorf("%s is inside the workspace %s: %w", dir, outer, ErrNested)
+		return nil, fmt.Errorf("%s is %w (%s)", dir, ErrNested, outer)
 	}
 	if err := os.MkdirAll(filepath.Join(dir, marker), 0o755); err != nil {
 		return nil, err
