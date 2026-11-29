@@ -309,3 +309,65 @@ func TestUnknownFlagSuggestsTheNearestOne(t *testing.T) {
 		t.Errorf("exit %d, stderr %q", code, stderr)
 	}
 }
+
+// ---- an optional last argument ----
+
+// maybe has a command whose last argument may be left out, and one with two
+// arguments where the second may be. The action records what it was given.
+func maybe(got *[]string) *App {
+	setup := func(*flag.FlagSet) Action {
+		return func(_ *Env, args []string) error { *got = append(*got, args...); return nil }
+	}
+	return &App{
+		Name:    "maybe",
+		Version: "1",
+		Summary: "maybe asks.",
+		Commands: []*Command{
+			{Name: "nap", Summary: "nap for someone", Args: []string{"name"}, Optional: true, Setup: setup},
+			{Name: "call", Summary: "call someone", Args: []string{"who", "when"}, Optional: true, Setup: setup},
+		},
+	}
+}
+
+func runMaybe(args ...string) (code int, got []string, stdout, stderr string) {
+	var out, errb bytes.Buffer
+	code = maybe(&got).Run(args, &out, &errb)
+	return code, got, out.String(), errb.String()
+}
+
+func TestOptionalMayBeLeftOut(t *testing.T) {
+	if code, got, _, _ := runMaybe("nap"); code != 0 || got != nil {
+		t.Errorf("no argument: exit %d, got %v", code, got)
+	}
+	if code, got, _, _ := runMaybe("nap", "ann"); code != 0 || !slices.Equal(got, []string{"ann"}) {
+		t.Errorf("one argument: exit %d, got %v", code, got)
+	}
+	if code, got, _, _ := runMaybe("call", "bo"); code != 0 || !slices.Equal(got, []string{"bo"}) {
+		t.Errorf("first of two: exit %d, got %v", code, got)
+	}
+	if code, got, _, _ := runMaybe("call", "bo", "noon"); code != 0 || !slices.Equal(got, []string{"bo", "noon"}) {
+		t.Errorf("both: exit %d, got %v", code, got)
+	}
+}
+
+func TestOptionalRefusesTooMany(t *testing.T) {
+	for want, args := range map[string][]string{
+		"maybe: nap takes at most one name; see `maybe nap --help`":              {"nap", "a", "b"},
+		"maybe: call takes 1 or 2 arguments: who, when; see `maybe call --help`": {"call"},
+	} {
+		if code, got, out, errOut := runMaybe(args...); code != 2 || errOut != want+"\n" || out != "" || got != nil {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, code, out, errOut)
+		}
+	}
+}
+
+func TestOptionalHelpShowsBrackets(t *testing.T) {
+	_, _, out, _ := runMaybe("nap", "--help")
+	if !strings.Contains(out, "maybe nap [name] [flags]") {
+		t.Errorf("nap help:\n%s", out)
+	}
+	_, _, out, _ = runMaybe("call", "--help")
+	if !strings.Contains(out, "maybe call <who> [when] [flags]") {
+		t.Errorf("call help:\n%s", out)
+	}
+}
