@@ -330,3 +330,17 @@ func TestCreateDoesNotFollowSymlinksToAWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCreateLooksDownThroughASymlinkedFolder(t *testing.T) {
+	base := t.TempDir()
+	target := filepath.Join(base, "real")
+	os.MkdirAll(filepath.Join(target, "sub", ".loremason"), 0o755)
+	os.WriteFile(filepath.Join(target, "sub", ".loremason", "config.yaml"), []byte("version: 1\n"), 0o644)
+	link := filepath.Join(base, "link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Create(link, "1", false); !errors.Is(err, ErrContains) {
+		t.Fatalf("got %v, want ErrContains", err)
+	}
+}

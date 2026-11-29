@@ -124,7 +124,7 @@ func Create(dir, version string, nested bool) (*Workspace, error) {
 		return nil, fmt.Errorf("%s is %w %s", dir, ErrNested, outers[0])
 	}
 	if !nested {
-		found, err := inner(dir)
+		found, err := inner(resolved)
 		if err != nil {
 			return nil, err
 		}
@@ -147,14 +147,17 @@ func Create(dir, version string, nested bool) (*Workspace, error) {
 
 // inner returns the first workspace root below dir (not dir itself), or "" when
 // there is none or dir doesn't exist. It doesn't follow symlinks, doesn't look
-// inside .git, node_modules or a .loremason folder, and stops at the first
-// workspace it finds.
+// inside .git, node_modules, a .loremason folder or a folder it can't read,
+// and stops at the first workspace it finds.
 func inner(dir string) (string, error) {
 	found := ""
 	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if path == dir && errors.Is(err, fs.ErrNotExist) {
 				return filepath.SkipAll
+			}
+			if path != dir && errors.Is(err, fs.ErrPermission) {
+				return filepath.SkipDir
 			}
 			return err
 		}
