@@ -1,3 +1,5 @@
+<img src="docs/images/loremason-icon.png" alt="loremason icon: a beaver with crab claws in a cap and tool belt, laying code blocks into a wall" width="160" align="right">
+
 # loremason
 
 A context graph for AI agent work: small, typed, linked records in plain files that track what we believe and why, what we chose to do, and what to reopen when a belief turns out to be wrong. `mason` is the command that creates, checks and queries them.
