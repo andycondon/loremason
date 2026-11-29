@@ -33,9 +33,13 @@ type Command struct {
 	Summary string   // one line, shown in the app's help and the command's
 	Args    []string // the arguments it takes, by name, such as "record ID"
 	// Variadic makes the last of Args take one or more values, such as
-	// "words", instead of exactly one. Without it the command takes exactly
-	// the arguments in Args. The action gets all the values in args.
+	// "words", instead of exactly one. Without it or Optional the command takes
+	// exactly the arguments in Args. The action gets all the values in args.
 	Variadic bool
+	// Optional makes the last of Args one that may be left out. The action gets
+	// the values given, so len(args) may be one less than len(Args). It can't be
+	// combined with Variadic.
+	Optional bool
 	// Setup declares the command's flags and returns what it does. The
 	// action reads the flags' values through the variables Setup made.
 	Setup func(fs *flag.FlagSet) Action
@@ -120,7 +124,11 @@ func (c *Command) run(a *App, env *Env, args []string) error {
 	if err != nil {
 		return &usageError{unknownFlagHint(fs, err)}
 	}
-	if len(rest) < len(c.Args) || (len(rest) > len(c.Args) && !c.Variadic) {
+	min := len(c.Args)
+	if c.Optional {
+		min--
+	}
+	if len(rest) < min || (len(rest) > len(c.Args) && !c.Variadic) {
 		return c.wrongCount(fs, len(rest))
 	}
 	return action(env, rest)
@@ -193,6 +201,10 @@ func (c *Command) wrongCount(fs *flag.FlagSet, got int) error {
 	switch {
 	case len(c.Args) == 0:
 		msg = c.Name + " takes no arguments"
+	case c.Optional && len(c.Args) == 1:
+		msg = c.Name + " takes at most one " + c.Args[0]
+	case c.Optional:
+		msg = fmt.Sprintf("%s takes %d or %d arguments: %s", c.Name, len(c.Args)-1, len(c.Args), strings.Join(c.Args, ", "))
 	case c.Variadic && len(c.Args) == 1:
 		msg = c.Name + " takes one or more " + c.Args[0]
 	case c.Variadic:

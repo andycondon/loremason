@@ -28,6 +28,10 @@ func (a *App) help(w io.Writer, fs *flag.FlagSet) {
 func (c *Command) help(a *App, w io.Writer, fs *flag.FlagSet) {
 	call := a.Name + " " + c.Name
 	for i, arg := range c.Args {
+		if c.Optional && i == len(c.Args)-1 {
+			call += " [" + arg + "]"
+			continue
+		}
 		call += " <" + arg + ">"
 		if c.Variadic && i == len(c.Args)-1 {
 			call += "..."
