@@ -89,3 +89,7 @@ Each milestone, or each task within one, goes through the same steps:
 ## Developing the plugin
 
 The repo is a Claude Code plugin: `.claude-plugin/plugin.json` names it, `skills/` and `agents/` hold what it ships, and `hooks/` holds the session-start hook. To try your checkout in one session, run `claude --plugin-dir <checkout>`; nothing is installed. The hook's tests are in `cmd/mason/hook_test.go`.
+
+## The name
+
+Write **loremason** in lowercase everywhere, in prose too, as the repo, module, plugin and `.loremason/` folder are. Where a sentence would start with it awkwardly, rephrase rather than capitalise. `mason` means the command and goes in code font. Only a logo or wordmark may style the name.
