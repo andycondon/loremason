@@ -11,7 +11,7 @@ AI agents are good at writing code and bad at remembering why. Once a project ou
 - you re-explain the same context to every new session;
 - an assumption changes, and nothing tells you which work relied on it.
 
-loremason gives Claude Code a way of working that keeps a project on course:
+loremason paves the way for keeping a project on course:
 
 - **A build loop.** You agree what to build and how the code should be shaped. A planner splits that into small, exact steps that cheaper models can build, and an independent reviewer checks the result.
 - **A memory you can read.** Tasks, decisions, questions and findings are short linked Markdown files in your repo. Any session, or any person, can pick up where the last one left off.
@@ -21,18 +21,33 @@ It's made for solo developers using Claude Code. The records and the `mason` com
 
 ### What it looks like
 
+A session working on a small app, one feature at a time. Lines starting with `>` are what you type.
+
 ```
-> Write up a task to add retries to the sync client
-    a task: what it's for, what's in scope, and how we'll know it works
-> Here's the code model for it. Plan it.
-    loremason:planner splits it into steps and flags anything the model leaves open
+> Start an initiative for user accounts
+    an initiative: what it's for and what done looks like
+> Write up a task to let users reset their password
+    a task: why it matters, what's in scope, and how we'll know it works
+> Capture a question: should reset links expire after an hour or a day?
+    a question for you to decide; mason where lists it until it's answered
+> Draft the code model for the task
+    the types, where they live, and which tests prove each criterion
+    you review it before any code is written
+> Plan it
+    loremason:planner splits the model into small steps, and flags anything it leaves open
 > Build the steps
-    loremason:implementer builds each step and commits as it goes
+    loremason:implementer builds each step on a branch, on a cheaper model where it can
 > Review it
-    loremason:reviewer checks it against the task, not the author's reasoning
-> Record that the API rate-limits at 10 requests a second
+    loremason:reviewer checks the change against the task, not the author's reasoning
+> Fix what the review found and open a PR
+    you read the pull request and merge it
+> Record that the email service allows 100 sends an hour
     a finding, linked to this session; if it's ever revised, mason stale lists what relied on it
+> Where are we on user accounts?
+    mason where: what's in progress, blocked and still open
 ```
+
+You make the calls: what to build, the answers to open questions, how the code should be shaped, and whether to merge. The agents do the rest, and the records keep track of why.
 
 > **Status: early.** loremason is being built with itself, milestone by milestone. Nothing here is stable yet.
 
