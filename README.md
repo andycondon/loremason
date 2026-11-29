@@ -73,7 +73,9 @@ mason --version
 mason init
 ```
 
-The records live beside your code and change in the same pull requests. loremason adds three folders: `.loremason/` (settings, plus an index that git ignores), `graph/` (the records) and `initiatives/` (a generated page per initiative). Commit all three. The workspace records which version of `mason` made it. loremason is early, so the record format may still change between versions, and `mason` warns when a workspace was made by a different one.
+The records live beside your code and change in the same pull requests. loremason adds three folders: `.loremason/` (settings, plus an index that git ignores), `graph/` (the records) and `initiatives/` (a generated page per initiative). Commit all three.
+
+The workspace records which version of `mason` made it. loremason is early, so the record format may still change between versions, and `mason` warns when a workspace was made by a different one.
 
 **3. Install the plugin** in Claude Code:
 
