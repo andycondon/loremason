@@ -23,7 +23,7 @@ func TestInitHere(t *testing.T) {
 	if code != 0 || errOut != "" {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
-	if !strings.HasPrefix(out, "created a workspace in ") || !strings.HasSuffix(out, "next: mason new initiative --title \"…\"\n") || strings.Contains(out, "cd ") {
+	if !strings.HasPrefix(out, "created a workspace in ") || !strings.HasSuffix(out, "next: mason new initiative --title \"…\", then mason sync\n") || strings.Contains(out, "cd ") {
 		t.Errorf("stdout %q", out)
 	}
 	cfg, err := os.ReadFile(".loremason/config.yaml")
@@ -47,7 +47,7 @@ func TestInitNamedFolder(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("LOREMASON_WORKSPACE", "/nowhere")
 	code, out, errOut := mason("init", "a/new")
-	if code != 0 || errOut != "" {
+	if code != 0 || !strings.Contains(errOut, "LOREMASON_WORKSPACE is set to /nowhere") {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
 	if !strings.Contains(out, "next: cd a/new && mason new initiative") {
@@ -98,5 +98,72 @@ func TestInitInsideAWorkspace(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(inner, ".loremason", "config.yaml")); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestInitRefusesAnEmptyFolder(t *testing.T) {
+	initEnv(t)
+	t.Chdir(t.TempDir())
+	code, out, errOut := mason("init", "")
+	if code != 2 || out != "" || !strings.Contains(errOut, "the folder can't be empty") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	if got, _ := os.ReadDir("."); len(got) != 0 {
+		t.Errorf("something was written: %v", got)
+	}
+}
+
+func TestInitHintQuotesAndCleans(t *testing.T) {
+	initEnv(t)
+	t.Chdir(t.TempDir())
+	code, out, errOut := mason("init", "my ws")
+	if code != 0 || !strings.Contains(out, "cd 'my ws' && ") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	code, out, errOut = mason("init", "it's")
+	if code != 0 || !strings.Contains(out, `cd 'it'\''s' && `) {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	code, out, errOut = mason("init", "h/i/../j")
+	if code != 0 || !strings.Contains(out, "cd h/j && ") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+}
+
+func TestInitRefusesAFileInTheWay(t *testing.T) {
+	initEnv(t)
+	t.Chdir(t.TempDir())
+	os.WriteFile("f", []byte("x"), 0o644)
+	code, out, errOut := mason("init", "f")
+	if code != 2 || out != "" || !strings.Contains(errOut, "not a folder") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	if data, _ := os.ReadFile("f"); string(data) != "x" {
+		t.Errorf("file changed to %q", data)
+	}
+}
+
+func TestInitWarnsWhenTheEnvPointsElsewhere(t *testing.T) {
+	initEnv(t)
+	t.Chdir(t.TempDir())
+	other := t.TempDir()
+	t.Setenv("LOREMASON_WORKSPACE", other)
+	code, _, errOut := mason("init", "ws")
+	want := "LOREMASON_WORKSPACE is set to " + other + ", so other commands will use that workspace, not this one"
+	if code != 0 || !strings.Contains(errOut, want) {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+	// Set to the new root itself: no warning.
+	root, _ := filepath.Abs("same")
+	t.Setenv("LOREMASON_WORKSPACE", root)
+	code, _, errOut = mason("init", "same")
+	if code != 0 || errOut != "" {
+		t.Errorf("same root: exit %d, stderr %q", code, errOut)
+	}
+	// Unset: no warning (TestInitHere also checks this).
+	t.Setenv("LOREMASON_WORKSPACE", "")
+	code, _, errOut = mason("init", "unset")
+	if code != 0 || errOut != "" {
+		t.Errorf("unset: exit %d, stderr %q", code, errOut)
 	}
 }

@@ -4,7 +4,10 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/workspace"
@@ -18,16 +21,19 @@ var initCmd = &cli.Command{
 	Setup: func(fs *flag.FlagSet) cli.Action {
 		nested := fs.Bool("nested", false, "create the workspace even inside another one")
 		return func(env *cli.Env, args []string) error {
-			dir, next := ".", "mason new initiative --title \"…\""
+			dir, next := ".", "mason new initiative --title \"…\", then mason sync"
 			if len(args) > 0 {
 				dir = args[0]
-				if filepath.Clean(dir) != "." {
-					next = "cd " + dir + " && " + next
+				if dir == "" {
+					return cli.Usagef("the folder can't be empty")
+				}
+				if clean := filepath.Clean(dir); clean != "." {
+					next = "cd " + shellQuote(clean) + " && " + next
 				}
 			}
 			w, err := workspace.Create(dir, Version, *nested)
 			switch {
-			case errors.Is(err, workspace.ErrExists):
+			case errors.Is(err, workspace.ErrExists), errors.Is(err, workspace.ErrNotFolder):
 				return cli.Usagef("%v", err)
 			case errors.Is(err, workspace.ErrNested):
 				return cli.Usagef("%v; pass --nested to create it anyway", err)
@@ -35,7 +41,35 @@ var initCmd = &cli.Command{
 				return err
 			}
 			fmt.Fprintf(env.Stdout, "created a workspace in %s\nnext: %s\n", w.Root, next)
+			if set := os.Getenv(workspace.Env); set != "" && !samePath(set, w.Root) {
+				env.Warnf("%s is set to %s, so other commands will use that workspace, not this one", workspace.Env, set)
+			}
 			return nil
 		}
 	},
+}
+
+var plainPath = regexp.MustCompile(`^[A-Za-z0-9._/~+-]+$`)
+
+// shellQuote quotes s for a shell unless it holds only characters that are safe bare.
+func shellQuote(s string) string {
+	if plainPath.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// samePath reports whether a and b name the same folder, following symlinks where they can.
+func samePath(a, b string) bool {
+	return resolve(a) == resolve(b)
+}
+
+func resolve(p string) string {
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	if real, err := filepath.EvalSymlinks(p); err == nil {
+		p = real
+	}
+	return p
 }

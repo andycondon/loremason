@@ -141,6 +141,102 @@ func TestCreateRefusesANestedWorkspace(t *testing.T) {
 	}
 }
 
+func TestCreateNestedMessage(t *testing.T) {
+	outer := newWorkspace(t, "version: 1\n")
+	_, err := Create(filepath.Join(outer, "new"), "1", false)
+	if err == nil || !strings.Contains(err.Error(), "is inside the workspace "+outer) || strings.Contains(err.Error(), "inside another") {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestCreateRefusesWhatIsNotAFolder(t *testing.T) {
+	base := t.TempDir()
+	file := filepath.Join(base, "file")
+	os.WriteFile(file, []byte("x"), 0o644)
+	broken := filepath.Join(base, "broken")
+	os.Symlink(filepath.Join(base, "nowhere"), broken)
+	withFile := filepath.Join(base, "withfile")
+	os.MkdirAll(withFile, 0o755)
+	os.WriteFile(filepath.Join(withFile, ".loremason"), []byte("x"), 0o644)
+
+	for _, c := range []struct{ dir, named string }{
+		{file, file},
+		{broken, broken},
+		{withFile, filepath.Join(withFile, ".loremason")},
+	} {
+		_, err := Create(c.dir, "1", false)
+		if !errors.Is(err, ErrNotFolder) || !strings.Contains(err.Error(), c.named) {
+			t.Errorf("%s: got %v", c.dir, err)
+		}
+	}
+	if data, _ := os.ReadFile(file); string(data) != "x" {
+		t.Errorf("file changed to %q", data)
+	}
+	if _, err := os.Lstat(filepath.Join(base, "nowhere")); err == nil {
+		t.Error("broken symlink target was created")
+	}
+	if got := strings.Join(names(t, withFile), ","); got != ".loremason" {
+		t.Errorf("withfile holds %s", got)
+	}
+	if info, _ := os.Stat(filepath.Join(withFile, ".loremason")); info.IsDir() {
+		t.Error(".loremason file was replaced")
+	}
+}
+
+func TestCreateRefusesAnEmptyVersion(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "x")
+	if _, err := Create(dir, "", false); err == nil || !strings.Contains(err.Error(), "no version given") {
+		t.Errorf("got %v", err)
+	}
+	if _, err := os.Lstat(dir); err == nil {
+		t.Error("something was written")
+	}
+}
+
+func TestCreateExplainsABrokenMarker(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, ".loremason"), 0o755)
+	_, err := Create(dir, "1", false)
+	if !errors.Is(err, ErrExists) || !strings.Contains(err.Error(), "config.yaml is missing") {
+		t.Errorf("got %v", err)
+	}
+	if got := strings.Join(names(t, filepath.Join(dir, ".loremason")), ","); got != "" {
+		t.Errorf("marker holds %s", got)
+	}
+}
+
+func TestCreateFollowsSymlinks(t *testing.T) {
+	base := t.TempDir()
+	outer := filepath.Join(base, "a")
+	os.MkdirAll(filepath.Join(outer, ".loremason"), 0o755)
+	os.WriteFile(filepath.Join(outer, ".loremason", "config.yaml"), []byte("version: 1\n"), 0o644)
+	os.MkdirAll(filepath.Join(outer, "deep"), 0o755)
+	os.MkdirAll(filepath.Join(base, "k"), 0o755)
+	link := filepath.Join(base, "k", "ld")
+	if err := os.Symlink(filepath.Join(outer, "deep"), link); err != nil {
+		t.Fatal(err)
+	}
+	realOuter, err := filepath.EvalSymlinks(outer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dir := range []string{link, filepath.Join(link, "new")} {
+		_, err := Create(dir, "1", false)
+		if !errors.Is(err, ErrNested) || !strings.Contains(err.Error(), realOuter) && !strings.Contains(err.Error(), outer) {
+			t.Errorf("%s: got %v", dir, err)
+		}
+	}
+	if got := strings.Join(names(t, filepath.Join(outer, "deep")), ","); got != "" {
+		t.Errorf("deep holds %s", got)
+	}
+	if _, err := Create(link, "1", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(outer, "deep", ".loremason", "config.yaml")); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestLockWaitsForTheHolder(t *testing.T) {
 	w, err := Find(newWorkspace(t, "version: 1\n"), "")
 	if err != nil {
