@@ -80,7 +80,7 @@ Records are Markdown files with YAML front matter under `graph/<type>/`. Edit th
 
 ## Using it with Claude Code
 
-loremason ships as a Claude Code plugin with the record skills, two agents and a session-start hook:
+loremason ships as a Claude Code plugin with the record skills, three agents and a session-start hook:
 
 ```
 /plugin marketplace add andycondon/loremason
@@ -98,7 +98,7 @@ Install `mason` first (above), since the skills call it. `promote-task` also nee
 | `recheck` | "Re-check what `mason stale` lists" | for each link: drop it, retarget it, record that it still holds, or revise the record |
 | `promote-task` | `/loremason:promote-task <task> [owner/repo]` (run only by you) | a GitHub issue, and an artifact the task is `tracked_in` |
 
-Each skill finishes with `mason sync` and `mason validate` and reports the new record's ID. The agents are `loremason:implementer` and `loremason:reviewer`.
+Each skill finishes with `mason sync` and `mason validate` and reports the new record's ID. The agents are `loremason:planner`, which cuts an accepted code model into step briefs, `loremason:implementer`, which builds one, and `loremason:reviewer`.
 
 The hook names each Claude session to `mason` (`LOREMASON_SESSION`), so findings recorded in it trace back to the session and its initiative. It prints one line of context at startup, including a warning if `mason` isn't on your `PATH`.
 
