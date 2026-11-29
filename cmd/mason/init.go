@@ -13,6 +13,9 @@ import (
 	"github.com/andycondon/loremason/internal/workspace"
 )
 
+// initCmd makes a folder a workspace for this version of mason. It ignores
+// LOREMASON_WORKSPACE, which says where to work rather than where to create,
+// but warns when it points at another workspace.
 var initCmd = &cli.Command{
 	Name:     "init",
 	Summary:  "make a folder (by default this one) a workspace",
@@ -68,8 +71,8 @@ func resolve(p string) string {
 	if abs, err := filepath.Abs(p); err == nil {
 		p = abs
 	}
-	if real, err := filepath.EvalSymlinks(p); err == nil {
-		p = real
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		p = r
 	}
 	return p
 }

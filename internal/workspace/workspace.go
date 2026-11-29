@@ -98,22 +98,21 @@ func Create(dir, version string, nested bool) (*Workspace, error) {
 	if !folderOrAbsent(markerPath) {
 		return nil, fmt.Errorf("%s is %w", markerPath, ErrNotFolder)
 	}
-	real, err := realPath(dir)
+	resolved, err := realPath(dir)
 	if err != nil {
 		return nil, err
 	}
 	var outers []string
-	for _, d := range []string{dir, real} {
+	for _, d := range []string{dir, resolved} {
 		outer, err := Nearest(d)
 		if err != nil {
 			return nil, err
 		}
 		if outer == d {
-			msg := fmt.Errorf("%s is %w", dir, ErrExists)
-			if _, openErr := open(dir); openErr != nil {
-				msg = fmt.Errorf("%s is %w (%v)", dir, ErrExists, openErr)
+			if _, why := open(dir); why != nil {
+				return nil, fmt.Errorf("%s is %w (%v)", dir, ErrExists, why)
 			}
-			return nil, msg
+			return nil, fmt.Errorf("%s is %w", dir, ErrExists)
 		}
 		if outer != "" {
 			outers = append(outers, outer)
