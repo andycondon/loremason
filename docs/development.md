@@ -18,7 +18,7 @@ internal/record/    reading a record file (Parse; Map, Value and Path over the h
                     and writing YAML in the one form tools use (Out, Render, Rewrite)
 internal/registry/  the record types (schema/types.yaml) and their JSON Schemas
 internal/diag/      errors and warnings, each at a place in a file
-internal/workspace/ finding the workspace and reading its config
+internal/workspace/ finding or creating the workspace, and reading its config
 internal/id/        making and recognising IDs
 internal/suggest/   "did you mean"
 internal/testws/    workspaces for tests
