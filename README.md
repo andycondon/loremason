@@ -56,7 +56,7 @@ A session on a small app. An *initiative* is a feature or goal that groups the w
 
 You make the calls: what to build, the answers to open questions, how the code should be shaped, and whether to merge. The agents do the rest, and the records keep track of why.
 
-> **Status: early.** Nothing here is stable yet.
+> **Status: early.** The record format may still change between versions. `mason` warns when a workspace was made by a different version.
 
 ## Why not just CLAUDE.md?
 
@@ -124,7 +124,7 @@ The skills run these for you, but every record is a plain file and `mason` works
 
 | Command | Does |
 |---|---|
-| `mason init [folder]` | Make a folder (by default this one) a workspace. It refuses a folder inside another workspace unless you pass `--nested` |
+| `mason init [folder]` | Make a folder (by default this one) a workspace. It refuses a folder inside another workspace, or one that already holds a workspace further down, unless you pass `--nested` |
 | `mason new <type> --title "…"` | Create a record and print its path. Links are flags named after the type's edges (`--part-of`, `--blocked-by`, …), each repeatable. `mason new <type> --help` lists them |
 | `mason sync` | Pin links, record fingerprints and regenerate the initiative pages. Run it after editing records |
 | `mason validate` | Check every record against its schema and the graph |
