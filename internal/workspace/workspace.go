@@ -18,9 +18,10 @@ const Env = "LOREMASON_WORKSPACE"
 
 const marker = ".loremason"
 
-// ErrExists, ErrNested and ErrNotFolder are the reasons Create refuses a folder.
+// ErrExists, ErrNested, ErrContains and ErrNotFolder are the reasons Create refuses a folder.
 var ErrExists = errors.New("already a workspace")
 var ErrNested = errors.New("inside the workspace")
+var ErrContains = errors.New("contains the workspace")
 var ErrNotFolder = errors.New("not a folder")
 
 // Workspace is a folder with a .loremason marker.
@@ -80,7 +81,8 @@ func Nearest(dir string) (string, error) {
 // Create makes dir a workspace whose config names version, creating dir and its
 // parents as needed. It follows symlinks when looking for an outer workspace.
 // It refuses a dir that is already a workspace (ErrExists), one inside another
-// (ErrNested, naming the outer root) unless nested is set, and a dir or
+// (ErrNested, naming the outer root) or around one (ErrContains, naming the
+// inner root) unless nested is set, and a dir or
 // .loremason that is a file or a broken symlink (ErrNotFolder). A refused dir
 // is left unchanged.
 func Create(dir, version string, nested bool) (*Workspace, error) {
@@ -121,6 +123,15 @@ func Create(dir, version string, nested bool) (*Workspace, error) {
 	if len(outers) > 0 && !nested {
 		return nil, fmt.Errorf("%s is %w %s", dir, ErrNested, outers[0])
 	}
+	if !nested {
+		found, err := inner(dir)
+		if err != nil {
+			return nil, err
+		}
+		if found != "" {
+			return nil, fmt.Errorf("%s %w %s", dir, ErrContains, found)
+		}
+	}
 	if err := os.MkdirAll(markerPath, 0o755); err != nil {
 		return nil, err
 	}
@@ -132,6 +143,35 @@ func Create(dir, version string, nested bool) (*Workspace, error) {
 		return nil, err
 	}
 	return open(dir)
+}
+
+// inner returns the first workspace root below dir (not dir itself), or "" when
+// there is none or dir doesn't exist. It doesn't follow symlinks, doesn't look
+// inside .git, node_modules or a .loremason folder, and stops at the first
+// workspace it finds.
+func inner(dir string) (string, error) {
+	found := ""
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if path == dir && errors.Is(err, fs.ErrNotExist) {
+				return filepath.SkipAll
+			}
+			return err
+		}
+		if !d.IsDir() || path == dir {
+			return nil
+		}
+		switch d.Name() {
+		case ".git", "node_modules", marker:
+			return filepath.SkipDir
+		}
+		if isMarked(path) {
+			found = path
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found, err
 }
 
 // folderOrAbsent reports whether path is absent or a folder (after following

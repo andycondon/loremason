@@ -22,7 +22,7 @@ var initCmd = &cli.Command{
 	Args:     []string{"folder"},
 	Optional: true,
 	Setup: func(fs *flag.FlagSet) cli.Action {
-		nested := fs.Bool("nested", false, "create the workspace even inside another one")
+		nested := fs.Bool("nested", false, "create the workspace even inside or around another one")
 		return func(env *cli.Env, args []string) error {
 			dir, next := ".", "mason new initiative --title \"…\", then mason sync"
 			if len(args) > 0 {
@@ -38,7 +38,7 @@ var initCmd = &cli.Command{
 			switch {
 			case errors.Is(err, workspace.ErrExists), errors.Is(err, workspace.ErrNotFolder):
 				return cli.Usagef("%v", err)
-			case errors.Is(err, workspace.ErrNested):
+			case errors.Is(err, workspace.ErrNested), errors.Is(err, workspace.ErrContains):
 				return cli.Usagef("%v; pass --nested to create it anyway", err)
 			case err != nil:
 				return err

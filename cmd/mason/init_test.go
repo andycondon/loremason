@@ -101,6 +101,22 @@ func TestInitInsideAWorkspace(t *testing.T) {
 	}
 }
 
+func TestInitAroundAWorkspace(t *testing.T) {
+	initEnv(t)
+	useVersion(t, "test")
+	dir := t.TempDir()
+	in := filepath.Join(dir, "sub")
+	os.MkdirAll(filepath.Join(in, ".loremason"), 0o755)
+	code, _, errOut := mason("init", dir)
+	if code != 2 || !strings.Contains(errOut, in) || !strings.Contains(errOut, "pass --nested to create it anyway") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+	code, _, errOut = mason("init", dir, "--nested")
+	if code != 0 {
+		t.Errorf("--nested: exit %d, stderr %q", code, errOut)
+	}
+}
+
 func TestInitRefusesAnEmptyFolder(t *testing.T) {
 	initEnv(t)
 	t.Chdir(t.TempDir())

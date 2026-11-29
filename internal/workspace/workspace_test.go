@@ -288,3 +288,45 @@ func TestLockOnAReadOnlyWorkspaceIsANoOp(t *testing.T) {
 	unlock()
 	unlock()
 }
+
+// ---- a workspace further down ----
+
+func TestCreateRefusesAFolderAroundAWorkspace(t *testing.T) {
+	dir := t.TempDir()
+	in := filepath.Join(dir, "x", "y")
+	os.MkdirAll(filepath.Join(in, ".loremason"), 0o755)
+	before := names(t, dir)
+	_, err := Create(dir, "1", false)
+	if !errors.Is(err, ErrContains) || !strings.Contains(err.Error(), in) {
+		t.Fatalf("got %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".loremason")); err == nil {
+		t.Error("marker was created")
+	}
+	if strings.Join(names(t, dir), ",") != strings.Join(before, ",") {
+		t.Error("a refused Create changed the folder")
+	}
+	if _, err := Create(dir, "1", true); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCreateIgnoresWorkspacesInGitAndNodeModules(t *testing.T) {
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, ".git", "m", ".loremason"), 0o755)
+	os.MkdirAll(filepath.Join(dir, "node_modules", "p", ".loremason"), 0o755)
+	if _, err := Create(dir, "1", false); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCreateDoesNotFollowSymlinksToAWorkspace(t *testing.T) {
+	elsewhere := newWorkspace(t, "version: 1\n")
+	dir := t.TempDir()
+	if err := os.Symlink(elsewhere, filepath.Join(dir, "link")); err != nil {
+		t.Skip(err)
+	}
+	if _, err := Create(dir, "1", false); err != nil {
+		t.Fatal(err)
+	}
+}
