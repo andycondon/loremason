@@ -6,5 +6,5 @@ Guidance for agents working on loremason.
 - **Working in a workspace** (IDs, links, revising, re-checking): [docs/conventions.md](docs/conventions.md).
 - **The design is in [docs/context-graph/](docs/context-graph/).** When code and design disagree, say so; don't quietly follow either.
 - **Model first.** Don't write code for a new concept until its types and methods are written down and a person has reviewed them.
-- **Before committing:** `gofmt -l .`, `go vet ./...` and `go test -race ./...` must all be clean.
+- **Before committing:** `gofmt -l .`, `go vet ./...`, `go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...` and `go test -race ./...` must all be clean. These are what CI runs.
 - **This repository is public.** Commits, comments and docs don't mention private notes, people's details or IDs from outside this repository.

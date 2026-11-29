@@ -18,11 +18,13 @@ const Env = "LOREMASON_WORKSPACE"
 
 const marker = ".loremason"
 
-// ErrExists, ErrNested, ErrContains and ErrNotFolder are the reasons Create refuses a folder.
-var ErrExists = errors.New("already a workspace")
-var ErrNested = errors.New("inside the workspace")
-var ErrContains = errors.New("contains the workspace")
-var ErrNotFolder = errors.New("not a folder")
+// The reasons Create refuses a folder.
+var (
+	ErrExists    = errors.New("already a workspace")    // the folder is a workspace
+	ErrNested    = errors.New("inside the workspace")   // a folder above it is one
+	ErrContains  = errors.New("contains the workspace") // a folder below it is one
+	ErrNotFolder = errors.New("not a folder")           // a file is in the way
+)
 
 // Workspace is a folder with a .loremason marker.
 type Workspace struct {
