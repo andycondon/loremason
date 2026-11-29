@@ -350,7 +350,7 @@ func TestOptionalMayBeLeftOut(t *testing.T) {
 	}
 }
 
-func TestOptionalRefusesTooMany(t *testing.T) {
+func TestOptionalRefusesAWrongCount(t *testing.T) {
 	for want, args := range map[string][]string{
 		"maybe: nap takes at most one name; see `maybe nap --help`":              {"nap", "a", "b"},
 		"maybe: call takes 1 or 2 arguments: who, when; see `maybe call --help`": {"call"},

@@ -37,8 +37,9 @@ type Command struct {
 	// exactly the arguments in Args. The action gets all the values in args.
 	Variadic bool
 	// Optional makes the last of Args one that may be left out. The action gets
-	// the values given, so len(args) may be one less than len(Args). It can't be
-	// combined with Variadic.
+	// the values given, so len(args) may be one less than len(Args). Don't
+	// combine it with Variadic, and use it only when Args isn't empty; nothing
+	// checks this.
 	Optional bool
 	// Setup declares the command's flags and returns what it does. The
 	// action reads the flags' values through the variables Setup made.
@@ -124,11 +125,11 @@ func (c *Command) run(a *App, env *Env, args []string) error {
 	if err != nil {
 		return &usageError{unknownFlagHint(fs, err)}
 	}
-	min := len(c.Args)
+	least := len(c.Args)
 	if c.Optional {
-		min--
+		least--
 	}
-	if len(rest) < min || (len(rest) > len(c.Args) && !c.Variadic) {
+	if len(rest) < least || (len(rest) > len(c.Args) && !c.Variadic) {
 		return c.wrongCount(fs, len(rest))
 	}
 	return action(env, rest)
