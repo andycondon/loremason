@@ -2,9 +2,39 @@
 
 # loremason
 
-A context graph for AI agent work: small, typed, linked records in plain files that track what we believe and why, what we chose to do, and what to reopen when a belief turns out to be wrong. `mason` is the command that creates, checks and queries them.
+**Build real projects with Claude Code without losing the thread.**
 
-> **Status: early.** The tool is being built up milestone by milestone. Nothing here is stable yet.
+AI agents are good at writing code and bad at remembering why. Once a project outgrows a single session, the same problems keep coming back:
+
+- the reasons behind a choice disappear with the chat they were made in;
+- a vague task gets a confident guess, and you find out at review;
+- you re-explain the same context to every new session;
+- an assumption changes, and nothing tells you which work relied on it.
+
+loremason gives Claude Code a way of working that keeps a project on course:
+
+- **A build loop.** You agree what to build and how the code should be shaped. A planner splits that into small, exact steps that cheaper models can build, and an independent reviewer checks the result.
+- **A memory you can read.** Tasks, decisions, questions and findings are short linked Markdown files in your repo. Any session, or any person, can pick up where the last one left off.
+- **Only the calls that need you.** When a belief changes, loremason lists exactly the work that rests on it, so you re-check that and nothing else.
+
+It's made for solo developers using Claude Code. The records and the `mason` command don't depend on Claude Code, so other agents can follow later.
+
+### What it looks like
+
+```
+> Write up a task to add retries to the sync client
+    a task: what it's for, what's in scope, and how we'll know it works
+> Here's the code model for it. Plan it.
+    loremason:planner splits it into steps and flags anything the model leaves open
+> Build the steps
+    loremason:implementer builds each step and commits as it goes
+> Review it
+    loremason:reviewer checks it against the task, not the author's reasoning
+> Record that the API rate-limits at 10 requests a second
+    a finding, linked to this session; if it's ever revised, mason stale lists what relied on it
+```
+
+> **Status: early.** loremason is being built with itself, milestone by milestone. Nothing here is stable yet.
 
 ## Quick start
 
@@ -98,16 +128,9 @@ With `--plugin-dir`, edits to skills, agents and the hook take effect in the nex
 
 [docs/development.md](docs/development.md) covers how the code is organised, the principles it follows, and the loop for building a milestone.
 
-## Why
+## How it works
 
-Agents doing real work need the right context at the right moment. Hand-kept notes go stale, mix everything together, and rely on someone remembering what matters. loremason replaces them with records that:
-
-- **trace every claim** back to the evidence and source behind it;
-- **know what a change touches**, so a fallen belief reopens only the work built on it;
-- **stay quiet**, so most changes are handled by agents and a person sees only proposals worth their attention;
-- **survive interruption**, so any agent can pick up where another left off, from the files alone.
-
-The files are the source of truth: readable in an editor, reviewable in a pull request, and mergeable like code. A SQLite index built from them answers questions such as "what is stale?" and "what relies on this?".
+Each record is a Markdown file with YAML front matter under `graph/<type>/`, linked to the records it relies on. The files are the source of truth: readable in an editor, reviewable in a pull request, and mergeable like code. `mason` checks them against their schemas and answers questions such as "what is stale?" and "what relies on this?" from a SQLite index it builds from the files. Links are pinned to the version of the record they point at, so when a record changes, everything that relied on it is flagged for a re-check.
 
 ## Design
 
