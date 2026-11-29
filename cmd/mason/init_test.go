@@ -1,0 +1,102 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// initEnv isolates an init test from the caller's environment.
+func initEnv(t *testing.T) {
+	t.Helper()
+	useVersion(t, "test")
+	for _, v := range []string{"LOREMASON_WORKSPACE", "LOREMASON_SESSION", "LOREMASON_INITIATIVE", "LOREMASON_ACTOR"} {
+		t.Setenv(v, "")
+	}
+}
+
+func TestInitHere(t *testing.T) {
+	initEnv(t)
+	t.Chdir(t.TempDir())
+	code, out, errOut := mason("init")
+	if code != 0 || errOut != "" {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if !strings.HasPrefix(out, "created a workspace in ") || !strings.HasSuffix(out, "next: mason new initiative --title \"…\"\n") || strings.Contains(out, "cd ") {
+		t.Errorf("stdout %q", out)
+	}
+	cfg, err := os.ReadFile(".loremason/config.yaml")
+	if err != nil || string(cfg) != "version: test\n" {
+		t.Errorf("config %q, %v", cfg, err)
+	}
+	code, out, errOut = mason("validate")
+	if code != 0 || out != "0 records: 0 errors, 0 warnings\n" {
+		t.Errorf("validate: exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+
+	t.Chdir(t.TempDir())
+	code, out, _ = mason("init", ".")
+	if code != 0 || strings.Contains(out, "cd ") {
+		t.Errorf("init .: exit %d, stdout %q", code, out)
+	}
+}
+
+func TestInitNamedFolder(t *testing.T) {
+	initEnv(t)
+	t.Chdir(t.TempDir())
+	t.Setenv("LOREMASON_WORKSPACE", "/nowhere")
+	code, out, errOut := mason("init", "a/new")
+	if code != 0 || errOut != "" {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if !strings.Contains(out, "next: cd a/new && mason new initiative") {
+		t.Errorf("stdout %q", out)
+	}
+	if _, err := os.Stat("a/new/.loremason/config.yaml"); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestInitRefusesAWorkspace(t *testing.T) {
+	w := newWorkspace(t, nil)
+	useVersion(t, "test")
+	path := filepath.Join(w.Root, ".loremason", "config.yaml")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := mason("init", w.Root)
+	if code != 2 || out != "" {
+		t.Errorf("exit %d, stdout %q", code, out)
+	}
+	for _, want := range []string{w.Root, "already a workspace", "see `mason init --help`"} {
+		if !strings.Contains(errOut, want) {
+			t.Errorf("stderr %q lacks %q", errOut, want)
+		}
+	}
+	after, _ := os.ReadFile(path)
+	if string(after) != string(before) {
+		t.Errorf("config changed to %q", after)
+	}
+}
+
+func TestInitInsideAWorkspace(t *testing.T) {
+	w := newWorkspace(t, nil)
+	useVersion(t, "test")
+	inner := filepath.Join(w.Root, "sub")
+	code, _, errOut := mason("init", inner)
+	if code != 2 || !strings.Contains(errOut, w.Root) || !strings.Contains(errOut, "pass --nested to create it anyway") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+	if _, err := os.Stat(inner); !os.IsNotExist(err) {
+		t.Errorf("inner exists: %v", err)
+	}
+	code, _, errOut = mason("init", inner, "--nested")
+	if code != 0 {
+		t.Errorf("--nested: exit %d, stderr %q", code, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(inner, ".loremason", "config.yaml")); err != nil {
+		t.Error(err)
+	}
+}

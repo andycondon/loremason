@@ -45,6 +45,7 @@ const help = "mason creates and checks the records of a context graph, keeps the
 	"  mason <command> [arguments]\n" +
 	"\n" +
 	"Commands:\n" +
+	"  init         make a folder (by default this one) a workspace\n" +
 	"  validate     check every record in the workspace\n" +
 	"  new          create a record and print its path\n" +
 	"  sync         pin links, record fingerprints and regenerate the pages\n" +
