@@ -106,7 +106,7 @@ var kebab = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 //     other such line. A missing line is added, a line for a page that is
 //     not generated is removed, and so is the old `*/README.md` line. Every
 //     other line is the user's and is kept, byte for byte. A folder in the
-//     file's place is reported and skipped.
+//     file's place is reported and skipped when a page is generated.
 //
 // Every diagnostic names the file and says to run `mason sync`, or what to do
 // by hand. The error is for what can't be read. The diagnostics are errors,

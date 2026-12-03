@@ -73,8 +73,8 @@ const Containment = "subrecord_of"
 // .gitignore covers it), and the file is then renamed into place, so a
 // reader never sees half an index. Builds running at once each have their
 // own file; the last to finish is the one left. Each record and sub-record
-// gets a row in nodes, with the progress, whether it is open and whether it is in force as the
-// graph works them out, and each record in nodes_fts for text search. Each
+// gets a row in nodes, with the progress, whether it is open and whether it
+// is in force as the graph works them out, and each record in nodes_fts for text search. Each
 // alias gets a row in aliases. Each link that reaches a record, and each
 // sub-record's containment in its record, gets a row in edges, with whether
 // its concerns (graph.Concern: why it needs a re-check, if it does),

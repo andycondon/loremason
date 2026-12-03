@@ -82,9 +82,9 @@ func CleanTitle(s string) (string, error) {
 	return s, nil
 }
 
-// Render returns the text of a new record of type t with ID rid; Create
-// writes it under a fresh ID; a session's activity is written with it under
-// its derived ID. The header is id, title, the template's fields in order,
+// Render returns the text of a new record of type t with ID rid. Create
+// writes it under a fresh ID, and a session's activity is written with it
+// under its derived ID. The header is id, title, the template's fields in order,
 // the remaining links and opts.Values together in name order, then created.
 // A link sits in its template field's place; a link given no IDs is left out,
 // its template field included. opts.GeneratedBy counts as the generated_by
