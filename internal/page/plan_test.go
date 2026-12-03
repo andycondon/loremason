@@ -26,7 +26,7 @@ func TestPlanWritesMissingPagesAndAttributes(t *testing.T) {
 	if err := p.Apply(w.Root); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(t, w, AttributesPath); got != "*/README.md linguist-generated=true\n" {
+	if got := read(t, w, AttributesPath); got != "alpha/README.md linguist-generated=true\n" {
 		t.Errorf("attributes = %q", got)
 	}
 	if got := read(t, w, "initiatives/alpha/README.md"); !strings.HasPrefix(got, "# Initiative alpha\n") {
@@ -160,10 +160,11 @@ func TestPlanGivesDuplicateSlugsNoPage(t *testing.T) {
 func TestPlanAddsItsLineToAnAttributesFileWithoutIt(t *testing.T) {
 	w := workspace(t, map[string]string{"initiative/" + iniA + ".md": initiative(iniA, "alpha")})
 	syncPages(t, w)
+	const line = "alpha/README.md linguist-generated=true\n"
 	for _, c := range []struct{ have, want string }{
-		{"*/README.md linguist-generated=false\n", "*/README.md linguist-generated=false\n*/README.md linguist-generated=true\n"},
-		{"# mine\r\n*.png binary", "# mine\r\n*.png binary\n*/README.md linguist-generated=true\n"},
-		{"", "*/README.md linguist-generated=true\n"},
+		{"alpha/README.md linguist-generated=false\n", "alpha/README.md linguist-generated=false\n" + line},
+		{"# mine\r\n*.png binary", "# mine\r\n*.png binary\n" + line},
+		{"", line},
 	} {
 		write(t, w, AttributesPath, c.have)
 		p, ds := plan(t, w)
@@ -184,15 +185,78 @@ func TestPlanLeavesAnAttributesFileWithItsLineAlone(t *testing.T) {
 	w := workspace(t, map[string]string{"initiative/" + iniA + ".md": initiative(iniA, "alpha")})
 	syncPages(t, w)
 	for _, have := range []string{
-		"*.png binary\n*/README.md linguist-generated=true\n*.svg text\n",
-		"*/README.md linguist-generated=true",
-		"# mine\r\n*/README.md linguist-generated=true\r\n",
+		"*.png binary\nalpha/README.md linguist-generated=true\n*.svg text\n",
+		"alpha/README.md linguist-generated=true",
+		"# mine\r\nalpha/README.md linguist-generated=true\r\n",
 	} {
 		write(t, w, AttributesPath, have)
 		if p, ds := plan(t, w); len(p.Actions) != 0 || len(ds) != 0 {
 			t.Errorf("%q: actions %+v, diagnostics %v", have, p.Actions, ds)
 		}
 	}
+}
+
+func TestPlanReplacesTheOldWideLine(t *testing.T) {
+	w := workspace(t, map[string]string{"initiative/" + iniA + ".md": initiative(iniA, "alpha")})
+	syncPages(t, w)
+	write(t, w, AttributesPath, "# mine\n*/README.md linguist-generated=true\n*.png binary\n")
+	p, ds := plan(t, w)
+	found := false
+	for _, d := range ds {
+		if d.Path == AttributesPath && d.Line == 2 && strings.Contains(d.Msg, "marks hand-written READMEs") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("diagnostics: %v", ds)
+	}
+	if err := p.Apply(w.Root); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := read(t, w, AttributesPath), "# mine\n*.png binary\nalpha/README.md linguist-generated=true\n"; got != want {
+		t.Errorf("attributes = %q, want %q", got, want)
+	}
+	syncPages(t, w)
+}
+
+func TestPlanMarksOnlyGeneratedPages(t *testing.T) {
+	w := workspace(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"initiative/" + iniB + ".md": initiative(iniB, "beta"),
+	})
+	write(t, w, "initiatives/beta/README.md", "# Mine\n")
+	write(t, w, "initiatives/old/README.md", "# Old\n")
+	p, _ := plan(t, w)
+	if err := p.Apply(w.Root); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := read(t, w, AttributesPath), "alpha/README.md linguist-generated=true\n"; got != want {
+		t.Errorf("attributes = %q, want %q", got, want)
+	}
+}
+
+func TestPlanRemovesTheLineOfAPageItNoLongerGenerates(t *testing.T) {
+	w := workspace(t, map[string]string{"initiative/" + iniA + ".md": initiative(iniA, "alpha")})
+	syncPages(t, w)
+	write(t, w, AttributesPath, "*.png binary\nalpha/README.md linguist-generated=true\n")
+	edit(t, w, "initiative/"+iniA+".md", "slug: alpha", "slug: beta")
+	p, ds := plan(t, w)
+	found := false
+	for _, d := range ds {
+		if d.Path == AttributesPath && d.Line == 2 && strings.Contains(d.Msg, "generates no page at `initiatives/alpha/README.md`") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("diagnostics: %v", ds)
+	}
+	if err := p.Apply(w.Root); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := read(t, w, AttributesPath), "*.png binary\nbeta/README.md linguist-generated=true\n"; got != want {
+		t.Errorf("attributes = %q, want %q", got, want)
+	}
+	syncPages(t, w)
 }
 
 func TestPlanWithNoInitiativesWritesNothing(t *testing.T) {
@@ -330,6 +394,32 @@ func TestPlanReportsAPageThatIsNotAFile(t *testing.T) {
 		if !skipped {
 			t.Errorf("%s isn't skipped: %+v", page, p.Skipped)
 		}
+	}
+	if err := p.Apply(w.Root); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPlanReportsAnAttributesFolder(t *testing.T) {
+	w := workspace(t, map[string]string{"initiative/" + iniA + ".md": initiative(iniA, "alpha")})
+	if err := os.MkdirAll(filepath.Join(w.Root, filepath.FromSlash(AttributesPath)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p, ds := plan(t, w)
+	if len(p.Skipped) != 1 || p.Skipped[0].Path != AttributesPath || !strings.Contains(p.Skipped[0].What, "is a folder") {
+		t.Errorf("skipped: %+v", p.Skipped)
+	}
+	found := false
+	for _, d := range ds {
+		if d.Path == AttributesPath && d.Severity != diag.Warning && strings.Contains(d.Msg, "is a folder") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("diagnostics: %v", ds)
+	}
+	if len(p.Actions) != 1 || p.Actions[0].Path != "initiatives/alpha/README.md" {
+		t.Errorf("the page should still be planned: %+v", p.Actions)
 	}
 	if err := p.Apply(w.Root); err != nil {
 		t.Fatal(err)

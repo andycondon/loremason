@@ -98,7 +98,7 @@ func TestSyncWritesThePageAndAttributes(t *testing.T) {
 		t.Errorf("page %q, err %v", page, err)
 	}
 	attr, err := os.ReadFile(filepath.Join(w.Root, attrPath))
-	if err != nil || string(attr) != "*/README.md linguist-generated=true\n" {
+	if err != nil || string(attr) != "search/README.md linguist-generated=true\n" {
 		t.Errorf("attributes %q, err %v", attr, err)
 	}
 	if code, out, _ := mason("sync"); code != 0 || out != "nothing to sync\n" {

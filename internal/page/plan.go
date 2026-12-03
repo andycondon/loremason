@@ -22,8 +22,24 @@ import (
 // to its user, and any other line in it is the user's too.
 const AttributesPath = "initiatives/.gitattributes"
 
-// attributesLine is the one line of AttributesPath that `mason sync` owns.
-const attributesLine = "*/README.md linguist-generated=true"
+// oldAttributesLine is the line older versions wrote. It marks every README
+// in a subfolder as generated, hand-written ones too, so `mason sync` removes
+// it.
+const oldAttributesLine = "*/README.md linguist-generated=true"
+
+// attributesLine is the line of AttributesPath that `mason sync` owns for the
+// page of one initiative.
+func attributesLine(slug string) string { return slug + "/README.md linguist-generated=true" }
+
+// ownedSlug returns the slug of an attributes line that is exactly the line
+// `mason sync` writes for a page. A trailing CR doesn't count.
+func ownedSlug(line string) (string, bool) {
+	slug, ok := strings.CutSuffix(strings.TrimSuffix(line, "\r"), "/README.md linguist-generated=true")
+	if !ok || !kebab.MatchString(slug) {
+		return "", false
+	}
+	return slug, true
+}
 
 // Action is one file `mason sync` would write or delete, said in plain words.
 type Action struct {
@@ -74,10 +90,12 @@ var kebab = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 //     page is deleted or reported as an orphan.
 //   - Two initiatives with one slug get no page, and are reported and
 //     skipped. A generated page already there is left as it is.
-//   - The attributes file must hold the line `*/README.md
-//     linguist-generated=true`, once any initiative has a page. It is written
-//     when it is missing, and the line is appended when the file lacks it,
-//     keeping every other byte. A file with the line is left alone.
+//   - The attributes file must hold one line, `<slug>/README.md
+//     linguist-generated=true`, for each page that is generated, and no
+//     other such line. A missing line is added, a line for a page that is
+//     not generated is removed, and so is the old `*/README.md` line. Every
+//     other line is the user's and is kept, byte for byte. A folder in the
+//     file's place is reported and skipped.
 //
 // Every diagnostic names the file and says to run `mason sync`, or what to do
 // by hand. The error is for what can't be read. The diagnostics are errors,
@@ -89,7 +107,8 @@ func Plan(root string, x *index.Index) (*Changes, diag.List, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	pages := 0
+	generated := map[string]bool{} // slugs whose page is, or will be, generated
+	kept := map[string]bool{}      // duplicate slugs whose generated page is left as it is
 	for _, slug := range slices.Sorted(mapKeys(slugs)) {
 		ids := slugs[slug]
 		page := Path(slug)
@@ -97,9 +116,11 @@ func Plan(root string, x *index.Index) (*Changes, diag.List, error) {
 			why := fmt.Sprintf("more than one initiative is called `%s` (%s), so it gets no page; give each its own slug", slug, strings.Join(ids, ", "))
 			ds.Errorf(diag.Pos{Path: page, Line: 1}, "%s", why)
 			p.Skipped = append(p.Skipped, Action{page, "skipped, since " + why})
+			if got, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(page))); err == nil && hasMarker(got) {
+				kept[slug] = true
+			}
 			continue
 		}
-		pages++
 		o, err := x.Overview(slug)
 		if err != nil {
 			return nil, nil, err
@@ -117,6 +138,7 @@ func Plan(root string, x *index.Index) (*Changes, diag.List, error) {
 		case errors.Is(err, fs.ErrNotExist):
 			ds.Errorf(diag.Pos{Path: page, Line: 1}, "is missing; run `mason sync`")
 			p.write(page, want, "write the page")
+			generated[slug] = true
 		case err != nil:
 			return nil, nil, err
 		case !hasMarker(got):
@@ -126,6 +148,9 @@ func Plan(root string, x *index.Index) (*Changes, diag.List, error) {
 			line, what := firstDifference(lf(got), want)
 			ds.Errorf(diag.Pos{Path: page, Line: line}, "is out of date: %s; run `mason sync`", what)
 			p.write(page, want, "rewrite the page")
+			generated[slug] = true
+		default:
+			generated[slug] = true
 		}
 	}
 	if x.Problems() == 0 {
@@ -133,15 +158,8 @@ func Plan(root string, x *index.Index) (*Changes, diag.List, error) {
 			return nil, nil, err
 		}
 	}
-	if pages > 0 {
-		got, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(AttributesPath)))
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, nil, err
-		}
-		if !hasLine(got, attributesLine) {
-			ds.Errorf(diag.Pos{Path: AttributesPath, Line: 1}, "should have the line `%s`, to mark the pages as generated; run `mason sync`", attributesLine)
-			p.write(AttributesPath, withLine(got, attributesLine), "add the line that marks the pages as generated")
-		}
+	if err := p.attributes(root, generated, kept, x.Problems() > 0, &ds); err != nil {
+		return nil, nil, err
 	}
 	ds.Sort()
 	slices.SortStableFunc(p.Actions, func(a, b Action) int { return strings.Compare(a.Path, b.Path) })
@@ -154,6 +172,63 @@ func Plan(root string, x *index.Index) (*Changes, diag.List, error) {
 func (p *Changes) write(path string, data []byte, what string) {
 	p.Actions = append(p.Actions, Action{path, what})
 	p.changes = append(p.changes, change{path: path, data: data})
+}
+
+// attributes plans the changes to AttributesPath: one owned line for each
+// generated page (or kept duplicate), no other owned line, and no old wide
+// line. Every other line stays as it is. While records can't be loaded, no
+// line is removed, since a page may be missing only because its record is
+// broken.
+func (p *Changes) attributes(root string, generated, kept map[string]bool, problemsLoading bool, ds *diag.List) error {
+	full := filepath.Join(root, filepath.FromSlash(AttributesPath))
+	if info, err := os.Stat(full); err == nil && info.IsDir() {
+		if len(generated) > 0 {
+			why := "is a folder; `mason sync` needs a file there"
+			ds.Errorf(diag.Pos{Path: AttributesPath, Line: 1}, "%s", why)
+			p.Skipped = append(p.Skipped, Action{AttributesPath, "skipped, since it " + why})
+		}
+		return nil
+	}
+	got, err := os.ReadFile(full)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
+		return err
+	}
+	var out strings.Builder
+	has := map[string]bool{}
+	changed := false
+	for i, l := range strings.SplitAfter(string(got), "\n") {
+		bare := strings.TrimSuffix(strings.TrimSuffix(l, "\n"), "\r")
+		slug, owned := ownedSlug(bare)
+		switch {
+		case bare == oldAttributesLine && !problemsLoading:
+			ds.Errorf(diag.Pos{Path: AttributesPath, Line: i + 1}, "has the line `%s`, which marks hand-written READMEs as generated too; run `mason sync` to mark each generated page instead", oldAttributesLine)
+			changed = true
+		case owned && !generated[slug] && !kept[slug] && !problemsLoading:
+			ds.Errorf(diag.Pos{Path: AttributesPath, Line: i + 1}, "has the line `%s`, but mason generates no page at `%s`; run `mason sync`", bare, Path(slug))
+			changed = true
+		default:
+			if owned {
+				has[slug] = true
+			}
+			out.WriteString(l)
+		}
+	}
+	for _, slug := range slices.Sorted(mapKeys(generated)) {
+		if has[slug] {
+			continue
+		}
+		line := attributesLine(slug)
+		ds.Errorf(diag.Pos{Path: AttributesPath, Line: 1}, "should have the line `%s`, to mark `%s` as generated; run `mason sync`", line, Path(slug))
+		if s := out.String(); s != "" && !strings.HasSuffix(s, "\n") {
+			out.WriteString("\n")
+		}
+		out.WriteString(line + "\n")
+		changed = true
+	}
+	if changed {
+		p.write(AttributesPath, []byte(out.String()), "update the lines that mark the pages as generated")
+	}
+	return nil
 }
 
 // orphans plans deleting the generated pages under initiatives/ that no
@@ -238,22 +313,6 @@ func hasMarker(page []byte) bool {
 		}
 	}
 	return false
-}
-
-// hasLine reports whether a line of the file is exactly line. Line endings
-// don't matter.
-func hasLine(file []byte, line string) bool {
-	return slices.Contains(strings.Split(string(lf(file)), "\n"), line)
-}
-
-// withLine returns the file with line added at the end, as a line of its own.
-// Every byte already there is kept.
-func withLine(file []byte, line string) []byte {
-	out := slices.Clone(file)
-	if len(out) > 0 && out[len(out)-1] != '\n' {
-		out = append(out, '\n')
-	}
-	return append(out, line+"\n"...)
 }
 
 // firstDifference returns the number of the first line where got differs
