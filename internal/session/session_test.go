@@ -58,7 +58,7 @@ func TestEnsureCreatesTheActivity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "---\nid: " + s.ActivityID() + "\ntitle: Session 2026-11-28 (search)\nsession: abc-123\nstarted_at: 2026-11-28T09:30:00Z\npart_of: " + ini + "\nassociated_with:\n  - act_k3m9qx\ncreated: 2026-11-28\n---\n"
+	want := "---\nid: " + s.ActivityID() + "\ntitle: Session 2026-11-28 (search)\nstarted_at: 2026-11-28T09:30:00Z\nassociated_with:\n  - act_k3m9qx\npart_of: " + ini + "\nsession: abc-123\ncreated: 2026-11-28\n---\n"
 	if rel != "graph/activity/"+s.ActivityID()+".md" || read(w, rel) != want {
 		t.Errorf("%s:\n%s", rel, read(w, rel))
 	}
@@ -164,8 +164,9 @@ func TestFromEnvRejectsAnActorThatIsNotAReference(t *testing.T) {
 
 func TestRenderQuotesTheActor(t *testing.T) {
 	// A reference can still hold characters YAML treats as syntax.
+	typ, _ := registry.Load().Find("activity")
 	for actor, want := range map[string]string{"a],b": "  - a],b\n", "#x": "  - '#x'\n"} {
-		got := (&Session{Key: "k", Actor: actor}).render("actv_000000", index.Initiative{Slug: "search"}, now)
+		got := (&Session{Key: "k", Actor: actor}).render(typ, "actv_000000", index.Initiative{Slug: "search"}, now)
 		rec, errs := record.Parse([]byte(got))
 		if len(errs) > 0 || !strings.Contains(got, want) || strings.Contains(got, "[") {
 			t.Errorf("%s: %v\n%s", actor, errs, got)
