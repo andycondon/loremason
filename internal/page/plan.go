@@ -31,14 +31,25 @@ const oldAttributesLine = "*/README.md linguist-generated=true"
 // page of one initiative.
 func attributesLine(slug string) string { return slug + "/README.md linguist-generated=true" }
 
-// ownedSlug returns the slug of an attributes line that is exactly the line
-// `mason sync` writes for a page. A trailing CR doesn't count.
+// ownedSlug returns the slug of an attributes line that has the fields of the
+// line `mason sync` writes for a page. Spaces around and between the fields
+// don't count.
 func ownedSlug(line string) (string, bool) {
-	slug, ok := strings.CutSuffix(strings.TrimSuffix(line, "\r"), "/README.md linguist-generated=true")
+	f := strings.Fields(line)
+	if len(f) != 2 || f[1] != "linguist-generated=true" {
+		return "", false
+	}
+	slug, ok := strings.CutSuffix(f[0], "/README.md")
 	if !ok || !kebab.MatchString(slug) {
 		return "", false
 	}
 	return slug, true
+}
+
+// isOldAttributesLine reports whether a line has the fields of
+// oldAttributesLine.
+func isOldAttributesLine(line string) bool {
+	return slices.Equal(strings.Fields(line), strings.Fields(oldAttributesLine))
 }
 
 // Action is one file `mason sync` would write or delete, said in plain words.
@@ -183,7 +194,7 @@ func (p *Changes) attributes(root string, generated, kept map[string]bool, probl
 	full := filepath.Join(root, filepath.FromSlash(AttributesPath))
 	if info, err := os.Stat(full); err == nil && info.IsDir() {
 		if len(generated) > 0 {
-			why := "is a folder; `mason sync` needs a file there"
+			why := "is a folder; `mason sync` needs a file there: move or delete it, then run `mason sync`"
 			ds.Errorf(diag.Pos{Path: AttributesPath, Line: 1}, "%s", why)
 			p.Skipped = append(p.Skipped, Action{AttributesPath, "skipped, since it " + why})
 		}
@@ -193,6 +204,10 @@ func (p *Changes) attributes(root string, generated, kept map[string]bool, probl
 	if err != nil && !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
 		return err
 	}
+	eol := "\n"
+	if first, _, found := strings.Cut(string(got), "\n"); found && strings.HasSuffix(first, "\r") {
+		eol = "\r\n"
+	}
 	var out strings.Builder
 	has := map[string]bool{}
 	changed := false
@@ -200,7 +215,7 @@ func (p *Changes) attributes(root string, generated, kept map[string]bool, probl
 		bare := strings.TrimSuffix(strings.TrimSuffix(l, "\n"), "\r")
 		slug, owned := ownedSlug(bare)
 		switch {
-		case bare == oldAttributesLine && !problemsLoading:
+		case isOldAttributesLine(bare) && !problemsLoading:
 			ds.Errorf(diag.Pos{Path: AttributesPath, Line: i + 1}, "has the line `%s`, which marks hand-written READMEs as generated too; run `mason sync` to mark each generated page instead", oldAttributesLine)
 			changed = true
 		case owned && !generated[slug] && !kept[slug] && !problemsLoading:
@@ -220,9 +235,9 @@ func (p *Changes) attributes(root string, generated, kept map[string]bool, probl
 		line := attributesLine(slug)
 		ds.Errorf(diag.Pos{Path: AttributesPath, Line: 1}, "should have the line `%s`, to mark `%s` as generated; run `mason sync`", line, Path(slug))
 		if s := out.String(); s != "" && !strings.HasSuffix(s, "\n") {
-			out.WriteString("\n")
+			out.WriteString(eol)
 		}
-		out.WriteString(line + "\n")
+		out.WriteString(line + eol)
 		changed = true
 	}
 	if changed {
