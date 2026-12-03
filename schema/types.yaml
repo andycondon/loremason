@@ -93,7 +93,7 @@ types:
       part_of: {to: [initiative], propagates: false}
       corresponds_to: {to: [step], propagates: false}
     template: |
-      started_at: {today}
+      started_at: {now}
       associated_with: []
 
   evidence:
