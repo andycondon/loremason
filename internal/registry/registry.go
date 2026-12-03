@@ -16,6 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/andycondon/loremason/internal/id"
+	"github.com/andycondon/loremason/internal/record"
 	"github.com/andycondon/loremason/internal/suggest"
 	"github.com/andycondon/loremason/schema"
 )
@@ -54,6 +55,25 @@ type Kind struct {
 	Document bool `yaml:"document"`
 }
 
+// Placeholder is a name in braces that mason new fills in.
+type Placeholder string
+
+const (
+	PlaceholderTitle Placeholder = "title"
+	PlaceholderSlug  Placeholder = "slug"
+	PlaceholderToday Placeholder = "today"
+	PlaceholderNow   Placeholder = "now"
+)
+
+var placeholders = []Placeholder{PlaceholderTitle, PlaceholderSlug, PlaceholderToday, PlaceholderNow}
+
+// TemplateField is one header field of a type's template.
+type TemplateField struct {
+	Name        string
+	Value       record.Out  // the fixed value; zero when Placeholder is set
+	Placeholder Placeholder // "" for a fixed value
+}
+
 // Type is one record type.
 type Type struct {
 	Kind            `yaml:",inline"`
@@ -67,10 +87,11 @@ type Type struct {
 	Closed          []string         `yaml:"closed"`           // statuses meaning the record is no longer in force; each is one of the schema's statuses
 	Fallen          []string         `yaml:"fallen"`           // statuses meaning the record no longer holds; each is one of the schema's statuses
 	Subrecords      map[string]*Kind `yaml:"subrecords"`       // by the field that lists them
-	Template        string           `yaml:"template"`         // header lines `mason new` writes after id and title
+	TemplateText    string           `yaml:"template"`         // the template as types.yaml writes it; Load parses it into Template, and nothing else reads it
 	Body            string           `yaml:"body"`             // the body `mason new` writes
 
-	Schema *jsonschema.Schema `yaml:"-"`
+	Template []TemplateField    `yaml:"-"` // the header fields mason new writes after id and title, in order
+	Schema   *jsonschema.Schema `yaml:"-"`
 	// Settleable is set when a link can settle the type's records: some edge
 	// that settles names it as a target (a question).
 	Settleable bool `yaml:"-"`
@@ -339,6 +360,69 @@ func (t *Type) checkDocument() error {
 	return nil
 }
 
+// loadTemplate parses TemplateText into Template. A placeholder is a whole,
+// unquoted value; any other {name}, or a placeholder inside text, is refused.
+func (t *Type) loadTemplate() error {
+	fields, err := record.ParseFields(t.TemplateText)
+	if err != nil {
+		return fmt.Errorf("types.yaml: the template of %s: %v", t.Name, err)
+	}
+	t.Template = nil
+	for _, f := range fields {
+		plain := f.Val.Plain()
+		if m, ok := plain.(map[string]any); ok && len(m) == 1 {
+			if key, isEmpty := emptyKey(m); isEmpty {
+				if !slices.Contains(placeholders, Placeholder(key)) {
+					return fmt.Errorf("types.yaml: the template of %s has {%s} in `%s`, which isn't a placeholder; the placeholders are {title}, {slug}, {today} and {now}", t.Name, key, f.Key)
+				}
+				t.Template = append(t.Template, TemplateField{Name: f.Key, Placeholder: Placeholder(key)})
+				continue
+			}
+		}
+		if p := nestedPlaceholder(plain); p != "" {
+			return fmt.Errorf("types.yaml: the template of %s puts {%s} inside `%s`; a placeholder must be the whole value, unquoted", t.Name, p, f.Key)
+		}
+		t.Template = append(t.Template, TemplateField{Name: f.Key, Value: f.Val})
+	}
+	return nil
+}
+
+// emptyKey returns the key of a one-key map whose value is nil.
+func emptyKey(m map[string]any) (string, bool) {
+	for key, v := range m {
+		return key, v == nil
+	}
+	return "", false
+}
+
+// nestedPlaceholder returns the first placeholder found inside v, or "".
+func nestedPlaceholder(v any) Placeholder {
+	switch v := v.(type) {
+	case string:
+		for _, p := range placeholders {
+			if strings.Contains(v, "{"+string(p)+"}") {
+				return p
+			}
+		}
+	case []any:
+		for _, item := range v {
+			if p := nestedPlaceholder(item); p != "" {
+				return p
+			}
+		}
+	case map[string]any:
+		if key, ok := emptyKey(v); ok && len(v) == 1 && slices.Contains(placeholders, Placeholder(key)) {
+			return Placeholder(key)
+		}
+		for _, item := range v {
+			if p := nestedPlaceholder(item); p != "" {
+				return p
+			}
+		}
+	}
+	return ""
+}
+
 // checkFixed reports a fixed type that is also revisable, since a record is
 // one or the other, and one whose schema has no fp field to keep the
 // fingerprint in.
@@ -482,6 +566,9 @@ func parse() (*Registry, error) {
 			return nil, err
 		}
 		if err := t.checkFixed(); err != nil {
+			return nil, err
+		}
+		if err := t.loadTemplate(); err != nil {
 			return nil, err
 		}
 	}

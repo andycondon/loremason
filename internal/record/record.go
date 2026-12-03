@@ -74,6 +74,38 @@ func Parse(data []byte) (*Record, []*Error) {
 	return r, c.errs
 }
 
+// ParseFields reads text that is a YAML mapping, such as a type's template,
+// into its fields in order. Empty text has none. Text that isn't a mapping,
+// repeats a field or uses YAML a record can't hold gives an *Error.
+func ParseFields(text string) ([]KV, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
+		m := yamlLine.FindStringSubmatch(err.Error())
+		if m == nil {
+			return nil, &Error{1, fmt.Sprintf("isn't valid YAML: %v", err)}
+		}
+		line, _ := strconv.Atoi(m[1])
+		return nil, &Error{max(line, 1), fmt.Sprintf("isn't valid YAML: %s", m[2])}
+	}
+	if len(doc.Content) == 0 {
+		return nil, nil
+	}
+	n := doc.Content[0]
+	if n.Kind != yaml.MappingNode {
+		return nil, &Error{1, "must be a list of `field: value` lines"}
+	}
+	var c converter
+	c.value(n)
+	if len(c.errs) > 0 {
+		return nil, c.errs[0]
+	}
+	var fields []KV
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		fields = append(fields, KV{Key: n.Content[i].Value, Val: Out{node: n.Content[i+1]}})
+	}
+	return fields, nil
+}
+
 // split separates the header from the body.
 func split(data []byte) (header, body []byte, ok bool) {
 	first, rest, found := bytes.Cut(data, []byte("\n"))
