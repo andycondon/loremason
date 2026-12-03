@@ -161,9 +161,10 @@ func TestPlanAddsItsLineToAnAttributesFileWithoutIt(t *testing.T) {
 	w := workspace(t, map[string]string{"initiative/" + iniA + ".md": initiative(iniA, "alpha")})
 	syncPages(t, w)
 	const line = "alpha/README.md linguist-generated=true\n"
+	const crlf = "alpha/README.md linguist-generated=true\r\n"
 	for _, c := range []struct{ have, want string }{
 		{"alpha/README.md linguist-generated=false\n", "alpha/README.md linguist-generated=false\n" + line},
-		{"# mine\r\n*.png binary", "# mine\r\n*.png binary\n" + line},
+		{"# mine\r\n*.png binary", "# mine\r\n*.png binary\r\n" + crlf},
 		{"", line},
 	} {
 		write(t, w, AttributesPath, c.have)
@@ -217,6 +218,94 @@ func TestPlanReplacesTheOldWideLine(t *testing.T) {
 		t.Errorf("attributes = %q, want %q", got, want)
 	}
 	syncPages(t, w)
+}
+
+func TestPlanReplacesTheOldWideLineByItsFields(t *testing.T) {
+	w := workspace(t, map[string]string{"initiative/" + iniA + ".md": initiative(iniA, "alpha")})
+	syncPages(t, w)
+	for _, old := range []string{
+		"*/README.md linguist-generated=true ",
+		"*/README.md   linguist-generated=true",
+		"*/README.md\tlinguist-generated=true\t ",
+	} {
+		write(t, w, AttributesPath, "# mine\n"+old+"\n")
+		p, _ := plan(t, w)
+		if err := p.Apply(w.Root); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := read(t, w, AttributesPath), "# mine\nalpha/README.md linguist-generated=true\n"; got != want {
+			t.Errorf("%q became %q, want %q", old, got, want)
+		}
+	}
+}
+
+func TestPlanAddsItsLineWithTheFilesLineEnding(t *testing.T) {
+	w := workspace(t, map[string]string{"initiative/" + iniA + ".md": initiative(iniA, "alpha")})
+	syncPages(t, w)
+	write(t, w, AttributesPath, "# mine\r\n*/README.md linguist-generated=true\r\n")
+	p, _ := plan(t, w)
+	if err := p.Apply(w.Root); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := read(t, w, AttributesPath), "# mine\r\nalpha/README.md linguist-generated=true\r\n"; got != want {
+		t.Errorf("attributes = %q, want %q", got, want)
+	}
+}
+
+func TestPlanRemovesAnOwnedLineWrittenWithOtherSpacing(t *testing.T) {
+	w := workspace(t, map[string]string{"initiative/" + iniA + ".md": initiative(iniA, "alpha")})
+	syncPages(t, w)
+	write(t, w, AttributesPath, "alpha/README.md linguist-generated=true\ngone/README.md  linguist-generated=true \n")
+	p, _ := plan(t, w)
+	if err := p.Apply(w.Root); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := read(t, w, AttributesPath), "alpha/README.md linguist-generated=true\n"; got != want {
+		t.Errorf("attributes = %q, want %q", got, want)
+	}
+}
+
+func TestPlanKeepsTheLineOfADuplicateSlugWithAGeneratedPage(t *testing.T) {
+	w := workspace(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "same"),
+		"initiative/" + iniB + ".md": initiative(iniB, "same"),
+	})
+	write(t, w, "initiatives/same/README.md", Marker+"\n")
+	write(t, w, AttributesPath, "same/README.md linguist-generated=true\n")
+	p, ds := plan(t, w)
+	for _, d := range ds {
+		if d.Path == AttributesPath {
+			t.Errorf("attributes diagnostic: %v", d)
+		}
+	}
+	for _, a := range p.Actions {
+		if a.Path == AttributesPath {
+			t.Errorf("attributes planned: %+v", a)
+		}
+	}
+}
+
+func TestPlanKeepsTheOldWideLineWhileARecordCannotBeLoaded(t *testing.T) {
+	w := workspace(t, map[string]string{"initiative/" + iniA + ".md": initiative(iniA, "alpha")})
+	syncPages(t, w)
+	write(t, w, AttributesPath, "*/README.md linguist-generated=true\nalpha/README.md linguist-generated=true\n")
+	w.Write("initiative/"+iniB+".md", "---\nid: [\n---\n")
+	stamp(t, w, "initiative/"+iniB+".md")
+	x, err := index.Open(w.Root, registry.Load())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer x.Close()
+	if x.Problems() == 0 {
+		t.Fatal("the broken record should be a problem")
+	}
+	p, ds, err := Plan(w.Root, x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Actions) != 0 || len(ds) != 0 {
+		t.Errorf("nothing should change: %+v, %v", p.Actions, ds)
+	}
 }
 
 func TestPlanMarksOnlyGeneratedPages(t *testing.T) {
@@ -406,7 +495,7 @@ func TestPlanReportsAnAttributesFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, ds := plan(t, w)
-	if len(p.Skipped) != 1 || p.Skipped[0].Path != AttributesPath || !strings.Contains(p.Skipped[0].What, "is a folder") {
+	if len(p.Skipped) != 1 || p.Skipped[0].Path != AttributesPath || !strings.Contains(p.Skipped[0].What, "is a folder") || !strings.Contains(p.Skipped[0].What, "move or delete it, then run `mason sync`") {
 		t.Errorf("skipped: %+v", p.Skipped)
 	}
 	found := false
@@ -423,6 +512,17 @@ func TestPlanReportsAnAttributesFolder(t *testing.T) {
 	}
 	if err := p.Apply(w.Root); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPlanIgnoresAnAttributesFolderWhenNoPageIsGenerated(t *testing.T) {
+	w := workspace(t, map[string]string{})
+	if err := os.MkdirAll(filepath.Join(w.Root, filepath.FromSlash(AttributesPath)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p, ds := plan(t, w)
+	if len(p.Skipped) != 0 || len(p.Actions) != 0 || len(ds) != 0 {
+		t.Errorf("skipped %+v, actions %+v, diagnostics %v", p.Skipped, p.Actions, ds)
 	}
 }
 
