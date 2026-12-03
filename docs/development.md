@@ -14,7 +14,7 @@ internal/pinning/  sync and revise: plan the changes, then apply them
 internal/page/     the generated initiative pages: render them, check them against disk, plan what sync writes
 internal/fingerprint/ the fp1 method, pure functions
 internal/splice/   rewrite the header fields tools own; leave every other byte
-internal/record/    reading a record file (Parse; Map, Value and Path over the header)
+internal/record/    reading a record file (Parse; ParseFields for a template's fields; Map, Value and Path over the header)
                     and writing YAML in the one form tools use (Out, Render, Rewrite)
 internal/registry/  the record types (schema/types.yaml) and their JSON Schemas
 internal/diag/      errors and warnings, each at a place in a file
