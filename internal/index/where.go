@@ -22,7 +22,7 @@ type View struct {
 	Blocked    []Blocked  // member tasks in force with progress blocked
 	Open       []Question // member questions nothing settles
 	Recheck    []Change   // records that changed under the members' links, by record
-	Notes      string     // the initiative's body, with surrounding space trimmed as the README trims it; "" when it has none
+	Notes      string     // the initiative's body, trimmed (see trimBody); "" when it has none
 }
 
 // Blocked is a task that can't go on, and what it says it waits on.
@@ -57,7 +57,7 @@ type Overview struct {
 	Slug       string
 	Path       string // the initiative's record file, relative to the workspace, as stored
 	Purpose    string
-	Body       string
+	Body       string // the initiative's body, trimmed (see trimBody); "" when it has none
 	Goals      []string
 	People     []Person // in the order the record lists them
 	DesignDocs []Entry
@@ -72,8 +72,8 @@ type Person struct {
 	Role string // "" when the link names none
 }
 
-// Entry is a member record listed on an initiative's page, by title ignoring
-// case, for every letter, not only A to Z (strings.ToLower), then ID.
+// Entry is a member record listed on an initiative's page, by title (see
+// sortByTitle).
 type Entry struct {
 	Summary
 	Path     string // the record's file, relative to the workspace, as stored
@@ -230,11 +230,11 @@ func (x *Index) Where(name string) (*View, error) {
 		return nil, err
 	}
 	if v.InProgress, err = x.summaries(`SELECT `+summaryCols+` FROM nodes n JOIN members m ON m.id = n.id
-		WHERE m.initiative = ? AND n.in_force = 1 AND n.progress = 'in_progress' ORDER BY n.id`, id); err != nil {
+		WHERE m.initiative = ? AND n.type = 'task' AND n.in_force = 1 AND n.progress = 'in_progress' ORDER BY n.id`, id); err != nil {
 		return nil, err
 	}
 	if v.Next, err = x.summaries(`SELECT `+summaryCols+` FROM nodes n JOIN members m ON m.id = n.id
-		WHERE m.initiative = ? AND n.in_force = 1 AND n.progress = 'todo' ORDER BY n.id`, id); err != nil {
+		WHERE m.initiative = ? AND n.type = 'task' AND n.in_force = 1 AND n.progress = 'todo' ORDER BY n.id`, id); err != nil {
 		return nil, err
 	}
 	if v.Blocked, err = x.blocked(id); err != nil {
@@ -250,14 +250,14 @@ func (x *Index) Where(name string) (*View, error) {
 	if err := x.db.QueryRow(`SELECT body FROM nodes WHERE id = ?`, id).Scan(&body); err != nil {
 		return nil, err
 	}
-	v.Notes = strings.TrimSpace(body)
+	v.Notes = trimBody(body)
 	return v, nil
 }
 
 // blocked returns the initiative's blocked tasks, with what each waits on.
 func (x *Index) blocked(ini string) ([]Blocked, error) {
 	tasks, err := x.summaries(`SELECT `+summaryCols+` FROM nodes n JOIN members m ON m.id = n.id
-		WHERE m.initiative = ? AND n.in_force = 1 AND n.progress = 'blocked' ORDER BY n.id`, ini)
+		WHERE m.initiative = ? AND n.type = 'task' AND n.in_force = 1 AND n.progress = 'blocked' ORDER BY n.id`, ini)
 	if err != nil {
 		return nil, err
 	}
@@ -314,6 +314,7 @@ func (x *Index) Overview(slug string) (*Overview, error) {
 		&o.Path, &o.Body, &o.Purpose, &goals); err != nil {
 		return nil, err
 	}
+	o.Body = trimBody(o.Body)
 	if err := json.Unmarshal([]byte(goals), &o.Goals); err != nil {
 		return nil, fmt.Errorf("%s: goals: %w", id, err)
 	}
@@ -334,6 +335,12 @@ func (x *Index) Overview(slug string) (*Overview, error) {
 	return o, nil
 }
 
+// trimBody returns a record's body with CRLF line endings made LF and the
+// space around it trimmed. It is the one home for "the body, trimmed".
+func trimBody(body string) string {
+	return strings.TrimSpace(strings.ReplaceAll(body, "\r\n", "\n"))
+}
+
 // sortByTitle sorts entries by title ignoring case, for every letter, not
 // only A to Z (strings.ToLower), then by ID.
 func sortByTitle(es []Entry) {
@@ -343,8 +350,7 @@ func sortByTitle(es []Entry) {
 }
 
 // findings returns the findings produced in the initiative's activities, by
-// title ignoring case, for every letter, not only A to Z (strings.ToLower),
-// then ID.
+// title (see sortByTitle).
 func (x *Index) findings(ini string) ([]Entry, error) {
 	rows, err := x.db.Query(`SELECT `+summaryCols+`, n.path, n.progress FROM nodes n JOIN produced p ON p.id = n.id
 		WHERE p.initiative = ? AND n.type = 'finding' ORDER BY n.id`, ini)
@@ -387,8 +393,8 @@ func (x *Index) people(ini string) ([]Person, error) {
 	return out, rows.Err()
 }
 
-// entries returns the initiative's members of one type, by title ignoring
-// case, for every letter, not only A to Z (strings.ToLower), then ID.
+// entries returns the initiative's members of one type, by title (see
+// sortByTitle).
 func (x *Index) entries(ini, typ string) ([]Entry, error) {
 	rows, err := x.db.Query(`SELECT `+summaryCols+`, n.path, n.progress FROM nodes n JOIN members m ON m.id = n.id
 		WHERE m.initiative = ? AND n.type = ? ORDER BY n.id`, ini, typ)

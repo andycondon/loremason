@@ -187,6 +187,37 @@ func TestWhereHoldsTheNotes(t *testing.T) {
 	}
 }
 
+func TestWhereNextUpTakesOnlyTasks(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"task/task_t1t1t1.md":        task("task_t1t1t1", "Todo", iniA, "progress: todo"),
+		"question/q_c1c1c1.md":       question("q_c1c1c1", iniA, "progress: todo"),
+	})
+	v := where(t, open(t, w), "alpha")
+	if got := ids(v.Next); got != "task_t1t1t1" {
+		t.Errorf("next = %q", got)
+	}
+}
+
+func TestWhereNotesAndOverviewBodyHaveLFAndAreTrimmed(t *testing.T) {
+	body := "\r\n\r\nFirst.\r\n\r\nSecond.\r\n\r\n"
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": "---\nid: " + iniA + "\ntitle: A\nslug: alpha\nstatus: active\ncreated: 2026-11-22\n---\n" + body,
+	})
+	x := open(t, w)
+	want := "First.\n\nSecond."
+	if got := where(t, x, "alpha").Notes; got != want {
+		t.Errorf("notes = %q, want %q", got, want)
+	}
+	o, err := x.Overview("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.Body != want {
+		t.Errorf("body = %q, want %q", o.Body, want)
+	}
+}
+
 // ---- Where: open questions ----
 
 // questionsWS has the five cases of open questions, in initiative alpha:
