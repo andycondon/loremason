@@ -573,17 +573,21 @@ func TestTypeLoadTemplate(t *testing.T) {
 	if err := empty.loadTemplate(); err != nil || len(empty.Template) != 0 {
 		t.Errorf("empty: %v, %v", empty.Template, err)
 	}
-	for name, text := range map[string]string{
-		"a repeated key":           "a: 1\na: 2\n",
-		"a list":                   "- a\n",
-		"an unknown placeholder":   "a: {foo}\n",
-		"a placeholder in text":    "a: \"about {title}\"\n",
-		"a placeholder in a list":  "a: [\"{now}\"]\n",
-		"a nested placeholder map": "a: [{title}]\n",
+	for name, c := range map[string]struct{ text, phrase string }{
+		"a repeated key":           {"a: 1\na: 2\n", "appears twice"},
+		"a list":                   {"- a\n", "must be a list"},
+		"an unknown placeholder":   {"a: {foo}\n", "isn't a placeholder"},
+		"a placeholder in text":    {"a: \"about {title}\"\n", "inside"},
+		"a placeholder in a list":  {"a: [\"{now}\"]\n", "inside"},
+		"a nested placeholder map": {"a: [{title}]\n", "inside"},
+		"a nested unknown":         {"a: [{foo}]\n", "inside"},
+		"placeholders as map keys": {"a: {title, now}\n", "inside"},
+		"a fixed title":            {"title: fixed\n", "writes itself"},
+		"a created":                {"created: x\n", "writes itself"},
 	} {
-		err := (&Type{Kind: Kind{Name: "x"}, TemplateText: text}).loadTemplate()
-		if err == nil || !strings.Contains(err.Error(), " x") {
-			t.Errorf("%s: got %v, want an error naming x", name, err)
+		err := (&Type{Kind: Kind{Name: "x"}, TemplateText: c.text}).loadTemplate()
+		if err == nil || !strings.Contains(err.Error(), " x") || !strings.Contains(err.Error(), c.phrase) {
+			t.Errorf("%s: got %v, want an error naming x and containing %q", name, err, c.phrase)
 		}
 	}
 }

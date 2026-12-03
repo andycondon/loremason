@@ -361,7 +361,8 @@ func (t *Type) checkDocument() error {
 }
 
 // loadTemplate parses TemplateText into Template. A placeholder is a whole,
-// unquoted value; any other {name}, or a placeholder inside text, is refused.
+// unquoted top-level value; any other {name}, or a placeholder anywhere
+// deeper or inside text, is refused, as are the fields mason new writes itself.
 func (t *Type) loadTemplate() error {
 	fields, err := record.ParseFields(t.TemplateText)
 	if err != nil {
@@ -369,9 +370,12 @@ func (t *Type) loadTemplate() error {
 	}
 	t.Template = nil
 	for _, f := range fields {
+		if slices.Contains([]string{"id", "title", "created"}, f.Key) {
+			return fmt.Errorf("types.yaml: the template of %s has `%s`, which mason new writes itself", t.Name, f.Key)
+		}
 		plain := f.Val.Plain()
-		if m, ok := plain.(map[string]any); ok && len(m) == 1 {
-			if key, isEmpty := emptyKey(m); isEmpty {
+		if m, ok := plain.(map[string]any); ok {
+			if key := onlyNullKey(m); key != "" {
 				if !slices.Contains(placeholders, Placeholder(key)) {
 					return fmt.Errorf("types.yaml: the template of %s has {%s} in `%s`, which isn't a placeholder; the placeholders are {title}, {slug}, {today} and {now}", t.Name, key, f.Key)
 				}
@@ -387,21 +391,25 @@ func (t *Type) loadTemplate() error {
 	return nil
 }
 
-// emptyKey returns the key of a one-key map whose value is nil.
-func emptyKey(m map[string]any) (string, bool) {
+// onlyNullKey returns the key of a one-key map whose value is nil, or "".
+func onlyNullKey(m map[string]any) string {
 	for key, v := range m {
-		return key, v == nil
+		if len(m) == 1 && v == nil {
+			return key
+		}
 	}
-	return "", false
+	return ""
 }
 
-// nestedPlaceholder returns the first placeholder found inside v, or "".
-func nestedPlaceholder(v any) Placeholder {
+// nestedPlaceholder returns the first placeholder-like thing inside v, or "":
+// text holding {name}, a one-key map with a nil value (a {name} that isn't a
+// whole top-level value), or a map with a placeholder key and a nil value.
+func nestedPlaceholder(v any) string {
 	switch v := v.(type) {
 	case string:
 		for _, p := range placeholders {
 			if strings.Contains(v, "{"+string(p)+"}") {
-				return p
+				return string(p)
 			}
 		}
 	case []any:
@@ -411,11 +419,16 @@ func nestedPlaceholder(v any) Placeholder {
 			}
 		}
 	case map[string]any:
-		if key, ok := emptyKey(v); ok && len(v) == 1 && slices.Contains(placeholders, Placeholder(key)) {
-			return Placeholder(key)
+		if key := onlyNullKey(v); key != "" {
+			return key
 		}
-		for _, item := range v {
-			if p := nestedPlaceholder(item); p != "" {
+		for _, key := range slices.Sorted(maps.Keys(v)) {
+			if v[key] == nil && slices.Contains(placeholders, Placeholder(key)) {
+				return key
+			}
+		}
+		for _, key := range slices.Sorted(maps.Keys(v)) {
+			if p := nestedPlaceholder(v[key]); p != "" {
 				return p
 			}
 		}
