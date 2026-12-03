@@ -232,6 +232,18 @@ func TestRenderRefusesAValueTheTemplateHas(t *testing.T) {
 	Render(activity, "actv_000000", "Ran", day, CreateOptions{Values: map[string]record.Out{"started_at": record.Str("k")}})
 }
 
+func TestRenderPanicsOnAPlaceholderItDoesNotKnow(t *testing.T) {
+	typ := &registry.Type{Template: []registry.TemplateField{{Name: "x", Placeholder: registry.Placeholder("bogus")}}}
+	defer func() {
+		got := recover()
+		want := "graph: no value for placeholder {bogus}"
+		if got != want {
+			t.Errorf("panic = %v, want %q", got, want)
+		}
+	}()
+	Render(typ, "actv_000000", "Ran", day, CreateOptions{})
+}
+
 func TestCreateWritesASingleLinkAsOneValue(t *testing.T) {
 	finding, _ := registry.Load().Find("finding")
 	if !finding.SingleLink("generated_by") {

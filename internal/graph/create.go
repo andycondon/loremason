@@ -28,8 +28,8 @@ type Created struct {
 	Path string // relative to the root, slash-separated
 }
 
-// CreateOptions are extras for a new record: header links and a body. The
-// zero value adds none.
+// CreateOptions are extras for a new record: header links, values for fields
+// the template lacks, and a body. The zero value adds none.
 type CreateOptions struct {
 	GeneratedBy string // the ID of the activity that produced the record; it is Links["generated_by"]
 	// Links are IDs by the edge, and so the header field, they go under, in
@@ -125,6 +125,7 @@ func Render(t *registry.Type, rid, title string, now time.Time, opts CreateOptio
 		}
 		value := f.Value
 		switch f.Placeholder {
+		case "": // a fixed value
 		case registry.PlaceholderTitle:
 			value = record.Str(title)
 		case registry.PlaceholderSlug:
@@ -133,6 +134,8 @@ func Render(t *registry.Type, rid, title string, now time.Time, opts CreateOptio
 			value = record.Date(now.Format(time.DateOnly))
 		case registry.PlaceholderNow:
 			value = record.Date(now.Format(time.RFC3339))
+		default:
+			panic(fmt.Sprintf("graph: no value for placeholder {%s}", f.Placeholder))
 		}
 		header.WriteString(record.Render(f.Name, value))
 	}

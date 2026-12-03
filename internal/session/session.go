@@ -206,6 +206,8 @@ func (s *Session) check(p, rid string) (string, error) {
 }
 
 // render writes the activity: the activity template filled in by graph.Render.
+// part_of is passed as a value, not a link, so it stays a single ID that check
+// reads with Header.Text; the activity template must not name part_of.
 func (s *Session) render(typ *registry.Type, rid string, ini index.Initiative, now time.Time) string {
 	actors := []string{}
 	if s.Actor != "" {
