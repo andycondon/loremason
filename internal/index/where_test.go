@@ -137,6 +137,24 @@ func TestWhereListsInProgressAndBlockedWithBlockers(t *testing.T) {
 	}
 }
 
+func TestWhereLeavesOutTasksNotInForce(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"task/task_t1t1t1.md":        task("task_t1t1t1", "Working", iniA, "progress: in_progress"),
+		"task/task_t2t2t2.md":        record("task_t2t2t2", "Rejected", "status: rejected", "part_of: "+iniA, "progress: in_progress"),
+		"task/task_t3t3t3.md":        record("task_t3t3t3", "Superseded", "status: superseded", "part_of: "+iniA, "progress: blocked"),
+		"task/task_t4t4t4.md":        task("task_t4t4t4", "Stuck", iniA, "progress: blocked"),
+	})
+	valid(t, w)
+	v := where(t, open(t, w), "alpha")
+	if got := ids(v.InProgress); got != "task_t1t1t1" {
+		t.Errorf("in progress = %q, want task_t1t1t1", got)
+	}
+	if len(v.Blocked) != 1 || v.Blocked[0].Task.ID != "task_t4t4t4" {
+		t.Errorf("blocked = %+v, want only task_t4t4t4", v.Blocked)
+	}
+}
+
 // ---- Where: open questions ----
 
 // questionsWS has the five cases of open questions, in initiative alpha:
