@@ -311,6 +311,7 @@ erDiagram
     text status
     text progress "computed"
     bool open "computed"
+    bool in_force "computed"
     int revision
     text fingerprint "current, computed"
     text path
@@ -386,7 +387,7 @@ Following links is done in Go, not in SQL. `mason dependents` loads the links th
 | `mason dependents <id>` | What is built on this, directly and further down? Follows links that propagate, with each record's depth; a record that only mentions this one isn't listed. |
 | `mason stale` | Which links need a re-check (stale pin, reopened, orphaned or doubted), and why, grouped by the record that changed? `mason reopened` lists only the reopened ones. |
 | `mason reopened` | Which commitments rely on a belief that has fallen? |
-| `mason where <initiative>` | The "where are we" view of an initiative, named by slug, ID or alias: tasks in progress, blocked tasks with what they wait on, open questions with their pending answers, and the links from the initiative's records (and their sub-records) that need a re-check, grouped by the record that changed. |
+| `mason where <initiative>` | The "where are we" view of an initiative, named by slug, ID or alias: tasks in progress, "next up" (tasks in force not yet started), blocked tasks with what they wait on, open questions with their pending answers, and the links from the initiative's records (and their sub-records) that need a re-check, grouped by the record that changed. It ends with the initiative's notes, its body. |
 
 Queries print plain text, one stable line per result, which people and agents both read. Structured output can come with the MCP server (section 10).
 
@@ -427,7 +428,7 @@ Each initiative's `README.md` is built from the records in it and written to `in
 
 After its title, the page has a hidden marker line (line 3) and a visible line saying it's generated and from which record. It's a read-only snapshot: nothing reads it back except to compare it with a fresh render. Its rules:
 - **Kept current.** `mason sync` regenerates it, and `validate` fails when it no longer matches the records, so a hand edit can't quietly drift.
-- **Committed.** It's marked generated in `initiatives/.gitattributes`, where `sync` keeps its one line (`*/README.md linguist-generated=true`) and leaves every other line alone, so GitHub collapses it in pull request diffs. A merge conflict in it is resolved by running `sync`.
+- **Committed.** It's marked generated in `initiatives/.gitattributes`, so GitHub collapses it in pull request diffs. That file has one line per generated page (`<slug>/README.md linguist-generated=true`): `sync` adds and removes only those lines, and removes the old `*/README.md` line, which also marked hand-written READMEs. Every other line is left alone. A folder in that place is reported and skipped. A merge conflict in it is resolved by running `sync`.
 - **Stable.** It renders the same bytes from the same records on any day: it holds no dates.
 - **Never over a person's work.** `sync` writes only a page with no file yet or with its marker among the first ten lines. A hand-written `README.md` is left alone and reported, and `sync` exits with failure until it is moved. A generated page whose initiative is gone is deleted, unless the records had errors, since a broken record may be the missing initiative. Two initiatives with the same slug get no page.
 

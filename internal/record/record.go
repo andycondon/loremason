@@ -56,22 +56,62 @@ func Parse(data []byte) (*Record, []*Error) {
 		return fail(1, "the file must start with a YAML header between two `---` lines")
 	}
 	// A blank line stands in for the opening ---, so YAML lines match the file.
-	var doc yaml.Node
-	if err := yaml.Unmarshal(append([]byte("\n"), header...), &doc); err != nil {
-		m := yamlLine.FindStringSubmatch(err.Error())
-		if m == nil {
-			return fail(1, "the header isn't valid YAML: %v", err)
-		}
-		line, _ := strconv.Atoi(m[1])
-		return fail(max(line, 1), "the header isn't valid YAML: %s", m[2])
+	root, e := parseMapping(append([]byte("\n"), header...), "the header ")
+	if e != nil {
+		return nil, []*Error{e}
 	}
-	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+	if root == nil {
 		return fail(1, "the header must be a list of `field: value` lines")
 	}
-	r := &Record{Header: Map{node: doc.Content[0], start: 1}, Body: string(body)}
+	r := &Record{Header: Map{node: root, start: 1}, Body: string(body)}
 	var c converter
-	r.Data, _ = c.value(doc.Content[0]).(map[string]any)
+	r.Data, _ = c.value(root).(map[string]any)
 	return r, c.errs
+}
+
+// ParseFields reads text that is a YAML mapping, such as a type's template,
+// into its fields in order. Empty text has none. Text that isn't a mapping,
+// repeats a field or uses YAML a record can't hold gives an *Error.
+func ParseFields(text string) ([]KV, error) {
+	n, e := parseMapping([]byte(text), "")
+	if e != nil {
+		return nil, e
+	}
+	if n == nil {
+		return nil, nil
+	}
+	var c converter
+	c.value(n)
+	if len(c.errs) > 0 {
+		return nil, c.errs[0]
+	}
+	var fields []KV
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		fields = append(fields, KV{Key: n.Content[i].Value, Val: Out{node: n.Content[i+1]}})
+	}
+	return fields, nil
+}
+
+// parseMapping parses YAML text into its top-level mapping. subject begins the
+// messages ("the header "). Text with no content gives nil, nil; a YAML error
+// or a document that isn't a mapping gives an *Error.
+func parseMapping(text []byte, subject string) (*yaml.Node, *Error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(text, &doc); err != nil {
+		m := yamlLine.FindStringSubmatch(err.Error())
+		if m == nil {
+			return nil, &Error{1, fmt.Sprintf("%sisn't valid YAML: %v", subject, err)}
+		}
+		line, _ := strconv.Atoi(m[1])
+		return nil, &Error{max(line, 1), fmt.Sprintf("%sisn't valid YAML: %s", subject, m[2])}
+	}
+	if len(doc.Content) == 0 {
+		return nil, nil
+	}
+	if doc.Content[0].Kind != yaml.MappingNode {
+		return nil, &Error{1, subject + "must be a list of `field: value` lines"}
+	}
+	return doc.Content[0], nil
 }
 
 // split separates the header from the body.

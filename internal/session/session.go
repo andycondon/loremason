@@ -147,7 +147,7 @@ func (s *Session) Ensure(root string, reg *registry.Registry, now time.Time) (st
 		ini.Slug = ini.ID
 	}
 
-	err = publish.File(p, s.render(rid, ini, now))
+	err = publish.File(p, s.render(typ, rid, ini, now))
 	s.Created = err == nil
 	if errors.Is(err, fs.ErrExist) {
 		_, err = s.check(p, rid) // another command got there first
@@ -205,18 +205,16 @@ func (s *Session) check(p, rid string) (string, error) {
 	return rec.Header.Text("part_of"), nil
 }
 
-// render writes the activity. Its header fields must agree with the activity
-// template in schema/types.yaml, which `mason new activity` uses.
-func (s *Session) render(rid string, ini index.Initiative, now time.Time) string {
-	day := now.Format(time.DateOnly)
-	var b strings.Builder
-	fmt.Fprintf(&b, "---\nid: %s\ntitle: %s\nsession: %s\nstarted_at: %s\npart_of: %s\n",
-		rid, record.Quote(fmt.Sprintf("Session %s (%s)", day, ini.Slug)), record.Quote(s.Key), now.Format(time.RFC3339), ini.ID)
+// render writes the activity: the activity template filled in by graph.Render.
+// part_of is passed as a value, not a link, so it stays a single ID that check
+// reads with Header.Text; the activity template must not name part_of.
+func (s *Session) render(typ *registry.Type, rid string, ini index.Initiative, now time.Time) string {
+	actors := []string{}
 	if s.Actor != "" {
-		// record.Quote only knows block context, so write a block list; in
-		// a flow list a reference such as `a],b` would break the line.
-		b.WriteString(record.Render("associated_with", record.List(record.Str(s.Actor))))
+		actors = append(actors, s.Actor)
 	}
-	fmt.Fprintf(&b, "created: %s\n---\n", day)
-	return b.String()
+	return graph.Render(typ, rid, fmt.Sprintf("Session %s (%s)", now.Format(time.DateOnly), ini.Slug), now, graph.CreateOptions{
+		Links:  map[string][]string{"associated_with": actors},
+		Values: map[string]record.Out{"part_of": record.Str(ini.ID), "session": record.Str(s.Key)},
+	})
 }

@@ -137,6 +137,87 @@ func TestWhereListsInProgressAndBlockedWithBlockers(t *testing.T) {
 	}
 }
 
+func TestWhereLeavesOutTasksNotInForce(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"task/task_t1t1t1.md":        task("task_t1t1t1", "Working", iniA, "progress: in_progress"),
+		"task/task_t2t2t2.md":        record("task_t2t2t2", "Rejected", "status: rejected", "part_of: "+iniA, "progress: in_progress"),
+		"task/task_t3t3t3.md":        record("task_t3t3t3", "Superseded", "status: superseded", "part_of: "+iniA, "progress: blocked"),
+		"task/task_t4t4t4.md":        task("task_t4t4t4", "Stuck", iniA, "progress: blocked"),
+	})
+	valid(t, w)
+	v := where(t, open(t, w), "alpha")
+	if got := ids(v.InProgress); got != "task_t1t1t1" {
+		t.Errorf("in progress = %q, want task_t1t1t1", got)
+	}
+	if len(v.Blocked) != 1 || v.Blocked[0].Task.ID != "task_t4t4t4" {
+		t.Errorf("blocked = %+v, want only task_t4t4t4", v.Blocked)
+	}
+}
+
+func TestWhereListsNextUp(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"initiative/" + iniB + ".md": initiative(iniB, "beta"),
+		"task/task_t1t1t1.md":        task("task_t1t1t1", "Todo", iniA, "progress: todo"),
+		"task/task_t2t2t2.md":        task("task_t2t2t2", "Default", iniA),
+		"task/task_t3t3t3.md":        record("task_t3t3t3", "Proposed", "status: proposed", "part_of: "+iniA),
+		"task/task_t4t4t4.md":        record("task_t4t4t4", "Rejected", "status: rejected", "part_of: "+iniA, "progress: todo"),
+		"task/task_t5t5t5.md":        task("task_t5t5t5", "Going", iniA, "progress: in_progress"),
+		"task/task_t6t6t6.md":        task("task_t6t6t6", "Elsewhere", iniB, "progress: todo"),
+	})
+	valid(t, w)
+	v := where(t, open(t, w), "alpha")
+	if got := ids(v.Next); got != "task_t1t1t1 task_t2t2t2 task_t3t3t3" {
+		t.Errorf("next = %q", got)
+	}
+}
+
+func TestWhereHoldsTheNotes(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"initiative/" + iniB + ".md": "---\nid: " + iniB + "\ntitle: Beta\nslug: beta\nstatus: active\ncreated: 2026-11-22\n---\n",
+	})
+	x := open(t, w)
+	if got, want := where(t, x, "alpha").Notes, "Body of "+iniA+"."; got != want {
+		t.Errorf("notes = %q, want %q", got, want)
+	}
+	if got := where(t, x, "beta").Notes; got != "" {
+		t.Errorf("notes = %q, want none", got)
+	}
+}
+
+func TestWhereNextUpTakesOnlyTasks(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"task/task_t1t1t1.md":        task("task_t1t1t1", "Todo", iniA, "progress: todo"),
+		"question/q_c1c1c1.md":       question("q_c1c1c1", iniA, "progress: todo"),
+	})
+	v := where(t, open(t, w), "alpha")
+	if got := ids(v.Next); got != "task_t1t1t1" {
+		t.Errorf("next = %q", got)
+	}
+}
+
+func TestWhereNotesAndOverviewBodyHaveLFAndAreTrimmed(t *testing.T) {
+	body := "\r\n\r\nFirst.\r\n\r\nSecond.\r\n\r\n"
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": "---\nid: " + iniA + "\ntitle: A\nslug: alpha\nstatus: active\ncreated: 2026-11-22\n---\n" + body,
+	})
+	x := open(t, w)
+	want := "First.\n\nSecond."
+	if got := where(t, x, "alpha").Notes; got != want {
+		t.Errorf("notes = %q, want %q", got, want)
+	}
+	o, err := x.Overview("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.Body != want {
+		t.Errorf("body = %q, want %q", o.Body, want)
+	}
+}
+
 // ---- Where: open questions ----
 
 // questionsWS has the five cases of open questions, in initiative alpha:
@@ -430,6 +511,27 @@ func TestOverviewSortsEntriesByTitleIgnoringCaseThenID(t *testing.T) {
 		got = append(got, e.ID)
 	}
 	if want := "task_t2t2t2 task_t1t1t1 task_t4t4t4 task_t3t3t3"; strings.Join(got, " ") != want {
+		t.Errorf("tasks = %v, want %s", got, want)
+	}
+}
+
+func TestOverviewSortsTitlesIgnoringCaseBeyondASCII(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"task/task_t1t1t1.md":        task("task_t1t1t1", "éclair", iniA),
+		"task/task_t2t2t2.md":        task("task_t2t2t2", "Éclair", iniA),
+		"task/task_t3t3t3.md":        task("task_t3t3t3", "eagle", iniA),
+		"task/task_t4t4t4.md":        task("task_t4t4t4", "Echo", iniA),
+	})
+	o, err := open(t, w).Overview("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range o.Tasks {
+		got = append(got, e.ID)
+	}
+	if want := "task_t3t3t3 task_t4t4t4 task_t1t1t1 task_t2t2t2"; strings.Join(got, " ") != want {
 		t.Errorf("tasks = %v, want %s", got, want)
 	}
 }

@@ -48,7 +48,7 @@ A session on a small app. An *initiative* is a feature or goal that groups the w
 > Record that the email service allows 100 sends an hour
   → a finding, linked to this session; if it's ever revised, mason stale lists what relied on it
 > Where are we on user accounts?
-  → mason where: what's in progress, blocked and still open
+  → mason where: what's in progress, next, blocked and open, and the initiative's notes
 ```
 
 You make the calls: what to build, the answers to open questions, how the code should be shaped, and whether to merge. The agents do the rest, and the records keep track of why.
@@ -133,7 +133,7 @@ The skills run these for you, but every record is a plain file and `mason` works
 | `mason validate` | Check every record against its schema and the graph |
 | `mason show <id>` | Print a record and its links in both directions |
 | `mason find <words>` | List the records whose title or body has all the words |
-| `mason where <initiative>` | Show what's in progress, blocked and open in an initiative |
+| `mason where <initiative>` | Show what's in progress, next, blocked and open in an initiative, and its notes |
 | `mason dependents <id>` | List what relies on a record, directly or through others |
 | `mason stale` | List links that need a re-check because their target changed |
 | `mason recheck <id> <target>` | Show what changed in a link's target, or with `-m` record that it still holds |
@@ -150,7 +150,7 @@ mason new initiative --title "Smoke test"                      # prints graph/in
 mason new task --title "Make the widget blue" --part-of smoke-test
 mason sync                                                     # pin links and write the pages
 mason validate                                                 # check every record; exits 1 on errors
-mason where smoke-test                                         # what's in progress, blocked and open
+mason where smoke-test                                         # what's in progress, next, blocked and open, and its notes
 ```
 
 `mason` finds the workspace by walking up from the current folder, the way git finds `.git`. Edit records in your editor, then run `mason sync`.

@@ -374,6 +374,18 @@ func TestNewArtifactIsAPage(t *testing.T) {
 	}
 }
 
+func TestNewActivityStartedAtHasATime(t *testing.T) {
+	newWorkspace(t, nil)
+	code, out, errOut := mason("new", "activity", "--title", "Pairing")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	data, _ := os.ReadFile(strings.TrimSuffix(out, "\n"))
+	if !regexp.MustCompile(`(?m)^started_at: \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})$`).Match(data) {
+		t.Errorf("got:\n%s", data)
+	}
+}
+
 func TestValidateRejectsAnArtifactOfKindDocument(t *testing.T) {
 	newWorkspace(t, map[string]string{"artifact/art_k3m9qx.md": "---\nid: art_k3m9qx\ntitle: A doc\nkind: document\ncreated: 2026-11-22\n---\n"})
 	if code, out, errOut := mason("validate"); code != 1 || !strings.Contains(out+errOut, "kind") {

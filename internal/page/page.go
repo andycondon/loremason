@@ -52,8 +52,8 @@ func README(o *index.Overview) []byte {
 			fmt.Fprintf(&b, "- %s\n", strings.ReplaceAll(strings.TrimSpace(g), "\n", "\n  "))
 		}
 	}
-	if body := strings.TrimSpace(o.Body); body != "" {
-		fmt.Fprintf(&b, "\n%s\n", body)
+	if o.Body != "" {
+		fmt.Fprintf(&b, "\n%s\n", o.Body)
 	}
 	if len(o.People) > 0 {
 		b.WriteString("\n## People\n\n")

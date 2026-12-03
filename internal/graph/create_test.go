@@ -2,6 +2,7 @@ package graph
 
 import (
 	"errors"
+	"flag"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andycondon/loremason/internal/record"
 	"github.com/andycondon/loremason/internal/registry"
 )
 
@@ -189,16 +191,57 @@ func TestCreateLinksReplaceTemplateLinesAndKeepOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(filepath.Join(root, created.Path))
-	for _, want := range []string{"blocked_by:\n  - tsk_zzzzzz\n  - tsk_aaaaaa\n", "part_of:\n  - ini_a1b2c3\n"} {
-		if !strings.Contains(string(data), want) {
-			t.Errorf("missing %q in:\n%s", want, data)
-		}
+	want := "progress: todo\npart_of:\n  - ini_a1b2c3\nimplements: []\nderived_from: []\nblocked_by:\n  - tsk_zzzzzz\n  - tsk_aaaaaa\ncreated:"
+	if !strings.Contains(string(data), want) {
+		t.Errorf("missing %q in:\n%s", want, data)
 	}
-	for _, key := range []string{"part_of", "blocked_by"} {
-		if n := strings.Count(string(data), "\n"+key+":"); n != 1 {
-			t.Errorf("%s appears %d times:\n%s", key, n, data)
-		}
+}
+
+func TestCreateLinkWithNoIDsLeavesItsFieldOut(t *testing.T) {
+	task, _ := registry.Load().Find("task")
+	root := t.TempDir()
+	created, err := Create(root, task, "Do it", day, CreateOptions{Links: map[string][]string{"part_of": {}}})
+	if err != nil {
+		t.Fatal(err)
 	}
+	data, _ := os.ReadFile(filepath.Join(root, created.Path))
+	if strings.Contains(string(data), "part_of") {
+		t.Errorf("part_of written:\n%s", data)
+	}
+}
+
+func TestRenderPutsValuesAfterTheTemplateInNameOrder(t *testing.T) {
+	activity, _ := registry.Load().Find("activity")
+	got := Render(activity, "actv_000000", "Ran", day, CreateOptions{
+		Links:  map[string][]string{"part_of": {"ini_a1b2c3"}},
+		Values: map[string]record.Out{"session": record.Str("k")},
+	})
+	want := "---\nid: actv_000000\ntitle: Ran\nstarted_at: 2026-11-25T09:00:00Z\nassociated_with: []\npart_of:\n  - ini_a1b2c3\nsession: k\ncreated: 2026-11-25\n---\n"
+	if !strings.HasPrefix(got, want) {
+		t.Errorf("got:\n%s\nwant prefix:\n%s", got, want)
+	}
+}
+
+func TestRenderRefusesAValueTheTemplateHas(t *testing.T) {
+	activity, _ := registry.Load().Find("activity")
+	defer func() {
+		if recover() == nil {
+			t.Error("no panic")
+		}
+	}()
+	Render(activity, "actv_000000", "Ran", day, CreateOptions{Values: map[string]record.Out{"started_at": record.Str("k")}})
+}
+
+func TestRenderPanicsOnAPlaceholderItDoesNotKnow(t *testing.T) {
+	typ := &registry.Type{Template: []registry.TemplateField{{Name: "x", Placeholder: registry.Placeholder("bogus")}}}
+	defer func() {
+		got := recover()
+		want := "graph: no value for placeholder {bogus}"
+		if got != want {
+			t.Errorf("panic = %v, want %q", got, want)
+		}
+	}()
+	Render(typ, "actv_000000", "Ran", day, CreateOptions{})
 }
 
 func TestCreateWritesASingleLinkAsOneValue(t *testing.T) {
@@ -304,5 +347,50 @@ func TestLinkTargetErrorWords(t *testing.T) {
 	}
 	if err != nil && !strings.Contains(err.Error(), "takes no links") {
 		t.Errorf("empty list: %v", err)
+	}
+}
+
+// ---- Create: every type ----
+
+var update = flag.Bool("update", false, "rewrite testdata/new with what Create writes")
+
+var goldenTime = time.Date(2026, 11, 25, 9, 30, 0, 0, time.FixedZone("", -5*3600))
+
+// TestCreateWritesEveryTypeAsItsGolden pins the text of a new record of every
+// type with no links, so a change in how headers are built can't change it
+// unnoticed.
+func TestCreateWritesEveryTypeAsItsGolden(t *testing.T) {
+	reg := registry.Load()
+	for _, name := range reg.Names() {
+		typ, err := reg.Find(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		root := t.TempDir()
+		created, err := Create(root, typ, "Reading files: safely", goldenTime, CreateOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(filepath.Join(root, created.Path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := strings.ReplaceAll(string(data), created.ID, typ.Prefix+"_000000")
+		golden := filepath.Join("testdata", "new", name+".md")
+		if *update {
+			if err := os.MkdirAll(filepath.Dir(golden), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(golden, []byte(got), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want, err := os.ReadFile(golden)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != string(want) {
+			t.Errorf("%s: got:\n%s\nwant:\n%s", name, got, want)
+		}
 	}
 }
