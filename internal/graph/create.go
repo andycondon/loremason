@@ -35,10 +35,14 @@ type CreateOptions struct {
 	// Links are IDs by the edge, and so the header field, they go under, in
 	// the order given. A field that takes several is written as a block
 	// list, and one that takes one (see registry.Type.SingleLink) as a
-	// value. The template's line for each field (`part_of: []`) is removed,
-	// and the fields are written after the template's lines, sorted by name.
+	// value. A field the template has is written in its place; one it lacks
+	// follows the template's fields, mixed with Values, in name order. A
+	// field given no IDs is left out, its template field included.
 	Links map[string][]string
-	Body  string // replaces the type's body when set
+	// Values are fields the template doesn't have, such as an activity's
+	// session; placed like links, after the template's fields in name order.
+	Values map[string]record.Out
+	Body   string // replaces the type's body when set
 }
 
 // Create writes a new record of type t with a fresh ID, filled in from the
@@ -53,7 +57,7 @@ func Create(root string, t *registry.Type, title string, now time.Time, opts Cre
 		rid := id.New(t.Prefix)
 		rel := RecordPath(t, rid)
 		p := filepath.Join(root, filepath.FromSlash(rel))
-		err := publish.File(p, render(t, rid, title, now, opts))
+		err := publish.File(p, Render(t, rid, title, now, opts))
 		if errors.Is(err, fs.ErrExist) {
 			continue // another record has this ID; draw again
 		}
@@ -78,18 +82,15 @@ func CleanTitle(s string) (string, error) {
 	return s, nil
 }
 
-// render writes a new record: id, title, the type's template, created, and
-// the type's body. opts.GeneratedBy counts as the generated_by link, so the
-// field is written once. Each field of the links, in name order, replaces
-// its empty line in the template, or follows the template when it has none.
-// opts.Body replaces the type's body when set.
-func render(t *registry.Type, rid, title string, now time.Time, opts CreateOptions) string {
-	fill := strings.NewReplacer(
-		"{title}", record.Quote(title),
-		"{slug}", record.Quote(slug(title, rid)),
-		"{today}", now.Format(time.DateOnly),
-		"{now}", now.Format(time.RFC3339))
-	header := fill.Replace(t.TemplateText)
+// Render returns the text of a new record of type t with ID rid; Create
+// writes it under a fresh ID; a session's activity is written with it under
+// its derived ID. The header is id, title, the template's fields in order,
+// the remaining links and opts.Values together in name order, then created.
+// A link sits in its template field's place; a link given no IDs is left out,
+// its template field included. opts.GeneratedBy counts as the generated_by
+// link, so the field is written once. opts.Body replaces the type's body when
+// set. Render panics when a Values key is a template field or a link.
+func Render(t *registry.Type, rid, title string, now time.Time, opts CreateOptions) string {
 	links := maps.Clone(opts.Links)
 	if opts.GeneratedBy != "" {
 		if links == nil {
@@ -97,29 +98,72 @@ func render(t *registry.Type, rid, title string, now time.Time, opts CreateOptio
 		}
 		links["generated_by"] = []string{opts.GeneratedBy}
 	}
-	fields := slices.Sorted(maps.Keys(links))
-	for _, field := range fields {
-		header = strings.Replace(header, field+": []\n", "", 1)
-	}
-	for _, field := range fields {
-		ids := links[field]
+	link := func(name string) string {
+		ids := links[name]
 		switch {
 		case len(ids) == 0:
-		case t.SingleLink(field):
-			header += field + ": " + ids[0] + "\n"
-		default:
-			header += field + ":\n"
-			for _, id := range ids {
-				header += "  - " + id + "\n"
-			}
+			return ""
+		case t.SingleLink(name):
+			return record.Render(name, record.Str(ids[0]))
+		}
+		items := make([]record.Out, len(ids))
+		for i, id := range ids {
+			items[i] = record.Str(id)
+		}
+		return record.Render(name, record.List(items...))
+	}
+
+	var header strings.Builder
+	header.WriteString(record.Render("id", record.Str(rid)))
+	header.WriteString(record.Render("title", record.Str(title)))
+	inTemplate := map[string]bool{}
+	for _, f := range t.Template {
+		inTemplate[f.Name] = true
+		if _, ok := links[f.Name]; ok {
+			header.WriteString(link(f.Name))
+			continue
+		}
+		value := f.Value
+		switch f.Placeholder {
+		case registry.PlaceholderTitle:
+			value = record.Str(title)
+		case registry.PlaceholderSlug:
+			value = record.Str(slug(title, rid))
+		case registry.PlaceholderToday:
+			value = record.Date(now.Format(time.DateOnly))
+		case registry.PlaceholderNow:
+			value = record.Date(now.Format(time.RFC3339))
+		}
+		header.WriteString(record.Render(f.Name, value))
+	}
+	var rest []string
+	for name := range links {
+		if !inTemplate[name] {
+			rest = append(rest, name)
 		}
 	}
+	for name := range opts.Values {
+		if _, isLink := links[name]; isLink || inTemplate[name] {
+			panic(fmt.Sprintf("graph: Values has `%s`, which the template or a link already writes", name))
+		}
+		rest = append(rest, name)
+	}
+	slices.Sort(rest)
+	for _, name := range rest {
+		if v, ok := opts.Values[name]; ok {
+			header.WriteString(record.Render(name, v))
+		} else {
+			header.WriteString(link(name))
+		}
+	}
+	header.WriteString(record.Render("created", record.Date(now.Format(time.DateOnly))))
+
 	body := t.Body
 	if opts.Body != "" {
 		body = strings.TrimRight(opts.Body, "\n") + "\n"
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "---\nid: %s\ntitle: %s\n%screated: %s\n---\n", rid, record.Quote(title), header, now.Format(time.DateOnly))
+	b.WriteString("---\n" + header.String() + "---\n")
 	if body != "" {
 		b.WriteString("\n" + body)
 	}
