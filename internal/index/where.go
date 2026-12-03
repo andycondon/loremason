@@ -1,9 +1,11 @@
 package index
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/andycondon/loremason/internal/graph"
@@ -70,8 +72,8 @@ type Person struct {
 	Role string // "" when the link names none
 }
 
-// Entry is a member record listed on an initiative's page, by title (ignoring
-// ASCII case) then ID.
+// Entry is a member record listed on an initiative's page, by title ignoring
+// case, for every letter, not only A to Z (strings.ToLower), then ID.
 type Entry struct {
 	Summary
 	Path     string // the record's file, relative to the workspace, as stored
@@ -332,11 +334,20 @@ func (x *Index) Overview(slug string) (*Overview, error) {
 	return o, nil
 }
 
+// sortByTitle sorts entries by title ignoring case, for every letter, not
+// only A to Z (strings.ToLower), then by ID.
+func sortByTitle(es []Entry) {
+	slices.SortStableFunc(es, func(a, b Entry) int {
+		return cmp.Or(strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)), strings.Compare(a.ID, b.ID))
+	})
+}
+
 // findings returns the findings produced in the initiative's activities, by
-// title (ignoring ASCII case) then ID.
+// title ignoring case, for every letter, not only A to Z (strings.ToLower),
+// then ID.
 func (x *Index) findings(ini string) ([]Entry, error) {
 	rows, err := x.db.Query(`SELECT `+summaryCols+`, n.path, n.progress FROM nodes n JOIN produced p ON p.id = n.id
-		WHERE p.initiative = ? AND n.type = 'finding' ORDER BY n.title COLLATE NOCASE, n.id`, ini)
+		WHERE p.initiative = ? AND n.type = 'finding' ORDER BY n.id`, ini)
 	if err != nil {
 		return nil, err
 	}
@@ -349,7 +360,11 @@ func (x *Index) findings(ini string) ([]Entry, error) {
 		}
 		out = append(out, e)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	sortByTitle(out)
+	return out, nil
 }
 
 // people returns the actors the initiative involves, in the order its record
@@ -372,11 +387,11 @@ func (x *Index) people(ini string) ([]Person, error) {
 	return out, rows.Err()
 }
 
-// entries returns the initiative's members of one type, by title (ignoring
-// ASCII case, as SQLite's NOCASE does) then ID.
+// entries returns the initiative's members of one type, by title ignoring
+// case, for every letter, not only A to Z (strings.ToLower), then ID.
 func (x *Index) entries(ini, typ string) ([]Entry, error) {
 	rows, err := x.db.Query(`SELECT `+summaryCols+`, n.path, n.progress FROM nodes n JOIN members m ON m.id = n.id
-		WHERE m.initiative = ? AND n.type = ? ORDER BY n.title COLLATE NOCASE, n.id`, ini, typ)
+		WHERE m.initiative = ? AND n.type = ? ORDER BY n.id`, ini, typ)
 	if err != nil {
 		return nil, err
 	}
@@ -389,7 +404,11 @@ func (x *Index) entries(ini, typ string) ([]Entry, error) {
 		}
 		out = append(out, e)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	sortByTitle(out)
+	return out, nil
 }
 
 // ResolveInitiative returns the initiative that name stands for, with its

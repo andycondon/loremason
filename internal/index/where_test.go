@@ -484,6 +484,27 @@ func TestOverviewSortsEntriesByTitleIgnoringCaseThenID(t *testing.T) {
 	}
 }
 
+func TestOverviewSortsTitlesIgnoringCaseBeyondASCII(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"task/task_t1t1t1.md":        task("task_t1t1t1", "éclair", iniA),
+		"task/task_t2t2t2.md":        task("task_t2t2t2", "Éclair", iniA),
+		"task/task_t3t3t3.md":        task("task_t3t3t3", "eagle", iniA),
+		"task/task_t4t4t4.md":        task("task_t4t4t4", "Echo", iniA),
+	})
+	o, err := open(t, w).Overview("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range o.Tasks {
+		got = append(got, e.ID)
+	}
+	if want := "task_t3t3t3 task_t4t4t4 task_t1t1t1 task_t2t2t2"; strings.Join(got, " ") != want {
+		t.Errorf("tasks = %v, want %s", got, want)
+	}
+}
+
 func TestOverviewHoldsWhatTheREADMEShows(t *testing.T) {
 	w := newWS(t, map[string]string{
 		"initiative/" + iniA + ".md": record(iniA, "Make it robust",
