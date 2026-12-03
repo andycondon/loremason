@@ -133,7 +133,7 @@ The skills run these for you, but every record is a plain file and `mason` works
 | `mason validate` | Check every record against its schema and the graph |
 | `mason show <id>` | Print a record and its links in both directions |
 | `mason find <words>` | List the records whose title or body has all the words |
-| `mason where <initiative>` | Show what's in progress, blocked and open in an initiative |
+| `mason where <initiative>` | Show what's in progress, next, blocked and open in an initiative, and its notes |
 | `mason dependents <id>` | List what relies on a record, directly or through others |
 | `mason stale` | List links that need a re-check because their target changed |
 | `mason recheck <id> <target>` | Show what changed in a link's target, or with `-m` record that it still holds |

@@ -16,9 +16,11 @@ type View struct {
 	Initiative Summary
 	Slug       string
 	InProgress []Summary  // member tasks in force with progress in_progress
+	Next       []Summary  // member tasks in force with progress todo, by ID
 	Blocked    []Blocked  // member tasks in force with progress blocked
 	Open       []Question // member questions nothing settles
 	Recheck    []Change   // records that changed under the members' links, by record
+	Notes      string     // the initiative's body, with surrounding space trimmed as the README trims it; "" when it has none
 }
 
 // Blocked is a task that can't go on, and what it says it waits on.
@@ -229,6 +231,10 @@ func (x *Index) Where(name string) (*View, error) {
 		WHERE m.initiative = ? AND n.in_force = 1 AND n.progress = 'in_progress' ORDER BY n.id`, id); err != nil {
 		return nil, err
 	}
+	if v.Next, err = x.summaries(`SELECT `+summaryCols+` FROM nodes n JOIN members m ON m.id = n.id
+		WHERE m.initiative = ? AND n.in_force = 1 AND n.progress = 'todo' ORDER BY n.id`, id); err != nil {
+		return nil, err
+	}
 	if v.Blocked, err = x.blocked(id); err != nil {
 		return nil, err
 	}
@@ -238,6 +244,11 @@ func (x *Index) Where(name string) (*View, error) {
 	if v.Recheck, err = x.recheck(id); err != nil {
 		return nil, err
 	}
+	var body string
+	if err := x.db.QueryRow(`SELECT body FROM nodes WHERE id = ?`, id).Scan(&body); err != nil {
+		return nil, err
+	}
+	v.Notes = strings.TrimSpace(body)
 	return v, nil
 }
 

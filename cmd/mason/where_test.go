@@ -34,13 +34,17 @@ func initiativeWorkspace(t *testing.T) map[string]string {
 }
 
 func TestWhere(t *testing.T) {
-	newWorkspace(t, initiativeWorkspace(t))
+	files := initiativeWorkspace(t)
+	files["task/task_c3c3c3.md"] = rec("task_c3c3c3", "Write the docs", "status: proposed", "part_of: "+ini)
+	newWorkspace(t, files)
 	code, out, errOut := mason("where", "search")
 	want := "ini_a1b2c3  initiative  active  Search\n" +
 		"\nin progress\n  task_a1a1a1  task  accepted  Build the index\n" +
+		"\nnext up\n  task_c3c3c3  task  proposed  Write the docs\n" +
 		"\nblocked\n  task_b2b2b2  task  accepted  Ship it\n    waiting on  task_a1a1a1  task  accepted  Build the index\n" +
 		"\nopen questions\n  q_a1b2c3  question  -  Which engine?\n    answer waiting  dec_c3c3c3  decision  leaning  Use SQLite\n" +
-		"\nneeds a re-check\n  none\n"
+		"\nneeds a re-check\n  none\n" +
+		"\nnotes\n  Body.\n"
 	if code != 0 || errOut != "" || out != want {
 		t.Errorf("exit %d, stderr %q, stdout:\n%s\nwant:\n%s", code, errOut, out, want)
 	}
@@ -56,7 +60,23 @@ func TestWhereAcceptsAnID(t *testing.T) {
 func TestWhereEmptySectionsSayNone(t *testing.T) {
 	newWorkspace(t, map[string]string{"initiative/" + ini + ".md": rec(ini, "Search", "slug: search", "status: active")})
 	_, out, _ := mason("where", "search")
-	if strings.Count(out, "  none\n") != 4 {
+	if strings.Count(out, "  none\n") != 5 {
+		t.Errorf("stdout:\n%s", out)
+	}
+}
+
+func TestWhereLeavesOutEmptyNotes(t *testing.T) {
+	newWorkspace(t, map[string]string{"initiative/" + ini + ".md": "---\nid: " + ini + "\ntitle: Search\nslug: search\nstatus: active\ncreated: 2026-11-22\n---\n"})
+	_, out, _ := mason("where", "search")
+	if strings.Contains(out, "notes") {
+		t.Errorf("stdout:\n%s", out)
+	}
+}
+
+func TestWhereIndentsTheNotes(t *testing.T) {
+	newWorkspace(t, map[string]string{"initiative/" + ini + ".md": "---\nid: " + ini + "\ntitle: Search\nslug: search\nstatus: active\ncreated: 2026-11-22\n---\n\nFirst.\n\nSecond.\n"})
+	_, out, _ := mason("where", "search")
+	if !strings.HasSuffix(out, "\nnotes\n  First.\n\n  Second.\n") {
 		t.Errorf("stdout:\n%s", out)
 	}
 }

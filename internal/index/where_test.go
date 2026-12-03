@@ -155,6 +155,38 @@ func TestWhereLeavesOutTasksNotInForce(t *testing.T) {
 	}
 }
 
+func TestWhereListsNextUp(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"initiative/" + iniB + ".md": initiative(iniB, "beta"),
+		"task/task_t1t1t1.md":        task("task_t1t1t1", "Todo", iniA, "progress: todo"),
+		"task/task_t2t2t2.md":        task("task_t2t2t2", "Default", iniA),
+		"task/task_t3t3t3.md":        record("task_t3t3t3", "Proposed", "status: proposed", "part_of: "+iniA),
+		"task/task_t4t4t4.md":        record("task_t4t4t4", "Rejected", "status: rejected", "part_of: "+iniA, "progress: todo"),
+		"task/task_t5t5t5.md":        task("task_t5t5t5", "Going", iniA, "progress: in_progress"),
+		"task/task_t6t6t6.md":        task("task_t6t6t6", "Elsewhere", iniB, "progress: todo"),
+	})
+	valid(t, w)
+	v := where(t, open(t, w), "alpha")
+	if got := ids(v.Next); got != "task_t1t1t1 task_t2t2t2 task_t3t3t3" {
+		t.Errorf("next = %q", got)
+	}
+}
+
+func TestWhereHoldsTheNotes(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"initiative/" + iniB + ".md": "---\nid: " + iniB + "\ntitle: Beta\nslug: beta\nstatus: active\ncreated: 2026-11-22\n---\n",
+	})
+	x := open(t, w)
+	if got, want := where(t, x, "alpha").Notes, "Body of "+iniA+"."; got != want {
+		t.Errorf("notes = %q, want %q", got, want)
+	}
+	if got := where(t, x, "beta").Notes; got != "" {
+		t.Errorf("notes = %q, want none", got)
+	}
+}
+
 // ---- Where: open questions ----
 
 // questionsWS has the five cases of open questions, in initiative alpha:
