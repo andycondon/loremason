@@ -166,6 +166,22 @@ func TestBuildStoresProgressSettledLinksMembersAndInitiatives(t *testing.T) {
 	one("alpha|Be fast.|[\"First\",\"Second\"]", `SELECT slug || '|' || purpose || '|' || goals FROM initiatives WHERE id = ?`, iniA)
 }
 
+func TestBuildStoresWhetherARecordIsInForce(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"task/task_t1t1t1.md":        task("task_t1t1t1", "Accepted", iniA),
+		"task/task_t2t2t2.md":        record("task_t2t2t2", "Rejected", "status: rejected", "part_of: "+iniA),
+	})
+	valid(t, w)
+	open(t, w).Close()
+
+	for id, want := range map[string]string{"task_t1t1t1": "1", "task_t2t2t2": "0"} {
+		if got := rows(t, w, `SELECT in_force FROM nodes WHERE id = ?`, id); len(got) != 1 || got[0] != want {
+			t.Errorf("in_force of %s = %v, want [%s]", id, got, want)
+		}
+	}
+}
+
 // ---- Build outside the workspace ----
 
 func TestOpenBuildsOutsideAWorkspaceItCannotWriteTo(t *testing.T) {

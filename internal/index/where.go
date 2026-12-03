@@ -15,8 +15,8 @@ import (
 type View struct {
 	Initiative Summary
 	Slug       string
-	InProgress []Summary  // members with progress in_progress
-	Blocked    []Blocked  // members with progress blocked
+	InProgress []Summary  // member tasks in force with progress in_progress
+	Blocked    []Blocked  // member tasks in force with progress blocked
 	Open       []Question // member questions nothing settles
 	Recheck    []Change   // records that changed under the members' links, by record
 }
@@ -226,7 +226,7 @@ func (x *Index) Where(name string) (*View, error) {
 		return nil, err
 	}
 	if v.InProgress, err = x.summaries(`SELECT `+summaryCols+` FROM nodes n JOIN members m ON m.id = n.id
-		WHERE m.initiative = ? AND n.progress = 'in_progress' ORDER BY n.id`, id); err != nil {
+		WHERE m.initiative = ? AND n.in_force = 1 AND n.progress = 'in_progress' ORDER BY n.id`, id); err != nil {
 		return nil, err
 	}
 	if v.Blocked, err = x.blocked(id); err != nil {
@@ -244,7 +244,7 @@ func (x *Index) Where(name string) (*View, error) {
 // blocked returns the initiative's blocked tasks, with what each waits on.
 func (x *Index) blocked(ini string) ([]Blocked, error) {
 	tasks, err := x.summaries(`SELECT `+summaryCols+` FROM nodes n JOIN members m ON m.id = n.id
-		WHERE m.initiative = ? AND n.progress = 'blocked' ORDER BY n.id`, ini)
+		WHERE m.initiative = ? AND n.in_force = 1 AND n.progress = 'blocked' ORDER BY n.id`, ini)
 	if err != nil {
 		return nil, err
 	}
