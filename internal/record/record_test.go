@@ -70,3 +70,37 @@ func TestFields(t *testing.T) {
 		t.Errorf("path prints as %s", got)
 	}
 }
+
+func TestParseFields(t *testing.T) {
+	kvs, err := ParseFields("url: \"\"\ngoals: []\nb: 1\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	for _, kv := range kvs {
+		keys = append(keys, kv.Key)
+	}
+	if strings.Join(keys, ",") != "url,goals,b" {
+		t.Errorf("keys = %v", keys)
+	}
+	if got := Render(kvs[0].Key, kvs[0].Val); got != "url: \"\"\n" {
+		t.Errorf("url rendered %q", got)
+	}
+	if got := Render(kvs[1].Key, kvs[1].Val); got != "goals: []\n" {
+		t.Errorf("goals rendered %q", got)
+	}
+	if kvs, err := ParseFields(""); kvs != nil || err != nil {
+		t.Errorf("empty: %v, %v", kvs, err)
+	}
+	for text, want := range map[string]string{
+		"- a\n":        "line 1: must be a list of `field: value` lines",
+		"a: 1\na: 2\n": "line 2: `a` appears twice",
+	} {
+		if _, err := ParseFields(text); err == nil || err.Error() != want {
+			t.Errorf("%q: got %v, want %q", text, err, want)
+		}
+	}
+	if _, err := ParseFields("a: [\n"); err == nil {
+		t.Error("bad YAML gave no error")
+	}
+}

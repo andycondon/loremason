@@ -542,12 +542,63 @@ func TestCheckDocumentFindsABrokenShape(t *testing.T) {
 // `mason new` replaces when it links the field.
 func TestEveryTemplateWritesItsEdgeFieldsAsEmptyLists(t *testing.T) {
 	for _, typ := range Load().Types {
-		for name := range typ.Edges {
-			for _, line := range strings.Split(typ.Template, "\n") {
-				if strings.HasPrefix(line, name+":") && line != name+": []" {
-					t.Errorf("%s: template has %q, want %q", typ.Name, line, name+": []")
-				}
+		for _, f := range typ.Template {
+			if _, ok := typ.Edges[f.Name]; !ok {
+				continue
 			}
+			if f.Placeholder != "" {
+				t.Errorf("%s: edge field %s is a placeholder", typ.Name, f.Name)
+				continue
+			}
+			if l, ok := f.Value.Plain().([]any); !ok || len(l) != 0 {
+				t.Errorf("%s: %s is %v, want []", typ.Name, f.Name, f.Value.Plain())
+			}
+		}
+	}
+}
+
+func TestTypeLoadTemplate(t *testing.T) {
+	good := &Type{Kind: Kind{Name: "x"}, TemplateText: "a: {title}\nb: held\nc: []\nd: {now}\n"}
+	if err := good.loadTemplate(); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, f := range good.Template {
+		got = append(got, f.Name+"="+string(f.Placeholder))
+	}
+	if strings.Join(got, " ") != "a=title b= c= d=now" {
+		t.Errorf("fields = %v", got)
+	}
+	empty := &Type{Kind: Kind{Name: "x"}}
+	if err := empty.loadTemplate(); err != nil || len(empty.Template) != 0 {
+		t.Errorf("empty: %v, %v", empty.Template, err)
+	}
+	for name, text := range map[string]string{
+		"a repeated key":           "a: 1\na: 2\n",
+		"a list":                   "- a\n",
+		"an unknown placeholder":   "a: {foo}\n",
+		"a placeholder in text":    "a: \"about {title}\"\n",
+		"a placeholder in a list":  "a: [\"{now}\"]\n",
+		"a nested placeholder map": "a: [{title}]\n",
+	} {
+		err := (&Type{Kind: Kind{Name: "x"}, TemplateText: text}).loadTemplate()
+		if err == nil || !strings.Contains(err.Error(), " x") {
+			t.Errorf("%s: got %v, want an error naming x", name, err)
+		}
+	}
+}
+
+func TestEveryTemplateLoads(t *testing.T) {
+	var got []string
+	for _, f := range typ(t, "initiative").Template {
+		got = append(got, f.Name+"="+string(f.Placeholder))
+	}
+	if strings.Join(got, " ") != "slug=slug status= purpose= goals= involves=" {
+		t.Errorf("initiative fields = %v", got)
+	}
+	for _, name := range []string{"finding", "step"} {
+		if n := len(typ(t, name).Template); n != 0 {
+			t.Errorf("%s has %d template fields, want none", name, n)
 		}
 	}
 }

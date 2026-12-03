@@ -89,7 +89,7 @@ func render(t *registry.Type, rid, title string, now time.Time, opts CreateOptio
 		"{slug}", record.Quote(slug(title, rid)),
 		"{today}", now.Format(time.DateOnly),
 		"{now}", now.Format(time.RFC3339))
-	header := fill.Replace(t.Template)
+	header := fill.Replace(t.TemplateText)
 	links := maps.Clone(opts.Links)
 	if opts.GeneratedBy != "" {
 		if links == nil {
