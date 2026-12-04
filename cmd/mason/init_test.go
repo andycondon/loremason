@@ -11,7 +11,7 @@ import (
 func initEnv(t *testing.T) {
 	t.Helper()
 	useVersion(t, "test")
-	for _, v := range []string{"LOREMASON_WORKSPACE", "LOREMASON_SESSION", "LOREMASON_INITIATIVE", "LOREMASON_ACTOR"} {
+	for _, v := range []string{"LOREMASON_WORKSPACE", "LOREMASON_SESSION", "LOREMASON_ACTOR"} {
 		t.Setenv(v, "")
 	}
 }

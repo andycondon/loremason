@@ -24,7 +24,7 @@ func newWorkspace(t *testing.T, records map[string]string) *testws.Workspace {
 	w := testws.New(t, records)
 	t.Setenv("LOREMASON_WORKSPACE", w.Root)
 	// The caller's own session must not leak into a test.
-	for _, v := range []string{"LOREMASON_SESSION", "LOREMASON_INITIATIVE", "LOREMASON_ACTOR"} {
+	for _, v := range []string{"LOREMASON_SESSION", "LOREMASON_ACTOR"} {
 		t.Setenv(v, "")
 	}
 	return w
@@ -57,6 +57,7 @@ const help = "mason creates and checks the records of a context graph, keeps the
 	"  stale        list the links that need a re-check, grouped by the record that changed: stale pins, reopened or orphaned commitments, doubted beliefs\n" +
 	"  reopened     list the commitments resting on a belief that has fallen\n" +
 	"  where        show where an initiative stands\n" +
+	"  session      name the initiative this session works under, or show it\n" +
 	"\n" +
 	"Run `mason <command> --help` for a command's arguments and flags.\n" +
 	"\n" +
@@ -64,9 +65,13 @@ const help = "mason creates and checks the records of a context graph, keeps the
 	"Set LOREMASON_WORKSPACE to use another.\n" +
 	"\n" +
 	"Set LOREMASON_SESSION to name a session; `new` and `recheck` attach each finding\n" +
-	"and evidence they write to the session's activity. LOREMASON_INITIATIVE says which\n" +
-	"initiative the session is for (`new --initiative` overrides it), and LOREMASON_ACTOR\n" +
-	"who ran it.\n" +
+	"and evidence they write to the session's activity. LOREMASON_ACTOR says who\n" +
+	"ran it.\n" +
+	"\n" +
+	"`mason session <initiative>` names the session's initiative once. `new` then fills in\n" +
+	"part_of from it when the type's part_of is only an initiative and --part-of is left\n" +
+	"out, `new initiative` makes the new initiative the session's if it has none, and\n" +
+	"`where` with no argument shows it. With no session, pass --part-of.\n" +
 	"\n" +
 	"Flags:\n" +
 	"  --version   print the version and exit\n" +

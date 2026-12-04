@@ -33,10 +33,9 @@ func TestFromEnv(t *testing.T) {
 		t.Errorf("unset: got %v, %v", s, err)
 	}
 	t.Setenv(EnvSession, "abc-123")
-	t.Setenv(EnvInitiative, "search")
 	t.Setenv(EnvActor, "act_k3m9qx")
 	s, err := FromEnv()
-	if err != nil || *s != (Session{Key: "abc-123", Initiative: "search", Actor: "act_k3m9qx"}) {
+	if err != nil || *s != (Session{Key: "abc-123", Actor: "act_k3m9qx"}) {
 		t.Errorf("got %v, %v", s, err)
 	}
 }
@@ -53,8 +52,8 @@ func TestActivityID(t *testing.T) {
 
 func TestEnsureCreatesTheActivity(t *testing.T) {
 	w := workspace(t)
-	s := &Session{Key: "abc-123", Initiative: "find", Actor: "act_k3m9qx"}
-	rel, err := s.Ensure(w.Root, registry.Load(), now)
+	s := &Session{Key: "abc-123", Actor: "act_k3m9qx"}
+	rel, err := s.Ensure(w.Root, registry.Load(), "find", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +65,7 @@ func TestEnsureCreatesTheActivity(t *testing.T) {
 
 func TestEnsureWithoutAnActor(t *testing.T) {
 	w := workspace(t)
-	rel, err := (&Session{Key: "k", Initiative: ini}).Ensure(w.Root, registry.Load(), now)
+	rel, err := (&Session{Key: "k"}).Ensure(w.Root, registry.Load(), ini, now)
 	if err != nil || strings.Contains(read(w, rel), "associated_with") {
 		t.Errorf("%v:\n%s", err, read(w, rel))
 	}
@@ -74,14 +73,14 @@ func TestEnsureWithoutAnActor(t *testing.T) {
 
 func TestEnsureTwiceUsesTheSameFile(t *testing.T) {
 	w := workspace(t)
-	s := &Session{Key: "abc-123", Initiative: "search"}
-	rel, err := s.Ensure(w.Root, registry.Load(), now)
+	s := &Session{Key: "abc-123"}
+	rel, err := s.Ensure(w.Root, registry.Load(), "search", now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	first := read(w, rel)
 	// Later, and without the initiative: the file says where it belongs.
-	again, err := (&Session{Key: "abc-123"}).Ensure(w.Root, registry.Load(), now.Add(48*time.Hour))
+	again, err := (&Session{Key: "abc-123"}).Ensure(w.Root, registry.Load(), "", now.Add(48*time.Hour))
 	if err != nil || again != rel || read(w, rel) != first {
 		t.Errorf("%v %s:\n%s", err, again, read(w, rel))
 	}
@@ -97,7 +96,7 @@ func TestEnsureInParallelCreatesOneFile(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			rels[i], errs[i] = (&Session{Key: "abc-123", Initiative: "search"}).Ensure(w.Root, registry.Load(), now)
+			rels[i], errs[i] = (&Session{Key: "abc-123"}).Ensure(w.Root, registry.Load(), "search", now)
 		}()
 	}
 	wg.Wait()
@@ -113,20 +112,20 @@ func TestEnsureInParallelCreatesOneFile(t *testing.T) {
 }
 
 func TestEnsureRefusesAnotherSessionsFile(t *testing.T) {
-	s := &Session{Key: "abc-123", Initiative: "search"}
+	s := &Session{Key: "abc-123"}
 	w := testws.New(t, map[string]string{
 		"activity/" + s.ActivityID() + ".md": "---\nid: " + s.ActivityID() + "\ntitle: Other\nsession: someone-else\nstarted_at: 2026-11-28\ncreated: 2026-11-28\n---\n",
 	})
-	if _, err := s.Ensure(w.Root, registry.Load(), now); err == nil || !strings.Contains(err.Error(), "someone-else") {
+	if _, err := s.Ensure(w.Root, registry.Load(), "", now); err == nil || !strings.Contains(err.Error(), "someone-else") {
 		t.Errorf("got %v", err)
 	}
 }
 
 func TestEnsureUnknownInitiative(t *testing.T) {
 	w := workspace(t)
-	_, err := (&Session{Key: "k", Initiative: "serch"}).Ensure(w.Root, registry.Load(), now)
+	_, err := (&Session{Key: "k"}).Ensure(w.Root, registry.Load(), "serch", now)
 	var nf *index.NotFoundError
-	if !errors.As(err, &nf) || !strings.Contains(err.Error(), "did you mean `search`?") || !strings.Contains(err.Error(), EnvInitiative) {
+	if !errors.As(err, &nf) || !strings.Contains(err.Error(), "did you mean `search`?") || !strings.HasPrefix(err.Error(), "--initiative:") {
 		t.Errorf("got %v", err)
 	}
 	if _, err := os.Stat(w.Path("activity")); err == nil {
@@ -136,8 +135,48 @@ func TestEnsureUnknownInitiative(t *testing.T) {
 
 func TestEnsureNeedsAnInitiativeForANewActivity(t *testing.T) {
 	w := workspace(t)
-	_, err := (&Session{Key: "k"}).Ensure(w.Root, registry.Load(), now)
+	_, err := (&Session{Key: "k"}).Ensure(w.Root, registry.Load(), "", now)
 	if !errors.Is(err, ErrNoInitiative) || strings.Contains(err.Error(), "--") {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestDefaultInitiativeFromTheActivityWithoutTheIndex(t *testing.T) {
+	w := workspace(t)
+	s := &Session{Key: "abc-123"}
+	if _, err := s.Ensure(w.Root, registry.Load(), "find", now); err != nil {
+		t.Fatal(err)
+	}
+	// Ensure opened the index; take it away to show reading doesn't need it.
+	stale, _ := filepath.Glob(filepath.Join(w.Root, ".loremason", "index.db*"))
+	for _, f := range stale {
+		if err := os.Remove(f); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, ok, err := s.DefaultInitiative(w.Root, registry.Load())
+	if want := (Initiative{ID: ini, Slug: "search"}); err != nil || !ok || got != want {
+		t.Errorf("got %+v, %v, %v; want %+v", got, ok, err, want)
+	}
+	if left, _ := filepath.Glob(filepath.Join(w.Root, ".loremason", "index.db*")); len(left) > 0 {
+		t.Errorf("the index was opened: %v", left)
+	}
+}
+
+func TestDefaultInitiativeNone(t *testing.T) {
+	w := workspace(t)
+	got, ok, err := (&Session{Key: "new-key"}).DefaultInitiative(w.Root, registry.Load())
+	if ok || err != nil || got != (Initiative{}) {
+		t.Errorf("got %+v, %v, %v", got, ok, err)
+	}
+}
+
+func TestDefaultInitiativeRefusesAnotherSessionsActivity(t *testing.T) {
+	s := &Session{Key: "abc-123"}
+	w := testws.New(t, map[string]string{
+		"activity/" + s.ActivityID() + ".md": "---\nid: " + s.ActivityID() + "\ntitle: Other\nsession: someone-else\nstarted_at: 2026-11-28\ncreated: 2026-11-28\n---\n",
+	})
+	if _, _, err := s.DefaultInitiative(w.Root, registry.Load()); err == nil || !strings.Contains(err.Error(), "someone-else") {
 		t.Errorf("got %v", err)
 	}
 }
@@ -198,35 +237,9 @@ func TestFromEnvKey(t *testing.T) {
 	}
 }
 
-func TestEnsureSaysWhenTheActivitysInitiativeWins(t *testing.T) {
-	w := workspace(t)
-	w.Write("initiative/ini_d4e5f6.md", "---\nid: ini_d4e5f6\ntitle: Other\nslug: other\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n")
-	if _, err := (&Session{Key: "k", Initiative: "search"}).Ensure(w.Root, registry.Load(), now); err != nil {
-		t.Fatal(err)
-	}
-	var warn strings.Builder
-	rel, err := (&Session{Key: "k", Initiative: "other", Warn: &warn}).Ensure(w.Root, registry.Load(), now)
-	if err != nil || !strings.Contains(read(w, rel), "part_of: "+ini) {
-		t.Fatalf("%v:\n%s", err, read(w, rel))
-	}
-	if got := warn.String(); strings.Count(got, "\n") != 1 || !strings.Contains(got, "search") || !strings.Contains(got, EnvInitiative+"=other") {
-		t.Errorf("warning: %q", got)
-	}
-	// The same initiative, by an alias, and no initiative: nothing to say.
-	warn.Reset()
-	for _, name := range []string{"find", "search", ""} {
-		if _, err := (&Session{Key: "k", Initiative: name, Warn: &warn}).Ensure(w.Root, registry.Load(), now); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if warn.Len() != 0 {
-		t.Errorf("warning: %q", warn.String())
-	}
-}
-
 func TestEnsureWritesAReadableFile(t *testing.T) {
 	w := workspace(t)
-	rel, err := (&Session{Key: "k", Initiative: "search"}).Ensure(w.Root, registry.Load(), now)
+	rel, err := (&Session{Key: "k"}).Ensure(w.Root, registry.Load(), "search", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +251,7 @@ func TestEnsureWritesAReadableFile(t *testing.T) {
 func TestStartedAtIsLocal(t *testing.T) {
 	w := workspace(t)
 	local := time.Date(2026, 11, 28, 23, 30, 0, 0, time.FixedZone("x", -5*3600))
-	rel, err := (&Session{Key: "k", Initiative: "search"}).Ensure(w.Root, registry.Load(), local)
+	rel, err := (&Session{Key: "k"}).Ensure(w.Root, registry.Load(), "search", local)
 	got := read(w, rel)
 	if err != nil || !strings.Contains(got, "started_at: 2026-11-28T23:30:00-05:00\n") || !strings.Contains(got, "created: 2026-11-28\n") {
 		t.Errorf("%v:\n%s", err, got)
@@ -248,20 +261,16 @@ func TestStartedAtIsLocal(t *testing.T) {
 func TestEnsureWithAFlagRefusesAnotherInitiative(t *testing.T) {
 	w := workspace(t)
 	w.Write("initiative/ini_d4e5f6.md", "---\nid: ini_d4e5f6\ntitle: Other\nslug: other\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n")
-	if _, err := (&Session{Key: "k", Initiative: "search"}).Ensure(w.Root, registry.Load(), now); err != nil {
+	if _, err := (&Session{Key: "k"}).Ensure(w.Root, registry.Load(), "search", now); err != nil {
 		t.Fatal(err)
 	}
-	var warn strings.Builder
-	_, err := (&Session{Key: "k", Initiative: "other", Flag: true, Warn: &warn}).Ensure(w.Root, registry.Load(), now)
+	_, err := (&Session{Key: "k"}).Ensure(w.Root, registry.Load(), "other", now)
 	if !errors.Is(err, ErrElsewhere) || !strings.Contains(err.Error(), "search") || !strings.Contains(err.Error(), "other") {
 		t.Errorf("got %v", err)
 	}
-	if warn.Len() != 0 {
-		t.Errorf("warning: %q", warn.String())
-	}
 	// The same initiative, by an alias, is a no-op.
 	for _, name := range []string{"find", "search"} {
-		if _, err := (&Session{Key: "k", Initiative: name, Flag: true}).Ensure(w.Root, registry.Load(), now); err != nil {
+		if _, err := (&Session{Key: "k"}).Ensure(w.Root, registry.Load(), name, now); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -269,8 +278,86 @@ func TestEnsureWithAFlagRefusesAnotherInitiative(t *testing.T) {
 
 func TestEnsureNamesTheFlagWhenItsInitiativeIsUnknown(t *testing.T) {
 	w := workspace(t)
-	_, err := (&Session{Key: "k", Initiative: "serch", Flag: true}).Ensure(w.Root, registry.Load(), now)
+	_, err := (&Session{Key: "k"}).Ensure(w.Root, registry.Load(), "serch", now)
 	if err == nil || !strings.HasPrefix(err.Error(), "--initiative:") || !strings.Contains(err.Error(), "did you mean `search`?") {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestBindNamesTheArgumentWhenItsInitiativeIsUnknown(t *testing.T) {
+	w := workspace(t)
+	_, err := (&Session{Key: "k"}).Bind(w.Root, registry.Load(), "serch", now)
+	var bad *InitiativeError
+	if !errors.As(err, &bad) || bad.From != FromArg || !strings.HasPrefix(err.Error(), "mason session argument:") {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestBindCreatesThenRefusesAnotherInitiative(t *testing.T) {
+	w := workspace(t)
+	w.Write("initiative/ini_d4e5f6.md", "---\nid: ini_d4e5f6\ntitle: Other\nslug: other\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n")
+	s := &Session{Key: "k"}
+	rel, err := s.Bind(w.Root, registry.Load(), "find", now)
+	if err != nil || !s.Created || !strings.Contains(read(w, rel), "part_of: "+ini) {
+		t.Fatalf("%v, created %v:\n%s", err, s.Created, read(w, rel))
+	}
+	if _, err := s.Bind(w.Root, registry.Load(), "search", now); err != nil || s.Created {
+		t.Errorf("same initiative: %v, created %v", err, s.Created)
+	}
+	if _, err := s.Bind(w.Root, registry.Load(), "other", now); !errors.Is(err, ErrElsewhere) {
+		t.Errorf("another initiative: %v", err)
+	}
+}
+
+// writeActivity puts s's activity in w with partOf as the text after
+// "part_of:", or no part_of when it is "".
+func writeActivity(w *testws.Workspace, s *Session, partOf string) {
+	text := "---\nid: " + s.ActivityID() + "\ntitle: Work\nsession: " + s.Key + "\nstarted_at: 2026-11-28\ncreated: 2026-11-28\n"
+	if partOf != "" {
+		text += "part_of:" + partOf + "\n"
+	}
+	w.Write("activity/"+s.ActivityID()+".md", text+"---\n")
+}
+
+func TestDefaultInitiativeReadsEveryFormOfPartOf(t *testing.T) {
+	s := &Session{Key: "abc-123"}
+	for name, partOf := range map[string]string{
+		"scalar": " " + ini,
+		"flow":   " [" + ini + "]",
+		"block":  "\n  - " + ini,
+	} {
+		w := workspace(t)
+		writeActivity(w, s, partOf)
+		got, ok, err := s.DefaultInitiative(w.Root, registry.Load())
+		if want := (Initiative{ID: ini, Slug: "search"}); err != nil || !ok || got != want {
+			t.Errorf("%s: got %+v, %v, %v", name, got, ok, err)
+		}
+	}
+	w := workspace(t)
+	writeActivity(w, s, "\n  - "+ini+"\n  - ini_d4e5f6")
+	if _, _, err := s.DefaultInitiative(w.Root, registry.Load()); err == nil || !strings.Contains(err.Error(), "part_of") {
+		t.Errorf("two entries: %v", err)
+	}
+	// An activity with no part_of has no initiative yet.
+	w = workspace(t)
+	writeActivity(w, s, "")
+	if got, ok, err := s.DefaultInitiative(w.Root, registry.Load()); ok || err != nil || got != (Initiative{}) {
+		t.Errorf("none: %+v, %v, %v", got, ok, err)
+	}
+}
+
+func TestDanglingPartOfIsAnErrorThatSaysHowToRecover(t *testing.T) {
+	s := &Session{Key: "abc-123"}
+	w := workspace(t)
+	writeActivity(w, s, " ini_zzzzzz")
+	_, _, err := s.DefaultInitiative(w.Root, registry.Load())
+	if !errors.Is(err, ErrInitiativeGone) || !strings.Contains(err.Error(), "ini_zzzzzz") || !strings.Contains(err.Error(), "delete") {
+		t.Errorf("default: %v", err)
+	}
+	if _, err := s.Ensure(w.Root, registry.Load(), "", now); !errors.Is(err, ErrInitiativeGone) {
+		t.Errorf("ensure: %v", err)
+	}
+	if _, err := s.Bind(w.Root, registry.Load(), "search", now); !errors.Is(err, ErrInitiativeGone) {
+		t.Errorf("bind: %v", err)
 	}
 }

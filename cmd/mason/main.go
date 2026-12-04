@@ -27,10 +27,14 @@ var app = &cli.App{
 		"Set " + workspace.Env + " to use another.\n" +
 		"\n" +
 		"Set " + session.EnvSession + " to name a session; `new` and `recheck` attach each finding\n" +
-		"and evidence they write to the session's activity. " + session.EnvInitiative + " says which\n" +
-		"initiative the session is for (`new --initiative` overrides it), and " + session.EnvActor + "\n" +
-		"who ran it.",
-	Commands: []*cli.Command{initCmd, validateCmd, newCmd, syncCmd, reviseCmd, recheckCmd, findCmd, showCmd, dependentsCmd, staleCmd, reopenedCmd, whereCmd},
+		"and evidence they write to the session's activity. " + session.EnvActor + " says who\n" +
+		"ran it.\n" +
+		"\n" +
+		"`mason session <initiative>` names the session's initiative once. `new` then fills in\n" +
+		"part_of from it when the type's part_of is only an initiative and --part-of is left\n" +
+		"out, `new initiative` makes the new initiative the session's if it has none, and\n" +
+		"`where` with no argument shows it. With no session, pass --part-of.",
+	Commands: []*cli.Command{initCmd, validateCmd, newCmd, syncCmd, reviseCmd, recheckCmd, findCmd, showCmd, dependentsCmd, staleCmd, reopenedCmd, whereCmd, sessionCmd},
 }
 
 func main() {

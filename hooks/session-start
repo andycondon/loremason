@@ -16,18 +16,34 @@ input=$(cat 2>/dev/null | tr "\n\r" "  ")
 id=$(printf '%s' "$input" | sed 's/"session_id"/\
 &/' | sed -n '2{s/^"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p;q;}')
 
-if [ -n "$CLAUDE_ENV_FILE" ] && [ -n "$id" ]; then
-	case $id in
-	*[!A-Za-z0-9_-]*) ;;
-	*) printf 'export LOREMASON_SESSION=%s\n' "$id" >>"$CLAUDE_ENV_FILE" ;;
-	esac
+sid=
+case $id in
+"" | *[!A-Za-z0-9_-]*) ;;
+*) sid=$id ;;
+esac
+
+if [ -n "$CLAUDE_ENV_FILE" ] && [ -n "$sid" ]; then
+	printf 'export LOREMASON_SESSION=%s\n' "$sid" >>"$CLAUDE_ENV_FILE"
 fi
 
 if ! command -v mason >/dev/null 2>&1; then
 	printf '%s\n' "loremason: the mason command is not on PATH; install it with: go install github.com/andycondon/loremason/cmd/mason@latest"
-elif [ -n "$LOREMASON_INITIATIVE" ]; then
-	printf "loremason: this session's initiative is %s.\n" "$LOREMASON_INITIATIVE"
+	exit 0
+fi
+
+# The export above only reaches later commands, so name the session here. mason
+# prints the bare slug of the session's initiative, or nothing when it has none.
+if [ -z "$sid" ]; then
+	# No usable ID: a session inherited from the parent shell is not this one.
+	printf '%s\n' "loremason: no session ID, so pass --part-of <slug> to mason new."
+	exit 0
+fi
+out=$(LOREMASON_SESSION=$sid mason session 2>/dev/null) || out=
+slug=$(printf '%s\n' "$out" | head -n 1)
+
+if [ -n "$slug" ]; then
+	printf "loremason: this session's initiative is %s.\n" "$slug"
 else
-	printf '%s\n' "loremason: pass --initiative <slug> when recording a finding."
+	printf '%s\n' "loremason: no initiative for this session yet; name one with mason session <slug>."
 fi
 exit 0

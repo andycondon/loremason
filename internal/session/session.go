@@ -5,7 +5,6 @@ package session
 import (
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -22,32 +21,33 @@ import (
 
 // The variables that name the session.
 const (
-	EnvSession    = "LOREMASON_SESSION"
-	EnvInitiative = "LOREMASON_INITIATIVE"
-	EnvActor      = "LOREMASON_ACTOR"
+	EnvSession = "LOREMASON_SESSION"
+	EnvActor   = "LOREMASON_ACTOR"
 )
 
 // ErrNoInitiative is returned by Ensure when the session's activity doesn't
 // exist yet and no initiative says where to put it.
 var ErrNoInitiative = errors.New("the session has no activity yet and no initiative says where to put it")
 
-// InitiativeError is returned when the initiative a session names doesn't
-// resolve. Flag is true when it came from a flag, which callers report as a
-// usage error.
+// Source says where an initiative reference came from.
+type Source string
+
+// The sources of an initiative reference.
+const (
+	FromFlag Source = "--initiative"
+	FromArg  Source = "mason session argument"
+)
+
+// InitiativeError is returned when a reference to an initiative doesn't
+// resolve. From is where the reference came from. Commands treat every one as
+// a usage error.
 type InitiativeError struct {
-	Flag bool
+	From Source
 	Err  error
 }
 
-func (e *InitiativeError) Error() string { return sourceName(e.Flag) + ": " + e.Err.Error() }
+func (e *InitiativeError) Error() string { return string(e.From) + ": " + e.Err.Error() }
 func (e *InitiativeError) Unwrap() error { return e.Err }
-
-func sourceName(flag bool) string {
-	if flag {
-		return "--initiative"
-	}
-	return EnvInitiative
-}
 
 // CheckInitiative reports whether ref names an initiative in the workspace at
 // root, for a flag when no session is there to resolve it.
@@ -58,7 +58,7 @@ func CheckInitiative(root string, reg *registry.Registry, ref string) error {
 	}
 	defer x.Close()
 	if _, err := x.ResolveInitiative(ref); err != nil {
-		return &InitiativeError{Flag: true, Err: err}
+		return &InitiativeError{From: FromFlag, Err: err}
 	}
 	return nil
 }
@@ -67,18 +67,22 @@ func CheckInitiative(root string, reg *registry.Registry, ref string) error {
 // and the session's activity belongs to another one.
 var ErrElsewhere = errors.New("the session's activity belongs to another initiative")
 
+// elsewhereError is an ErrElsewhere that says which initiatives are in play.
+type elsewhereError struct{ has, asked string }
+
+func (e *elsewhereError) Error() string {
+	return fmt.Sprintf("the session's activity belongs to %s, not %s", e.has, e.asked)
+}
+func (e *elsewhereError) Is(target error) bool { return target == ErrElsewhere }
+
+// ErrInitiativeGone is returned when the session's activity is part of an
+// initiative that no longer exists.
+var ErrInitiativeGone = errors.New("the session's activity names an initiative that no longer exists")
+
 // Session is the session a command runs in, as the environment names it.
 type Session struct {
-	Key        string // whatever the harness calls the session
-	Initiative string // slug, ID or alias; "" when unset
-	// Flag is true when Initiative came from a flag rather than the
-	// environment. A flag that disagrees with the activity is an error, where
-	// the variable is only noted.
-	Flag  bool
+	Key   string // whatever the harness calls the session
 	Actor string // who the activity is associated with; "" when unset
-
-	// Warn is where Ensure writes a note about what it ignored. Nil writes none.
-	Warn io.Writer
 
 	// Created is set by Ensure: true when this call wrote the activity's
 	// file, false when it was already there.
@@ -103,7 +107,7 @@ func FromEnv() (*Session, error) {
 			return nil, fmt.Errorf("%s: %w", EnvActor, err)
 		}
 	}
-	return &Session{Key: key, Initiative: os.Getenv(EnvInitiative), Actor: actor}, nil
+	return &Session{Key: key, Actor: actor}, nil
 }
 
 // ActivityID is the ID of the session's activity. It comes from the key
@@ -111,11 +115,28 @@ func FromEnv() (*Session, error) {
 func (s *Session) ActivityID() string { return id.Derive("actv", s.Key) }
 
 // Ensure makes sure the session's activity exists, and returns its path
-// relative to root. Commands that start together all get one file: each tries
-// to link its own copy into place, only the first succeeds, and the others
-// use what is there. A file for another session under the same ID is an
-// error.
-func (s *Session) Ensure(root string, reg *registry.Registry, now time.Time) (string, error) {
+// relative to root. flag is the initiative a flag names, or "": it is refused
+// when the activity belongs to another (ErrElsewhere). With no flag the
+// activity's own initiative stands, and a new activity has nowhere to go
+// (ErrNoInitiative). Commands that start together all get one file: each tries
+// to link its own copy into place, only the first succeeds, and the others use
+// what is there. A file for another session under the same ID is an error, and
+// so is an activity whose initiative is gone (ErrInitiativeGone).
+func (s *Session) Ensure(root string, reg *registry.Registry, flag string, now time.Time) (string, error) {
+	return s.bind(root, reg, flag, FromFlag, now)
+}
+
+// Bind makes the session's activity part of the initiative ref names, making
+// the activity if it isn't there. It changes nothing when the activity
+// already names that initiative, and is an error wrapping ErrElsewhere when it
+// names another. It returns the activity's path relative to root.
+func (s *Session) Bind(root string, reg *registry.Registry, ref string, now time.Time) (string, error) {
+	return s.bind(root, reg, ref, FromArg, now)
+}
+
+// bind is Ensure and Bind: ref came from src, and is empty when nothing named
+// one.
+func (s *Session) bind(root string, reg *registry.Registry, ref string, src Source, now time.Time) (string, error) {
 	typ, err := reg.Find("activity")
 	if err != nil {
 		return "", err
@@ -127,21 +148,25 @@ func (s *Session) Ensure(root string, reg *registry.Registry, now time.Time) (st
 
 	partOf, err := s.check(p, rid)
 	if err == nil {
-		return rel, s.warnIfElsewhere(root, reg, partOf)
+		have, _, err := readInitiative(root, reg, rel, partOf)
+		if err != nil {
+			return "", err
+		}
+		return rel, s.compare(root, reg, ref, src, have)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
-	if s.Initiative == "" {
+	if ref == "" {
 		return "", ErrNoInitiative
 	}
 	x, err := index.Open(root, reg)
 	if err != nil {
 		return "", err
 	}
-	ini, err := x.ResolveInitiative(s.Initiative)
+	ini, err := x.ResolveInitiative(ref)
 	x.Close()
 	if err != nil {
-		return "", &InitiativeError{Flag: s.Flag, Err: err}
+		return "", &InitiativeError{From: src, Err: err}
 	}
 	if ini.Slug == "" {
 		ini.Slug = ini.ID
@@ -156,12 +181,13 @@ func (s *Session) Ensure(root string, reg *registry.Registry, now time.Time) (st
 	return rel, err
 }
 
-// warnIfElsewhere handles an initiative that differs from the activity's.
-// Once the activity exists its initiative wins: a variable is noted and
-// ignored, and a flag is an error wrapping ErrElsewhere. It opens the index
-// only when an initiative is named.
-func (s *Session) warnIfElsewhere(root string, reg *registry.Registry, partOf string) error {
-	if s.Initiative == "" || (s.Warn == nil && !s.Flag) {
+// compare handles a reference that may differ from the activity's initiative
+// have (the zero Initiative when the activity has none). Once the activity has
+// one, naming another is an error (ErrElsewhere, or the *InitiativeError when
+// it doesn't resolve). It opens the index only when there is something to
+// compare.
+func (s *Session) compare(root string, reg *registry.Registry, ref string, src Source, have Initiative) error {
+	if ref == "" || have.ID == "" {
 		return nil
 	}
 	x, err := index.Open(root, reg)
@@ -169,22 +195,79 @@ func (s *Session) warnIfElsewhere(root string, reg *registry.Registry, partOf st
 		return err
 	}
 	defer x.Close()
-	asked, err := x.ResolveInitiative(s.Initiative)
+	asked, err := x.ResolveInitiative(ref)
 	if err != nil {
-		return &InitiativeError{Flag: s.Flag, Err: err}
+		return &InitiativeError{From: src, Err: err}
 	}
-	if asked.ID == partOf {
-		return nil
+	if asked.ID != have.ID {
+		return &elsewhereError{has: have.Slug, asked: ref}
 	}
-	has := partOf
-	if cur, err := x.ResolveInitiative(partOf); err == nil && cur.Slug != "" {
-		has = cur.Slug
-	}
-	if s.Flag {
-		return fmt.Errorf("%w: it belongs to %s, not %s", ErrElsewhere, has, s.Initiative)
-	}
-	fmt.Fprintf(s.Warn, "note: this session's activity belongs to %s already, so %s=%s is ignored\n", has, EnvInitiative, s.Initiative)
 	return nil
+}
+
+// Initiative is the initiative a session works under by default.
+type Initiative struct {
+	ID   string
+	Slug string // the ID when the record has no slug
+}
+
+// DefaultInitiative answers what the session's initiative is: the initiative
+// of its activity if the activity has one, else none (false). A nil Session
+// has none.
+//
+// The activity is read at its derived path and its initiative at its own, so
+// the index is not opened, which keeps it fast enough for the session-start
+// hook. An activity whose initiative is gone is an error wrapping
+// ErrInitiativeGone.
+func (s *Session) DefaultInitiative(root string, reg *registry.Registry) (Initiative, bool, error) {
+	if s == nil {
+		return Initiative{}, false, nil
+	}
+	actv, err := reg.Find("activity")
+	if err != nil {
+		return Initiative{}, false, err
+	}
+	rid := s.ActivityID()
+	rel := graph.RecordPath(actv, rid)
+	partOf, err := s.check(filepath.Join(root, filepath.FromSlash(rel)), rid)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Initiative{}, false, nil
+	} else if err != nil {
+		return Initiative{}, false, err
+	}
+	return readInitiative(root, reg, rel, partOf)
+}
+
+// readInitiative reads the initiative record with the given ID, the one the
+// activity at rel is part of, at its own path. It is the zero Initiative and
+// false when rid is empty, the activity having none.
+func readInitiative(root string, reg *registry.Registry, rel, rid string) (Initiative, bool, error) {
+	if rid == "" {
+		return Initiative{}, false, nil
+	}
+	typ, err := reg.Find("initiative")
+	if err != nil {
+		return Initiative{}, false, err
+	}
+	p := filepath.Join(root, filepath.FromSlash(graph.RecordPath(typ, rid)))
+	data, err := os.ReadFile(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Initiative{}, false, fmt.Errorf("%w: %s is part of %s; delete %s to start the session over, or restore the initiative", ErrInitiativeGone, rel, rid, rel)
+	} else if err != nil {
+		return Initiative{}, false, err
+	}
+	rec, errs := record.Parse(data)
+	if len(errs) > 0 {
+		return Initiative{}, false, fmt.Errorf("%s: %v", p, errs[0])
+	}
+	return Initiative{ID: rid, Slug: slugOr(rec.Header.Text("slug"), rid)}, true, nil
+}
+
+func slugOr(slug, rid string) string {
+	if slug == "" {
+		return rid
+	}
+	return slug
 }
 
 // check reads the activity file at p and reports whether it is this
@@ -202,12 +285,45 @@ func (s *Session) check(p, rid string) (string, error) {
 	if got := rec.Header.Text("session"); got != s.Key {
 		return "", fmt.Errorf("%s is the activity of session %q, not %q; two session keys share the ID %s", p, got, s.Key, rid)
 	}
-	return rec.Header.Text("part_of"), nil
+	partOf, err := partOfID(rec.Header)
+	if err != nil {
+		return "", fmt.Errorf("%s: %v", p, err)
+	}
+	return partOf, nil
+}
+
+// partOfID reads the activity's part_of as the graph loader reads a link: a
+// reference, alone or in a list, perhaps as {to: ...}. A list of more than
+// one is an error, since an activity is part of one initiative. It is "" when
+// there is none.
+func partOfID(h record.Map) (string, error) {
+	v, _ := h.Get("part_of")
+	items := v.Items()
+	switch len(items) {
+	case 0:
+		return "", nil
+	case 1:
+	default:
+		return "", fmt.Errorf("part_of names %d records; an activity is part of one initiative", len(items))
+	}
+	item := items[0]
+	if m, ok := item.Map(); ok {
+		item, _ = m.Get("to")
+	}
+	text, _ := item.Text()
+	if text == "" {
+		return "", nil
+	}
+	r, err := graph.ParseRef(text)
+	if err != nil {
+		return "", fmt.Errorf("part_of: %w", err)
+	}
+	return r.Name, nil
 }
 
 // render writes the activity: the activity template filled in by graph.Render.
-// part_of is passed as a value, not a link, so it stays a single ID that check
-// reads with Header.Text; the activity template must not name part_of.
+// part_of is passed as a value, not a link, so it stays a single ID; the
+// activity template must not name part_of.
 func (s *Session) render(typ *registry.Type, rid string, ini index.Initiative, now time.Time) string {
 	actors := []string{}
 	if s.Actor != "" {

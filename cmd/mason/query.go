@@ -10,6 +10,7 @@ import (
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/index"
 	"github.com/andycondon/loremason/internal/registry"
+	"github.com/andycondon/loremason/internal/workspace"
 )
 
 var findCmd = &cli.Command{
@@ -128,6 +129,14 @@ var reopenedCmd = &cli.Command{
 // query makes an action that opens the index, warns when the graph has
 // errors, and runs one query that prints to stdout.
 func query(run func(x *index.Index, args []string, stdout io.Writer) error) cli.Action {
+	return queryIn(func(_ *workspace.Workspace, x *index.Index, args []string, stdout io.Writer) error {
+		return run(x, args, stdout)
+	})
+}
+
+// queryIn is query for a run that also needs the workspace the action found,
+// which is opened once.
+func queryIn(run func(w *workspace.Workspace, x *index.Index, args []string, stdout io.Writer) error) cli.Action {
 	return func(env *cli.Env, args []string) error {
 		w, err := open(env)
 		if err != nil {
@@ -141,7 +150,7 @@ func query(run func(x *index.Index, args []string, stdout io.Writer) error) cli.
 		if n := x.Problems(); n > 0 {
 			env.Warnf("the graph has %s; run mason validate", plural(n, "error"))
 		}
-		return run(x, args, env.Stdout)
+		return run(w, x, args, env.Stdout)
 	}
 }
 

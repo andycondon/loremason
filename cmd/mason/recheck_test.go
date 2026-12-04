@@ -240,7 +240,9 @@ func sessionWorkspaceWith(t *testing.T, records map[string]string) *testws.Works
 	}
 	w := newWorkspace(t, all)
 	t.Setenv("LOREMASON_SESSION", "sess-1")
-	t.Setenv("LOREMASON_INITIATIVE", "search")
+	if code, _, errOut := mason("session", "search"); code != 0 {
+		t.Fatalf("mason session search: exit %d, stderr %q", code, errOut)
+	}
 	return w
 }
 
@@ -407,15 +409,14 @@ func TestParallelRechecksWriteOneEvidence(t *testing.T) {
 	}
 }
 
-func TestRecheckWithASessionButNoInitiativeNamesTheVariable(t *testing.T) {
+func TestRecheckWithASessionButNoInitiativeNamesTheFlag(t *testing.T) {
 	w := staleBelief(t, workedExample)
-	t.Setenv("LOREMASON_SESSION", "sess-1")
-	t.Setenv("LOREMASON_INITIATIVE", "")
+	t.Setenv("LOREMASON_SESSION", "sess-2") // a session with no activity
 	code, out, errOut := mason("recheck", "task_9w4hzd", "bel_7k3m9q", "-m", "Still holds")
 	if code != 0 {
 		t.Fatalf("exit %d\n%s%s", code, out, errOut)
 	}
-	if !strings.Contains(errOut, "LOREMASON_INITIATIVE") || strings.Contains(errOut, "--initiative") || strings.Count(errOut, "\n") != 1 {
+	if !strings.Contains(errOut, "run mason session <slug>") || strings.Count(errOut, "\n") != 1 {
 		t.Errorf("stderr %q", errOut)
 	}
 	if fs, _ := filepath.Glob(filepath.Join(w.Root, "graph", "activity", "*.md")); len(fs) != 0 {

@@ -8,21 +8,41 @@ import (
 
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/index"
+	"github.com/andycondon/loremason/internal/workspace"
 )
 
 var whereCmd = &cli.Command{
-	Name:    "where",
-	Summary: "show where an initiative stands",
-	Args:    []string{"initiative"},
+	Name:     "where",
+	Summary:  "show where an initiative stands",
+	Args:     []string{"initiative"},
+	Optional: true,
 	Setup: func(*flag.FlagSet) cli.Action {
-		return query(func(x *index.Index, args []string, w io.Writer) error {
-			v, err := x.Where(args[0])
-			if err != nil {
-				return err
-			}
-			printView(w, v)
-			return nil
-		})
+		return func(env *cli.Env, args []string) error {
+			return queryIn(func(w *workspace.Workspace, x *index.Index, args []string, out io.Writer) error {
+				ref := ""
+				if len(args) > 0 && strings.TrimSpace(args[0]) == "" {
+					return cli.Usagef("where needs an initiative: a slug, ID or alias, not an empty name")
+				}
+				if len(args) > 0 {
+					ref = args[0]
+				} else {
+					sess, ini, ok, err := sessionDefault(w)
+					if err != nil {
+						return err
+					}
+					if !ok {
+						return cli.Usagef("where needs an initiative: %s", initiativeHint(sess, "pass an initiative"))
+					}
+					ref = ini.ID
+				}
+				v, err := x.Where(ref)
+				if err != nil {
+					return err
+				}
+				printView(out, v)
+				return nil
+			})(env, args)
+		}
 	},
 }
 

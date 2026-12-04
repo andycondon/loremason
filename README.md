@@ -117,7 +117,7 @@ Each skill finishes with `mason sync` and `mason validate` and reports the new r
 | `loremason:implementer` | Builds one task or brief against its acceptance criteria, committing as it goes |
 | `loremason:reviewer` | Reviews a change against its intent, and tries to break it |
 
-The hook names each Claude session to `mason` (`LOREMASON_SESSION`), so findings recorded in it trace back to the session and its initiative. It prints one line of context at startup, including a warning if `mason` isn't on your `PATH`.
+The hook names each Claude session to `mason` (`LOREMASON_SESSION`), so findings recorded in it trace back to the session and its initiative. It prints one line of context at startup: the session's initiative, or a hint to name one with `mason session <slug>`; if `mason` isn't on your `PATH`, it says how to install it. With no usable session ID, it says to pass `--part-of <slug>` to `mason new`.
 
 Plugin updates aren't automatic for this marketplace. Turn auto-update on in `/plugin` under Marketplaces, or update by hand there.
 
@@ -128,12 +128,13 @@ The skills run these for you, but every record is a plain file and `mason` works
 | Command | Does |
 |---|---|
 | `mason init [folder]` | Make a folder (by default this one) a workspace. It refuses a folder inside another workspace, or one that already holds a workspace further down, unless you pass `--nested` |
-| `mason new <type> --title "…"` | Create a record and print its path. Links are flags named after the type's edges (`--part-of`, `--blocked-by`, …), each repeatable. `mason new <type> --help` lists them |
+| `mason new <type> --title "…"` | Create a record and print its path. Links are flags named after the type's edges (`--part-of`, `--blocked-by`, …), each repeatable. `--part-of` defaults to the session's initiative where the type allows only an initiative. `mason new <type> --help` lists them |
 | `mason sync` | Pin links, record fingerprints and regenerate the initiative pages. Run it after editing records |
 | `mason validate` | Check every record against its schema and the graph |
 | `mason show <id>` | Print a record and its links in both directions |
 | `mason find <words>` | List the records whose title or body has all the words |
-| `mason where <initiative>` | Show what's in progress, next, blocked and open in an initiative, and its notes |
+| `mason session [initiative]` | Name this session's initiative, or with no argument show it |
+| `mason where [initiative]` | Show what's in progress, next, blocked and open in an initiative, and its notes. With no argument, it uses the session's initiative |
 | `mason dependents <id>` | List what relies on a record, directly or through others |
 | `mason stale` | List links that need a re-check because their target changed |
 | `mason recheck <id> <target>` | Show what changed in a link's target, or with `-m` record that it still holds |
@@ -146,12 +147,16 @@ A first run by hand, in a scratch folder:
 
 ```sh
 mason init smoke-test && cd smoke-test
-mason new initiative --title "Smoke test"                      # prints graph/initiative/ini_….md
-mason new task --title "Make the widget blue" --part-of smoke-test
+export LOREMASON_SESSION=smoke-1                               # the plugin's hook does this in Claude Code
+mason new initiative --title "Smoke test"                      # prints graph/initiative/ini_….md; it's now the session's initiative
+mason session                                                  # smoke-test
+mason new task --title "Make the widget blue"                  # part of smoke-test, the session's initiative
 mason sync                                                     # pin links and write the pages
 mason validate                                                 # check every record; exits 1 on errors
-mason where smoke-test                                         # what's in progress, next, blocked and open, and its notes
+mason where                                                    # what's in progress, next, blocked and open, and its notes
 ```
+
+In another session, `mason session smoke-test` names the initiative once. `--part-of` still names a different one for a single record.
 
 `mason` finds the workspace by walking up from the current folder, the way git finds `.git`. Edit records in your editor, then run `mason sync`.
 
@@ -159,7 +164,6 @@ mason where smoke-test                                         # what's in progr
 |---|---|
 | `LOREMASON_WORKSPACE` | Use this workspace instead of searching up from the current folder |
 | `LOREMASON_SESSION` | The session's name; `new` and `recheck` attach each finding and evidence to its activity. The plugin's hook sets it |
-| `LOREMASON_INITIATIVE` | The session's initiative. `mason new --initiative` overrides it |
 | `LOREMASON_ACTOR` | Who ran the session |
 
 [docs/conventions.md](docs/conventions.md) is the short guide to working in a workspace: IDs, links, revising, re-checking, and who decides. Each type's fields are defined by a JSON Schema in [`schema/`](schema/), and [`schema/types.yaml`](schema/types.yaml) holds the rest: ID prefixes, which edges point where, and which fields make up a record's meaning.
