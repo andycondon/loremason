@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"testing"
 
+	"github.com/andycondon/loremason/internal/session"
 	"github.com/andycondon/loremason/internal/testws"
 )
 
@@ -24,7 +25,7 @@ func newWorkspace(t *testing.T, records map[string]string) *testws.Workspace {
 	w := testws.New(t, records)
 	t.Setenv("LOREMASON_WORKSPACE", w.Root)
 	// The caller's own session must not leak into a test.
-	for _, v := range []string{"LOREMASON_SESSION", "LOREMASON_ACTOR"} {
+	for _, v := range session.EnvVars {
 		t.Setenv(v, "")
 	}
 	return w
@@ -64,9 +65,9 @@ const help = "mason creates and checks the records of a context graph, keeps the
 	"The workspace is the nearest folder, here or above, with a .loremason folder.\n" +
 	"Set LOREMASON_WORKSPACE to use another.\n" +
 	"\n" +
-	"Set LOREMASON_SESSION to name a session; `new` and `recheck` attach each finding\n" +
-	"and evidence they write to the session's activity. LOREMASON_ACTOR says who\n" +
-	"ran it.\n" +
+	"To name a session, set LOREMASON_SESSION (inside Claude Code, CLAUDE_CODE_SESSION_ID names it).\n" +
+	"`new` and `recheck` attach each finding and evidence they write to the session's\n" +
+	"activity. LOREMASON_ACTOR says who ran it.\n" +
 	"\n" +
 	"`mason session <initiative>` names the session's initiative once. `new` then fills in\n" +
 	"part_of from it when the type's part_of is only an initiative and --part-of is left\n" +

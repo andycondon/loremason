@@ -22,8 +22,19 @@ import (
 // The variables that name the session.
 const (
 	EnvSession = "LOREMASON_SESSION"
-	EnvActor   = "LOREMASON_ACTOR"
+	// EnvClaudeSession is the session ID Claude Code sets in the commands,
+	// hooks and servers it starts. EnvSession wins over it.
+	EnvClaudeSession = "CLAUDE_CODE_SESSION_ID"
+	EnvActor         = "LOREMASON_ACTOR"
 )
+
+// EnvVars are the variables that name the session or who ran it, for tests
+// that must not see the caller's.
+var EnvVars = []string{EnvSession, EnvClaudeSession, EnvActor}
+
+// HowToName tells a user how to name a session. Inside Claude Code the session
+// is named already, so it never says to set EnvClaudeSession.
+const HowToName = "set " + EnvSession + " (inside Claude Code, " + EnvClaudeSession + " names it)"
 
 // ErrNoInitiative is returned by Ensure when the session's activity doesn't
 // exist yet and no initiative says where to put it.
@@ -89,17 +100,17 @@ type Session struct {
 	Created bool
 }
 
-// FromEnv returns the session the environment names, or nil when
-// LOREMASON_SESSION is unset or blank. A key that spans lines, or an actor
-// that isn't a reference, is an error, which callers treat as a usage error:
-// either would be written into the activity's header and break the file.
+// FromEnv returns the session the environment names, or nil when both
+// LOREMASON_SESSION and CLAUDE_CODE_SESSION_ID are unset or blank. A key that
+// spans lines, or an actor that isn't a reference, is an error, which callers
+// treat as an environment error (exit 2): either would be written into the activity's header and break the file.
 func FromEnv() (*Session, error) {
-	key := strings.TrimSpace(os.Getenv(EnvSession))
+	name, key := sessionKey()
 	if key == "" {
 		return nil, nil
 	}
 	if strings.ContainsAny(key, "\r\n") {
-		return nil, fmt.Errorf("%s must be one line", EnvSession)
+		return nil, fmt.Errorf("%s must be one line", name)
 	}
 	actor := os.Getenv(EnvActor)
 	if actor != "" {
@@ -108,6 +119,17 @@ func FromEnv() (*Session, error) {
 		}
 	}
 	return &Session{Key: key, Actor: actor}, nil
+}
+
+// sessionKey reads the session's name, and the variable it came from.
+// EnvSession comes first; when it is unset or blank, EnvClaudeSession is read.
+func sessionKey() (string, string) {
+	for _, name := range []string{EnvSession, EnvClaudeSession} {
+		if key := strings.TrimSpace(os.Getenv(name)); key != "" {
+			return name, key
+		}
+	}
+	return "", ""
 }
 
 // ActivityID is the ID of the session's activity. It comes from the key
