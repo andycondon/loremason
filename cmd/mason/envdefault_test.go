@@ -48,31 +48,6 @@ func TestPartOfAloneNeverBindsTheSession(t *testing.T) {
 	}
 }
 
-func TestNewInitiativeTakesOverFromAValidVariable(t *testing.T) {
-	root := twoInitiatives(t)
-	t.Setenv("LOREMASON_INITIATIVE", "billing")
-	code, _, errOut := mason("new", "initiative", "--title", "Fresh start")
-	if code != 0 || !strings.Contains(errOut, "is now the session's initiative") {
-		t.Fatalf("exit %d, stderr %q", code, errOut)
-	}
-	if _, err := os.Stat(activityPath(root)); err != nil {
-		t.Errorf("no activity: %v", err)
-	}
-	if _, out, _ := mason("session"); !strings.HasSuffix(out, "(activity)\n") || strings.HasPrefix(out, "billing") {
-		t.Errorf("session: %q", out)
-	}
-	// With no session, nothing is bound.
-	root = twoInitiatives(t)
-	t.Setenv("LOREMASON_SESSION", "")
-	t.Setenv("LOREMASON_INITIATIVE", "billing")
-	if code, _, errOut := mason("new", "initiative", "--title", "Another"); code != 0 || errOut != "" {
-		t.Errorf("no session: exit %d, stderr %q", code, errOut)
-	}
-	if fs, _ := filepath.Glob(filepath.Join(root, "graph", "activity", "*.md")); len(fs) != 0 {
-		t.Errorf("an activity was written: %v", fs)
-	}
-}
-
 func TestNewPrdAndPlanDefaultToTheSessionsInitiative(t *testing.T) {
 	twoInitiatives(t)
 	mason("session", "search")
@@ -115,7 +90,7 @@ func TestActivityPartOfReadsEveryListForm(t *testing.T) {
 		"block":  "\n  - " + sessionIni,
 	} {
 		writeActivity(t, root, partOf)
-		if code, out, errOut := mason("session"); code != 0 || out != "search  (activity)\n" {
+		if code, out, errOut := mason("session"); code != 0 || out != "search\n" {
 			t.Errorf("%s: exit %d, stdout %q, stderr %q", name, code, out, errOut)
 		}
 	}
@@ -125,47 +100,8 @@ func TestActivityPartOfReadsEveryListForm(t *testing.T) {
 	}
 }
 
-func TestIgnoredVariableIsNotedByEveryCommand(t *testing.T) {
-	twoInitiatives(t)
-	mason("session", "search")
-	for _, v := range []string{"billing", "no-such-initiative"} {
-		t.Setenv("LOREMASON_INITIATIVE", v)
-		for _, args := range [][]string{
-			{"session"},
-			{"where"},
-			{"new", "task", "--title", "Something"},
-		} {
-			code, _, errOut := mason(args...)
-			if code != 0 || strings.Count(errOut, "ignored") != 1 || !strings.Contains(errOut, "LOREMASON_INITIATIVE="+v) {
-				t.Errorf("%s %v: exit %d, stderr %q", v, args, code, errOut)
-			}
-		}
-	}
-}
-
-func TestBadVariableWithRecheckIsAnEnvironmentError(t *testing.T) {
-	w := staleBelief(t, workedExample)
-	t.Setenv("LOREMASON_SESSION", "sess-1")
-	t.Setenv("LOREMASON_INITIATIVE", "no-such-initiative")
-	code, _, errOut := mason("recheck", "task_9w4hzd", "bel_7k3m9q", "-m", "Still holds")
-	if code != 2 || !strings.Contains(errOut, "LOREMASON_INITIATIVE") || strings.Contains(errOut, "--help") {
-		t.Errorf("exit %d, stderr %q", code, errOut)
-	}
-	if fs, _ := filepath.Glob(filepath.Join(w.Root, "graph", "evidence", "*.md")); len(fs) != 0 {
-		t.Errorf("evidence written: %v", fs)
-	}
-}
-
 func TestEnvironmentErrorsExitTwoWithoutAPointerToHelp(t *testing.T) {
 	twoInitiatives(t)
-	t.Setenv("LOREMASON_INITIATIVE", "no-such-initiative")
-	for _, args := range [][]string{{"session"}, {"where"}, {"new", "task", "--title", "X"}} {
-		code, _, errOut := mason(args...)
-		if code != 2 || strings.Contains(errOut, "--help") {
-			t.Errorf("%v: exit %d, stderr %q", args, code, errOut)
-		}
-	}
-	t.Setenv("LOREMASON_INITIATIVE", "")
 	t.Setenv("LOREMASON_SESSION", "a\nb")
 	for _, args := range [][]string{{"session"}, {"where"}, {"new", "finding", "--title", "X"}, {"new", "initiative", "--title", "Y"}} {
 		code, _, errOut := mason(args...)

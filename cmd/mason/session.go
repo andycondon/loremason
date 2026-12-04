@@ -22,15 +22,14 @@ var attached = map[string]bool{"finding": true, "evidence": true}
 // attachSession returns the ID of the session's activity for a new record of
 // type typ, making the activity if it isn't there yet. made is the
 // activity's path when this call made it, so a command that then fails can
-// remove it. initiative is the --initiative flag, or "" without one: it wins
-// over the environment, and naming one on a type that isn't attached is a
-// usage error. The ID is "" when the type isn't attached, no session is
+// remove it. initiative is the --initiative flag, or "" without one. Naming
+// one on a type that isn't attached, or with no session, is a usage error. The ID is "" when the type isn't attached, no session is
 // named, or the session has no initiative and no activity yet; in the last
 // two cases, for an attached type, it notes that the record isn't attached.
 //
 // generated is true when the record already names what generated it, so
 // there is nothing to note. hint finishes the note about a missing
-// initiative, in the caller's terms: the flag or variable that would supply it.
+// initiative, in the caller's terms.
 func attachSession(env *cli.Env, w *workspace.Workspace, typ *registry.Type, initiative string, generated bool, hint string, now time.Time) (actv, made string, err error) {
 	sess, err := sessionFromEnv()
 	if err != nil {
@@ -44,16 +43,13 @@ func attachSession(env *cli.Env, w *workspace.Workspace, typ *registry.Type, ini
 	}
 	if sess == nil {
 		if initiative != "" {
-			if err := session.CheckInitiative(w.Root, registry.Load(), initiative); err != nil {
-				return "", "", cli.Usagef("%v", err)
-			}
+			return "", "", cli.Usagef("--initiative needs a named session; set %s", session.EnvSession)
 		}
 		if !generated {
 			fmt.Fprintf(env.Stderr, "note: this %s isn't attached to a session; set %s to attach records you write\n", typ.Name, session.EnvSession)
 		}
 		return "", "", nil
 	}
-	sess.Warn = env.Stderr
 	rel, err := sess.Ensure(w.Root, registry.Load(), initiative, now)
 	if errors.Is(err, session.ErrNoInitiative) {
 		if !generated {

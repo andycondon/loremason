@@ -32,15 +32,14 @@ if ! command -v mason >/dev/null 2>&1; then
 fi
 
 # The export above only reaches later commands, so name the session here. mason
-# prints "<slug>  (<source>)", or nothing when the session has no initiative.
-out=
-if [ -n "$sid" ]; then
-	out=$(LOREMASON_SESSION=$sid mason session 2>/dev/null) || out=
-else
+# prints the bare slug of the session's initiative, or nothing when it has none.
+if [ -z "$sid" ]; then
 	# No usable ID: a session inherited from the parent shell is not this one.
-	out=$(env -u LOREMASON_SESSION mason session 2>/dev/null) || out=
+	printf '%s\n' "loremason: no session ID, so pass --part-of <slug> to mason new."
+	exit 0
 fi
-slug=$(printf '%s' "$out" | sed -n '1{s/[[:space:]].*//;p;q;}')
+out=$(LOREMASON_SESSION=$sid mason session 2>/dev/null) || out=
+slug=$(printf '%s\n' "$out" | head -n 1)
 
 if [ -n "$slug" ]; then
 	printf "loremason: this session's initiative is %s.\n" "$slug"

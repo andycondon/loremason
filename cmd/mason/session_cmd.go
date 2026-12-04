@@ -29,38 +29,42 @@ func sessionFromEnv() (*session.Session, error) {
 
 // initiativeUsage makes the errors of naming an initiative usage errors: one
 // that doesn't resolve, and one that disagrees with the session's activity.
-// When the reference came from the variable the mistake is in the environment,
-// not the command line. Other errors pass through.
+// Other errors pass through.
 func initiativeUsage(err error) error {
 	var bad *session.InitiativeError
 	switch {
-	case errors.As(err, &bad) && bad.From == session.FromEnvVar:
-		return cli.Envf("%v", err)
 	case errors.Is(err, session.ErrElsewhere) || errors.As(err, &bad):
 		return cli.Usagef("%v", err)
 	}
 	return err
 }
 
-// nameInitiativeHint finishes the advice on a session with no initiative: how
-// to name one for it. sess is the session the environment names, or nil.
-func nameInitiativeHint(sess *session.Session) string {
-	if sess == nil {
-		return fmt.Sprintf("set %s and run mason session <slug>, or set %s", session.EnvSession, session.EnvInitiative)
-	}
-	return "run mason session <slug>"
-}
-
 // sessionDefault returns the session the environment names, which is nil when
-// none is, and its default initiative: the activity's, else the variable's.
-// ok is false when there is none. The variable works with no session named.
-func sessionDefault(env *cli.Env, w *workspace.Workspace) (sess *session.Session, ini session.Initiative, ok bool, err error) {
+// none is, and its default initiative: the activity's. ok is false when there
+// is none.
+func sessionDefault(w *workspace.Workspace) (sess *session.Session, ini session.Initiative, ok bool, err error) {
 	sess, err = sessionFromEnv()
 	if err != nil {
 		return nil, ini, false, err
 	}
-	ini, ok, err = sess.DefaultInitiative(w.Root, registry.Load(), env.Stderr)
-	return sess, ini, ok, initiativeUsage(err)
+	ini, ok, err = sess.DefaultInitiative(w.Root, registry.Load())
+	return sess, ini, ok, err
+}
+
+// initiativeHint says how to name an initiative, for the error or note of a
+// command that has none. sess is the session the environment names, nil when
+// none is. pass is how the command itself takes one, such as "pass --part-of
+// <slug>", or "" when it takes none (recheck).
+func initiativeHint(sess *session.Session, pass string) string {
+	switch {
+	case sess != nil && pass == "":
+		return "run mason session <slug>"
+	case sess != nil:
+		return "run mason session <slug>, or " + pass
+	case pass == "":
+		return "set " + session.EnvSession + " and run mason session <slug>"
+	}
+	return pass
 }
 
 var sessionCmd = &cli.Command{
@@ -77,22 +81,22 @@ var sessionCmd = &cli.Command{
 			if err != nil {
 				return err
 			}
-			if len(args) == 0 {
-				_, ini, ok, err := sessionDefault(env, w)
-				if err != nil {
-					return err
-				}
-				if ok {
-					fmt.Fprintf(env.Stdout, "%s  (%s)\n", ini.Slug, ini.From)
-				}
-				return nil
-			}
 			sess, err := sessionFromEnv()
 			if err != nil {
 				return err
 			}
 			if sess == nil {
 				return errSessionUnnamed
+			}
+			if len(args) == 0 {
+				ini, ok, err := sess.DefaultInitiative(w.Root, registry.Load())
+				if err != nil {
+					return err
+				}
+				if ok {
+					fmt.Fprintln(env.Stdout, ini.Slug)
+				}
+				return nil
 			}
 			unlock, err := w.Lock()
 			if err != nil {
@@ -102,7 +106,7 @@ var sessionCmd = &cli.Command{
 			if _, err := sess.Bind(w.Root, registry.Load(), args[0], time.Now()); err != nil {
 				return initiativeUsage(err)
 			}
-			ini, ok, err := sess.DefaultInitiative(w.Root, registry.Load(), nil)
+			ini, ok, err := sess.DefaultInitiative(w.Root, registry.Load())
 			if err != nil {
 				return err
 			}

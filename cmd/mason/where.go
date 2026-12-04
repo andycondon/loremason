@@ -26,12 +26,12 @@ var whereCmd = &cli.Command{
 				if len(args) > 0 {
 					ref = args[0]
 				} else {
-					sess, ini, ok, err := sessionDefault(env, w)
+					sess, ini, ok, err := sessionDefault(w)
 					if err != nil {
 						return err
 					}
 					if !ok {
-						return cli.Usagef("where needs an initiative: name one, or %s", nameInitiativeHint(sess))
+						return cli.Usagef("where needs an initiative: %s", initiativeHint(sess, "pass an initiative"))
 					}
 					ref = ini.ID
 				}

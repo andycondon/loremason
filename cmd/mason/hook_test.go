@@ -41,7 +41,7 @@ func runHookWith(t *testing.T, stdin, stub string, setEnvFile bool, extraEnv ...
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"cat", "tr", "sed", "printf", "env"} {
+	for _, name := range []string{"cat", "tr", "sed", "head", "printf", "env"} {
 		target, err := exec.LookPath(name)
 		if err != nil {
 			continue // printf is a shell builtin on some systems
@@ -119,7 +119,7 @@ func TestHookContextLine(t *testing.T) {
 		t.Errorf("no initiative: %q", out)
 	}
 	// mason is asked about this session, by id, and its answer is named.
-	out, _ = runHookWith(t, `{"session_id":"abc"}`, `[ "$1" = session ] && [ "$LOREMASON_SESSION" = abc ] && echo "my-init  (activity)"`, true)
+	out, _ = runHookWith(t, `{"session_id":"abc"}`, `[ "$1" = session ] && [ "$LOREMASON_SESSION" = abc ] && echo my-init`, true)
 	if want := "loremason: this session's initiative is my-init.\n"; out != want {
 		t.Errorf("initiative: %q, want %q", out, want)
 	}
@@ -147,15 +147,15 @@ func TestHookRefusesNonASCIIInAnyLocale(t *testing.T) {
 }
 
 func TestHookContextLineIsOneLineWhateverTheInitiative(t *testing.T) {
-	out, _ := runHookWith(t, `{}`, `printf '%s\n%s\n' 'x\c  (activity)' 'second line'`, false)
+	out, _ := runHookWith(t, `{"session_id":"abc"}`, `printf '%s\n%s\n' 'x\c' 'second line'`, false)
 	if want := "loremason: this session's initiative is x\\c.\n"; out != want {
 		t.Errorf("out = %q, want %q", out, want)
 	}
 }
 
 // TestHookNamesTheInitiativeEndToEnd runs the hook against the real mason,
-// built here, in workspaces of its own: a bound activity, the variable alone
-// with no usable session id, and neither.
+// built here, in workspaces of its own: a bound activity, another session, and
+// no usable session id.
 func TestHookNamesTheInitiativeEndToEnd(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("no go")
@@ -174,7 +174,7 @@ func TestHookNamesTheInitiativeEndToEnd(t *testing.T) {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
-	for _, name := range []string{"cat", "tr", "sed", "printf", "env"} {
+	for _, name := range []string{"cat", "tr", "sed", "head", "printf", "env"} {
 		if target, err := exec.LookPath(name); err == nil {
 			if err := os.Symlink(target, filepath.Join(bin, name)); err != nil {
 				t.Fatal(err)
@@ -196,6 +196,7 @@ func TestHookNamesTheInitiativeEndToEnd(t *testing.T) {
 		"initiative/" + sessionIni + ".md": "---\nid: " + sessionIni + "\ntitle: Search\nslug: search\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
 	}
 	const none = "loremason: no initiative for this session yet; name one with mason session <slug>.\n"
+	const noID = "loremason: no session ID, so pass --part-of <slug> to mason new.\n"
 	const named = "loremason: this session's initiative is search.\n"
 
 	t.Run("bound activity", func(t *testing.T) {
@@ -219,29 +220,23 @@ func TestHookNamesTheInitiativeEndToEnd(t *testing.T) {
 		if out, err := bind.CombinedOutput(); err != nil {
 			t.Fatalf("mason session: %v\n%s", err, out)
 		}
-		if got := hook(t, w.Root, `{}`, "LOREMASON_SESSION=abc"); got != none {
-			t.Errorf("got %q, want %q", got, none)
+		if got := hook(t, w.Root, `{}`, "LOREMASON_SESSION=abc"); got != noID {
+			t.Errorf("got %q, want %q", got, noID)
 		}
 	})
-	t.Run("variable only", func(t *testing.T) {
+	t.Run("no session ID", func(t *testing.T) {
 		w := newWorkspace(t, records)
-		if got := hook(t, w.Root, `{}`, "LOREMASON_INITIATIVE=search"); got != named {
-			t.Errorf("got %q, want %q", got, named)
-		}
-	})
-	t.Run("none", func(t *testing.T) {
-		w := newWorkspace(t, records)
-		if got := hook(t, w.Root, `{}`); got != none {
-			t.Errorf("got %q, want %q", got, none)
+		if got := hook(t, w.Root, `{}`); got != noID {
+			t.Errorf("got %q, want %q", got, noID)
 		}
 	})
 }
 
 // A session ID inherited from the parent shell is not this session's: with no
-// usable ID in the input, mason runs with LOREMASON_SESSION unset.
+// usable ID in the input, mason isn't run, and the hook says to pass --part-of.
 func TestHookIgnoresAnInheritedSessionWithoutAnID(t *testing.T) {
-	stub := `[ -z "${LOREMASON_SESSION+set}" ] && echo "my-init  (LOREMASON_INITIATIVE)"`
-	want := "loremason: this session's initiative is my-init.\n"
+	stub := `echo my-init`
+	want := "loremason: no session ID, so pass --part-of <slug> to mason new.\n"
 	if out, _ := runHookWith(t, `{}`, stub, false, "LOREMASON_SESSION=stale"); out != want {
 		t.Errorf("out = %q, want %q", out, want)
 	}

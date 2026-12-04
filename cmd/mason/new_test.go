@@ -53,14 +53,24 @@ func sessionWorkspace(t *testing.T) *testws.Workspace {
 		"initiative/" + sessionIni + ".md": "---\nid: " + sessionIni + "\ntitle: Search\nslug: search\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
 	})
 	t.Setenv("LOREMASON_SESSION", "sess-1")
-	t.Setenv("LOREMASON_INITIATIVE", "search")
+	return w
+}
+
+// boundWorkspace is sessionWorkspace with the session's activity already part
+// of the search initiative.
+func boundWorkspace(t *testing.T) *testws.Workspace {
+	t.Helper()
+	w := sessionWorkspace(t)
+	if code, _, errOut := mason("session", "search"); code != 0 {
+		t.Fatalf("mason session search: exit %d, stderr %q", code, errOut)
+	}
 	return w
 }
 
 func TestNewAttachesToTheSession(t *testing.T) {
 	for _, typ := range []string{"finding", "evidence"} {
 		t.Run(typ, func(t *testing.T) {
-			sessionWorkspace(t)
+			boundWorkspace(t)
 			code, out, errOut := mason("new", typ, "--title", "Caching helps")
 			if code != 0 || errOut != "" {
 				t.Fatalf("exit %d, stderr %q", code, errOut)
@@ -124,7 +134,6 @@ func TestNewWithoutASessionSaysSo(t *testing.T) {
 
 func TestNewSessionWithoutAnInitiativeIsUnattachedWithANote(t *testing.T) {
 	w := sessionWorkspace(t)
-	t.Setenv("LOREMASON_INITIATIVE", "")
 	code, out, errOut := mason("new", "finding", "--title", "X")
 	if code != 0 || strings.Count(errOut, "\n") != 1 || !strings.Contains(errOut, "--initiative") {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
@@ -142,7 +151,7 @@ func TestNewSessionWithoutAnInitiativeIsUnattachedWithANote(t *testing.T) {
 }
 
 func TestNewBadInitiativeFlagIsAUsageError(t *testing.T) {
-	for _, session := range []string{"sess-1", ""} {
+	for _, session := range []string{"sess-1"} {
 		t.Run("session="+session, func(t *testing.T) {
 			w := sessionWorkspace(t)
 			t.Setenv("LOREMASON_SESSION", session)
@@ -166,7 +175,6 @@ func TestNewWithGeneratedByDoesNotSayItIsUnattached(t *testing.T) {
 		t.Errorf("no session: exit %d, stderr %q", code, errOut)
 	}
 	t.Setenv("LOREMASON_SESSION", "sess-1")
-	t.Setenv("LOREMASON_INITIATIVE", "")
 	code, _, errOut = mason("new", "finding", "--title", "X", "--generated-by", "actv_k3m9qx")
 	if code != 0 || errOut != "" {
 		t.Errorf("no initiative: exit %d, stderr %q", code, errOut)
@@ -175,10 +183,6 @@ func TestNewWithGeneratedByDoesNotSayItIsUnattached(t *testing.T) {
 
 func TestNewUnknownInitiativeIsAnError(t *testing.T) {
 	sessionWorkspace(t)
-	t.Setenv("LOREMASON_INITIATIVE", "serch")
-	if code, _, errOut := mason("new", "finding", "--title", "X"); code == 0 || !strings.Contains(errOut, "did you mean `search`?") {
-		t.Errorf("exit %d, stderr %q", code, errOut)
-	}
 	if code, _, errOut := mason("new", "finding", "--title", "X", "--initiative", "serch"); code == 0 || !strings.Contains(errOut, "--initiative") || !strings.Contains(errOut, "did you mean `search`?") {
 		t.Errorf("flag: exit %d, stderr %q", code, errOut)
 	}
@@ -207,7 +211,6 @@ func TestNewInitiativeFlagMakesTheActivity(t *testing.T) {
 				"initiative/" + sessionIni + ".md": "---\nid: " + sessionIni + "\ntitle: Search\nslug: search\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
 			})
 			t.Setenv("LOREMASON_SESSION", "sess-1")
-			t.Setenv("LOREMASON_INITIATIVE", "")
 			code, out, errOut := mason("new", typ, "--title", "X", "--initiative", "search")
 			if code != 0 || errOut != "" {
 				t.Fatalf("exit %d, stderr %q", code, errOut)
@@ -226,19 +229,20 @@ func TestNewInitiativeFlagMakesTheActivity(t *testing.T) {
 	}
 }
 
-func TestNewInitiativeFlagBeatsTheEnvironment(t *testing.T) {
-	w := sessionWorkspace(t) // LOREMASON_INITIATIVE=search
-	addOtherInitiative(w)
-	if code, _, errOut := mason("new", "finding", "--title", "X", "--initiative", "other"); code != 0 || errOut != "" {
-		t.Fatalf("exit %d, stderr %q", code, errOut)
+func TestNewInitiativeFlagWithoutASessionIsAUsageError(t *testing.T) {
+	w := sessionWorkspace(t)
+	t.Setenv("LOREMASON_SESSION", "")
+	code, _, errOut := mason("new", "finding", "--title", "X", "--initiative", "search")
+	if code != 2 || !strings.Contains(errOut, "--initiative needs a named session; set LOREMASON_SESSION") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
 	}
-	if !strings.Contains(activityOf(t, w), "part_of: "+otherIni) {
-		t.Errorf("activity:\n%s", activityOf(t, w))
+	if fs, _ := filepath.Glob(filepath.Join(w.Root, "graph", "finding", "*.md")); len(fs) != 0 {
+		t.Errorf("a finding was written: %v", fs)
 	}
 }
 
 func TestNewInitiativeFlagAgainstAnExistingActivity(t *testing.T) {
-	w := sessionWorkspace(t)
+	w := boundWorkspace(t)
 	addOtherInitiative(w)
 	if code, _, errOut := mason("new", "finding", "--title", "One"); code != 0 {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
@@ -271,7 +275,7 @@ func TestNewInitiativeFlagOnAnotherTypeIsAnError(t *testing.T) {
 }
 
 func TestNewFindingIsListedInTheInitiativesREADME(t *testing.T) {
-	w := sessionWorkspace(t)
+	w := boundWorkspace(t)
 	if code, _, errOut := mason("new", "finding", "--title", "Caching helps"); code != 0 {
 		t.Fatalf("new: exit %d, %s", code, errOut)
 	}
@@ -324,25 +328,9 @@ func TestNewBadTitleWritesNoActivity(t *testing.T) {
 	}
 }
 
-func TestNewSaysWhenTheActivitysInitiativeWins(t *testing.T) {
-	w := sessionWorkspace(t)
-	w.Write("initiative/ini_d4e5f6.md", "---\nid: ini_d4e5f6\ntitle: Other\nslug: other\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n")
-	if code, _, errOut := mason("new", "finding", "--title", "One"); code != 0 || errOut != "" {
-		t.Fatalf("exit %d, stderr %q", code, errOut)
-	}
-	t.Setenv("LOREMASON_INITIATIVE", "other")
-	code, out, errOut := mason("new", "finding", "--title", "Two")
-	if code != 0 || strings.Count(errOut, "\n") != 1 || !strings.Contains(errOut, "belongs to search already") || !strings.Contains(errOut, "LOREMASON_INITIATIVE=other") {
-		t.Errorf("exit %d, stderr %q", code, errOut)
-	}
-	if data, _ := os.ReadFile(strings.TrimSuffix(out, "\n")); !strings.Contains(string(data), "generated_by") {
-		t.Errorf("not attached:\n%s", data)
-	}
-}
-
 // One session's records share one activity, and it all validates.
 func TestNewOneSessionOneActivity(t *testing.T) {
-	w := sessionWorkspace(t)
+	w := boundWorkspace(t)
 	var paths []string
 	for _, a := range [][]string{{"finding", "One"}, {"finding", "Two"}, {"evidence", "Quote"}} {
 		code, out, errOut := mason("new", a[0], "--title", a[1])
@@ -535,7 +523,6 @@ func TestNewEdgeFlagMistakesWriteNothing(t *testing.T) {
 			w := edgeWorkspace(t)
 			if session {
 				t.Setenv("LOREMASON_SESSION", "sess-1")
-				t.Setenv("LOREMASON_INITIATIVE", "search")
 			}
 			edgeFlagMistakesWriteNothing(t, w)
 			if fs, _ := filepath.Glob(filepath.Join(w.Root, "graph", "activity", "*.md")); len(fs) != 0 {
@@ -617,7 +604,7 @@ func TestNewGeneratedFlagsNeverCollideWithItsOwn(t *testing.T) {
 }
 
 func TestNewGeneratedByFlagOnAnAttachedType(t *testing.T) {
-	w := sessionWorkspace(t)
+	w := boundWorkspace(t)
 	w.Write("activity/actv_k3m9qx.md", "---\nid: actv_k3m9qx\ntitle: A\nsession: s\nstarted_at: 2026-11-22\ncreated: 2026-11-22\n---\n")
 	code, _, errOut := mason("new", "finding", "--title", "X", "--generated-by", "actv_k3m9qx")
 	if code != 2 || !strings.Contains(errOut, "--generated-by") {
@@ -626,7 +613,7 @@ func TestNewGeneratedByFlagOnAnAttachedType(t *testing.T) {
 	if fs, _ := filepath.Glob(filepath.Join(w.Root, "graph", "finding", "*.md")); len(fs) != 0 {
 		t.Errorf("written: %v", fs)
 	}
-	if acts, _ := filepath.Glob(filepath.Join(w.Root, "graph", "activity", "*.md")); len(acts) != 1 {
+	if acts, _ := filepath.Glob(filepath.Join(w.Root, "graph", "activity", "*.md")); len(acts) != 2 { // the session's and the one written by hand
 		t.Errorf("activities: %v", acts)
 	}
 }

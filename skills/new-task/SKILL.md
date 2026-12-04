@@ -7,7 +7,7 @@ description: Create a task record for a piece of work. Use when the user wants t
 
 A task says what behavior is wanted, not how to build it.
 
-1. Run `mason session`. If it prints an initiative, use it and say which one. If it prints nothing, ask the user which initiative the task belongs to, take its slug, and run `mason session <slug>`. If `mason session` fails (no session is named, or `LOREMASON_INITIATIVE` names nothing), ask the user which initiative it is and pass `--part-of <slug>` instead.
+1. Run `mason session`. If it prints an initiative, use it and say which one. If it prints nothing, ask the user which initiative the task belongs to, take its slug, and run `mason session <slug>`. If `mason session` fails because no session is named, ask the user which initiative it is and pass `--part-of <slug>` instead.
 2. Get the title and the intended outcome from the conversation, asking for what's missing. Don't invent content.
 3. Run `mason new task --title "<title>"`. It files the task under the session's initiative, so leave out `--part-of` unless the user names a different initiative; then pass that one's slug. Add `--implements <requirement>` when the user names a requirement, and `--blocked-by <record>` for each record the task waits on (repeatable). `mason new task --help` lists every link flag.
 4. Edit the file's body:

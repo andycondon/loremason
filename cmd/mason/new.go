@@ -14,7 +14,6 @@ import (
 	"github.com/andycondon/loremason/internal/diag"
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/registry"
-	"github.com/andycondon/loremason/internal/session"
 	"github.com/andycondon/loremason/internal/workspace"
 )
 
@@ -151,12 +150,16 @@ func defaultPartOf(env *cli.Env, w *workspace.Workspace, typ *registry.Type, giv
 	if filling == partOfNeedsGiven {
 		return cli.Usagef("new %s needs --part-of: its part_of can point at more than an initiative", typ.Name)
 	}
-	sess, ini, ok, err := sessionDefault(env, w)
+	sess, ini, ok, err := sessionDefault(w)
 	if err != nil {
 		return err
 	}
 	if !ok {
-		return cli.Usagef("no initiative for this %s: the session has none; name one with --part-of, or %s", typ.Name, nameInitiativeHint(sess))
+		why := ""
+		if sess != nil {
+			why = "the session has none; "
+		}
+		return cli.Usagef("no initiative for this %s: %s%s", typ.Name, why, initiativeHint(sess, "pass --part-of <slug>"))
 	}
 	given["part_of"] = []string{ini.ID}
 	fmt.Fprintf(env.Stderr, "note: part_of is %s, the session's initiative\n", ini.Slug)
@@ -165,9 +168,8 @@ func defaultPartOf(env *cli.Env, w *workspace.Workspace, typ *registry.Type, giv
 
 // bindNewInitiative makes the initiative just created the session's, when the
 // session is named and its activity has no initiative yet, and notes it on
-// stderr. The variable is only a fallback until something is bound, so a new
-// initiative takes over from it, valid or not. A session whose activity has
-// an initiative keeps it, and the note says which. The caller holds the lock.
+// stderr. A session whose activity has an initiative keeps it, and the note
+// says which. The caller holds the lock.
 func bindNewInitiative(env *cli.Env, w *workspace.Workspace, created graph.Created, now time.Time) error {
 	sess, err := sessionFromEnv()
 	if err != nil {
@@ -176,19 +178,18 @@ func bindNewInitiative(env *cli.Env, w *workspace.Workspace, created graph.Creat
 	if sess == nil {
 		return nil
 	}
-	cur, ok, err := sess.DefaultInitiative(w.Root, registry.Load(), nil)
-	var bad *session.InitiativeError
-	if err != nil && !errors.As(err, &bad) {
+	cur, ok, err := sess.DefaultInitiative(w.Root, registry.Load())
+	if err != nil {
 		return err
 	}
-	if err == nil && ok && cur.From == session.InActivity {
+	if ok {
 		fmt.Fprintf(env.Stderr, "note: the session keeps %s as its initiative\n", cur.Slug)
 		return nil
 	}
 	if _, err := sess.Bind(w.Root, registry.Load(), created.ID, now); err != nil {
 		return err
 	}
-	bound, _, err := sess.DefaultInitiative(w.Root, registry.Load(), nil)
+	bound, _, err := sess.DefaultInitiative(w.Root, registry.Load())
 	if err != nil {
 		return err
 	}
