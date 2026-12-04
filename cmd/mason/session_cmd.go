@@ -15,7 +15,7 @@ import (
 
 // errSessionUnnamed is the usage error for a command that needs the session
 // and finds none named.
-var errSessionUnnamed = cli.Envf("the session isn't named; set %s", session.EnvSession)
+var errSessionUnnamed = cli.Envf("the session isn't named; %s", session.HowToName)
 
 // sessionFromEnv is session.FromEnv with its error made an environment error:
 // exit 2 from every command, with no pointer to the command's help.
@@ -62,7 +62,7 @@ func initiativeHint(sess *session.Session, pass string) string {
 	case sess != nil:
 		return "run mason session <slug>, or " + pass
 	case pass == "":
-		return "set " + session.EnvSession + " and run mason session <slug>"
+		return session.HowToName + ", then run mason session <slug>"
 	}
 	return pass
 }

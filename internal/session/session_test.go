@@ -28,6 +28,7 @@ func workspace(t *testing.T) *testws.Workspace {
 }
 
 func TestFromEnv(t *testing.T) {
+	t.Setenv(EnvClaudeSession, "")
 	t.Setenv(EnvSession, "")
 	if s, err := FromEnv(); s != nil || err != nil {
 		t.Errorf("unset: got %v, %v", s, err)
@@ -217,7 +218,39 @@ func TestRenderQuotesTheActor(t *testing.T) {
 	}
 }
 
+func TestFromEnvClaudeSession(t *testing.T) {
+	t.Setenv(EnvActor, "")
+	t.Setenv(EnvSession, "")
+	t.Setenv(EnvClaudeSession, "")
+	if s, err := FromEnv(); s != nil || err != nil {
+		t.Errorf("neither: got %v, %v", s, err)
+	}
+	t.Setenv(EnvClaudeSession, "claude-1")
+	if s, err := FromEnv(); err != nil || s == nil || s.Key != "claude-1" {
+		t.Errorf("only CLAUDE_CODE_SESSION_ID: %v, %v", s, err)
+	}
+	t.Setenv(EnvSession, "mine")
+	if s, err := FromEnv(); err != nil || s == nil || s.Key != "mine" {
+		t.Errorf("both: LOREMASON_SESSION should win: %v, %v", s, err)
+	}
+	t.Setenv(EnvClaudeSession, "")
+	if s, err := FromEnv(); err != nil || s == nil || s.Key != "mine" {
+		t.Errorf("only LOREMASON_SESSION: %v, %v", s, err)
+	}
+	t.Setenv(EnvSession, " ")
+	t.Setenv(EnvClaudeSession, "claude-2")
+	if s, err := FromEnv(); err != nil || s == nil || s.Key != "claude-2" {
+		t.Errorf("blank LOREMASON_SESSION falls back: %v, %v", s, err)
+	}
+	t.Setenv(EnvSession, "")
+	t.Setenv(EnvClaudeSession, "a\nb")
+	if _, err := FromEnv(); err == nil || !strings.Contains(err.Error(), EnvClaudeSession) {
+		t.Errorf("multi-line CLAUDE_CODE_SESSION_ID: got %v", err)
+	}
+}
+
 func TestFromEnvKey(t *testing.T) {
+	t.Setenv(EnvClaudeSession, "")
 	t.Setenv(EnvActor, "")
 	for _, blank := range []string{"", "   ", " \t "} {
 		t.Setenv(EnvSession, blank)

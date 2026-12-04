@@ -1,7 +1,7 @@
 #!/bin/sh
-# SessionStart hook: exports the Claude session ID as LOREMASON_SESSION for
-# later Bash commands, and prints one line of context for the session.
-# Always exits 0.
+# SessionStart hook: prints one line of context for the session, for the
+# session mason will use: LOREMASON_SESSION if set, else the ID in the input,
+# else CLAUDE_CODE_SESSION_ID. It sets nothing. Always exits 0.
 
 # Bytes, not characters: sed's bracket expressions must not choke on input
 # that isn't valid in the user's locale.
@@ -12,31 +12,48 @@ input=$(cat 2>/dev/null | tr "\n\r" "  ")
 # Pull the first "session_id":"<value>" out of the JSON, which may span lines.
 # The first key is marked by starting a line at it (the newlines in the input
 # are already spaces), so a later, nested one is never read. A value that
-# doesn't match the safe pattern below is never written.
+# doesn't match the safe pattern below is never used.
 id=$(printf '%s' "$input" | sed 's/"session_id"/\
 &/' | sed -n '2{s/^"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p;q;}')
 
-sid=
-case $id in
-"" | *[!A-Za-z0-9_-]*) ;;
-*) sid=$id ;;
-esac
+# usable prints its argument when it is safe to use as a session ID: only
+# letters, digits, "_" and "-". Every value ends up in a shell variable.
+usable() {
+	case $1 in
+	"" | *[!A-Za-z0-9_-]*) ;;
+	*) printf '%s' "$1" ;;
+	esac
+}
 
-if [ -n "$CLAUDE_ENV_FILE" ] && [ -n "$sid" ]; then
-	printf 'export LOREMASON_SESSION=%s\n' "$sid" >>"$CLAUDE_ENV_FILE"
-fi
+# The session mason will use: LOREMASON_SESSION from the shell when it is set
+# and not blank, else the ID in the hook's input, else CLAUDE_CODE_SESSION_ID.
+trim() { printf '%s' "$1" | tr "\n\r" "  " | sed 's/^[[:space:]]*//;s/[[:space:]]*$//'; }
+claude=$(usable "$id")
+[ -n "$claude" ] || claude=$(usable "$(trim "$CLAUDE_CODE_SESSION_ID")")
+raw=$(trim "$LOREMASON_SESSION")
+inherited=$(usable "$raw")
+sid=${inherited:-$claude}
 
 if ! command -v mason >/dev/null 2>&1; then
 	printf '%s\n' "loremason: the mason command is not on PATH; install it with: go install github.com/andycondon/loremason/cmd/mason@latest"
 	exit 0
 fi
 
-# The export above only reaches later commands, so name the session here. mason
-# prints the bare slug of the session's initiative, or nothing when it has none.
+# An unusable LOREMASON_SESSION still wins in mason, so say so rather than
+# name another session's initiative. The value itself isn't printed.
+if [ -n "$raw" ] && [ -z "$inherited" ]; then
+	printf '%s\n' "loremason: LOREMASON_SESSION from the shell isn't a usable session ID, and mason will use it anyway; unset it to use this session."
+	exit 0
+fi
+
+# mason prints the bare slug of the session's initiative, or nothing when it
+# has none.
 if [ -z "$sid" ]; then
-	# No usable ID: a session inherited from the parent shell is not this one.
 	printf '%s\n' "loremason: no session ID, so pass --part-of <slug> to mason new."
 	exit 0
+fi
+if [ -n "$inherited" ] && [ -n "$claude" ] && [ "$inherited" != "$claude" ]; then
+	printf '%s\n' "loremason: LOREMASON_SESSION from the shell ($inherited) overrides this Claude session; unset it to use this session."
 fi
 out=$(LOREMASON_SESSION=$sid mason session 2>/dev/null) || out=
 slug=$(printf '%s\n' "$out" | head -n 1)

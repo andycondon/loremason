@@ -117,7 +117,7 @@ Each skill finishes with `mason sync` and `mason validate` and reports the new r
 | `loremason:implementer` | Builds one task or brief against its acceptance criteria, committing as it goes |
 | `loremason:reviewer` | Reviews a change against its intent, and tries to break it |
 
-The hook names each Claude session to `mason` (`LOREMASON_SESSION`), so findings recorded in it trace back to the session and its initiative. It prints one line of context at startup: the session's initiative, or a hint to name one with `mason session <slug>`; if `mason` isn't on your `PATH`, it says how to install it. With no usable session ID, it says to pass `--part-of <slug>` to `mason new`.
+Inside Claude Code, `mason` reads the session's ID from `CLAUDE_CODE_SESSION_ID`, so findings recorded in it trace back to the session and its initiative. `LOREMASON_SESSION` overrides it, and names the session anywhere else. The hook only prints context. One line at startup: the session's initiative, or a hint to name one with `mason session <slug>`; if `mason` isn't on your `PATH`, it says how to install it. With no usable session ID, it says to pass `--part-of <slug>` to `mason new`.
 
 Plugin updates aren't automatic for this marketplace. Turn auto-update on in `/plugin` under Marketplaces, or update by hand there.
 
@@ -147,7 +147,7 @@ A first run by hand, in a scratch folder:
 
 ```sh
 mason init smoke-test && cd smoke-test
-export LOREMASON_SESSION=smoke-1                               # the plugin's hook does this in Claude Code
+export LOREMASON_SESSION=smoke-1                               # an exported LOREMASON_SESSION overrides Claude Code's own session ID
 mason new initiative --title "Smoke test"                      # prints graph/initiative/ini_….md; it's now the session's initiative
 mason session                                                  # smoke-test
 mason new task --title "Make the widget blue"                  # part of smoke-test, the session's initiative
@@ -163,7 +163,8 @@ In another session, `mason session smoke-test` names the initiative once. `--par
 | Variable | Means |
 |---|---|
 | `LOREMASON_WORKSPACE` | Use this workspace instead of searching up from the current folder |
-| `LOREMASON_SESSION` | The session's name; `new` and `recheck` attach each finding and evidence to its activity. The plugin's hook sets it |
+| `LOREMASON_SESSION` | The session's name; `new` and `recheck` attach each finding and evidence to its activity. Overrides `CLAUDE_CODE_SESSION_ID`; use it outside Claude Code |
+| `CLAUDE_CODE_SESSION_ID` | The session's name inside Claude Code, which sets it. Used when `LOREMASON_SESSION` is unset or blank |
 | `LOREMASON_ACTOR` | Who ran the session |
 
 [docs/conventions.md](docs/conventions.md) is the short guide to working in a workspace: IDs, links, revising, re-checking, and who decides. Each type's fields are defined by a JSON Schema in [`schema/`](schema/), and [`schema/types.yaml`](schema/types.yaml) holds the rest: ID prefixes, which edges point where, and which fields make up a record's meaning.

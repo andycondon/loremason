@@ -26,9 +26,9 @@ var app = &cli.App{
 	Footer: "The workspace is the nearest folder, here or above, with a .loremason folder.\n" +
 		"Set " + workspace.Env + " to use another.\n" +
 		"\n" +
-		"Set " + session.EnvSession + " to name a session; `new` and `recheck` attach each finding\n" +
-		"and evidence they write to the session's activity. " + session.EnvActor + " says who\n" +
-		"ran it.\n" +
+		"To name a session, " + session.HowToName + ".\n" +
+		"`new` and `recheck` attach each finding and evidence they write to the session's\n" +
+		"activity. " + session.EnvActor + " says who ran it.\n" +
 		"\n" +
 		"`mason session <initiative>` names the session's initiative once. `new` then fills in\n" +
 		"part_of from it when the type's part_of is only an initiative and --part-of is left\n" +

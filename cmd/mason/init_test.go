@@ -5,13 +5,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/andycondon/loremason/internal/session"
 )
 
 // initEnv isolates an init test from the caller's environment.
 func initEnv(t *testing.T) {
 	t.Helper()
 	useVersion(t, "test")
-	for _, v := range []string{"LOREMASON_WORKSPACE", "LOREMASON_SESSION", "LOREMASON_ACTOR"} {
+	for _, v := range append([]string{"LOREMASON_WORKSPACE"}, session.EnvVars...) {
 		t.Setenv(v, "")
 	}
 }
