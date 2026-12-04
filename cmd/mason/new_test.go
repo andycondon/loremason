@@ -16,8 +16,10 @@ import (
 )
 
 func TestNew(t *testing.T) {
-	w := newWorkspace(t, nil)
-	code, out, errOut := mason("new", "design-doc", "--title", "Reading files safely")
+	w := newWorkspace(t, map[string]string{
+		"initiative/" + sessionIni + ".md": "---\nid: " + sessionIni + "\ntitle: Search\nslug: search\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
+	})
+	code, out, errOut := mason("new", "design-doc", "--title", "Reading files safely", "--part-of", "search")
 	path := strings.TrimSuffix(out, "\n")
 	if code != 0 || errOut != "" || filepath.Dir(path) != filepath.Join(w.Root, "graph", "design-doc") {
 		t.Fatalf("exit %d, stderr %q, stdout %q", code, errOut, out)
@@ -89,9 +91,11 @@ func TestNewAttachesToTheSession(t *testing.T) {
 }
 
 func TestNewLeavesOtherTypesUnattached(t *testing.T) {
-	w := newWorkspace(t, nil)
+	w := newWorkspace(t, map[string]string{
+		"initiative/" + sessionIni + ".md": "---\nid: " + sessionIni + "\ntitle: Search\nslug: search\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
+	})
 	t.Setenv("LOREMASON_SESSION", "sess-1")
-	code, out, errOut := mason("new", "design-doc", "--title", "Reading files safely")
+	code, out, errOut := mason("new", "design-doc", "--title", "Reading files safely", "--part-of", "search")
 	if code != 0 || errOut != "" {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
@@ -508,14 +512,18 @@ func TestNewEdgeFlagsRepeatInOrder(t *testing.T) {
 }
 
 func TestNewTrackedInWritesTheArtifactLink(t *testing.T) {
-	newWorkspace(t, map[string]string{"artifact/art_5g0wxe.md": "---\nid: art_5g0wxe\ntitle: validate\nkind: code\nurl: https://example.com/validate\ncreated: 2026-11-22\n---\n"})
-	code, out, errOut := mason("new", "task", "--title", "Ship it", "--tracked-in", "art_5g0wxe")
+	newWorkspace(t, map[string]string{
+		"artifact/art_5g0wxe.md":           "---\nid: art_5g0wxe\ntitle: validate\nkind: code\nurl: https://example.com/validate\ncreated: 2026-11-22\n---\n",
+		"initiative/" + sessionIni + ".md": "---\nid: " + sessionIni + "\ntitle: Search\nslug: search\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
+	})
+	code, out, errOut := mason("new", "task", "--title", "Ship it", "--tracked-in", "art_5g0wxe", "--part-of", "search")
 	if code != 0 || errOut != "" {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
 	if data, _ := os.ReadFile(strings.TrimSuffix(out, "\n")); !strings.Contains(string(data), "tracked_in:\n  - art_5g0wxe\n") {
 		t.Errorf("got:\n%s", data)
 	}
+	mason("sync")
 	if code, out, errOut := mason("validate"); code != 0 {
 		t.Errorf("validate: exit %d\n%s%s", code, out, errOut)
 	}

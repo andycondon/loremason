@@ -32,9 +32,9 @@ var attached = map[string]bool{"finding": true, "evidence": true}
 // there is nothing to note. hint finishes the note about a missing
 // initiative, in the caller's terms: the flag or variable that would supply it.
 func attachSession(env *cli.Env, w *workspace.Workspace, typ *registry.Type, initiative string, generated bool, hint string, now time.Time) (actv, made string, err error) {
-	sess, err := session.FromEnv()
+	sess, err := sessionFromEnv()
 	if err != nil {
-		return "", "", cli.Usagef("%v", err) // the environment is wrong, as a flag would be
+		return "", "", err
 	}
 	if !attached[typ.Name] {
 		if initiative != "" {
@@ -54,20 +54,14 @@ func attachSession(env *cli.Env, w *workspace.Workspace, typ *registry.Type, ini
 		return "", "", nil
 	}
 	sess.Warn = env.Stderr
-	if initiative != "" {
-		sess.Initiative, sess.Flag = initiative, true
-	}
-	rel, err := sess.Ensure(w.Root, registry.Load(), now)
-	var bad *session.InitiativeError
+	rel, err := sess.Ensure(w.Root, registry.Load(), initiative, now)
 	if errors.Is(err, session.ErrNoInitiative) {
 		if !generated {
 			fmt.Fprintf(env.Stderr, "note: this %s isn't attached to a session activity, since no initiative is named; %s\n", typ.Name, hint)
 		}
 		return "", "", nil
-	} else if errors.Is(err, session.ErrElsewhere) || (errors.As(err, &bad) && bad.Flag) {
-		return "", "", cli.Usagef("%v", err)
 	} else if err != nil {
-		return "", "", err
+		return "", "", initiativeUsage(err)
 	}
 	if sess.Created {
 		made = filepath.Join(w.Root, filepath.FromSlash(rel))

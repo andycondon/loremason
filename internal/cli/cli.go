@@ -70,14 +70,24 @@ func (e *Env) Warnf(format string, args ...any) {
 // command that has already said what went wrong.
 var ErrFailed = errors.New("failed")
 
-type usageError struct{ msg string }
+type usageError struct {
+	msg string
+	env bool // the mistake is in the environment, not the command line
+}
 
 func (e *usageError) Error() string { return e.msg }
 
 // Usagef returns an error for a mistake in how the command was called. Run
 // prints it with a pointer to the command's help, and exits with code 2.
 func Usagef(format string, args ...any) error {
-	return &usageError{fmt.Sprintf(format, args...)}
+	return &usageError{msg: fmt.Sprintf(format, args...)}
+}
+
+// Envf returns an error for a mistake in the environment the command ran in,
+// such as a bad variable. It exits with code 2 like Usagef, but doesn't point
+// at the command's help, since nothing on the command line was wrong.
+func Envf(format string, args ...any) error {
+	return &usageError{msg: fmt.Sprintf(format, args...), env: true}
 }
 
 // Run runs the app with args (without the program's name) and returns the
@@ -93,7 +103,7 @@ func (a *App) Run(args []string, stdout, stderr io.Writer) int {
 		a.help(stdout, fs)
 		return 0
 	case err != nil:
-		return a.exit(env, "", &usageError{err.Error()})
+		return a.exit(env, "", &usageError{msg: err.Error()})
 	case *version:
 		fmt.Fprintf(stdout, "%s %s\n", a.Name, a.Version)
 		return 0
@@ -104,7 +114,7 @@ func (a *App) Run(args []string, stdout, stderr io.Writer) int {
 	name := fs.Arg(0)
 	c := a.command(name)
 	if c == nil {
-		return a.exit(env, "", &usageError{fmt.Sprintf("unknown command `%s`%s", name, suggest.Hint(suggest.Near(name, a.names())))})
+		return a.exit(env, "", &usageError{msg: fmt.Sprintf("unknown command `%s`%s", name, suggest.Hint(suggest.Near(name, a.names())))})
 	}
 	return a.exit(env, c.Name, c.run(a, env, fs.Args()[1:]))
 }
@@ -123,7 +133,7 @@ func (c *Command) run(a *App, env *Env, args []string) error {
 		return nil
 	}
 	if err != nil {
-		return &usageError{unknownFlagHint(fs, err)}
+		return &usageError{msg: unknownFlagHint(fs, err)}
 	}
 	least := len(c.Args)
 	if c.Optional {
@@ -218,7 +228,7 @@ func (c *Command) wrongCount(fs *flag.FlagSet, got int) error {
 	if got > len(c.Args) && !c.Variadic && takesValues(fs) {
 		msg += " (quote a value that has spaces)"
 	}
-	return &usageError{msg}
+	return &usageError{msg: msg}
 }
 
 // exit prints what err says, and returns the exit code for it. command is
@@ -228,6 +238,9 @@ func (a *App) exit(env *Env, command string, err error) int {
 	switch {
 	case err == nil:
 		return 0
+	case errors.As(err, &usage) && usage.env:
+		fmt.Fprintf(env.Stderr, "%s: %s\n", a.Name, usage.msg)
+		return 2
 	case errors.As(err, &usage):
 		see := a.Name
 		if command != "" {
