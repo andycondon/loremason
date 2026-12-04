@@ -76,6 +76,7 @@ Run `go run ./cmd/mason --help` (or `mason --help` once installed) for the full 
 | `find`, `show` | look a record up by words or ID |
 | `dependents` | see what is built on a record |
 | `stale`, `reopened` | see what needs a re-check |
-| `where` | see where an initiative stands |
+| `where` | see where an initiative stands (the session's, if you name none) |
+| `session` | name the session's initiative, or show it |
 
-The workspace is the nearest folder, here or above, with a `.loremason/` folder; set `LOREMASON_WORKSPACE` to use another. Set `LOREMASON_SESSION` and `LOREMASON_INITIATIVE` so that `mason new` attaches the findings and evidence that `new` and `recheck` write to the session (see the implementation part, section 6).
+The workspace is the nearest folder, here or above, with a `.loremason/` folder; set `LOREMASON_WORKSPACE` to use another. The plugin's hook sets `LOREMASON_SESSION`, so that `mason new` attaches the findings and evidence that `new` and `recheck` write to the session. Name the session's initiative once with `mason session <initiative>`, or by starting one with `mason new initiative`. After that, `mason new` fills `--part-of` for questions, tasks, decisions, design docs, PRDs and plans, and `mason where` needs no argument. Outside the plugin, set `LOREMASON_INITIATIVE` instead: it works alone, with no `LOREMASON_SESSION`, for `mason new`, `mason where` and `mason session`; only naming an initiative with `mason session <initiative>` needs the session. A requirement still needs `--part-of`. See the implementation part, section 6.
