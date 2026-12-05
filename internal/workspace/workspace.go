@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/andycondon/loremason/internal/graph"
 	"gopkg.in/yaml.v3"
 )
 
@@ -34,7 +35,8 @@ type Workspace struct {
 
 // Config is .loremason/config.yaml.
 type Config struct {
-	Version string `yaml:"version"` // the loremason version this workspace uses
+	Version string        `yaml:"version"`         // the loremason version this workspace uses
+	Allow   graph.Allowed `yaml:"allow,omitempty"` // file name patterns allowed beside records; see graph.Allowed
 }
 
 // Find opens the workspace that override names, or, when override is empty,
@@ -243,6 +245,9 @@ func open(root string) (*Workspace, error) {
 	}
 	if w.Config.Version == "" {
 		return nil, fmt.Errorf("%s: `version` is missing", path)
+	}
+	if err := w.Config.Allow.Check(); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return w, nil
 }

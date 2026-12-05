@@ -197,7 +197,7 @@ func TestOpenBuildsOutsideAWorkspaceItCannotWriteTo(t *testing.T) {
 	}
 	t.Cleanup(func() { os.Chmod(dir, 0o755) })
 
-	x, err := Open(w.Root, registry.Load())
+	x, err := Open(w.Root, registry.Load(), nil)
 	if err != nil {
 		t.Fatalf("Open in a read-only workspace: %v", err)
 	}

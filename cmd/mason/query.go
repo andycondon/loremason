@@ -142,7 +142,7 @@ func queryIn(run func(w *workspace.Workspace, x *index.Index, args []string, std
 		if err != nil {
 			return err
 		}
-		x, err := index.Open(w.Root, registry.Load())
+		x, err := index.Open(w.Root, registry.Load(), w.Config.Allow)
 		if err != nil {
 			return err
 		}

@@ -25,7 +25,7 @@ func generated(t *testing.T, n int, seed int64) (string, *registry.Registry) {
 
 func TestGenerateIsValid(t *testing.T) {
 	dir, reg := generated(t, 400, 1)
-	res, err := check.Run(dir, reg)
+	res, err := check.Run(dir, reg, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestGenerateIsReproducible(t *testing.T) {
 
 func TestGenerateHasStalePinsAndReopeningEdges(t *testing.T) {
 	dir, reg := generated(t, 400, 3)
-	g, _, err := graph.Load(dir, reg)
+	g, _, err := graph.Load(dir, reg, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

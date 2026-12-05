@@ -80,3 +80,19 @@ Run `go run ./cmd/mason --help` (or `mason --help` once installed) for the full 
 | `session` | name the session's initiative, or show it |
 
 The workspace is the nearest folder, here or above, with a `.loremason/` folder; set `LOREMASON_WORKSPACE` to use another. Inside Claude Code, `mason` reads the session from `CLAUDE_CODE_SESSION_ID`; `LOREMASON_SESSION` overrides it and names the session elsewhere. So `mason new` attaches the findings and evidence that `new` and `recheck` write to the session. Name the session's initiative once with `mason session <initiative>`, or by starting one with `mason new initiative`. After that, `mason new` fills `--part-of` for questions, tasks, decisions, design docs, PRDs and plans, and `mason where` needs no argument. With no session, pass `--part-of` on records; a finding or evidence then can't be traced to an initiative, so it is written unattached. A requirement still needs `--part-of`. See the implementation part, section 6.
+
+## Allowing other files beside records
+
+`mason` reports any file in a type folder that isn't a record (`<id>.md`). A tool that keeps its own files beside records, such as a review tool's comment threads, can be allowed in `.loremason/config.yaml`:
+
+```yaml
+version: 0.0.1
+allow:
+  - "*.comments.json"
+```
+
+Each entry is a file name pattern, with `*`, `?` and `[...]` as in Go's `path.Match`. Matching is literal and case-sensitive: `*.JSON` doesn't match `a.json`. `allow` must be a list.
+
+A file is skipped, and `mason` doesn't mention it, only when it is a regular file (a symlink counts as what it points to) directly in a type folder, its name matches, and its name doesn't end in `.md`. A file ending in `.md` is never skipped, whatever the pattern, so `*` can't hide a record. A top-level file in `graph/`, a folder (even one named like an allowed file) and a broken symlink are still reported, as is every other stray file.
+
+`mason` refuses to run, naming the config file and the pattern, when a pattern is malformed, contains a `/`, or ends in `.md`.

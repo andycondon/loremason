@@ -55,7 +55,7 @@ func loadFiles(t *testing.T, files map[string]string) (*Graph, diag.List) {
 
 func loadRoot(t *testing.T, root string) (*Graph, diag.List) {
 	t.Helper()
-	g, ds, err := Load(root, registry.Load())
+	g, ds, err := Load(root, registry.Load(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -74,7 +74,7 @@ var newCmd = &cli.Command{
 			if err != nil {
 				return cli.Usagef("%v", err)
 			}
-			given, err := resolveLinks(env, w.Root, typ, links)
+			given, err := resolveLinks(env, w.Root, w.Config.Allow, typ, links)
 			if err != nil {
 				return err
 			}
@@ -186,7 +186,7 @@ func bindNewInitiative(env *cli.Env, w *workspace.Workspace, created graph.Creat
 		fmt.Fprintf(env.Stderr, "note: the session keeps %s as its initiative\n", cur.Slug)
 		return nil
 	}
-	if _, err := sess.Bind(w.Root, registry.Load(), created.ID, now); err != nil {
+	if _, err := sess.Bind(w.Root, registry.Load(), w.Config.Allow, created.ID, now); err != nil {
 		return err
 	}
 	bound, _, err := sess.DefaultInitiative(w.Root, registry.Load())
@@ -203,7 +203,7 @@ func bindNewInitiative(env *cli.Env, w *workspace.Workspace, created graph.Creat
 // and warns when the graph has errors, since a link into a broken graph may
 // not mean what it says; it doesn't refuse, so one bad record elsewhere
 // doesn't stop new work.
-func resolveLinks(env *cli.Env, root string, typ *registry.Type, links map[string]*refs) (map[string][]string, error) {
+func resolveLinks(env *cli.Env, root string, allowed graph.Allowed, typ *registry.Type, links map[string]*refs) (map[string][]string, error) {
 	var g *graph.Graph
 	out := map[string][]string{}
 	for _, name := range slices.Sorted(maps.Keys(links)) {
@@ -218,7 +218,7 @@ func resolveLinks(env *cli.Env, root string, typ *registry.Type, links map[strin
 		if g == nil {
 			var ds diag.List
 			var err error
-			if g, ds, err = graph.Load(root, registry.Load()); err != nil {
+			if g, ds, err = graph.Load(root, registry.Load(), allowed); err != nil {
 				return nil, err
 			}
 			if errs, _ := ds.Count(); errs > 0 {

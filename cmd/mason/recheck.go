@@ -43,7 +43,7 @@ var recheckCmd = &cli.Command{
 				}
 				defer unlock()
 			}
-			res, err := check.Run(w.Root, registry.Load())
+			res, err := check.Run(w.Root, registry.Load(), w.Config.Allow)
 			if err != nil {
 				return err
 			}

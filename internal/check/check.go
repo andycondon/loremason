@@ -33,8 +33,8 @@ type checker struct {
 }
 
 // Run loads the graph at root and checks it.
-func Run(root string, reg *registry.Registry) (*Result, error) {
-	g, ds, err := graph.Load(root, reg)
+func Run(root string, reg *registry.Registry, allowed graph.Allowed) (*Result, error) {
+	g, ds, err := graph.Load(root, reg, allowed)
 	if err != nil {
 		return nil, err
 	}

@@ -36,7 +36,7 @@ func newWS(t *testing.T, records map[string]string) *testws.Workspace {
 // open opens the index of a workspace, closing it when the test ends.
 func open(t *testing.T, w *testws.Workspace) *Index {
 	t.Helper()
-	x, err := Open(w.Root, registry.Load())
+	x, err := Open(w.Root, registry.Load(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func removeIndex(w *testws.Workspace) error { return os.Remove(indexPath(w)) }
 // loadGraph loads the graph of the workspace at root.
 func loadGraph(tb testing.TB, root string) *graph.Graph {
 	tb.Helper()
-	g, _, err := graph.Load(root, registry.Load())
+	g, _, err := graph.Load(root, registry.Load(), nil)
 	if err != nil {
 		tb.Fatal(err)
 	}

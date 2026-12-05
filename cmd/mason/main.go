@@ -9,6 +9,7 @@ import (
 
 	"github.com/andycondon/loremason/internal/check"
 	"github.com/andycondon/loremason/internal/cli"
+	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/index"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/session"
@@ -72,12 +73,12 @@ func plural(n int, noun string) string {
 // command that needs both the check result and the index, so the graph is
 // loaded once. The signature is taken before the load, so a file edited while
 // the command runs makes the next open rebuild. The caller closes the index.
-func load(root string) (*check.Result, *index.Index, error) {
-	sig, err := index.Signature(root)
+func load(root string, allowed graph.Allowed) (*check.Result, *index.Index, error) {
+	sig, err := index.Signature(root, allowed)
 	if err != nil {
 		return nil, nil, err
 	}
-	res, err := check.Run(root, registry.Load())
+	res, err := check.Run(root, registry.Load(), allowed)
 	if err != nil {
 		return nil, nil, err
 	}

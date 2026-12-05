@@ -344,3 +344,21 @@ func TestCreateLooksDownThroughASymlinkedFolder(t *testing.T) {
 		t.Fatalf("got %v, want ErrContains", err)
 	}
 }
+
+func TestAllowListIsRead(t *testing.T) {
+	root := newWorkspace(t, "version: 1\nallow:\n  - \"*.comments.json\"\n")
+	w, err := Find(root, "")
+	if err != nil || len(w.Config.Allow) != 1 || !w.Config.Allow.Has("a.md.comments.json") {
+		t.Fatalf("got %+v, %v", w, err)
+	}
+}
+
+func TestUnusableAllowPatternsAreRefused(t *testing.T) {
+	for _, p := range []string{"[", "*.md", "review/*"} {
+		root := newWorkspace(t, "version: 1\nallow: [\""+p+"\"]\n")
+		_, err := Find(root, "")
+		if err == nil || !strings.Contains(err.Error(), "config.yaml") || !strings.Contains(err.Error(), `"`+p+`"`) {
+			t.Errorf("pattern %q: got %v", p, err)
+		}
+	}
+}

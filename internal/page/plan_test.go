@@ -291,7 +291,7 @@ func TestPlanKeepsTheOldWideLineWhileARecordCannotBeLoaded(t *testing.T) {
 	write(t, w, AttributesPath, "*/README.md linguist-generated=true\nalpha/README.md linguist-generated=true\n")
 	w.Write("initiative/"+iniB+".md", "---\nid: [\n---\n")
 	stamp(t, w, "initiative/"+iniB+".md")
-	x, err := index.Open(w.Root, registry.Load())
+	x, err := index.Open(w.Root, registry.Load(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -535,7 +535,7 @@ func TestPlanLeavesPagesAloneWhileARecordCannotBeLoaded(t *testing.T) {
 	w.Write("initiative/"+iniA+".md", "---\nid: [\n---\n")
 	stamp(t, w, "initiative/"+iniA+".md")
 
-	x, err := index.Open(w.Root, registry.Load())
+	x, err := index.Open(w.Root, registry.Load(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

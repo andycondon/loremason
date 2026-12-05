@@ -50,7 +50,7 @@ func attachSession(env *cli.Env, w *workspace.Workspace, typ *registry.Type, ini
 		}
 		return "", "", nil
 	}
-	rel, err := sess.Ensure(w.Root, registry.Load(), initiative, now)
+	rel, err := sess.Ensure(w.Root, registry.Load(), w.Config.Allow, initiative, now)
 	if errors.Is(err, session.ErrNoInitiative) {
 		if !generated {
 			fmt.Fprintf(env.Stderr, "note: this %s isn't attached to a session activity, since no initiative is named; %s\n", typ.Name, hint)
