@@ -81,7 +81,7 @@ func (w *Workspace) Edit(rel, old, new string) {
 // error loading fails the test.
 func (w *Workspace) Load() *graph.Graph {
 	w.t.Helper()
-	g, _, err := graph.Load(w.Root, registry.Load())
+	g, _, err := graph.Load(w.Root, registry.Load(), nil)
 	if err != nil {
 		w.t.Fatal(err)
 	}

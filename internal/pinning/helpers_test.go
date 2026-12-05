@@ -14,7 +14,7 @@ const today = "2026-11-25"
 // checked checks the workspace, as every writing tool does first.
 func checked(t *testing.T, w *testws.Workspace) *check.Result {
 	t.Helper()
-	res, err := check.Run(w.Root, registry.Load())
+	res, err := check.Run(w.Root, registry.Load(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

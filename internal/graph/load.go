@@ -26,8 +26,10 @@ import (
 // name or link out of the graph (a folder no type has, a second record with
 // the same ID, an alias already taken). Whatever made it into the graph but
 // is wrong, such as a link to the wrong type, is for the checks to find.
-func Load(root string, reg *registry.Registry) (*Graph, diag.List, error) {
-	l := &loader{reg: reg, g: &Graph{nodes: map[string]*Node{}, aliases: map[string]*Node{}}}
+//
+// allowed names files in type folders that are skipped, not reported.
+func Load(root string, reg *registry.Registry, allowed Allowed) (*Graph, diag.List, error) {
+	l := &loader{reg: reg, allowed: allowed, g: &Graph{nodes: map[string]*Node{}, aliases: map[string]*Node{}}}
 	if err := l.readAll(filepath.Join(root, Dir)); err != nil {
 		return nil, nil, err
 	}
@@ -53,13 +55,15 @@ func Load(root string, reg *registry.Registry) (*Graph, diag.List, error) {
 }
 
 type loader struct {
-	reg *registry.Registry
-	g   *Graph
-	ds  diag.List
+	reg     *registry.Registry
+	allowed Allowed
+	g       *Graph
+	ds      diag.List
 }
 
 // readAll reads every record file under dir: graph/<type-folder>/<id>.md.
-// Anything else there is reported and skipped.
+// Anything else there is reported and skipped. Files the workspace
+// allows are skipped silently.
 func (l *loader) readAll(dir string) error {
 	dir, err := filepath.EvalSymlinks(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -75,7 +79,8 @@ func (l *loader) readAll(dir string) error {
 		if relErr != nil {
 			return relErr
 		}
-		rel = path.Join(Dir, filepath.ToSlash(rel))
+		sub := filepath.ToSlash(rel)
+		rel = path.Join(Dir, sub)
 		start := diag.Pos{Path: rel, Line: 1}
 		inTypeFolder := path.Dir(rel) != Dir
 		switch {
@@ -91,6 +96,8 @@ func (l *loader) readAll(dir string) error {
 			}
 		case !inTypeFolder:
 			l.ds.Errorf(start, "records are kept in a folder named after their type, such as graph/belief/")
+		case l.allowed.Skips(sub, p, d):
+			// a file the workspace allows beside its records
 		case !isRegularFile(p, d) || path.Ext(rel) != ".md":
 			l.ds.Errorf(start, "only record files (<id>.md) belong here")
 		default:

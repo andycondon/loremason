@@ -666,7 +666,7 @@ func TestWhereAndOverviewAreEqualAcrossTwoBuilds(t *testing.T) {
 // test can't pass by reading records the schema rejects.
 func valid(t *testing.T, w *testws.Workspace) {
 	t.Helper()
-	res, err := check.Run(w.Root, registry.Load())
+	res, err := check.Run(w.Root, registry.Load(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

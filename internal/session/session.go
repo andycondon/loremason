@@ -62,8 +62,8 @@ func (e *InitiativeError) Unwrap() error { return e.Err }
 
 // CheckInitiative reports whether ref names an initiative in the workspace at
 // root, for a flag when no session is there to resolve it.
-func CheckInitiative(root string, reg *registry.Registry, ref string) error {
-	x, err := index.Open(root, reg)
+func CheckInitiative(root string, reg *registry.Registry, allowed graph.Allowed, ref string) error {
+	x, err := index.Open(root, reg, allowed)
 	if err != nil {
 		return err
 	}
@@ -144,21 +144,21 @@ func (s *Session) ActivityID() string { return id.Derive("actv", s.Key) }
 // to link its own copy into place, only the first succeeds, and the others use
 // what is there. A file for another session under the same ID is an error, and
 // so is an activity whose initiative is gone (ErrInitiativeGone).
-func (s *Session) Ensure(root string, reg *registry.Registry, flag string, now time.Time) (string, error) {
-	return s.bind(root, reg, flag, FromFlag, now)
+func (s *Session) Ensure(root string, reg *registry.Registry, allowed graph.Allowed, flag string, now time.Time) (string, error) {
+	return s.bind(root, reg, allowed, flag, FromFlag, now)
 }
 
 // Bind makes the session's activity part of the initiative ref names, making
 // the activity if it isn't there. It changes nothing when the activity
 // already names that initiative, and is an error wrapping ErrElsewhere when it
 // names another. It returns the activity's path relative to root.
-func (s *Session) Bind(root string, reg *registry.Registry, ref string, now time.Time) (string, error) {
-	return s.bind(root, reg, ref, FromArg, now)
+func (s *Session) Bind(root string, reg *registry.Registry, allowed graph.Allowed, ref string, now time.Time) (string, error) {
+	return s.bind(root, reg, allowed, ref, FromArg, now)
 }
 
 // bind is Ensure and Bind: ref came from src, and is empty when nothing named
 // one.
-func (s *Session) bind(root string, reg *registry.Registry, ref string, src Source, now time.Time) (string, error) {
+func (s *Session) bind(root string, reg *registry.Registry, allowed graph.Allowed, ref string, src Source, now time.Time) (string, error) {
 	typ, err := reg.Find("activity")
 	if err != nil {
 		return "", err
@@ -174,14 +174,14 @@ func (s *Session) bind(root string, reg *registry.Registry, ref string, src Sour
 		if err != nil {
 			return "", err
 		}
-		return rel, s.compare(root, reg, ref, src, have)
+		return rel, s.compare(root, reg, allowed, ref, src, have)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
 	if ref == "" {
 		return "", ErrNoInitiative
 	}
-	x, err := index.Open(root, reg)
+	x, err := index.Open(root, reg, allowed)
 	if err != nil {
 		return "", err
 	}
@@ -208,11 +208,11 @@ func (s *Session) bind(root string, reg *registry.Registry, ref string, src Sour
 // one, naming another is an error (ErrElsewhere, or the *InitiativeError when
 // it doesn't resolve). It opens the index only when there is something to
 // compare.
-func (s *Session) compare(root string, reg *registry.Registry, ref string, src Source, have Initiative) error {
+func (s *Session) compare(root string, reg *registry.Registry, allowed graph.Allowed, ref string, src Source, have Initiative) error {
 	if ref == "" || have.ID == "" {
 		return nil
 	}
-	x, err := index.Open(root, reg)
+	x, err := index.Open(root, reg, allowed)
 	if err != nil {
 		return err
 	}

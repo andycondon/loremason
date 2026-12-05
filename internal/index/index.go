@@ -80,12 +80,12 @@ type Meta struct {
 // index isn't committed. When that file or the index can't be written in
 // .loremason, the index is built in a temporary file outside the workspace
 // instead, and Close removes it.
-func Open(root string, reg *registry.Registry) (*Index, error) {
-	sig, err := Signature(root)
+func Open(root string, reg *registry.Registry, allowed graph.Allowed) (*Index, error) {
+	sig, err := Signature(root, allowed)
 	if err != nil {
 		return nil, err
 	}
-	return openWith(root, sig, func() (*check.Result, error) { return check.Run(root, reg) })
+	return openWith(root, sig, func() (*check.Result, error) { return check.Run(root, reg, allowed) })
 }
 
 // FromCheck opens the index of the workspace at root for a command that has
@@ -311,9 +311,11 @@ func readMeta(path string) (m Meta, ok bool) {
 }
 
 // Signature summarises every file under root's graph/ folder: its path,
-// size and modification time. An added, edited or deleted file changes it.
+// size and modification time. Files in a type folder whose names allowed
+// matches are left out, as Load skips them; any other added, edited or
+// deleted file changes it.
 // It is "" when there is no graph/ folder.
-func Signature(root string) (string, error) {
+func Signature(root string, allowed graph.Allowed) (string, error) {
 	base, err := filepath.EvalSymlinks(filepath.Join(root, graph.Dir))
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", nil
@@ -332,6 +334,9 @@ func Signature(root string) (string, error) {
 		rel, err := filepath.Rel(base, p)
 		if err != nil {
 			return err
+		}
+		if allowed.Skips(filepath.ToSlash(rel), p, d) {
+			return nil // a file the workspace allows beside its records
 		}
 		fmt.Fprintf(h, "%s\t%d\t%d\n", filepath.ToSlash(rel), info.Size(), info.ModTime().UnixNano())
 		return nil

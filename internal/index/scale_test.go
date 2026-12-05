@@ -49,7 +49,7 @@ func scaleFacts(tb testing.TB, x *Index) (id, word string) {
 
 func openScale(tb testing.TB) *Index {
 	tb.Helper()
-	x, err := Open(scaleWorkspace(tb), registry.Load())
+	x, err := Open(scaleWorkspace(tb), registry.Load(), nil)
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func BenchmarkOpenCurrent(b *testing.B) {
 	openScale(b).Close()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		x, err := Open(scaleRoot, registry.Load())
+		x, err := Open(scaleRoot, registry.Load(), nil)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -160,7 +160,7 @@ func TestScale(t *testing.T) {
 
 	var x *Index
 	within("Open with a rebuild", func() (err error) {
-		x, err = Open(root, registry.Load())
+		x, err = Open(root, registry.Load(), nil)
 		return err
 	})
 	t.Cleanup(func() { x.Close() })

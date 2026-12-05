@@ -15,6 +15,7 @@ import (
 
 	"github.com/andycondon/loremason/internal/check"
 	"github.com/andycondon/loremason/internal/fingerprint"
+	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
 	"github.com/andycondon/loremason/schema"
@@ -110,7 +111,7 @@ func TestOpenRebuildsForAnotherVersionOrMethod(t *testing.T) {
 // it.
 func buildWith(t *testing.T, w *testws.Workspace, method int) error {
 	t.Helper()
-	sig, err := Signature(w.Root)
+	sig, err := Signature(w.Root, nil)
 	if err != nil {
 		return err
 	}
@@ -122,7 +123,7 @@ func TestOpenRebuildsForAnOlderIndexSchemaOrChangedTypes(t *testing.T) {
 	open(t, w).Close()
 	current := func() Meta {
 		t.Helper()
-		sig, err := Signature(w.Root)
+		sig, err := Signature(w.Root, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -228,11 +229,11 @@ func TestOpenRebuildsWhenASchemaFileChanges(t *testing.T) {
 
 func TestFromCheckBuildsOnceThenReusesACurrentIndex(t *testing.T) {
 	w := newWS(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief})
-	sig, err := Signature(w.Root)
+	sig, err := Signature(w.Root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := check.Run(w.Root, registry.Load())
+	res, err := check.Run(w.Root, registry.Load(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,11 +269,11 @@ func TestFromCheckBuildsOnceThenReusesACurrentIndex(t *testing.T) {
 
 func TestFromCheckWithAnOldSignatureMakesTheNextOpenRebuild(t *testing.T) {
 	w := newWS(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief})
-	sig, err := Signature(w.Root)
+	sig, err := Signature(w.Root, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := check.Run(w.Root, registry.Load())
+	res, err := check.Run(w.Root, registry.Load(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +307,7 @@ func TestOpenInParallelOnAStaleIndex(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			x, err := Open(w.Root, registry.Load())
+			x, err := Open(w.Root, registry.Load(), nil)
 			if err != nil {
 				errs[i] = err
 				return
@@ -404,7 +405,7 @@ func TestOpenWritesGitignoreOnce(t *testing.T) {
 }
 
 func TestOpenWithoutWorkspace(t *testing.T) {
-	if _, err := Open(t.TempDir(), registry.Load()); err == nil {
+	if _, err := Open(t.TempDir(), registry.Load(), nil); err == nil {
 		t.Error("a folder with no workspace opened")
 	}
 }
@@ -423,7 +424,7 @@ func TestOpenWithoutFTS5(t *testing.T) {
 	probeFTS5 = func(db *sql.DB) error { return errors.New("no such module: fts5") }
 
 	w := newWS(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief})
-	_, err := Open(w.Root, registry.Load())
+	_, err := Open(w.Root, registry.Load(), nil)
 	if err == nil {
 		t.Fatal("Open succeeded without FTS5")
 	}
@@ -443,7 +444,7 @@ func TestOpenReportsABusyProbeAsItIs(t *testing.T) {
 	probeFTS5 = func(db *sql.DB) error { return errors.New("database is locked") }
 
 	w := newWS(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief})
-	_, err := Open(w.Root, registry.Load())
+	_, err := Open(w.Root, registry.Load(), nil)
 	if err == nil || !strings.Contains(err.Error(), "database is locked") || strings.Contains(err.Error(), "FTS5") {
 		t.Errorf("Open = %v; want the busy error, not a missing-FTS5 one", err)
 	}
@@ -463,7 +464,7 @@ func TestSignatureChangesWithTheFiles(t *testing.T) {
 	w := newWS(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief})
 	sig := func() string {
 		t.Helper()
-		s, err := Signature(w.Root)
+		s, err := Signature(w.Root, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -485,7 +486,7 @@ func TestSignatureChangesWithTheFiles(t *testing.T) {
 }
 
 func TestSignatureOfNoGraph(t *testing.T) {
-	if s, err := Signature(t.TempDir()); err != nil || s != "" {
+	if s, err := Signature(t.TempDir(), nil); err != nil || s != "" {
 		t.Errorf("Signature = %q, %v", s, err)
 	}
 }
@@ -536,5 +537,88 @@ func TestConnectOpensARelativePath(t *testing.T) {
 	}
 	if info, err := os.Stat(filepath.Join(dir, "x.db")); err != nil || info.Size() == 0 {
 		t.Errorf("the table wasn't written to ./x.db: %v", err)
+	}
+}
+
+func TestSignatureIgnoresAllowedFiles(t *testing.T) {
+	w := newWS(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief})
+	allowed := graph.Allowed{"*.comments.json"}
+	sig := func() string {
+		t.Helper()
+		s, err := Signature(w.Root, allowed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	first := sig()
+	put(t, w, "belief/bel_7k3m9q.md.comments.json", "{}")
+	if sig() != first {
+		t.Error("adding an allowed file changed the signature")
+	}
+	put(t, w, "belief/bel_7k3m9q.md.comments.json", "{\"a\":1}")
+	if sig() != first {
+		t.Error("editing an allowed file changed the signature")
+	}
+	put(t, w, "belief/notes.txt", "x")
+	if sig() == first {
+		t.Error("adding a file that isn't allowed didn't change the signature")
+	}
+}
+
+func TestSignatureAgreesWithLoadAboutWhatIsAllowed(t *testing.T) {
+	w := newWS(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief})
+	allowed := graph.Allowed{"*.comments.json"}
+	sig := func() string {
+		t.Helper()
+		s, err := Signature(w.Root, allowed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	first := sig()
+	put(t, w, "x.comments.json", "{}") // outside a type folder: reported, so signed
+	second := sig()
+	if second == first {
+		t.Error("a top-level file matching an allowed name didn't change the signature")
+	}
+	if err := os.MkdirAll(w.Path("belief/y.comments.json"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	put(t, w, "belief/y.comments.json/inner.txt", "x") // inside a folder: reported, so signed
+	third := sig()
+	if third == second {
+		t.Error("a file inside a folder named like an allowed file didn't change the signature")
+	}
+	if err := os.Symlink(w.Path("nowhere"), w.Path("belief/z.comments.json")); err != nil {
+		t.Skip(err)
+	}
+	if sig() == third {
+		t.Error("a dangling symlink matching an allowed name didn't change the signature")
+	}
+}
+
+func TestOpenWithAllowedFilesHasNoProblemsAndDoesNotRebuildOnTheirEdit(t *testing.T) {
+	w := newWS(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief})
+	allowed := graph.Allowed{"*.comments.json"}
+	put(t, w, "belief/bel_7k3m9q.md.comments.json", "{}")
+	openAllowed := func() *Index {
+		t.Helper()
+		x, err := Open(w.Root, registry.Load(), allowed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { x.Close() })
+		return x
+	}
+	x := openAllowed()
+	if x.Problems() != 0 {
+		t.Errorf("Problems = %d, want 0", x.Problems())
+	}
+	x.Close()
+	put(t, w, "belief/bel_7k3m9q.md.comments.json", "{\"a\":1}")
+	if x = openAllowed(); x.Rebuilt() || x.Problems() != 0 {
+		t.Errorf("after editing an allowed file: rebuilt %v, Problems = %d", x.Rebuilt(), x.Problems())
 	}
 }

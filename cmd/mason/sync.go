@@ -30,7 +30,7 @@ var syncCmd = &cli.Command{
 				}
 				defer unlock()
 			}
-			res, x, err := load(w.Root)
+			res, x, err := load(w.Root, w.Config.Allow)
 			if err != nil {
 				return err
 			}
@@ -97,7 +97,7 @@ var reviseCmd = &cli.Command{
 				return err
 			}
 			defer unlock()
-			res, err := check.Run(w.Root, registry.Load())
+			res, err := check.Run(w.Root, registry.Load(), w.Config.Allow)
 			if err != nil {
 				return err
 			}

@@ -15,7 +15,7 @@ var update = flag.Bool("update", false, "rewrite each fixture's want.txt with wh
 // run checks a workspace and returns its diagnostics, one per line.
 func run(t *testing.T, root string) (*Result, string) {
 	t.Helper()
-	res, err := Run(root, registry.Load())
+	res, err := Run(root, registry.Load(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -70,7 +70,7 @@ func stamp(t *testing.T, w *testws.Workspace, rel string) {
 // plan opens the index of the workspace and plans its pages.
 func plan(t *testing.T, w *testws.Workspace) (*Changes, diag.List) {
 	t.Helper()
-	x, err := index.Open(w.Root, registry.Load())
+	x, err := index.Open(w.Root, registry.Load(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func paths(ds diag.List) string {
 // overview opens the index and returns the overview of a slug.
 func overview(t *testing.T, w *testws.Workspace, slug string) *index.Overview {
 	t.Helper()
-	x, err := index.Open(w.Root, registry.Load())
+	x, err := index.Open(w.Root, registry.Load(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
