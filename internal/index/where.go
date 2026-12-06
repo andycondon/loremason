@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/andycondon/loremason/internal/graph"
+	"github.com/andycondon/loremason/internal/registry"
 )
 
 // View is where an initiative stands: the answer to mason where. The records
@@ -20,7 +21,7 @@ type View struct {
 	InProgress []Summary  // member tasks in force with progress in_progress
 	Next       []Summary  // member tasks in force with progress todo, by ID
 	Blocked    []Blocked  // member tasks in force with progress blocked
-	Promoted   []Promoted // member tasks in force with a tracked_in link, by ID
+	Promoted   []Promoted // member tasks in force with a tracking link, by ID
 	Open       []Question // member questions nothing settles
 	Recheck    []Change   // records that changed under the members' links, by record
 	Notes      string     // the initiative's body, trimmed (see trimBody); "" when it has none
@@ -35,7 +36,7 @@ type Blocked struct {
 // Promoted is a task promoted to an issue, with the issue's URL.
 type Promoted struct {
 	Task Summary
-	URL  string // the url of the artifact its first tracked_in link leads to; "" when it has none
+	URL  string // the url of the artifact its first tracking link leads to; "" when it has none
 }
 
 // Question is a question still open, with the answers waiting for it.
@@ -69,7 +70,7 @@ type Overview struct {
 	DesignDocs []Entry
 	PRDs       []Entry
 	Tasks      []Entry
-	Promoted   []Promoted // member tasks with a tracked_in link, by title (see sortByTitle)
+	Promoted   []Promoted // member tasks with a tracking link, by title (see sortByTitle)
 	Findings   []Entry    // findings produced in the initiative's activities; not members, and with no status
 }
 
@@ -267,15 +268,20 @@ func (x *Index) Where(name string) (*View, error) {
 // the url of the artifact the first one leads to, by ID. With inForceOnly it
 // leaves out tasks no longer in force.
 func (x *Index) promoted(ini string, inForceOnly bool) ([]Promoted, error) {
+	edges := trackedByEdges()
 	q := `SELECT ` + summaryCols + `, COALESCE((SELECT json_extract(a.header, '$.url') FROM edges e JOIN nodes a ON a.id = e.dst
-			WHERE e.src = n.id AND e.name = 'tracked_in' AND a.type = 'artifact' ORDER BY e.rowid LIMIT 1), '')
+			WHERE e.src = n.id AND e.name IN (` + strings.TrimSuffix(strings.Repeat("?,", len(edges)), ",") + `) AND a.type = 'artifact' ORDER BY e.rowid LIMIT 1), '')
 		FROM nodes n JOIN members m ON m.id = n.id
 		WHERE m.initiative = ? AND n.type = 'task'`
 	if inForceOnly {
 		q += ` AND n.in_force = 1`
 	}
 	q += ` AND n.promoted = 1 ORDER BY n.id`
-	rows, err := x.db.Query(q, ini)
+	args := []any{}
+	for _, e := range edges {
+		args = append(args, e)
+	}
+	rows, err := x.db.Query(q, append(args, ini)...)
 	if err != nil {
 		return nil, err
 	}
@@ -289,6 +295,19 @@ func (x *Index) promoted(ini string, inForceOnly bool) ([]Promoted, error) {
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+// trackedByEdges returns the edges the types declare as tracking a record
+// elsewhere (Type.TrackedBy), without repeats, so the query names none itself.
+func trackedByEdges() []string {
+	var out []string
+	for _, t := range registry.Load().Types {
+		if t.TrackedBy != "" && !slices.Contains(out, t.TrackedBy) {
+			out = append(out, t.TrackedBy)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // blocked returns the initiative's blocked tasks, with what each waits on.
