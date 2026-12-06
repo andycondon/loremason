@@ -22,7 +22,8 @@
         "page",
         "code",
         "conversation",
-        "issue"
+        "issue",
+        "file"
       ]
     },
     "url": {
@@ -30,6 +31,12 @@
     },
     "commit": {
       "$ref": "common.json#/$defs/commit"
+    },
+    "path": {
+      "$ref": "common.json#/$defs/line"
+    },
+    "sha256": {
+      "$ref": "common.json#/$defs/sha256"
     },
     "attributed_to": {
       "$ref": "common.json#/$defs/links"
@@ -47,5 +54,24 @@
       "$ref": "common.json#/$defs/extra"
     }
   },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "file"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "then": {
+        "required": [
+          "path"
+        ]
+      }
+    }
+  ],
   "additionalProperties": false
 }

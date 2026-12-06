@@ -61,6 +61,14 @@ type ProgressSpec struct {
 	Done  []string `yaml:"done"`  // the values of Field that mean the work is finished
 }
 
+// HeldFileSpec names the fields of a type whose records describe a file kept
+// in the workspace: the field holding its workspace-relative path, and the one
+// holding its SHA-256.
+type HeldFileSpec struct {
+	Path   string `yaml:"path"`
+	SHA256 string `yaml:"sha256"`
+}
+
 // Placeholder is a name in braces that mason new fills in.
 type Placeholder string
 
@@ -103,6 +111,7 @@ type Type struct {
 	TrackedFP        string           `yaml:"tracked_fp"`        // the header field holding the fingerprint of the tracked issue's content as last acknowledged; outside the meaning, so writing it opens no revision
 	DropField        string           `yaml:"drop_field"`        // the header field whose presence means the record was given up on
 	SessionAttached  bool             `yaml:"session_attached"`  // mason new attaches records of this type to the session's activity
+	HeldFile         *HeldFileSpec    `yaml:"held_file"`         // the header fields holding the workspace-relative path and SHA-256 of the file the record describes
 
 	Template []TemplateField    `yaml:"-"` // the header fields mason new writes after id and title, in order
 	Schema   *jsonschema.Schema `yaml:"-"`
@@ -291,6 +300,31 @@ func (t *Type) checkBehaviour() error {
 		if !slices.Contains(f.Enum.Values, any(v)) {
 			return fmt.Errorf("types.yaml: %s lists `%s` as a done progress, but its schema doesn't allow it for `%s`", t.Name, v, p.Field)
 		}
+	}
+	return nil
+}
+
+// checkHeldFile reports a held_file that names no path field or no sha256
+// field, names one field for both, or names a field the type's schema lacks.
+func (t *Type) checkHeldFile() error {
+	h := t.HeldFile
+	if h == nil {
+		return nil
+	}
+	if h.Path == "" {
+		return fmt.Errorf("types.yaml: %s has held_file with no path field", t.Name)
+	}
+	if h.SHA256 == "" {
+		return fmt.Errorf("types.yaml: %s has held_file with no sha256 field", t.Name)
+	}
+	if h.Path == h.SHA256 {
+		return fmt.Errorf("types.yaml: %s has held_file naming `%s` for both path and sha256", t.Name, h.Path)
+	}
+	if t.field(h.Path) == nil {
+		return fmt.Errorf("types.yaml: %s has held_file path `%s`, but its schema has no such field", t.Name, h.Path)
+	}
+	if t.field(h.SHA256) == nil {
+		return fmt.Errorf("types.yaml: %s has held_file sha256 `%s`, but its schema has no such field", t.Name, h.SHA256)
 	}
 	return nil
 }
@@ -680,6 +714,9 @@ func parse() (*Registry, error) {
 			return nil, err
 		}
 		if err := t.checkBehaviour(); err != nil {
+			return nil, err
+		}
+		if err := t.checkHeldFile(); err != nil {
 			return nil, err
 		}
 		if err := t.checkDocument(); err != nil {

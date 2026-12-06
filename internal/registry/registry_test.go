@@ -711,6 +711,41 @@ func TestTypeTrackedFPHonoursTheDeclaredName(t *testing.T) {
 	}
 }
 
+func TestTypeHeldFile(t *testing.T) {
+	a := typ(t, "artifact")
+	if a.HeldFile == nil || *a.HeldFile != (HeldFileSpec{Path: "path", SHA256: "sha256"}) {
+		t.Fatalf("artifact HeldFile = %+v", a.HeldFile)
+	}
+	if err := a.checkHeldFile(); err != nil {
+		t.Errorf("artifact's own held_file: %v", err)
+	}
+}
+
+func TestTypeCheckHeldFileRefusals(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		spec HeldFileSpec
+		want string
+	}{
+		{"empty path", HeldFileSpec{SHA256: "sha256"}, "types.yaml: artifact has held_file with no path field"},
+		{"empty sha256", HeldFileSpec{Path: "path"}, "types.yaml: artifact has held_file with no sha256 field"},
+		{"equal names", HeldFileSpec{Path: "path", SHA256: "path"}, "types.yaml: artifact has held_file naming `path` for both path and sha256"},
+		{"path not in schema", HeldFileSpec{Path: "gone", SHA256: "sha256"}, "types.yaml: artifact has held_file path `gone`, but its schema has no such field"},
+		{"sha256 not in schema", HeldFileSpec{Path: "path", SHA256: "gone"}, "types.yaml: artifact has held_file sha256 `gone`, but its schema has no such field"},
+	} {
+		c2 := *typ(t, "artifact")
+		c2.HeldFile = &c.spec
+		if err := c2.checkHeldFile(); err == nil || err.Error() != c.want {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
+	}
+	c := *typ(t, "artifact")
+	c.HeldFile = &HeldFileSpec{Path: "url", SHA256: "commit"}
+	if err := c.checkHeldFile(); err != nil {
+		t.Errorf("other field names: %v", err)
+	}
+}
+
 func TestSessionAttachedListsTheTypesThatSaySo(t *testing.T) {
 	r := &Registry{Types: map[string]*Type{
 		"zeta":  {Name: "zeta", SessionAttached: true},

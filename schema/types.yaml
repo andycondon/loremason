@@ -74,6 +74,11 @@
 #                   with `dropped`). Optional.
 # session_attached  true: `mason new` attaches a record of this type to the session's activity.
 #                   Optional.
+# held_file         The type's records describe a file kept in the workspace: path names the header
+#                   field holding its workspace-relative path, sha256 the one holding its SHA-256.
+#                   Validate errors on a path outside the workspace and warns on a second record
+#                   with the same checksum; validate alone also reads the file, and warns when it is
+#                   missing, unreadable, has no checksum recorded, or has changed. Optional.
 
 common_edges:
   mentions: {to: [any], propagates: false}
@@ -94,8 +99,9 @@ types:
   artifact:
     prefix: art
     layer: knowing
-    meaning: [title, kind, url, commit]
+    meaning: [title, kind, url, commit, path, sha256]
     identity: [url]
+    held_file: {path: path, sha256: sha256}
     edges:
       attributed_to: {to: [actor], propagates: false}
     template: |
