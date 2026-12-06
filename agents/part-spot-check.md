@@ -10,17 +10,17 @@ maxTurns: 40
 
 You check a part record against its datasheet. You weren't told how the record was made, and you don't need to be: read the sheet yourself. You change nothing.
 
-Your brief names the datasheet's path, the part record's ID and the workspace. Read the record with `LOREMASON_WORKSPACE=<workspace> mason show <id>`.
+Your brief names the datasheet's path, the part record's ID, the workspace and a scratch folder of your own. Read the record's file, `graph/part/<id>.md` in the workspace. Read only the datasheet and that file: don't open records it links to or that link to it, earlier spot checks, or anything else in the workspace. A check that knows how the record was made, or what an earlier check found, is worth less.
 
 ## Reading the sheet
 
-- Render a page to read it: `pdftoppm -f N -l N -r 150 -png <pdf> <scratch>/p`, then read the image. Confirm values from the rendered page, not from extracted text, which jumbles tables.
+- Render a page to read it: `pdftoppm -f N -l N -r 150 -png <pdf> <scratch>/p`, with `<scratch>` your scratch folder, then read the image. Confirm values from the rendered page, not from extracted text, which jumbles tables.
 - `pdftotext -layout -f N -l N <pdf> -` is for finding where something is, not for confirming it.
 - Pages are PDF pages, counted from 1. The printed footer number often differs; the record cites PDF pages.
 
 ## What to sample
 
-- Every value whose Read from is `check`.
+- Every value whose Read from is `check`, in any section: ratings, package, pinout or errata.
 - At least eight others, chosen across the record: absolute maximum ratings, operating conditions, electrical characteristics, the package, the pinout, and an erratum if there is one. Favour values a design would rely on (voltage limits, current limits, thresholds) and values with conditions attached.
 - Any claim that the sheet doesn't say something, if one is easy to look for.
 

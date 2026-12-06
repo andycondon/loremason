@@ -5,7 +5,7 @@
     {
       "name": "loremason",
       "source": "./",
-      "description": "Skills for initiatives, tasks, questions, findings and re-checks, and agents to plan, build and review, in a loremason workspace."
+      "description": "Skills for initiatives, tasks, questions, findings, re-checks and part records from datasheets, and agents to plan, build and review, in a loremason workspace."
     }
   ]
 }

@@ -110,7 +110,7 @@ The plugin ships the skills, seven agents and a session-start hook. The skills c
 | `record-finding` | "Record that the cache is never warm on deploy" | a finding, attached to this session |
 | `recheck` | "Re-check what `mason stale` lists" | for each link: drop it, retarget it, record that it still holds, or revise the record |
 | `promote-task` | `/loremason:promote-task <task> [owner/repo]` (run only by you) | a GitHub issue that takes the task's content, and a link from the hollowed task to it |
-| `part-intake` | "Add a part record from this datasheet" | a part record and its held datasheet, spot-checked by `loremason:part-spot-check`, with the spot check as evidence; needs `pdftotext` and `pdftoppm` (Poppler) |
+| `part-intake` | "Add a part record from this datasheet" | a part record and its held datasheet, spot-checked by `loremason:part-spot-check`, with the spot check as evidence; needs `pdftotext`, `pdftoppm` and `pdfinfo` (Poppler), and `shasum` or `sha256sum` |
 
 Each skill finishes with `mason sync` and `mason validate` and reports the new record's ID.
 
@@ -121,7 +121,7 @@ Each skill finishes with `mason sync` and `mason validate` and reports the new r
 | `loremason:reviewer` | Reviews a change against its intent, and tries to break it |
 | `loremason:task-drafter` | Drafts one task from a conversation, as proposed, and flags a scope with more than one outcome |
 | `loremason:task-reviewer` | Checks a task against the shape and changes nothing |
-| `loremason:part-intake` | Reads one datasheet and writes its part record, each value with its page and how it was read |
+| `loremason:part-intake` | Reads one datasheet into an extraction file, then, in a separate run, writes the part record from that file alone, each value with its page and how it was read |
 | `loremason:part-spot-check` | Confirms a sample of a part record's values against the datasheet, seeing only the two |
 
 Inside Claude Code, `mason` reads the session's ID from `CLAUDE_CODE_SESSION_ID`, so findings recorded in it trace back to the session and its initiative. `LOREMASON_SESSION` overrides it, and names the session anywhere else. The hook only prints context. One line at startup: the session's initiative, or a hint to name one with `mason session <slug>`; if `mason` isn't on your `PATH`, it says how to install it. With no usable session ID, it says to pass `--part-of <slug>` to `mason new`.
