@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/andycondon/loremason/internal/graph"
 	"gopkg.in/yaml.v3"
@@ -39,6 +40,59 @@ type Config struct {
 	Version string        `yaml:"version"`          // the loremason version this workspace uses
 	Allow   graph.Allowed `yaml:"allow,omitempty"`  // file name patterns allowed beside records; see graph.Allowed
 	Review  string        `yaml:"review,omitempty"` // the command a person runs from the workspace root, with a record ID as its argument, to review that record
+	Issues  IssuesConfig  `yaml:"issues,omitempty"` // how promoted tasks' issues are fetched; see IssuesConfig
+}
+
+// IssuesConfig is the issues section of .loremason/config.yaml.
+type IssuesConfig struct {
+	Expiry string `yaml:"expiry,omitempty"` // how long a fetched issue is used before GitHub is asked again, as a Go duration such as 5m; 5m when empty
+	Fetch  string `yaml:"fetch,omitempty"`  // on (the default) or off; off means mason where, show and find never ask GitHub
+}
+
+// DefaultExpiry is the expiry when the config sets none.
+const DefaultExpiry = 5 * time.Minute
+
+// Check returns an error for an expiry that isn't a Go duration above zero, or a fetch other than on or off.
+func (c IssuesConfig) Check() error {
+	if c.Expiry != "" {
+		if d, err := time.ParseDuration(c.Expiry); err != nil || d <= 0 {
+			return fmt.Errorf("issues.expiry is %q; use a Go duration above zero, such as 5m or 1h", c.Expiry)
+		}
+	}
+	if _, err := ParseFetch(c.Fetch); err != nil {
+		return fmt.Errorf("issues.fetch: %w", err)
+	}
+	return nil
+}
+
+// ExpiryOrDefault returns the configured expiry, or DefaultExpiry when none is set. Call it only on a checked config.
+func (c IssuesConfig) ExpiryOrDefault() time.Duration {
+	if c.Expiry == "" {
+		return DefaultExpiry
+	}
+	d, err := time.ParseDuration(c.Expiry)
+	if err != nil {
+		return DefaultExpiry
+	}
+	return d
+}
+
+// FetchOff reports whether the config turns fetching off.
+func (c IssuesConfig) FetchOff() bool {
+	off, _ := ParseFetch(c.Fetch)
+	return off
+}
+
+// ParseFetch reads an on/off fetch setting, as the config key and LOREMASON_ISSUES_FETCH write it.
+// off is true for "off"; "" and "on" give false; anything else is an error naming the value.
+func ParseFetch(s string) (off bool, err error) {
+	switch s {
+	case "off":
+		return true, nil
+	case "", "on":
+		return false, nil
+	}
+	return false, fmt.Errorf("%q isn't on or off", s)
 }
 
 // File returns the absolute path of the file at rel, a path relative to the
@@ -290,6 +344,9 @@ func open(root string) (*Workspace, error) {
 		return nil, fmt.Errorf("%s: `version` is missing", path)
 	}
 	if err := w.Config.Allow.Check(); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if err := w.Config.Issues.Check(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return w, nil
