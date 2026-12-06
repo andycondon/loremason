@@ -50,6 +50,9 @@ func greet(got *[]string) *App {
 						switch args[0] {
 						case "usage":
 							return Usagef("that's not how")
+						case "note":
+							env.Notef("did %s", "it")
+							return nil
 						case "quiet":
 							env.Warnf("about to fail")
 							return ErrFailed
@@ -109,6 +112,12 @@ func TestFailures(t *testing.T) {
 	}
 	if code, _, _, errOut := run("fail", "quiet"); code != 1 || errOut != "greet: warning: about to fail\n" {
 		t.Errorf("ErrFailed: exit %d, %q", code, errOut)
+	}
+}
+
+func TestNotefWritesAfterTheProgramName(t *testing.T) {
+	if code, _, out, errOut := run("fail", "note"); code != 0 || out != "" || errOut != "greet: did it\n" {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
 	}
 }
 

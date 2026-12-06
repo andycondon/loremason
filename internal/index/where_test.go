@@ -203,7 +203,7 @@ func TestWhereListsPromotedTasksInTheirOwnSection(t *testing.T) {
 	if len(v.InProgress) != 0 || len(v.Blocked) != 0 {
 		t.Errorf("in progress %+v, blocked %+v, want none", v.InProgress, v.Blocked)
 	}
-	want := []Promoted{{Task: Summary{ID: "task_p1p1p1", Type: "task", Title: "Promoted", Status: "accepted", Path: "graph/task/task_p1p1p1.md"}, URL: "https://github.com/o/r/issues/1"}}
+	want := []Tracked{{Task: Summary{ID: "task_p1p1p1", Type: "task", Title: "Promoted", Status: "accepted", Path: "graph/task/task_p1p1p1.md"}, URL: "https://github.com/o/r/issues/1"}}
 	if !reflect.DeepEqual(v.Promoted, want) {
 		t.Errorf("promoted = %+v, want %+v", v.Promoted, want)
 	}
@@ -224,7 +224,7 @@ func TestWhereListsAPromotedTaskWhoseProgressWasAddedBack(t *testing.T) {
 	}
 }
 
-func promotedIDs(ps []Promoted) string {
+func promotedIDs(ps []Tracked) string {
 	var out []string
 	for _, p := range ps {
 		out = append(out, p.Task.ID)
@@ -664,7 +664,7 @@ func TestOverviewListsPromotedTasksApart(t *testing.T) {
 	if !reflect.DeepEqual(tasks, []string{"task_t1t1t1"}) {
 		t.Errorf("tasks = %v, want only the local task", tasks)
 	}
-	want := []Promoted{
+	want := []Tracked{
 		{Task: Summary{ID: "task_p2p2p2", Type: "task", Title: "Alpha", Status: "accepted", Path: "graph/task/task_p2p2p2.md"}, URL: "https://github.com/o/r/issues/2"},
 		{Task: Summary{ID: "task_p1p1p1", Type: "task", Title: "Zeta", Status: "accepted", Path: "graph/task/task_p1p1p1.md"}, URL: "https://github.com/o/r/issues/1"},
 	}

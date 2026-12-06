@@ -66,6 +66,12 @@ func (e *Env) Warnf(format string, args ...any) {
 	fmt.Fprintf(e.Stderr, "%s: warning: %s\n", e.app, fmt.Sprintf(format, args...))
 }
 
+// Notef writes a note to Stderr, after the program's name: something a command
+// did that isn't a warning.
+func (e *Env) Notef(format string, args ...any) {
+	fmt.Fprintf(e.Stderr, "%s: %s\n", e.app, fmt.Sprintf(format, args...))
+}
+
 // ErrFailed makes Run exit with code 1 without printing anything more, for a
 // command that has already said what went wrong.
 var ErrFailed = errors.New("failed")

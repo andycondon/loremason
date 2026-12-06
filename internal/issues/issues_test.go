@@ -110,7 +110,7 @@ func TestAgo(t *testing.T) {
 
 func TestOverlay(t *testing.T) {
 	sum := func(id, title string) index.Summary { return index.Summary{ID: id, Title: title} }
-	v := &index.View{Promoted: []index.Promoted{
+	v := &index.View{Promoted: []index.Tracked{
 		{Task: sum("task_a1a1a1", "Frozen A"), URL: "https://github.com/o/r/issues/1"},
 		{Task: sum("task_b2b2b2", "Frozen B"), URL: "https://github.com/o/r/issues/2"},
 		{Task: sum("task_c3c3c3", "Frozen C"), URL: "https://github.com/o/r/issues/3"},

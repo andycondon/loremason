@@ -267,6 +267,59 @@ func TestFromCheckBuildsOnceThenReusesACurrentIndex(t *testing.T) {
 	}
 }
 
+func TestFromCheckObservesTheGraphEvenWhenTheIndexIsCurrent(t *testing.T) {
+	const url = "https://github.com/o/r/issues/1"
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"artifact/art_a1a1a1.md":     issue("art_a1a1a1", url),
+		"task/task_p1p1p1.md":        promotedTask("task_p1p1p1", "Promoted", iniA, "art_a1a1a1"),
+	})
+	writeIssue(t, w, url, "T", "B", issueFP("T", "B"))
+	sig, err := Signature(w.Root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fromCheck := func() (*Index, *check.Result) {
+		t.Helper()
+		res, err := check.Run(w.Root, registry.Load(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		x, err := FromCheck(w.Root, registry.Load(), res, sig)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return x, res
+	}
+	x, _ := fromCheck()
+	x.Close()
+	x, res := fromCheck()
+	defer x.Close()
+	if x.Rebuilt() {
+		t.Fatal("the second FromCheck should reuse the index")
+	}
+	if got := res.Graph.Node("task_p1p1p1").Observed(); got != issueFP("T", "B") {
+		t.Errorf("observed = %v, want the cached issue's fingerprint", got)
+	}
+}
+
+func TestAnUnreadableIssueCacheCountsAsEmpty(t *testing.T) {
+	w := newWS(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief})
+	if err := os.MkdirAll(filepath.Join(w.Root, ".loremason", "cache"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(w.Root, ".loremason", "cache", "issues"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	x := open(t, w)
+	if x.CacheErr() == nil {
+		t.Error("no CacheErr for an unreadable cache")
+	}
+	if got, err := x.Show("bel_7k3m9q"); err != nil || got.Title != "validate and encodings" {
+		t.Errorf("index unusable: %+v, %v", got, err)
+	}
+}
+
 func TestFromCheckWithAnOldSignatureMakesTheNextOpenRebuild(t *testing.T) {
 	w := newWS(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief})
 	sig, err := Signature(w.Root, nil)

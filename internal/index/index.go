@@ -66,6 +66,7 @@ type Index struct {
 	problems int
 	rebuilt  bool
 	temp     string // an index built outside the workspace, removed on Close; "" otherwise
+	cacheErr error  // why the issue cache couldn't be read (see CacheErr)
 }
 
 // Meta is what an index records about how it was built.
@@ -92,31 +93,35 @@ func Open(root string, reg *registry.Registry, allowed graph.Allowed) (*Index, e
 	if err != nil {
 		return nil, err
 	}
-	return openWith(root, reg, sig, func() (*check.Result, error) { return check.Run(root, reg, allowed) })
+	return openWith(root, reg, sig, nil, func() (*check.Result, error) { return check.Run(root, reg, allowed) })
 }
 
 // FromCheck opens the index of the workspace at root for a command that has
 // already loaded and checked the graph, as Open does, but builds a stale
 // index from res instead of loading the graph again; when it builds, it
-// observes res.Graph against the issue cache, which changes it. sig is the Signature
+// observes res.Graph against the issue cache, which changes the graph the
+// caller holds, whether or not the index is built. sig is the Signature
 // taken before the graph was loaded, so a file edited while the command runs
 // makes the next open rebuild. res is only read when the index has to be
 // built. reg is the registry res was checked with.
 func FromCheck(root string, reg *registry.Registry, res *check.Result, sig string) (*Index, error) {
-	return openWith(root, reg, sig, func() (*check.Result, error) { return res, nil })
+	return openWith(root, reg, sig, res, nil)
 }
 
 // openWith returns the index of the workspace at root for the files signed sig,
-// building it from what load returns when it is out of date.
-func openWith(root string, reg *registry.Registry, sig string, load func() (*check.Result, error)) (*Index, error) {
+// building it when it is out of date. The graph to build from is res when
+// that is set, else what load returns. Whenever it has a graph it observes it against
+// the issue cache (see issuecache.Snapshot.Observe). A cache that can't be
+// read counts as empty, and the Index keeps the error (see Index.CacheErr).
+func openWith(root string, reg *registry.Registry, sig string, res *check.Result, load func() (*check.Result, error)) (*Index, error) {
 	ws, err := workspace.Find(root, root)
 	if err != nil {
 		return nil, err
 	}
 	ignoreErr := writeIgnore(root)
-	snap, err := issuecache.Read(root)
-	if err != nil {
-		return nil, err
+	snap, cacheErr := issuecache.Read(root) // snap is usable when cacheErr is not nil
+	if res != nil {
+		snap.Observe(res.Graph)
 	}
 	want := Meta{Version: ws.Config.Version, Schema: SchemaVersion, Types: typesHash(), FingerprintMethod: fingerprint.Method, Signature: sig, Issues: snap.ContentHash()}
 	path := filepath.Join(root, dir, fileName)
@@ -124,11 +129,13 @@ func openWith(root string, reg *registry.Registry, sig string, load func() (*che
 	rebuilt, temp := false, ""
 	got, ok := readMeta(path)
 	if !ok || !got.sameBuild(want) {
-		res, err := load()
-		if err != nil {
-			return nil, err
+		if res == nil {
+			var err error
+			if res, err = load(); err != nil {
+				return nil, err
+			}
+			snap.Observe(res.Graph)
 		}
-		snap.Observe(res.Graph)
 		errs, _ := res.Diagnostics.Count()
 		want.Problems = errs
 		if ignoreErr == nil {
@@ -150,7 +157,7 @@ func openWith(root string, reg *registry.Registry, sig string, load func() (*che
 		}
 		return nil, err
 	}
-	return &Index{db: db, reg: reg, problems: got.Problems, rebuilt: rebuilt, temp: temp}, nil
+	return &Index{db: db, reg: reg, problems: got.Problems, rebuilt: rebuilt, temp: temp, cacheErr: cacheErr}, nil
 }
 
 // notWritable reports whether err says a file couldn't be created because
@@ -223,6 +230,11 @@ func (x *Index) Close() error {
 // Problems returns the number of errors found loading and checking the
 // workspace when the index was built. A query warns when it isn't zero.
 func (x *Index) Problems() int { return x.problems }
+
+// CacheErr returns why the issue cache couldn't be read when the index was
+// opened, in which case the index was built as if the cache were empty; nil
+// when it was read or is missing. A command warns when it isn't nil.
+func (x *Index) CacheErr() error { return x.cacheErr }
 
 // Rebuilt reports whether opening built the index (Open or FromCheck),
 // rather than finding it current.

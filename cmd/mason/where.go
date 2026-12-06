@@ -42,16 +42,12 @@ var whereCmd = &cli.Command{
 				if err != nil {
 					return err
 				}
-				targets, err := x.Tracked(v.Initiative.ID)
-				if err != nil {
-					return err
-				}
-				run, x2, err := refreshed(env, w, x, targets, *refresh)
+				run, x2, closeIndex, err := refreshed(env, w, x, v.Promoted, *refresh)
+				defer closeIndex()
 				if err != nil {
 					return err
 				}
 				if x2 != x {
-					defer x2.Close()
 					if v, err = x2.Where(ref); err != nil {
 						return err
 					}

@@ -11,6 +11,7 @@ import (
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/index"
+	"github.com/andycondon/loremason/internal/issues"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/session"
 	"github.com/andycondon/loremason/internal/workspace"
@@ -50,10 +51,14 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 // open finds the workspace, and warns when it uses another version of
-// loremason.
+// loremason. It fails when the environment's issue fetch setting (see
+// issues.FetchEnv) is not on or off, so every command rejects it alike.
 func open(env *cli.Env) (*workspace.Workspace, error) {
 	w, err := workspace.Find(".", os.Getenv(workspace.Env))
 	if err != nil {
+		return nil, err
+	}
+	if _, err := issues.SettingsFor(w, os.Getenv); err != nil {
 		return nil, err
 	}
 	if err := w.CheckVersion(Version); err != nil {

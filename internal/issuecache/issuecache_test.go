@@ -110,6 +110,23 @@ func TestReadMissingDirIsEmpty(t *testing.T) {
 	}
 }
 
+func TestReadOfAnUnreadableCacheIsEmptyWithTheError(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".loremason", "cache"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir(root), []byte("not a folder"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Read(root)
+	if err == nil {
+		t.Error("no error for a cache that is a plain file")
+	}
+	if s == nil || len(s.Observed()) != 0 || s.ContentHash() != "" {
+		t.Errorf("snapshot isn't empty: %+v", s)
+	}
+}
+
 func TestReadSkipsFilesThatCountAsNeverFetched(t *testing.T) {
 	root := t.TempDir()
 	good := entry(t, "https://github.com/o/r/issues/1", "aaaaaaaaaaaa")

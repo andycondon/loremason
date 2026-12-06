@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"os"
 
 	"github.com/andycondon/loremason/internal/cli"
@@ -17,19 +16,25 @@ import (
 // newTracker returns the tracker the views read issues through: GitHub through gh. Tests stand in a trackertest.Fake.
 var newTracker = func() tracker.Tracker { return github.New("") }
 
+// openIndex opens the index again after a refresh; a test stands in one that fails.
+var openIndex = index.Open
+
 // refreshed refreshes the issues of targets (see issues.Refresher), prints the run's failures and warnings as warnings,
-// records first acknowledgements (see acknowledge), and returns the run with an index that sees what changed: x itself,
-// or a newly opened index, which the caller must close; it is rebuilt only when the cache's content or a record changed.
-// With no targets it does nothing and returns an empty run.
-func refreshed(env *cli.Env, w *workspace.Workspace, x *index.Index, targets []index.Tracked, force bool) (*issues.Run, *index.Index, error) {
+// and records first acknowledgements (see acknowledge). It takes over x: it returns the run, the index the caller
+// must use from then on and the function that closes it, which the caller calls once. The index is x itself when
+// nothing was refreshed, else a newly opened one that sees what changed (Open rebuilds only when the cache's content or a record
+// changed). The index is never nil, and the close function never needs checking against the error: after an error
+// the index is x, which the caller still owns, and close does nothing. With no targets it does nothing and returns an empty run.
+func refreshed(env *cli.Env, w *workspace.Workspace, x *index.Index, targets []index.Tracked, force bool) (run *issues.Run, using *index.Index, closeIndex func() error, err error) {
+	none := func() error { return nil }
 	if len(targets) == 0 {
-		return &issues.Run{Shown: map[string]issues.Shown{}}, x, nil
+		return &issues.Run{Shown: map[string]issues.Shown{}}, x, none, nil
 	}
 	settings, err := issues.SettingsFor(w, os.Getenv)
 	if err != nil {
-		return nil, x, err
+		return nil, x, none, err
 	}
-	run := (&issues.Refresher{Root: w.Root, Tracker: newTracker(), Settings: settings}).Refresh(context.Background(), targets, force)
+	run = (&issues.Refresher{Root: w.Root, Tracker: newTracker(), Settings: settings}).Refresh(context.Background(), targets, force)
 	for _, line := range run.FailureLines() {
 		env.Warnf("%s", line)
 	}
@@ -37,19 +42,20 @@ func refreshed(env *cli.Env, w *workspace.Workspace, x *index.Index, targets []i
 		env.Warnf("%s", s)
 	}
 	acknowledge(env, w, run.FirstAcks)
-	// Open rebuilds only when the cache's content or a record changed.
-	x2, err := index.Open(w.Root, registry.Load(), w.Config.Allow)
-	return run, x2, err
+	x2, err := openIndex(w.Root, registry.Load(), w.Config.Allow)
+	if err != nil {
+		return nil, x, none, err
+	}
+	return run, x2, x2.Close, nil
 }
 
-// acknowledge records each first acknowledgement (see issues.RecordFirstAcks), saying so on stderr. A write that fails is a warning, never an error. It reports whether it wrote any.
-func acknowledge(env *cli.Env, w *workspace.Workspace, acks []issues.FirstAck) bool {
+// acknowledge records each first acknowledgement (see issues.RecordFirstAcks) and says so on stderr. A write that fails is a warning, never an error.
+func acknowledge(env *cli.Env, w *workspace.Workspace, acks []issues.FirstAck) {
 	recorded, err := issues.RecordFirstAcks(w, acks)
 	if err != nil {
 		env.Warnf("couldn't record the issues as acknowledged: %v", err)
 	}
 	for _, a := range recorded {
-		fmt.Fprintf(env.Stderr, "mason: recorded %s's issue as acknowledged (%s)\n", a.Task, a.FP)
+		env.Notef("recorded %s's issue as acknowledged (%s)", a.Task, a.FP)
 	}
-	return len(recorded) > 0
 }

@@ -209,7 +209,9 @@ type Snapshot struct {
 
 // Read reads every entry under root once. A missing cache is an empty
 // Snapshot. A file that won't read or parse, has another version, or isn't
-// named for its URL counts as never fetched.
+// named for its URL counts as never fetched. When the cache folder itself
+// can't be read, Read returns an empty Snapshot and the error together, so a
+// caller that can do without the cache uses the Snapshot and says what went wrong.
 func Read(root string) (*Snapshot, error) {
 	s := &Snapshot{entries: map[string]Entry{}}
 	d := dir(root)
@@ -218,7 +220,7 @@ func Read(root string) (*Snapshot, error) {
 		return s, nil
 	}
 	if err != nil {
-		return nil, err
+		return s, err
 	}
 	for _, it := range items {
 		if it.IsDir() || !nameRE.MatchString(it.Name()) {

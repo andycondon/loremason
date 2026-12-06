@@ -27,6 +27,7 @@ func validate(env *cli.Env, _ []string) error {
 		return err
 	}
 	defer x.Close()
+	warnCache(env, x)
 	_, pageProblems, err := page.Plan(w.Root, x)
 	if err != nil {
 		return err

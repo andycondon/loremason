@@ -85,10 +85,6 @@ func promotedFiles(t *testing.T) map[string]string {
 
 const promotedLines = "\npromoted\n  task_p1p1p1  task  accepted  Issue title\n    issue  " + issueURL + "  open\n"
 
-func ackLine(f *trackertest.Fake) string {
-	return "mason: recorded task_p1p1p1's issue as acknowledged (" + f.Issues[issueURL].Fingerprint().String() + ")\n"
-}
-
 func TestWhereListsPromotedTasks(t *testing.T) {
 	newWorkspace(t, promotedFiles(t))
 	f := issueFake("Issue title", "Body.")
@@ -102,56 +98,6 @@ func TestWhereListsPromotedTasks(t *testing.T) {
 	}
 	if want := "\nnext up\n  task_c3c3c3  task  proposed  Write the docs\n"; !strings.Contains(out, want) {
 		t.Errorf("stdout lacks %q:\n%s", want, out)
-	}
-}
-
-func TestWhereAcknowledgesTheFirstFetchOnce(t *testing.T) {
-	files := promotedFiles(t)
-	files["plan/plan_k2x8wd.md"] = "---\nid: plan_k2x8wd\ntitle: The plan\nstatus: accepted\nderived_from: task_p1p1p1\npart_of: " + ini + "\ncreated: 2026-11-22\n---\n\nBody.\n"
-	w := newWorkspace(t, files)
-	f := issueFake("Issue title", "Body.")
-	useTracker(t, f)
-	if code, _, e := mason("sync"); code != 0 {
-		t.Fatalf("sync: %d %s", code, e)
-	}
-	code, _, errOut := mason("where", "search")
-	if code != 0 || errOut != ackLine(f) {
-		t.Fatalf("exit %d, stderr %q", code, errOut)
-	}
-	if got := w.Read("task/task_p1p1p1.md"); !strings.Contains(got, `issue_fp: "fp1:`) {
-		t.Errorf("no issue_fp in:\n%s", got)
-	}
-	if code, out, e := mason("stale"); code != 0 || out != "" {
-		t.Errorf("stale: exit %d, %q %q", code, out, e)
-	}
-	if code, _, e := mason("where", "search"); code != 0 || e != "" {
-		t.Errorf("second where: exit %d, stderr %q", code, e)
-	}
-	iss := f.Issues[issueURL]
-	iss.Body = "Changed."
-	iss.Updated = issueTime.Add(time.Hour)
-	f.Issues[issueURL] = iss
-	if code, _, e := mason("where", "search", "--refresh"); code != 0 {
-		t.Fatalf("refresh: exit %d, %s", code, e)
-	}
-	if code, out, _ := mason("stale"); code != 0 || !strings.Contains(out, "plan_k2x8wd") {
-		t.Errorf("stale: exit %d, %q", code, out)
-	}
-}
-
-func TestWhereRefreshIgnoresTheExpiry(t *testing.T) {
-	newWorkspace(t, promotedFiles(t))
-	f := issueFake("Issue title", "Body.")
-	useTracker(t, f)
-	mason("where", "search")
-	iss := f.Issues[issueURL]
-	iss.Title, iss.Updated = "New title", issueTime.Add(time.Hour)
-	f.Issues[issueURL] = iss
-	if _, out, _ := mason("where", "search"); !strings.Contains(out, "Issue title") {
-		t.Errorf("fresh copy not used:\n%s", out)
-	}
-	if _, out, _ := mason("where", "search", "--refresh"); !strings.Contains(out, "  task_p1p1p1  task  accepted  New title\n") {
-		t.Errorf("refresh not shown:\n%s", out)
 	}
 }
 

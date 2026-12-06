@@ -32,10 +32,8 @@ var findCmd = &cli.Command{
 				if err != nil {
 					return err
 				}
-				run, x2, err := refreshed(env, ws, x, targets, false)
-				if x2 != x {
-					defer x2.Close()
-				}
+				run, x2, closeIndex, err := refreshed(env, ws, x, targets, false)
+				defer closeIndex()
 				if err != nil {
 					return err
 				}
@@ -77,10 +75,8 @@ var showCmd = &cli.Command{
 					return err
 				}
 				if ok {
-					run, x2, err := refreshed(env, ws, x, []index.Tracked{t}, *refresh)
-					if x2 != x {
-						defer x2.Close()
-					}
+					run, _, closeIndex, err := refreshed(env, ws, x, []index.Tracked{t}, *refresh)
+					defer closeIndex()
 					if err != nil {
 						return err
 					}
@@ -100,14 +96,14 @@ var showCmd = &cli.Command{
 					summary.Title = sh.Title
 				}
 				fmt.Fprintln(w, f.line(summary))
-				if has && sh.State != "" {
+				if sh.State != "" {
 					fmt.Fprintln(w, "state  "+string(sh.State))
 				}
-				if has && sh.Notice.Kind != issues.NoNotice {
+				if sh.Notice.Kind != issues.NoNotice {
 					fmt.Fprintln(w, sh.Notice.String())
 				}
 				body := d.Body
-				if has && sh.State != "" {
+				if sh.HasContent() {
 					body = sh.Body
 				}
 				if body = strings.TrimSpace(body); body != "" {
@@ -213,6 +209,7 @@ func queryIn(run func(w *workspace.Workspace, x *index.Index, args []string, std
 			return err
 		}
 		defer x.Close()
+		warnCache(env, x)
 		if n := x.Problems(); n > 0 {
 			env.Warnf("the graph has %s; run mason validate", plural(n, "error"))
 		}
@@ -270,5 +267,12 @@ func printLinks(w io.Writer, f recordFormat, heading string, links []index.Link)
 			field += " [" + l.Local + "]" // made by that sub-record
 		}
 		fmt.Fprintf(w, "  %s  %s\n", field, f.linkLine(l))
+	}
+}
+
+// warnCache warns, once, when the issue cache couldn't be read and x was built as if it were empty.
+func warnCache(env *cli.Env, x *index.Index) {
+	if err := x.CacheErr(); err != nil {
+		env.Warnf("couldn't read the issue cache, so issues show as never fetched: %v", err)
 	}
 }

@@ -22,7 +22,7 @@ type View struct {
 	InProgress []Summary  // member tasks in force with progress in_progress
 	Next       []Summary  // member tasks in force with progress todo, by ID
 	Blocked    []Blocked  // member tasks in force with progress blocked
-	Promoted   []Promoted // member tasks in force with a tracking link, by ID
+	Promoted   []Tracked  // member tasks in force with a tracking link, by ID
 	Open       []Question // member questions nothing settles
 	Recheck    []Change   // records that changed under the members' links, by record
 	Notes      string     // the initiative's body, trimmed (see trimBody); "" when it has none
@@ -32,12 +32,6 @@ type View struct {
 type Blocked struct {
 	Task Summary
 	By   []Summary // the targets of its blocked_by links; none when it names no blocker
-}
-
-// Promoted is a task promoted to an issue, with the issue's URL.
-type Promoted struct {
-	Task Summary
-	URL  string // the url of the artifact its first tracking link leads to; "" when it has none
 }
 
 // Question is a question still open, with the answers waiting for it.
@@ -71,8 +65,8 @@ type Overview struct {
 	DesignDocs []Entry
 	PRDs       []Entry
 	Tasks      []Entry
-	Promoted   []Promoted // member tasks with a tracking link, by title (see sortByTitle)
-	Findings   []Entry    // findings produced in the initiative's activities; not members, and with no status
+	Promoted   []Tracked // member tasks with a tracking link, by title (see sortByTitle)
+	Findings   []Entry   // findings produced in the initiative's activities; not members, and with no status
 }
 
 // Person is someone an initiative involves, and their role in it.
@@ -248,7 +242,7 @@ func (x *Index) Where(name string) (*View, error) {
 	if v.Blocked, err = x.blocked(id); err != nil {
 		return nil, err
 	}
-	if v.Promoted, err = x.promoted(id, true); err != nil {
+	if v.Promoted, err = x.Tracked(id); err != nil {
 		return nil, err
 	}
 	if v.Open, err = x.openQuestions(id); err != nil {
@@ -265,33 +259,6 @@ func (x *Index) Where(name string) (*View, error) {
 	return v, nil
 }
 
-// promoted returns the initiative's promoted tasks (Node.Promoted), with
-// the url of the artifact the first one leads to, by ID. With inForceOnly it
-// leaves out tasks no longer in force.
-func (x *Index) promoted(ini string, inForceOnly bool) ([]Promoted, error) {
-	q := `SELECT ` + summaryCols + `, COALESCE((SELECT t.url FROM tracked t WHERE t.id = n.id), '')
-		FROM nodes n JOIN members m ON m.id = n.id
-		WHERE m.initiative = ? AND n.type = 'task'`
-	if inForceOnly {
-		q += ` AND n.in_force = 1`
-	}
-	q += ` AND n.promoted = 1 ORDER BY n.id`
-	rows, err := x.db.Query(q, ini)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Promoted
-	for rows.Next() {
-		var p Promoted
-		if err := rows.Scan(&p.Task.ID, &p.Task.Type, &p.Task.Title, &p.Task.Status, &p.Task.Path, &p.URL); err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
-}
-
 // Tracked is a promoted task and the issue it is tracked in: what a refresh of the issue needs.
 type Tracked struct {
 	Task  Summary
@@ -303,13 +270,23 @@ type Tracked struct {
 // initiative with ID initiative, or every promoted task in force when it is
 // "", by ID.
 func (x *Index) Tracked(initiative string) ([]Tracked, error) {
+	return x.tracked(initiative, true)
+}
+
+// tracked returns the promoted tasks (the tracked table) that are members of
+// the initiative with ID initiative, or every one when it is "", by ID. With
+// inForceOnly it leaves out tasks no longer in force.
+func (x *Index) tracked(initiative string, inForceOnly bool) ([]Tracked, error) {
 	q := `SELECT ` + summaryCols + `, t.url, t.acked FROM tracked t JOIN nodes n ON n.id = t.id`
 	var args []any
 	if initiative != "" {
-		q += ` JOIN members m ON m.id = n.id WHERE m.initiative = ? AND n.in_force = 1`
+		q += ` JOIN members m ON m.id = n.id WHERE m.initiative = ?`
 		args = append(args, initiative)
 	} else {
-		q += ` WHERE n.in_force = 1`
+		q += ` WHERE 1 = 1`
+	}
+	if inForceOnly {
+		q += ` AND n.in_force = 1`
 	}
 	rows, err := x.db.Query(q+` ORDER BY n.id`, args...)
 	if err != nil {
@@ -432,10 +409,10 @@ func (x *Index) Overview(slug string) (*Overview, error) {
 			return nil, err
 		}
 	}
-	if o.Promoted, err = x.promoted(id, false); err != nil {
+	if o.Promoted, err = x.tracked(id, false); err != nil {
 		return nil, err
 	}
-	slices.SortStableFunc(o.Promoted, func(a, b Promoted) int { return byTitle(a.Task, b.Task) })
+	slices.SortStableFunc(o.Promoted, func(a, b Tracked) int { return byTitle(a.Task, b.Task) })
 	if o.Findings, err = x.findings(id); err != nil {
 		return nil, err
 	}
