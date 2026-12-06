@@ -135,10 +135,10 @@ The skills run these for you, but every record is a plain file and `mason` works
 | `mason new <type> --title "…"` | Create a record and print its path. Links are flags named after the type's edges (`--part-of`, `--blocked-by`, …), each repeatable. `--part-of` defaults to the session's initiative where the type allows only an initiative. `mason new <type> --help` lists them |
 | `mason sync` | Pin links, record fingerprints and regenerate the initiative pages. Run it after editing records |
 | `mason validate` | Check every record against its schema and the graph |
-| `mason show <id>` | Print a record and its links in both directions |
-| `mason find <words>` | List the records whose title or body has all the words |
+| `mason show <id>` | Print a record and its links in both directions. `--links` writes each record as a Markdown link to its file; `--review` prints the command that opens it in the review tool set by `review` in the config |
+| `mason find <words>` | List the records whose title or body has all the words. `--links` writes each record as a Markdown link to its file |
 | `mason session [initiative]` | Name this session's initiative, or with no argument show it |
-| `mason where [initiative]` | Show what's in progress, next, blocked and open in an initiative, and its notes. With no argument, it uses the session's initiative |
+| `mason where [initiative]` | Show what's in progress, next, blocked and open in an initiative, and its notes. With no argument, it uses the session's initiative. `--links` writes each record as a Markdown link to its file |
 | `mason dependents <id>` | List what relies on a record, directly or through others |
 | `mason stale` | List links that need a re-check because their target changed |
 | `mason recheck <id> <target>` | Show what changed in a link's target, or with `-m` record that it still holds |

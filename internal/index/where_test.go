@@ -203,7 +203,7 @@ func TestWhereListsPromotedTasksInTheirOwnSection(t *testing.T) {
 	if len(v.InProgress) != 0 || len(v.Blocked) != 0 {
 		t.Errorf("in progress %+v, blocked %+v, want none", v.InProgress, v.Blocked)
 	}
-	want := []Promoted{{Task: Summary{ID: "task_p1p1p1", Type: "task", Title: "Promoted", Status: "accepted"}, URL: "https://github.com/o/r/issues/1"}}
+	want := []Promoted{{Task: Summary{ID: "task_p1p1p1", Type: "task", Title: "Promoted", Status: "accepted", Path: "graph/task/task_p1p1p1.md"}, URL: "https://github.com/o/r/issues/1"}}
 	if !reflect.DeepEqual(v.Promoted, want) {
 		t.Errorf("promoted = %+v, want %+v", v.Promoted, want)
 	}
@@ -619,8 +619,8 @@ func TestOverviewHoldsWhatTheREADMEShows(t *testing.T) {
 	if o.Initiative.ID != iniA || o.Initiative.Title != "Make it robust" || o.Slug != "alpha" || o.Purpose != "it should cope" {
 		t.Errorf("header = %+v", o)
 	}
-	if o.Path != "graph/initiative/"+iniA+".md" || !strings.Contains(o.Body, "Body of "+iniA) {
-		t.Errorf("path %q, body %q", o.Path, o.Body)
+	if o.Initiative.Path != "graph/initiative/"+iniA+".md" || !strings.Contains(o.Body, "Body of "+iniA) {
+		t.Errorf("path %q, body %q", o.Initiative.Path, o.Body)
 	}
 	if !reflect.DeepEqual(o.Goals, []string{"First goal", "Second goal"}) {
 		t.Errorf("goals = %v", o.Goals)
@@ -665,8 +665,8 @@ func TestOverviewListsPromotedTasksApart(t *testing.T) {
 		t.Errorf("tasks = %v, want only the local task", tasks)
 	}
 	want := []Promoted{
-		{Task: Summary{ID: "task_p2p2p2", Type: "task", Title: "Alpha", Status: "accepted"}, URL: "https://github.com/o/r/issues/2"},
-		{Task: Summary{ID: "task_p1p1p1", Type: "task", Title: "Zeta", Status: "accepted"}, URL: "https://github.com/o/r/issues/1"},
+		{Task: Summary{ID: "task_p2p2p2", Type: "task", Title: "Alpha", Status: "accepted", Path: "graph/task/task_p2p2p2.md"}, URL: "https://github.com/o/r/issues/2"},
+		{Task: Summary{ID: "task_p1p1p1", Type: "task", Title: "Zeta", Status: "accepted", Path: "graph/task/task_p1p1p1.md"}, URL: "https://github.com/o/r/issues/1"},
 	}
 	if !reflect.DeepEqual(o.Promoted, want) {
 		t.Errorf("promoted = %+v, want %+v", o.Promoted, want)

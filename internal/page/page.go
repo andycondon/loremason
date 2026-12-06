@@ -13,12 +13,11 @@ package page
 
 import (
 	"fmt"
-	"net/url"
 	"path"
-	"path/filepath"
 	"strings"
 
 	"github.com/andycondon/loremason/internal/index"
+	"github.com/andycondon/loremason/internal/mdlink"
 )
 
 // Marker is the line that says a page was written by mason. README puts it
@@ -40,9 +39,9 @@ func Path(slug string) string { return "initiatives/" + slug + "/README.md" }
 func README(o *index.Overview) []byte {
 	var b strings.Builder
 	dir := path.Dir(Path(o.Slug))
-	fmt.Fprintf(&b, "# %s\n\n%s\n\n", escape(o.Initiative.Title), Marker)
+	fmt.Fprintf(&b, "# %s\n\n%s\n\n", mdlink.Text(o.Initiative.Title), Marker)
 	fmt.Fprintf(&b, "*Generated from the initiative record [`%s`](%s). Edit the records, then run `mason sync`.*\n",
-		o.Initiative.ID, linkTo(dir, o.Path))
+		o.Initiative.ID, mdlink.Rel(dir, o.Initiative.Path))
 	if p := strings.TrimSpace(o.Purpose); p != "" {
 		fmt.Fprintf(&b, "\n%s\n", p)
 	}
@@ -58,9 +57,9 @@ func README(o *index.Overview) []byte {
 	if len(o.People) > 0 {
 		b.WriteString("\n## People\n\n")
 		for _, p := range o.People {
-			b.WriteString("- " + escape(p.Title))
+			b.WriteString("- " + mdlink.Text(p.Title))
 			if p.Role != "" {
-				b.WriteString(", " + escape(p.Role))
+				b.WriteString(", " + mdlink.Text(p.Role))
 			}
 			b.WriteString("\n")
 		}
@@ -71,7 +70,7 @@ func README(o *index.Overview) []byte {
 	if len(o.Promoted) > 0 {
 		b.WriteString("\n## Promoted tasks\n\n")
 		for _, p := range o.Promoted {
-			title := escape(p.Task.Title)
+			title := mdlink.Text(p.Task.Title)
 			if p.URL != "" {
 				title = "[" + title + "](" + p.URL + ")"
 			}
@@ -94,7 +93,7 @@ func section(b *strings.Builder, heading, dir string, entries []index.Entry) {
 	}
 	fmt.Fprintf(b, "\n## %s\n\n", heading)
 	for _, e := range entries {
-		fmt.Fprintf(b, "- [%s](%s)", escape(e.Title), linkTo(dir, e.Path))
+		fmt.Fprintf(b, "- [%s](%s)", mdlink.Text(e.Title), mdlink.Rel(dir, e.Path))
 		var notes []string
 		if e.Status != "" {
 			notes = append(notes, e.Status)
@@ -107,31 +106,4 @@ func section(b *strings.Builder, heading, dir string, entries []index.Entry) {
 		}
 		b.WriteString("\n")
 	}
-}
-
-// linkTo returns the path of a workspace file as a link target relative to
-// the folder dir, with each segment of it escaped as a URL path segment, so
-// a space, a bracket or a % in a name can't end or change the link.
-func linkTo(dir, file string) string {
-	rel, err := filepath.Rel(filepath.FromSlash(dir), filepath.FromSlash(file))
-	if err != nil {
-		rel = file
-	}
-	segs := strings.Split(filepath.ToSlash(rel), "/")
-	for i, s := range segs {
-		segs[i] = url.PathEscape(s)
-	}
-	return strings.Join(segs, "/")
-}
-
-// escape makes text safe to use as Markdown link text or a heading.
-func escape(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		if strings.ContainsRune("\\`*_[]<>!|~&", r) {
-			b.WriteByte('\\')
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
 }

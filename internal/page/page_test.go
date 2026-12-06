@@ -126,12 +126,10 @@ func TestREADMEEscapesAndLinksRelatively(t *testing.T) {
 
 func TestREADMEEscapesEachSegmentOfALinkPath(t *testing.T) {
 	o := &index.Overview{
-		Initiative: index.Summary{ID: iniA, Title: "Alpha"},
+		Initiative: index.Summary{ID: iniA, Title: "Alpha", Path: "graph/initiative/" + iniA + ".md"},
 		Slug:       "alpha",
-		Path:       "graph/initiative/" + iniA + ".md",
 		Tasks: []index.Entry{{
-			Summary: index.Summary{ID: "task_t1t1t1", Title: "T", Status: "accepted"},
-			Path:    "graph/my tasks/50%#1 (a)?.md",
+			Summary: index.Summary{ID: "task_t1t1t1", Title: "T", Status: "accepted", Path: "graph/my tasks/50%#1 (a)?.md"},
 		}},
 	}
 	got := string(README(o))

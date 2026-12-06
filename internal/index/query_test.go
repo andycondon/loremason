@@ -88,7 +88,7 @@ func TestFindByPlainWords(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%q: %v", words, err)
 		}
-		want := []Summary{{ID: "bel_7k3m9q", Type: "belief", Title: "validate and encodings", Status: "held"}}
+		want := []Summary{{ID: "bel_7k3m9q", Type: "belief", Title: "validate and encodings", Status: "held", Path: "graph/belief/bel_7k3m9q.md"}}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("Find(%q) = %+v, want %+v", words, got, want)
 		}
@@ -173,7 +173,7 @@ func TestShowReportsPins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Link{{Field: "implements", Pin: &Pin{Rev: 1, FP: "fp1:000000000001"}, Other: Summary{ID: "req_5txk3a", Type: "requirement", Title: "Unreadable files", Status: "accepted"}}}
+	want := []Link{{Field: "implements", Pin: &Pin{Rev: 1, FP: "fp1:000000000001"}, Other: Summary{ID: "req_5txk3a", Type: "requirement", Title: "Unreadable files", Status: "accepted", Path: "graph/requirement/req_5txk3a.md"}}}
 	if !reflect.DeepEqual(d.Out, want) {
 		t.Errorf("Out = %+v, want %+v", d.Out, want)
 	}
@@ -257,10 +257,10 @@ func TestDependentsGoFurtherDown(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Dependent{
-		{Summary: Summary{ID: "req_5txk3a", Type: "requirement", Title: "Req", Status: "accepted"}, Depth: 1, Field: "relies_on",
-			On: Summary{ID: "bel_7k3m9q", Type: "belief", Title: "validate and encodings", Status: "held"}},
-		{Summary: Summary{ID: "task_9w4hzd", Type: "task", Title: "Task", Status: "accepted"}, Depth: 2, Field: "implements",
-			On: Summary{ID: "req_5txk3a", Type: "requirement", Title: "Req", Status: "accepted"}},
+		{Summary: Summary{ID: "req_5txk3a", Type: "requirement", Title: "Req", Status: "accepted", Path: "graph/requirement/req_5txk3a.md"}, Depth: 1, Field: "relies_on",
+			On: Summary{ID: "bel_7k3m9q", Type: "belief", Title: "validate and encodings", Status: "held", Path: "graph/belief/bel_7k3m9q.md"}},
+		{Summary: Summary{ID: "task_9w4hzd", Type: "task", Title: "Task", Status: "accepted", Path: "graph/task/task_9w4hzd.md"}, Depth: 2, Field: "implements",
+			On: Summary{ID: "req_5txk3a", Type: "requirement", Title: "Req", Status: "accepted", Path: "graph/requirement/req_5txk3a.md"}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Dependents = %+v\nwant %+v", got, want)
@@ -402,10 +402,10 @@ func TestFallenBeliefReopensCommitments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	belief := Summary{ID: "bel_7k3m9q", Type: "belief", Title: "validate and encodings", Status: "incorrect"}
+	belief := Summary{ID: "bel_7k3m9q", Type: "belief", Title: "validate and encodings", Status: "incorrect", Path: "graph/belief/bel_7k3m9q.md"}
 	want := []Reopening{
-		{Commitment: Summary{ID: "dec_6n1xtb", Type: "decision", Title: "Dec", Status: "accepted"}, Belief: belief, Field: "relies_on", Status: "incorrect"},
-		{Commitment: Summary{ID: "task_9w4hzd", Type: "task", Title: "Task", Status: "accepted"}, Belief: belief, Field: "relies_on", Status: "incorrect"},
+		{Commitment: Summary{ID: "dec_6n1xtb", Type: "decision", Title: "Dec", Status: "accepted", Path: "graph/decision/dec_6n1xtb.md"}, Belief: belief, Field: "relies_on", Status: "incorrect"},
+		{Commitment: Summary{ID: "task_9w4hzd", Type: "task", Title: "Task", Status: "accepted", Path: "graph/task/task_9w4hzd.md"}, Belief: belief, Field: "relies_on", Status: "incorrect"},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Reopened = %+v\nwant %+v", got, want)

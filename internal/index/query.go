@@ -15,6 +15,7 @@ import (
 // Summary is a record in one line: enough to name it in a list.
 type Summary struct {
 	ID, Type, Title, Status string
+	Path                    string // the record's file, relative to the workspace, with forward slashes; a sub-record has its parent's
 }
 
 // Pin is the revision of a record that a link was written against.
@@ -76,11 +77,11 @@ func (e *NotFoundError) Error() string {
 // Unwrap returns ErrNotFound.
 func (e *NotFoundError) Unwrap() error { return ErrNotFound }
 
-const summaryCols = `n.id, n.type, n.title, n.status`
+const summaryCols = `n.id, n.type, n.title, n.status, n.path`
 
 func scanSummary(r interface{ Scan(...any) error }, extra ...any) (Summary, error) {
 	var s Summary
-	err := r.Scan(append([]any{&s.ID, &s.Type, &s.Title, &s.Status}, extra...)...)
+	err := r.Scan(append([]any{&s.ID, &s.Type, &s.Title, &s.Status, &s.Path}, extra...)...)
 	return s, err
 }
 
@@ -197,7 +198,7 @@ func (x *Index) Show(id string) (*Detail, error) {
 	}
 	d := &Detail{}
 	err = x.db.QueryRow(`SELECT `+summaryCols+`, n.header, n.body FROM nodes n WHERE n.id = ?`, id).Scan(
-		&d.ID, &d.Type, &d.Title, &d.Status, &d.Header, &d.Body)
+		&d.ID, &d.Type, &d.Title, &d.Status, &d.Path, &d.Header, &d.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -226,7 +227,7 @@ func (x *Index) out(id string) ([]Link, error) {
 		var l Link
 		var rev sql.NullInt64
 		var fp, src string
-		if err := rows.Scan(&l.Field, &rev, &fp, &l.Other.ID, &l.Other.Type, &l.Other.Title, &l.Other.Status, &src); err != nil {
+		if err := rows.Scan(&l.Field, &rev, &fp, &l.Other.ID, &l.Other.Type, &l.Other.Title, &l.Other.Status, &l.Other.Path, &src); err != nil {
 			return nil, err
 		}
 		if rev.Valid {
@@ -258,7 +259,7 @@ func scanLinks(rows *sql.Rows) ([]Link, error) {
 		var l Link
 		var rev sql.NullInt64
 		var fp string
-		if err := rows.Scan(&l.Field, &rev, &fp, &l.Other.ID, &l.Other.Type, &l.Other.Title, &l.Other.Status); err != nil {
+		if err := rows.Scan(&l.Field, &rev, &fp, &l.Other.ID, &l.Other.Type, &l.Other.Title, &l.Other.Status, &l.Other.Path); err != nil {
 			return nil, err
 		}
 		if rev.Valid {
@@ -354,8 +355,8 @@ func (x *Index) Stale() ([]Change, error) { return x.recheck("") }
 // recheck returns the links with a concern, grouped by their target, whose
 // source is a member of the initiative; an empty ini means every link.
 func (x *Index) recheck(ini string) ([]Change, error) {
-	rows, err := x.db.Query(`SELECT t.id, t.type, t.title, t.status, COALESCE(t.revision, 0),
-		e.name, e.pinned_rev, e.pinned_fp, e.concerns, s.id, s.type, s.title, s.status
+	rows, err := x.db.Query(`SELECT t.id, t.type, t.title, t.status, t.path, COALESCE(t.revision, 0),
+		e.name, e.pinned_rev, e.pinned_fp, e.concerns, s.id, s.type, s.title, s.status, s.path
 		FROM edges e JOIN nodes t ON t.id = e.dst JOIN nodes s ON s.id = e.src
 		WHERE e.concerns != 0 AND (? = '' OR e.src IN (SELECT id FROM members WHERE initiative = ?))
 		ORDER BY t.id, s.id, e.name`, ini, ini)
@@ -370,8 +371,8 @@ func (x *Index) recheck(ini string) ([]Change, error) {
 		var l RecheckLink
 		var pinRev sql.NullInt64
 		var fp string
-		if err := rows.Scan(&t.ID, &t.Type, &t.Title, &t.Status, &rev,
-			&l.Field, &pinRev, &fp, &l.Concerns, &l.Other.ID, &l.Other.Type, &l.Other.Title, &l.Other.Status); err != nil {
+		if err := rows.Scan(&t.ID, &t.Type, &t.Title, &t.Status, &t.Path, &rev,
+			&l.Field, &pinRev, &fp, &l.Concerns, &l.Other.ID, &l.Other.Type, &l.Other.Title, &l.Other.Status, &l.Other.Path); err != nil {
 			return nil, err
 		}
 		if pinRev.Valid {
@@ -389,7 +390,7 @@ func (x *Index) recheck(ini string) ([]Change, error) {
 // Reopened returns the commitments resting on a belief that has fallen, by
 // commitment then belief.
 func (x *Index) Reopened() ([]Reopening, error) {
-	rows, err := x.db.Query(`SELECT c.id, c.type, c.title, c.status, e.name, b.id, b.type, b.title, b.status
+	rows, err := x.db.Query(`SELECT c.id, c.type, c.title, c.status, c.path, e.name, b.id, b.type, b.title, b.status, b.path
 		FROM edges e JOIN nodes c ON c.id = e.src JOIN nodes b ON b.id = e.dst
 		WHERE e.concerns & ? != 0 ORDER BY c.id, b.id, e.name`, uint8(graph.Reopens))
 	if err != nil {
@@ -399,8 +400,8 @@ func (x *Index) Reopened() ([]Reopening, error) {
 	var out []Reopening
 	for rows.Next() {
 		var r Reopening
-		if err := rows.Scan(&r.Commitment.ID, &r.Commitment.Type, &r.Commitment.Title, &r.Commitment.Status, &r.Field,
-			&r.Belief.ID, &r.Belief.Type, &r.Belief.Title, &r.Belief.Status); err != nil {
+		if err := rows.Scan(&r.Commitment.ID, &r.Commitment.Type, &r.Commitment.Title, &r.Commitment.Status, &r.Commitment.Path, &r.Field,
+			&r.Belief.ID, &r.Belief.Type, &r.Belief.Title, &r.Belief.Status, &r.Belief.Path); err != nil {
 			return nil, err
 		}
 		r.Status = r.Belief.Status

@@ -19,7 +19,7 @@ Its value:
 ```
 workspace/
 ├── .loremason/
-│   ├── config.yaml        # which loremason version this workspace uses
+│   ├── config.yaml        # the workspace's settings: the loremason version, allowed files, review command
 │   ├── .gitignore         # ignores index.db and lock
 │   ├── index.db           # the SQLite index, rebuilt from graph/
 │   └── lock               # the write lock, held by commands that write
@@ -391,13 +391,13 @@ Following links is done in Go, not in SQL. `mason dependents` loads the links th
 
 | Command | Answers |
 |---|---|
-| `mason find <words>` | Which records match these words? Takes one or more words, unquoted if you like. Shows each record's ID, type, status and title. |
-| `mason show <id>` | One record's text, with its links out and the links pointing at it, each showing the record at the other end by ID, type, status and title. |
+| `mason find <words>` | Which records match these words? Takes one or more words, unquoted if you like. Shows each record's ID, type, status and title. With `--links`, each record is a Markdown link to its file: `[title](file:///path) (id)  type  status`. |
+| `mason show <id>` | One record's text, with its links out and the links pointing at it, each showing the record at the other end by ID, type, status and title. `--links` writes each record as a Markdown link to its file. `--review` prints the command, set by `review` in the config, that opens the record for review, and nothing else. |
 | `mason dependents <id>` | What is built on this, directly and further down? Follows links that propagate, with each record's depth; a record that only mentions this one isn't listed. |
 | `mason stale` | Which links need a re-check (stale pin, reopened, orphaned or doubted), and why, grouped by the record that changed? `mason reopened` lists only the reopened ones. |
 | `mason reopened` | Which commitments rely on a belief that has fallen? |
 | `mason session [initiative]` | Names or shows the session's initiative (see below). |
-| `mason where [initiative]` | The "where are we" view of an initiative, named by slug, ID or alias, or by default the session's initiative: tasks in progress, "next up" (tasks in force not yet started), blocked tasks with what they wait on, promoted tasks (in force, with `tracked_in` links) with each issue's URL, open questions with their pending answers, and the links from the initiative's records (and their sub-records) that need a re-check, grouped by the record that changed. It ends with the initiative's notes, its body. With no argument and no session initiative, it's a usage error that says how to name one. |
+| `mason where [initiative]` | The "where are we" view of an initiative, named by slug, ID or alias, or by default the session's initiative: tasks in progress, "next up" (tasks in force not yet started), blocked tasks with what they wait on, promoted tasks (in force, with `tracked_in` links) with each issue's URL, open questions with their pending answers, and the links from the initiative's records (and their sub-records) that need a re-check, grouped by the record that changed. It ends with the initiative's notes, its body. With no argument and no session initiative, it's a usage error that says how to name one. `--links` writes each record as a Markdown link to its file. |
 
 Queries print plain text, one stable line per result, which people and agents both read. Structured output can come with the MCP server (section 10).
 

@@ -112,3 +112,11 @@ Each entry is a file name pattern, with `*`, `?` and `[...]` as in Go's `path.Ma
 A file is skipped, and `mason` doesn't mention it, only when it is a regular file (a symlink counts as what it points to) directly in a type folder, its name matches, and its name doesn't end in `.md`. A file ending in `.md` is never skipped, whatever the pattern, so `*` can't hide a record. A top-level file in `graph/`, a folder (even one named like an allowed file) and a broken symlink are still reported, as is every other stray file.
 
 `mason` refuses to run, naming the config file and the pattern, when a pattern is malformed, contains a `/`, or ends in `.md`.
+
+## Config keys and command flags
+
+`.loremason/config.yaml` holds `version`, `allow` (see above) and `review`. `review: <command>` names the tool that opens a record for review. `mason show <id> --review` then prints `cd <workspace root> && <command> <id>`, ready to run in a terminal. Without the setting it says so and fails. `--review` can't be combined with `--links`.
+
+`--links` on `show`, `where` and `find` writes each record as `[title](file:///path) (id)  type  status`, so a terminal or editor can open the file. The path is absolute, and the title and path are escaped so they can't end the link.
+
+An older `mason` rejects a config with the `review` key, because it reads the config strictly and refuses a key it doesn't know. Install the new `mason` before setting it.

@@ -362,3 +362,65 @@ func TestUnusableAllowPatternsAreRefused(t *testing.T) {
 		}
 	}
 }
+
+// ---- review and files ----
+
+func TestReviewSettingIsRead(t *testing.T) {
+	root := newWorkspace(t, "version: 1\nreview: bin/review\n")
+	w, err := Find(root, "")
+	if err != nil || w.Config.Review != "bin/review" {
+		t.Fatalf("got %+v, %v", w, err)
+	}
+	if _, err := Find(newWorkspace(t, "version: 1\nreviw: bin/review\n"), ""); err == nil || !strings.Contains(err.Error(), "reviw") {
+		t.Errorf("a misspelt setting: got %v, want an error naming it", err)
+	}
+}
+
+func TestFileJoinsTheRootAndAForwardSlashPath(t *testing.T) {
+	w := &Workspace{Root: filepath.Join("a", "b")}
+	if got, want := w.File("graph/task/x.md"), filepath.Join("a", "b", "graph", "task", "x.md"); got != want {
+		t.Errorf("File = %q, want %q", got, want)
+	}
+}
+
+func TestReviewCommand(t *testing.T) {
+	for name, tc := range map[string]struct{ root, review, want string }{
+		"plain":           {"/work/ws", "bin/review", "cd /work/ws && bin/review task_a1"},
+		"space":           {"/work/my ws", "bin/review", "cd '/work/my ws' && bin/review task_a1"},
+		"percent":         {"/work/100%", "bin/review", "cd /work/100% && bin/review task_a1"},
+		"space and quote": {"/work/it's ws", "bin/review", `cd '/work/it'\''s ws' && bin/review task_a1`},
+		"dollar":          {"/work/$HOME", "bin/review", "cd '/work/$HOME' && bin/review task_a1"},
+		"command words":   {"/w", " review --open ", "cd /w && review --open task_a1"},
+	} {
+		w := &Workspace{Root: tc.root, Config: Config{Review: tc.review}}
+		if got, err := w.ReviewCommand("task_a1"); err != nil || got != tc.want {
+			t.Errorf("%s: got %q, %v, want %q", name, got, err, tc.want)
+		}
+	}
+}
+
+func TestReviewCommandNeedsTheSetting(t *testing.T) {
+	for _, review := range []string{"", "  "} {
+		w := &Workspace{Root: "/w", Config: Config{Review: review}}
+		if _, err := w.ReviewCommand("task_a1"); !errors.Is(err, ErrNoReview) || !strings.Contains(err.Error(), "config.yaml") {
+			t.Errorf("review %q: got %v, want ErrNoReview", review, err)
+		}
+	}
+}
+
+func TestOverrideRootIsAbsolute(t *testing.T) {
+	parent := t.TempDir()
+	root := filepath.Join(parent, "ws")
+	os.MkdirAll(filepath.Join(root, ".loremason"), 0o755)
+	os.WriteFile(filepath.Join(root, ".loremason", "config.yaml"), []byte("version: 1\n"), 0o644)
+	t.Chdir(parent)
+	for _, override := range []string{"ws", "./ws", "./ws/../ws"} {
+		w, err := Find(parent, override)
+		if err != nil {
+			t.Fatalf("%s: %v", override, err)
+		}
+		if !filepath.IsAbs(w.Root) || filepath.Base(w.Root) != "ws" || !filepath.IsAbs(w.File("graph/x.md")) {
+			t.Errorf("%s: root %q, file %q, want absolute paths", override, w.Root, w.File("graph/x.md"))
+		}
+	}
+}

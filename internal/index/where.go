@@ -62,7 +62,6 @@ type RecheckLink struct {
 type Overview struct {
 	Initiative Summary
 	Slug       string
-	Path       string // the initiative's record file, relative to the workspace, as stored
 	Purpose    string
 	Body       string // the initiative's body, trimmed (see trimBody); "" when it has none
 	Goals      []string
@@ -84,7 +83,6 @@ type Person struct {
 // sortByTitle).
 type Entry struct {
 	Summary
-	Path     string // the record's file, relative to the workspace, as stored
 	Progress string // a task's progress; "" for other records
 }
 
@@ -213,7 +211,7 @@ func (x *Index) Initiatives() ([]Initiative, error) {
 	var out []Initiative
 	for rows.Next() {
 		var i Initiative
-		if err := rows.Scan(&i.ID, &i.Type, &i.Title, &i.Status, &i.Slug); err != nil {
+		if err := rows.Scan(&i.ID, &i.Type, &i.Title, &i.Status, &i.Path, &i.Slug); err != nil {
 			return nil, err
 		}
 		out = append(out, i)
@@ -285,7 +283,7 @@ func (x *Index) promoted(ini string, inForceOnly bool) ([]Promoted, error) {
 	var out []Promoted
 	for rows.Next() {
 		var p Promoted
-		if err := rows.Scan(&p.Task.ID, &p.Task.Type, &p.Task.Title, &p.Task.Status, &p.URL); err != nil {
+		if err := rows.Scan(&p.Task.ID, &p.Task.Type, &p.Task.Title, &p.Task.Status, &p.Task.Path, &p.URL); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -347,10 +345,10 @@ func (x *Index) Overview(slug string) (*Overview, error) {
 	}
 	o := &Overview{Slug: slug}
 	var goals string
-	if err := x.db.QueryRow(`SELECT `+summaryCols+`, n.path, n.body, i.purpose, i.goals
+	if err := x.db.QueryRow(`SELECT `+summaryCols+`, n.body, i.purpose, i.goals
 		FROM nodes n JOIN initiatives i ON i.id = n.id WHERE n.id = ?`, id).Scan(
-		&o.Initiative.ID, &o.Initiative.Type, &o.Initiative.Title, &o.Initiative.Status,
-		&o.Path, &o.Body, &o.Purpose, &goals); err != nil {
+		&o.Initiative.ID, &o.Initiative.Type, &o.Initiative.Title, &o.Initiative.Status, &o.Initiative.Path,
+		&o.Body, &o.Purpose, &goals); err != nil {
 		return nil, err
 	}
 	o.Body = trimBody(o.Body)
@@ -398,7 +396,7 @@ func byTitle(a, b Summary) int {
 // findings returns the findings produced in the initiative's activities, by
 // title (see sortByTitle).
 func (x *Index) findings(ini string) ([]Entry, error) {
-	rows, err := x.db.Query(`SELECT `+summaryCols+`, n.path, n.progress FROM nodes n JOIN produced p ON p.id = n.id
+	rows, err := x.db.Query(`SELECT `+summaryCols+`, n.progress FROM nodes n JOIN produced p ON p.id = n.id
 		WHERE p.initiative = ? AND n.type = 'finding' ORDER BY n.id`, ini)
 	if err != nil {
 		return nil, err
@@ -431,7 +429,7 @@ func (x *Index) people(ini string) ([]Person, error) {
 	var out []Person
 	for rows.Next() {
 		var p Person
-		if err := rows.Scan(&p.ID, &p.Type, &p.Title, &p.Status, &p.Role); err != nil {
+		if err := rows.Scan(&p.ID, &p.Type, &p.Title, &p.Status, &p.Path, &p.Role); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -443,7 +441,7 @@ func (x *Index) people(ini string) ([]Person, error) {
 // sortByTitle). It leaves out promoted tasks: they are promoted
 // to an issue and listed apart (see promoted).
 func (x *Index) entries(ini, typ string) ([]Entry, error) {
-	rows, err := x.db.Query(`SELECT `+summaryCols+`, n.path, n.progress FROM nodes n JOIN members m ON m.id = n.id
+	rows, err := x.db.Query(`SELECT `+summaryCols+`, n.progress FROM nodes n JOIN members m ON m.id = n.id
 		WHERE m.initiative = ? AND n.type = ?
 		AND n.promoted = 0 ORDER BY n.id`, ini, typ)
 	if err != nil {
