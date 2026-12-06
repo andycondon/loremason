@@ -196,6 +196,46 @@ types:
       part_of: []
       options: []
 
+  part:
+    prefix: part
+    layer: knowing
+    revisable: true
+    revisions_inline: false
+    meaning: [title, manufacturer, part_number, lifecycle, body]
+    identity: [manufacturer, part_number]
+    edges:
+      datasheets: {to: [artifact], propagates: false}
+    template: |
+      manufacturer: ""
+      part_number: ""
+      lifecycle: unknown
+      datasheets: []
+    body: |
+      ## Summary
+
+      _What the part is, in a sentence or two. Facts from the datasheet only: a design's role for it and its derived numbers belong to that design's records._
+
+      ## Ratings
+
+      _One row per value. Page is the PDF page (the viewer's page number, not the printed footer). Read from: `text` (clean extracted text), `image` (read from a rendered page) or `check` (scrambled, read from a drawing, or otherwise worth a second look)._
+
+      | Item | Value | Condition | Page | Read from |
+      | --- | --- | --- | --- | --- |
+
+      ## Package and pinout
+
+      ## Errata
+
+      _Each erratum, and the chip versions it applies to._
+
+      ## Not read or not stated
+
+      _What the datasheet doesn't say, and what wasn't read._
+
+      ## Extraction
+
+      _The datasheet's title, version or release date, the pages read, how they were read, and the spot check._
+
   # ---- scope ----
 
   initiative:
