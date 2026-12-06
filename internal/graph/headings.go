@@ -57,21 +57,46 @@ func (n *Node) Headings() []Heading {
 	return out
 }
 
+// Section returns the text under the body's first level-2 heading whose text
+// matches name (without case or surrounding space, as MissingSections
+// matches), up to the next heading of level 1 or 2 or the end of the body,
+// with the space around it trimmed. ok is false when there is no such
+// heading, for a sub-record, and for a file that couldn't be read. It is the
+// one home for matching a heading.
+func (n *Node) Section(name string) (text string, ok bool) {
+	if n.IsSubrecord() || n.File == nil || n.File.Record == nil {
+		return "", false
+	}
+	rec := n.File.Record
+	lines := strings.Split(strings.ReplaceAll(rec.Body, "\r\n", "\n"), "\n")
+	headings := n.Headings()
+	i := slices.IndexFunc(headings, func(h Heading) bool {
+		return h.Level == 2 && strings.EqualFold(strings.TrimSpace(h.Text), name)
+	})
+	if i < 0 {
+		return "", false
+	}
+	start, end := headings[i].Line-rec.BodyLine+1, len(lines)
+	for _, h := range headings[i+1:] {
+		if h.Level <= 2 {
+			end = h.Line - rec.BodyLine
+			break
+		}
+	}
+	return strings.TrimSpace(strings.Join(lines[start:end], "\n")), true
+}
+
 // MissingSections returns the names in the type's Sections, in the type's
 // order, for which the body has no level-2 heading with that text (compared
-// without case). It is the one home for "does the body have section X". A
-// sub-record, an unreadable file or a type with no Sections has none missing.
+// without case). It matches through Section. A sub-record, an unreadable file
+// or a type with no Sections has none missing.
 func (n *Node) MissingSections() []string {
 	if n.IsSubrecord() || n.File == nil || n.File.Record == nil {
 		return nil
 	}
-	headings := n.Headings()
 	var missing []string
 	for _, name := range n.Type().Sections {
-		has := slices.ContainsFunc(headings, func(h Heading) bool {
-			return h.Level == 2 && strings.EqualFold(strings.TrimSpace(h.Text), name)
-		})
-		if !has {
+		if _, ok := n.Section(name); !ok {
 			missing = append(missing, name)
 		}
 	}
@@ -91,4 +116,91 @@ func leadingRun(s string, c byte) int {
 		n++
 	}
 	return n
+}
+
+// requiredSections are the sections a task must have written before it can be
+// handed to an issue: what it is for, and how to tell it is done.
+var requiredSections = []string{"Intent", "Acceptance criteria"}
+
+// Unready returns the required sections (Intent, Acceptance criteria) that
+// aren't written yet, in that order. A section is written when it holds a
+// non-blank line that isn't a line of the type's template body, so the
+// template's guide lines and placeholder blocks don't count. A missing
+// heading is unready too. A sub-record, an unreadable file and a type with no
+// Sections have none.
+func (n *Node) Unready() []string {
+	if n.IsSubrecord() || n.File == nil || n.File.Record == nil || len(n.Type().Sections) == 0 {
+		return nil
+	}
+	var out []string
+	for _, name := range requiredSections {
+		if !n.written(name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// written reports whether the named section holds a non-blank line that isn't
+// a line of the type's template body. A missing section isn't written.
+func (n *Node) written(name string) bool {
+	text, _ := n.Section(name)
+	template := map[string]bool{}
+	for _, line := range strings.Split(n.Type().Body, "\n") {
+		template[strings.TrimSpace(line)] = true
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if line = strings.TrimSpace(line); line != "" && !template[line] {
+			return true
+		}
+	}
+	return false
+}
+
+// optionalSections are the sections the template says to delete when empty.
+var optionalSections = []string{"Notes"}
+
+// TemplateOnly returns the level-2 sections of the body, in order, that still
+// hold only the type's template lines, so nothing has been written in them.
+// A sub-record, an unreadable file and a type with no Sections have none.
+func (n *Node) TemplateOnly() []string {
+	if n.IsSubrecord() || n.File == nil || n.File.Record == nil || len(n.Type().Sections) == 0 {
+		return nil
+	}
+	var out []string
+	for _, h := range n.Headings() {
+		name := strings.TrimSpace(h.Text)
+		if h.Level == 2 && !n.written(name) && !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// IssueBody returns the body as it should be filed in an issue: the same, less
+// any optional section (Notes) that still holds only the template, since the
+// template says to delete it when empty.
+func (n *Node) IssueBody() string {
+	if n.IsSubrecord() || n.File == nil || n.File.Record == nil {
+		return ""
+	}
+	rec := n.File.Record
+	lines := strings.SplitAfter(rec.Body, "\n")
+	headings := n.Headings()
+	for i, h := range headings {
+		name := strings.TrimSpace(h.Text)
+		if h.Level != 2 || n.written(name) || !slices.ContainsFunc(optionalSections, func(o string) bool { return strings.EqualFold(o, name) }) {
+			continue
+		}
+		start, end := h.Line-rec.BodyLine, len(lines)
+		for _, next := range headings[i+1:] {
+			if next.Level <= 2 {
+				end = next.Line - rec.BodyLine
+				break
+			}
+		}
+		lines = append(slices.Clone(lines[:start]), lines[end:]...)
+		return strings.TrimRight(strings.Join(lines, ""), "\n") + "\n"
+	}
+	return rec.Body
 }

@@ -53,6 +53,9 @@ type fileEdit struct {
 	fp        *fingerprint.FP           // a fixed record's fp field, when sync writes it
 	pins      map[*graph.Edge]graph.Pin // links to write pinned, by the edge read from the file
 	unlist    []string                  // single-link fields written as a list, to write as one value
+	set       map[string]string         // fields to write, rendered, by name
+	remove    []string                  // fields to delete
+	body      *string                   // the whole new body, when it is replaced
 }
 
 // Empty reports whether the plan changes nothing.
@@ -227,21 +230,39 @@ func allNonBreaking(revs []graph.Revision, after int) bool {
 // is kept, which clears the drift warning. commit holds the file as it is
 // now, or is empty when there's no such commit.
 func Revise(n *graph.Node, breaking bool, broken Broken, today, commit string) (*Plan, error) {
+	p, rev, err := openRevision(n, breaking, broken, today, commit)
+	if err != nil {
+		return nil, err
+	}
+	p.say(n.File, "open revision %d (%s); make the edit now, then run `mason sync`", rev, revisionKind(breaking))
+	return p, nil
+}
+
+func revisionKind(breaking bool) string {
+	if breaking {
+		return "breaking"
+	}
+	return "non-breaking"
+}
+
+// openRevision is Revise without its closing message: it plans the new
+// revision and returns the plan and the new revision's number.
+func openRevision(n *graph.Node, breaking bool, broken Broken, today, commit string) (*Plan, int, error) {
 	f := n.File
 	switch {
 	case !n.Revisable():
-		return nil, fmt.Errorf("%s is of type %s, which has no revisions", n.ID, n.Kind.Name)
+		return nil, 0, fmt.Errorf("%s is of type %s, which has no revisions", n.ID, n.Kind.Name)
 	case broken[f.Path]:
-		return nil, fmt.Errorf("%s has errors; fix them first (see `mason validate`)", f.Path)
+		return nil, 0, fmt.Errorf("%s has errors; fix them first (see `mason validate`)", f.Path)
 	}
 	rs := slices.Clone(n.Revisions)
 	cur := &rs[len(rs)-1]
 	fp := n.Fingerprint()
 	switch {
 	case !n.Sealed(cur.Rev) && !n.Quoted(cur.Rev):
-		return nil, fmt.Errorf("nothing seals revision %d of %s yet (no propagating link pins it and its status doesn't), so it can be edited as it is; no new revision is needed", cur.Rev, n.ID)
+		return nil, 0, &noRevisionNeeded{rev: cur.Rev, breaking: cur.Breaking && cur.Rev > 1, msg: fmt.Sprintf("nothing seals revision %d of %s yet (no propagating link pins it and its status doesn't), so it can be edited as it is; no new revision is needed", cur.Rev, n.ID)}
 	case !cur.FP.IsZero() && cur.FP != fp:
-		return nil, fmt.Errorf("the meaning of %s already changed after revision %d was pinned; undo the change first, so the old wording can be kept", n.ID, cur.Rev)
+		return nil, 0, fmt.Errorf("the meaning of %s already changed after revision %d was pinned; undo the change first, so the old wording can be kept", n.ID, cur.Rev)
 	}
 	p := newPlan()
 	if cur.Implicit || cur.FP.IsZero() {
@@ -260,11 +281,96 @@ func Revise(n *graph.Node, breaking bool, broken Broken, today, commit string) (
 	}
 	rs = append(rs, graph.Revision{Rev: cur.Rev + 1, Date: today, Breaking: breaking})
 	p.edit(f).revisions = rs
-	kind := "non-breaking"
-	if breaking {
-		kind = "breaking"
+	return p, cur.Rev + 1, nil
+}
+
+// noRevisionNeeded is Revise's refusal for a record nothing seals, which Hollow
+// takes as leave to edit in place.
+type noRevisionNeeded struct {
+	rev      int  // the current revision
+	breaking bool // whether the current revision is a breaking one
+	msg      string
+}
+
+func (e *noRevisionNeeded) Error() string { return e.msg }
+
+// CheckHollow returns why task can't be promoted to an issue now, or nil when
+// Hollow would go ahead (given an artifact that is an issue). It writes
+// nothing. It is the one gate for promoting: the record must be a task, its
+// file free of errors, it mustn't be promoted already, its required sections
+// must be written (Unready), and Revise's refusals apply, such as a meaning
+// that changed under a pin without `mason revise`. A breaking revision still
+// being edited is refused too: hollowing would wipe the content the revision
+// is changing, and leave what pins the task flagged for a change that is gone.
+func CheckHollow(task *graph.Node, broken Broken, today string) error {
+	_, _, err := planHollowRevision(task, broken, today, "")
+	return err
+}
+
+// planHollowRevision runs the gate and returns the plan that opens the
+// non-breaking revision hollowing needs, or an empty plan when nothing seals
+// the task and it can be edited in place.
+func planHollowRevision(task *graph.Node, broken Broken, today, commit string) (p *Plan, opened int, err error) {
+	switch {
+	case task.IsSubrecord():
+		return nil, 0, fmt.Errorf("%s is part of %s, not a task", task.ID, task.Record().ID)
+	case task.Kind.Name != "task":
+		return nil, 0, fmt.Errorf("%s is of type %s, not a task", task.ID, task.Kind.Name)
+	case task.File.Record == nil || broken[task.File.Path]:
+		return nil, 0, fmt.Errorf("%s has errors; fix them first (see `mason validate`)", task.File.Path)
+	case task.Promoted():
+		return nil, 0, fmt.Errorf("%s is already promoted", task.ID)
+	case task.Type().Edges["tracked_in"].To == nil:
+		return nil, 0, fmt.Errorf("%s is of type %s, which can't be tracked in an issue", task.ID, task.Kind.Name)
 	}
-	p.say(f, "open revision %d (%s); make the edit now, then run `mason sync`", cur.Rev+1, kind)
+	if un := task.Unready(); len(un) > 0 {
+		return nil, 0, fmt.Errorf("%s isn't ready to promote: write %s first", task.ID, strings.Join(un, " and "))
+	}
+	p, opened, err = openRevision(task, false, broken, today, commit)
+	var inPlace *noRevisionNeeded
+	switch {
+	case errors.As(err, &inPlace):
+		if inPlace.breaking {
+			return nil, 0, fmt.Errorf("%s has revision %d open (breaking); finish or undo revision %d first", task.ID, inPlace.rev, inPlace.rev)
+		}
+		return newPlan(), 0, nil
+	case err != nil:
+		return nil, 0, err
+	}
+	return p, opened, nil
+}
+
+// Hollow plans the local half of promoting a task to an issue: the task
+// links to the artifact that holds the issue, loses its progress, and keeps
+// one line pointing at the issue in place of its body. It opens a non-breaking
+// revision only when Revise would, so what pins the task is re-pinned by the
+// next sync rather than flagged; a task nothing seals is edited in place, and
+// the sync refreshes its fingerprint. It refuses what CheckHollow refuses,
+// including a pending breaking revision, which it never edits in place, and
+// an artifact that isn't an issue with a URL. commit is as for Revise.
+func Hollow(task, artifact *graph.Node, broken Broken, today, commit string) (*Plan, error) {
+	p, opened, err := planHollowRevision(task, broken, today, commit)
+	if err != nil {
+		return nil, err
+	}
+	url := artifact.Fields.Text("url")
+	if artifact.IsSubrecord() || artifact.Kind.Name != "artifact" || artifact.Fields.Text("kind") != "issue" || url == "" {
+		return nil, fmt.Errorf("%s isn't an issue with a url", artifact.ID)
+	}
+	f := task.File
+	if opened > 0 {
+		p.say(f, "open revision %d (non-breaking) for the hollowed content", opened)
+	}
+	var link record.Out = record.Str(artifact.ID)
+	if !f.Type.SingleLink("tracked_in") {
+		link = record.List(link)
+	}
+	body := fmt.Sprintf("\nPromoted to [%s](%s).\n", artifact.Fields.Text("title"), url)
+	e := p.edit(f)
+	e.set = map[string]string{"tracked_in": record.Render("tracked_in", link)}
+	e.remove = []string{"progress"}
+	e.body = &body
+	p.say(f, "link to %s, drop progress, and replace the body with a line pointing at the issue", artifact.ID)
 	return p, nil
 }
 
@@ -442,6 +548,15 @@ func (e *fileEdit) apply(path string) ([]byte, error) {
 	for _, field := range e.pinnedFields() {
 		v, _ := n.Fields.Get(field)
 		h.Set(field, v.Rewrite(e.links(field, v)))
+	}
+	for _, field := range slices.Sorted(maps.Keys(e.set)) {
+		h.Set(field, e.set[field])
+	}
+	for _, field := range e.remove {
+		h.Remove(field)
+	}
+	if e.body != nil {
+		h.SetBody(*e.body)
 	}
 	return h.Bytes(), nil
 }

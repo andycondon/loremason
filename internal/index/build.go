@@ -21,6 +21,7 @@ CREATE TABLE nodes (
 	progress TEXT NOT NULL,
 	open INTEGER NOT NULL,
 	in_force INTEGER NOT NULL,
+	promoted INTEGER NOT NULL,
 	revision INTEGER,
 	fingerprint TEXT NOT NULL,
 	path TEXT NOT NULL,
@@ -162,7 +163,7 @@ type writer struct {
 func (w *writer) canonical(n *graph.Node) bool { return w.g.Node(n.ID) == n }
 
 func (w *writer) nodes() error {
-	node, err := w.tx.Prepare(`INSERT INTO nodes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	node, err := w.tx.Prepare(`INSERT INTO nodes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
@@ -197,7 +198,7 @@ func (w *writer) nodes() error {
 			if v := n.Fingerprint(); !v.IsZero() {
 				fp = v.String()
 			}
-			if _, err := node.Exec(n.ID, n.Kind.Name, title, n.Status(), n.Progress(), n.Open(), n.InForce(), rev, fp, n.File.Path, header, body); err != nil {
+			if _, err := node.Exec(n.ID, n.Kind.Name, title, n.Status(), n.Progress(), n.Open(), n.InForce(), n.Promoted(), rev, fp, n.File.Path, header, body); err != nil {
 				return err
 			}
 			if !n.IsSubrecord() {

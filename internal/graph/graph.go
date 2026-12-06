@@ -578,10 +578,17 @@ func (e *Edge) Attr(name string) string {
 	return m.Text(name)
 }
 
+// Promoted reports whether the node is a record with a tracked_in link: a task promoted to an issue. It is the one home for that question.
+func (n *Node) Promoted() bool { return !n.IsSubrecord() && len(n.Links("tracked_in")) > 0 }
+
 // Progress returns the node's progress: the header's, or else the default its
 // type's schema declares (todo for a task). It's "" for a sub-record, which
-// gets no default, and for a node whose type has no progress field.
+// gets no default, for a node whose type has no progress field, and for a
+// promoted node (Promoted), whose progress lives in its issue.
 func (n *Node) Progress() string {
+	if n.Promoted() {
+		return ""
+	}
 	if p := n.Fields.Text("progress"); p != "" {
 		return p
 	}
@@ -594,8 +601,9 @@ func (n *Node) Progress() string {
 // Unfinished reports whether the node is in force (InForce) and its work isn't
 // done (its Progress isn't done). It only means something for types that close
 // through `closed` statuses and `progress`, such as a task; a type with neither
-// is unfinished whenever it is in force.
-func (n *Node) Unfinished() bool { return n.InForce() && n.Progress() != "done" }
+// is unfinished whenever it is in force. A promoted node (Promoted) is never
+// unfinished: its issue tracks the work.
+func (n *Node) Unfinished() bool { return !n.Promoted() && n.InForce() && n.Progress() != "done" }
 
 // dropped reports whether the node has a dropped field, the reason a question
 // was given up on.

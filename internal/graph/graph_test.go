@@ -371,13 +371,42 @@ func TestEdgeToASubRecordReopensOnlyWhenItHasFallen(t *testing.T) {
 
 // ---- Node: progress ----
 
+const promotedIssue = "art_a1a1a1"
+
+func issueFile() string {
+	return file(promotedIssue, "kind: issue", "url: https://github.com/o/r/issues/1")
+}
+
+func TestNodePromoted(t *testing.T) {
+	g := load(t,
+		file("task_p4n2xa", "tracked_in: ["+promotedIssue+"]"),
+		issueFile(),
+		file("task_k3m9qr"),
+		file("bel_7k3m9q", "support:\n  - {id: s1}"),
+	)
+	for id, want := range map[string]bool{"task_p4n2xa": true, "task_k3m9qr": false, "bel_7k3m9q/s1": false} {
+		if got := g.Node(id).Promoted(); got != want {
+			t.Errorf("Promoted of %s = %v, want %v", id, got, want)
+		}
+	}
+}
+
+func TestPromotedNodeIsNotUnfinished(t *testing.T) {
+	g := load(t, file("task_p4n2xa", "status: accepted", "tracked_in: ["+promotedIssue+"]"), issueFile())
+	if g.Node("task_p4n2xa").Unfinished() {
+		t.Error("a promoted, accepted task is unfinished")
+	}
+}
+
 func TestNodeProgress(t *testing.T) {
 	g := load(t,
 		file("task_p4n2xa"),                          // no progress: the schema's default
 		file("task_k3m9qr", "progress: in_progress"), // its own
 		file("bel_7k3m9q"),                           // a type with no progress field
+		file("task_m5n6p7", "progress: in_progress", "tracked_in: ["+promotedIssue+"]"), // promoted: none
+		issueFile(),
 	)
-	for id, want := range map[string]string{"task_p4n2xa": "todo", "task_k3m9qr": "in_progress", "bel_7k3m9q": ""} {
+	for id, want := range map[string]string{"task_p4n2xa": "todo", "task_k3m9qr": "in_progress", "bel_7k3m9q": "", "task_m5n6p7": ""} {
 		if got := g.Node(id).Progress(); got != want {
 			t.Errorf("Progress of %s = %q, want %q", id, got, want)
 		}

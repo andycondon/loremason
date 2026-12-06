@@ -36,7 +36,7 @@ func Path(slug string) string { return "initiatives/" + slug + "/README.md" }
 // gives the same bytes. The page's title, the link text of records and the
 // people are escaped for Markdown; the purpose, goals and body are the
 // initiative's own Markdown and are written as they are. Empty sections are
-// left out.
+// left out. The promoted tasks follow the tasks, each linked to its issue.
 func README(o *index.Overview) []byte {
 	var b strings.Builder
 	dir := path.Dir(Path(o.Slug))
@@ -68,6 +68,20 @@ func README(o *index.Overview) []byte {
 	section(&b, "Design docs", dir, o.DesignDocs)
 	section(&b, "PRDs", dir, o.PRDs)
 	section(&b, "Tasks", dir, o.Tasks)
+	if len(o.Promoted) > 0 {
+		b.WriteString("\n## Promoted tasks\n\n")
+		for _, p := range o.Promoted {
+			title := escape(p.Task.Title)
+			if p.URL != "" {
+				title = "[" + title + "](" + p.URL + ")"
+			}
+			b.WriteString("- " + title)
+			if p.Task.Status != "" {
+				b.WriteString(": " + p.Task.Status)
+			}
+			b.WriteString("\n")
+		}
+	}
 	section(&b, "Findings", dir, o.Findings)
 	return []byte(b.String())
 }

@@ -109,7 +109,7 @@ The plugin ships the skills, five agents and a session-start hook. The skills ca
 | `review-task` | "Review task_… against the shape" | nothing: `loremason:task-reviewer` reports one finding per problem |
 | `record-finding` | "Record that the cache is never warm on deploy" | a finding, attached to this session |
 | `recheck` | "Re-check what `mason stale` lists" | for each link: drop it, retarget it, record that it still holds, or revise the record |
-| `promote-task` | `/loremason:promote-task <task> [owner/repo]` (run only by you) | a GitHub issue for the task, and a link from the task to it |
+| `promote-task` | `/loremason:promote-task <task> [owner/repo]` (run only by you) | a GitHub issue that takes the task's content, and a link from the hollowed task to it |
 
 Each skill finishes with `mason sync` and `mason validate` and reports the new record's ID.
 
@@ -143,6 +143,8 @@ The skills run these for you, but every record is a plain file and `mason` works
 | `mason stale` | List links that need a re-check because their target changed |
 | `mason recheck <id> <target>` | Show what changed in a link's target, or with `-m` record that it still holds |
 | `mason revise <id>` | Open a new revision before changing a record's meaning |
+| `mason issue-body <task>` | Print a task's body to file as an issue, warning about links that won't work there. Refuses a task that is promoted or not ready |
+| `mason hollow <task> --tracked-in <artifact>` | Promote a task: replace its content with a link to the issue artifact. The issue becomes the source of truth. `mason new task --tracked-in` is refused; use this |
 | `mason reopened` | List the work resting on an assumption that has turned out wrong |
 
 An `<id>` is a record's ID, such as `task_v6420t`. Link flags on `mason new` also take an initiative's slug. Run `mason <command> --help` for a command's flags.

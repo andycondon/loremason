@@ -95,6 +95,24 @@ func TestREADMEOmitsEmptySections(t *testing.T) {
 	}
 }
 
+func TestREADMEListsPromotedTasksWithTheirIssue(t *testing.T) {
+	promoted := "---\nid: task_p1p1p1\ntitle: Ship [it]\nstatus: accepted\npart_of: " + iniA + "\ntracked_in: [art_a1a1a1]\ncreated: 2026-11-22\n---\n\nSee the issue.\n"
+	w := workspace(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"artifact/art_a1a1a1.md":     record("art_a1a1a1", "Issue", "kind: issue", "url: https://github.com/o/r/issues/1"),
+		"task/task_p1p1p1.md":        promoted,
+		"task/task_t1t1t1.md":        task("task_t1t1t1", "Local", iniA),
+	})
+	got := string(README(overview(t, w, "alpha")))
+	if want := "\n## Promoted tasks\n\n- [Ship \\[it\\]](https://github.com/o/r/issues/1): accepted\n"; !strings.Contains(got, want) {
+		t.Errorf("missing %q in:\n%s", want, got)
+	}
+	tasks := got[strings.Index(got, "## Tasks"):strings.Index(got, "## Promoted tasks")]
+	if strings.Contains(tasks, "Ship") || !strings.Contains(tasks, "Local") {
+		t.Errorf("the Tasks section should list only the local task:\n%s", tasks)
+	}
+}
+
 func TestREADMEEscapesAndLinksRelatively(t *testing.T) {
 	w := workspace(t, map[string]string{
 		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),

@@ -140,3 +140,36 @@ func TestRemoveDeletesTheFieldsLines(t *testing.T) {
 		}
 	}
 }
+
+func TestSetBodyReplacesOnlyTheBody(t *testing.T) {
+	h, err := Edit([]byte(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Set("created", "created: 2027-01-01\n")
+	h.SetBody("\nNew body.\n")
+	out := string(h.Bytes())
+	head := strings.SplitAfter(input, "\n---\n")[0]
+	want := strings.Replace(head, "created: 2026-11-22", "created: 2027-01-01", 1) + "\nNew body.\n"
+	if out != want {
+		t.Errorf("got:\n%q\nwant:\n%q", out, want)
+	}
+}
+
+func TestSetBodyEmptyAndLineEndings(t *testing.T) {
+	h, _ := Edit([]byte("---\r\nid: x\r\n---\r\nold\r\n"))
+	h.SetBody("a\nb\n")
+	if got := string(h.Bytes()); got != "---\r\nid: x\r\n---\r\na\r\nb\r\n" {
+		t.Errorf("got %q", got)
+	}
+	h, _ = Edit([]byte("---\nid: x\n---\nold\n"))
+	h.SetBody("")
+	if got := string(h.Bytes()); got != "---\nid: x\n---\n" {
+		t.Errorf("got %q", got)
+	}
+	h, _ = Edit([]byte("---\nid: x\n---"))
+	h.SetBody("hi\n")
+	if got := string(h.Bytes()); got != "---\nid: x\n---\nhi\n" {
+		t.Errorf("got %q", got)
+	}
+}

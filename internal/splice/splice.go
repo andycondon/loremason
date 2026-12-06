@@ -25,6 +25,7 @@ type Header struct {
 	fields map[string]span
 	order  []string // fields in file order
 	edits  map[string]string
+	body   *string // the replacement body, when one was set
 }
 
 // span is the lines a top-level field occupies: from its key to its last
@@ -84,6 +85,12 @@ func (h *Header) Remove(field string) {
 	h.edits[field] = ""
 }
 
+// SetBody replaces everything after the header's closing --- line. The body
+// is written as given, after the line break that ends the fence.
+func (h *Header) SetBody(body string) {
+	h.body = &body
+}
+
 // Bytes returns the edited file.
 func (h *Header) Bytes() []byte {
 	type change struct {
@@ -122,6 +129,14 @@ func (h *Header) Bytes() []byte {
 		eol = "\r\n" // keep the file's own line endings
 	}
 	lines := slices.Clone(h.lines)
+	if h.body != nil {
+		fence := strings.TrimRight(lines[h.close], "\r\n")
+		lines = lines[:h.close]
+		// A fence with no line break after it still needs one before a body.
+		closing := fence + eol
+		body := strings.ReplaceAll(*h.body, "\n", eol)
+		lines = append(lines, closing, body)
+	}
 	for _, c := range changes {
 		if c.text == "" {
 			lines = slices.Delete(lines, c.start, c.end)

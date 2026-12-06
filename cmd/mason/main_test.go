@@ -49,6 +49,8 @@ const help = "mason creates and checks the records of a context graph, keeps the
 	"  init         make a folder (by default this one) a workspace\n" +
 	"  validate     check every record in the workspace\n" +
 	"  new          create a record and print its path\n" +
+	"  issue-body   print a task's body, to file as an issue\n" +
+	"  hollow       replace a task's content with a link to the issue that now holds it\n" +
 	"  sync         pin links, record fingerprints and regenerate the pages\n" +
 	"  revise       open a new revision before changing a record's meaning\n" +
 	"  recheck      show what changed in a link's target, or with -m record that it still holds, moving every link that needs a re-check; a closed or fallen target is refused\n" +

@@ -46,8 +46,8 @@ var whereCmd = &cli.Command{
 	},
 }
 
-// printView prints the view: the initiative, then its five sections (in
-// progress, next up, blocked, open questions, needs a re-check) and, when it
+// printView prints the view: the initiative, then its six sections (in
+// progress, next up, blocked, promoted, open questions, needs a re-check) and, when it
 // has any, its notes. A section with nothing in it says "none". Records print
 // as line formats them, and what belongs to a record is indented under it.
 func printView(w io.Writer, v *index.View) {
@@ -69,6 +69,16 @@ func printView(w io.Writer, v *index.View) {
 			for _, by := range b.By {
 				fmt.Fprintf(w, "    waiting on  %s\n", line(by))
 			}
+		}
+	})
+	section(w, "promoted", len(v.Promoted), func() {
+		for _, p := range v.Promoted {
+			fmt.Fprintf(w, "  %s\n", line(p.Task))
+			url := p.URL
+			if url == "" {
+				url = "none"
+			}
+			fmt.Fprintf(w, "    issue  %s\n", url)
 		}
 	})
 	section(w, "open questions", len(v.Open), func() {

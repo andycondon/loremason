@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/andycondon/loremason/internal/registry"
 )
 
 func TestHeadings(t *testing.T) {
@@ -92,5 +94,95 @@ func TestMissingSectionsNoneToCheck(t *testing.T) {
 	}
 	if got := g.Node("bel_7k3m9q/s1").MissingSections(); got != nil {
 		t.Errorf("sub-record: missing %v", got)
+	}
+}
+
+func TestSection(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		body    string
+		section string
+		want    string
+		wantOK  bool
+	}{
+		{"text between headings", "## Intent\nThe text.\n## Value\nOther.\n", "Intent", "The text.", true},
+		{"a level 3 stays inside", "## Intent\nThe text.\n### Sub\nMore.\n## Value\nOther.\n", "Intent", "The text.\n### Sub\nMore.", true},
+		{"a fenced heading stays inside", "## Intent\nThe text.\n```\n## Value\n```\n## Value\nOther.\n", "Intent", "The text.\n```\n## Value\n```", true},
+		{"the last section runs to the end", "## Intent\nA.\n## Value\nLast one.\nTwo lines.\n", "Value", "Last one.\nTwo lines.", true},
+		{"an empty section", "## Intent\n## Value\nOther.\n", "Intent", "", true},
+		{"a missing section", "## Intent\nA.\n", "Value", "", false},
+		{"case-insensitive", "## intent\nThe text.\n", "INTENT", "The text.", true},
+		{"CRLF body", "## Intent\r\nThe text.\r\n## Value\r\nOther.\r\n", "Intent", "The text.", true},
+	} {
+		got, ok := taskWithBody(t, c.body).Section(c.section)
+		if got != c.want || ok != c.wantOK {
+			t.Errorf("%s: got %q, %v; want %q, %v", c.name, got, ok, c.want, c.wantOK)
+		}
+	}
+}
+
+func TestSectionNoneToRead(t *testing.T) {
+	g, _ := loadFiles(t, map[string]string{"task/task_u1u1u1.md": "\xff\n"})
+	if got, ok := g.Node("task_u1u1u1").Section("Intent"); got != "" || ok {
+		t.Errorf("unreadable file: got %q, %v", got, ok)
+	}
+	g = load(t, file("bel_7k3m9q", "status: held", "support:\n  - {id: s1}"))
+	if got, ok := g.Node("bel_7k3m9q/s1").Section("Intent"); got != "" || ok {
+		t.Errorf("sub-record: got %q, %v", got, ok)
+	}
+}
+
+func TestUnready(t *testing.T) {
+	const placeholder = "```gherkin\nFeature: <what the task delivers>\n\n  Scenario: <one observable behaviour>\n    Given <the starting state>\n    When <what someone does>\n    Then <what they can see>\n```\n"
+	for _, c := range []struct {
+		name string
+		body string
+		want []string
+	}{
+		{"the untouched template", "", []string{"Intent", "Acceptance criteria"}},
+		{"both written", "## Intent\nFor Andy.\n## Acceptance criteria\n```gherkin\nGiven a task\nWhen it is hollowed\nThen one line stays\n```\n", nil},
+		{"intent only", "## Intent\nFor Andy.\n## Acceptance criteria\n_Gherkin scenarios someone can check by watching the behaviour. Name no types, packages or files._\n", []string{"Acceptance criteria"}},
+		{"placeholder block is not criteria", "## Intent\nFor Andy.\n## Acceptance criteria\n" + placeholder, []string{"Acceptance criteria"}},
+		{"empty headings", "## Intent\n\n## Acceptance criteria\n\n", []string{"Intent", "Acceptance criteria"}},
+		{"missing heading", "## Intent\nFor Andy.\n", []string{"Acceptance criteria"}},
+		{"extra text beside the placeholder counts", "## Intent\nx\n## Acceptance criteria\n" + placeholder + "Plus a line.\n", nil},
+	} {
+		body := c.body
+		if body == "" {
+			body = registryTaskBody(t)
+		}
+		if got := taskWithBody(t, body).Unready(); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: unready is %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func registryTaskBody(t *testing.T) string {
+	t.Helper()
+	return mustFind(t, "task").Body
+}
+
+func mustFind(t *testing.T, name string) *registry.Type {
+	t.Helper()
+	ty, err := registry.Load().Find(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ty
+}
+
+func TestTemplateOnlyAndIssueBody(t *testing.T) {
+	n := taskWithBody(t, "\n## Intent\n\nWritten.\n\n## Value\n\n_Why it is worth doing: what it makes possible, or what goes wrong without it._\n\n## Scope\n\n- **In:**\n- **Out:**\n\n## Acceptance criteria\n\nGiven x\n\n## Notes\n\n_Only what the builder needs that the criteria can't say. Delete this section if there is nothing for it._\n")
+	if got, want := strings.Join(n.TemplateOnly(), ","), "Value,Scope,Notes"; got != want {
+		t.Errorf("TemplateOnly = %q, want %q", got, want)
+	}
+	got := n.IssueBody()
+	if strings.Contains(got, "Notes") || strings.Contains(got, "Delete this section") || !strings.HasSuffix(got, "Given x\n") || !strings.Contains(got, "## Value") {
+		t.Errorf("IssueBody:\n%s", got)
+	}
+	// A written Notes stays.
+	w := taskWithBody(t, "\n## Intent\n\nA.\n\n## Notes\n\nKeep this.\n")
+	if got := w.IssueBody(); got != w.File.Record.Body {
+		t.Errorf("IssueBody changed a written Notes:\n%s", got)
 	}
 }

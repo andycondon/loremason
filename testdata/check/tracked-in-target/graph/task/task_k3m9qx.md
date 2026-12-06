@@ -6,12 +6,4 @@ tracked_in: [q_3fz8km]
 created: 2026-11-22
 ---
 
-## Intent
-
-The task tracks a question.
-
-## Value
-
-## Scope
-
-## Acceptance criteria
+Promoted to [validate](https://example.com/validate).
