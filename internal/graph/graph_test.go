@@ -413,6 +413,69 @@ func TestNodeProgress(t *testing.T) {
 	}
 }
 
+// TestProgressTrackingAndDropComeFromTheType gives nodes types that declare
+// different progress values, a different tracking edge and a different drop
+// field, and expects those, not a task's literals, to be honoured.
+func TestProgressTrackingAndDropComeFromTheType(t *testing.T) {
+	g := load(t,
+		file("task_p4n2xa", "stage: blocked"),
+		file("task_k3m9qr", "progress: done"),
+		file("task_m5n6p7", "blocked_by: [task_p4n2xa]"),
+		file("task_j8w2cv", "tracked_in: ["+promotedIssue+"]"),
+		issueFile(),
+		file("q_2wq8dn", "question: Which?"),
+		file("q_5tk1ab", "question: Another?", "dropped: no longer needed"),
+	)
+	for _, id := range []string{"task_p4n2xa", "task_k3m9qr", "task_m5n6p7", "task_j8w2cv"} {
+		n := g.Node(id)
+		ty := *n.File.Type
+		ty.Progress = &registry.ProgressSpec{Field: "stage", Done: []string{"blocked"}}
+		ty.TrackedBy = "blocked_by"
+		n.File.Type = &ty
+	}
+	for _, id := range []string{"q_2wq8dn", "q_5tk1ab"} {
+		n := g.Node(id)
+		ty := *n.File.Type
+		ty.DropField = "question"
+		if id == "q_5tk1ab" {
+			ty.DropField = ""
+		}
+		n.File.Type = &ty
+	}
+	for id, want := range map[string]bool{"task_p4n2xa": false, "task_k3m9qr": true, "task_m5n6p7": false, "task_j8w2cv": true} {
+		if got := g.Node(id).Unfinished(); got != want {
+			t.Errorf("Unfinished of %s = %v, want %v", id, got, want)
+		}
+	}
+	for id, want := range map[string]bool{"task_p4n2xa": false, "task_m5n6p7": true, "task_j8w2cv": false} {
+		if got := g.Node(id).Promoted(); got != want {
+			t.Errorf("Promoted of %s = %v, want %v", id, got, want)
+		}
+	}
+	if got := g.Node("task_m5n6p7").Progress(); got != "" {
+		t.Errorf("Progress of a node promoted by the type's tracking edge = %q, want none", got)
+	}
+	if got := g.Node("task_p4n2xa").Progress(); got != "blocked" {
+		t.Errorf("Progress = %q, want blocked, read from the type's progress field", got)
+	}
+	if got := g.Node("task_k3m9qr").Progress(); got != "" {
+		t.Errorf("Progress = %q, want none: the type's progress field isn't set", got)
+	}
+	for id, want := range map[string]bool{"q_2wq8dn": true, "q_5tk1ab": false} {
+		if got := g.Node(id).dropped(); got != want {
+			t.Errorf("dropped of %s = %v, want %v", id, got, want)
+		}
+	}
+	// A type that declares no progress is unfinished whenever it is in force.
+	n := g.Node("task_k3m9qr")
+	ty := *n.File.Type
+	ty.Progress = nil
+	n.File.Type = &ty
+	if !n.Unfinished() || n.Progress() != "" {
+		t.Errorf("a type with no progress: Unfinished %v, Progress %q", n.Unfinished(), n.Progress())
+	}
+}
+
 func TestNodeProgressOfASubRecord(t *testing.T) {
 	g := load(t, file("bel_7k3m9q", "support:\n  - {id: s1}"))
 	if got := g.Node("bel_7k3m9q/s1").Progress(); got != "" {

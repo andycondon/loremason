@@ -218,8 +218,8 @@ func TestCheckHollow(t *testing.T) {
 	sync(t, w)
 	res := checked(t, w)
 	for _, c := range []struct{ id, want string }{
-		{"plan_k2x8wd", "is of type plan, not a task"},
-		{"art_a1a1a1", "is of type artifact, not a task"},
+		{"plan_k2x8wd", "is of type plan, which can't be tracked in an issue"},
+		{"art_a1a1a1", "is of type artifact, which can't be tracked in an issue"},
 	} {
 		if err := CheckHollow(res.Graph.Node(c.id), res.Broken(), today); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: err = %v, want %q", c.id, err, c.want)

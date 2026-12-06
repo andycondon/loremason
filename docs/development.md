@@ -46,6 +46,10 @@ Start reading at `internal/graph/graph.go`, then `load.go`, then `internal/check
 
 When a rule is also stated in a schema, a test keeps the two in agreement, as `TestParseRefAgreesWithTheSchema` does.
 
+**The type declares it; the model reads it.** `graph`, `index` and `check` don't name a record type or field (task, progress, tracked_in, Intent) in Go. When behaviour depends on the kind of record, the type declares it in `schema/types.yaml` and code reads it through `registry.Type`. A test builds a type with different names and checks the code honours it, as `TestReadyAndOptionalSectionsComeFromTheType` does. Exceptions: beliefs (`belief.go`, deliberately in Go), and the initiative, activity and evidence lookups in session, recheck, new and the `where` queries, until they are declared too.
+
+**The graph holds facts about records, not workflows.** That a record is tracked elsewhere is a graph fact. Promoting a task (preview, confirm, filing the issue, hollowing) is a workflow; issue behaviour goes through `internal/tracker`, which never imports `graph`.
+
 **Loading and checking have a fixed boundary.** `graph.Load` reports only what keeps a file, name or link out of the graph: a folder no type has, a second record with the same ID, an alias already taken. Everything that made it into the graph but is wrong (a link to the wrong type, a field the schema rejects) is found by a rule in `check`. When the schema can report a bad value, the loader skips that value silently rather than reporting it twice.
 
 **The command stays thin.** A command is a `cli.Command`: it declares its arguments and flags, calls the domain, prints the result, and returns an error. Package `cli` does the parsing, the help and the exit codes, and imports nothing from loremason, so it stays general. Domain rules, such as what counts as a valid title or which type a name means, live in the domain packages, so a later caller (a skill, a server) gets the same rules.

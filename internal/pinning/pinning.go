@@ -314,13 +314,11 @@ func planHollowRevision(task *graph.Node, broken Broken, today, commit string) (
 	switch {
 	case task.IsSubrecord():
 		return nil, 0, fmt.Errorf("%s is part of %s, not a task", task.ID, task.Record().ID)
-	case task.Kind.Name != "task":
-		return nil, 0, fmt.Errorf("%s is of type %s, not a task", task.ID, task.Kind.Name)
 	case task.File.Record == nil || broken[task.File.Path]:
 		return nil, 0, fmt.Errorf("%s has errors; fix them first (see `mason validate`)", task.File.Path)
 	case task.Promoted():
 		return nil, 0, fmt.Errorf("%s is already promoted", task.ID)
-	case task.Type().Edges["tracked_in"].To == nil:
+	case task.Type().TrackedBy == "":
 		return nil, 0, fmt.Errorf("%s is of type %s, which can't be tracked in an issue", task.ID, task.Kind.Name)
 	}
 	if un := task.Unready(); len(un) > 0 {
@@ -362,13 +360,16 @@ func Hollow(task, artifact *graph.Node, broken Broken, today, commit string) (*P
 		p.say(f, "open revision %d (non-breaking) for the hollowed content", opened)
 	}
 	var link record.Out = record.Str(artifact.ID)
-	if !f.Type.SingleLink("tracked_in") {
+	tracked := f.Type.TrackedBy
+	if !f.Type.SingleLink(tracked) {
 		link = record.List(link)
 	}
 	body := fmt.Sprintf("\nPromoted to [%s](%s).\n", artifact.Fields.Text("title"), url)
 	e := p.edit(f)
-	e.set = map[string]string{"tracked_in": record.Render("tracked_in", link)}
-	e.remove = []string{"progress"}
+	e.set = map[string]string{tracked: record.Render(tracked, link)}
+	if f.Type.Progress != nil {
+		e.remove = []string{f.Type.Progress.Field}
+	}
 	e.body = &body
 	p.say(f, "link to %s, drop progress, and replace the body with a line pointing at the issue", artifact.ID)
 	return p, nil

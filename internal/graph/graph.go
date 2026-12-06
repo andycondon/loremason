@@ -578,37 +578,55 @@ func (e *Edge) Attr(name string) string {
 	return m.Text(name)
 }
 
-// Promoted reports whether the node is a record with a tracked_in link: a task promoted to an issue. It is the one home for that question.
-func (n *Node) Promoted() bool { return !n.IsSubrecord() && len(n.Links("tracked_in")) > 0 }
+// Promoted reports whether the node is a record whose type declares a tracking
+// edge (TrackedBy) and which has a link by it: a task promoted to an issue. It
+// is the one home for that question.
+func (n *Node) Promoted() bool {
+	t := n.Type().TrackedBy
+	return !n.IsSubrecord() && t != "" && len(n.Links(t)) > 0
+}
 
-// Progress returns the node's progress: the header's, or else the default its
-// type's schema declares (todo for a task). It's "" for a sub-record, which
-// gets no default, for a node whose type has no progress field, and for a
-// promoted node (Promoted), whose progress lives in its issue.
+// Progress returns the node's progress: the header's value of the field its
+// type declares (Type.Progress), or else the default its type's schema declares
+// for that field (todo for a task). It's "" for a sub-record, which gets no
+// default, for a node whose type declares no progress, and for a promoted node
+// (Promoted), whose progress lives in its issue.
 func (n *Node) Progress() string {
-	if n.Promoted() {
+	spec := n.Type().Progress
+	if spec == nil || n.Promoted() {
 		return ""
 	}
-	if p := n.Fields.Text("progress"); p != "" {
+	if p := n.Fields.Text(spec.Field); p != "" {
 		return p
 	}
 	if n.IsSubrecord() {
 		return ""
 	}
-	return n.Type().Default("progress")
+	return n.Type().Default(spec.Field)
 }
 
 // Unfinished reports whether the node is in force (InForce) and its work isn't
-// done (its Progress isn't done). It only means something for types that close
-// through `closed` statuses and `progress`, such as a task; a type with neither
-// is unfinished whenever it is in force. A promoted node (Promoted) is never
-// unfinished: its issue tracks the work.
-func (n *Node) Unfinished() bool { return !n.Promoted() && n.InForce() && n.Progress() != "done" }
+// done: its type declares progress and its Progress isn't one of the values
+// the type says mean finished. A type that declares no progress is unfinished
+// whenever it is in force. A promoted node (Promoted) is never unfinished: its
+// issue tracks the work.
+func (n *Node) Unfinished() bool {
+	if n.Promoted() || !n.InForce() {
+		return false
+	}
+	spec := n.Type().Progress
+	return spec == nil || !slices.Contains(spec.Done, n.Progress())
+}
 
-// dropped reports whether the node has a dropped field, the reason a question
-// was given up on.
+// dropped reports whether the node has the field its type declares as the mark
+// of being given up on (Type.DropField), the reason a question was dropped. A
+// type with no such field is never dropped.
 func (n *Node) dropped() bool {
-	_, dropped := n.Fields.Get("dropped")
+	f := n.Type().DropField
+	if f == "" {
+		return false
+	}
+	_, dropped := n.Fields.Get(f)
 	return dropped
 }
 

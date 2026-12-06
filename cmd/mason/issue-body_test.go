@@ -40,7 +40,7 @@ func TestIssueBodyRefusals(t *testing.T) {
 		want    string
 	}{
 		"no intent": {map[string]string{"task/task_9w4hzd.md": unready}, "write Intent first"},
-		"a plan":    {map[string]string{"plan/plan_k2x8wd.md": "---\nid: plan_k2x8wd\ntitle: A plan\nstatus: proposed\nderived_from: task_9w4hzd\ncreated: 2026-11-22\n---\n\nDo it.\n", "task/task_9w4hzd.md": readyTaskFile("")}, "plan_k2x8wd is of type plan, not a task"},
+		"a plan":    {map[string]string{"plan/plan_k2x8wd.md": "---\nid: plan_k2x8wd\ntitle: A plan\nstatus: proposed\nderived_from: task_9w4hzd\ncreated: 2026-11-22\n---\n\nDo it.\n", "task/task_9w4hzd.md": readyTaskFile("")}, "plan_k2x8wd is of type plan, which can't be tracked in an issue"},
 		"promoted": {map[string]string{
 			"artifact/art_a1a1a1.md": issueArtifact,
 			"task/task_9w4hzd.md":    "---\nid: task_9w4hzd\ntitle: Report files\nstatus: accepted\ntracked_in: [art_a1a1a1]\ncreated: 2026-11-22\n---\n\nPromoted.\n",

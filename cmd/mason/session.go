@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,10 +13,6 @@ import (
 	"github.com/andycondon/loremason/internal/session"
 	"github.com/andycondon/loremason/internal/workspace"
 )
-
-// attached are the types commands attach to the session's activity: the two
-// with no other path back to their initiative.
-var attached = map[string]bool{"finding": true, "evidence": true}
 
 // attachSession returns the ID of the session's activity for a new record of
 // type typ, making the activity if it isn't there yet. made is the
@@ -35,9 +30,16 @@ func attachSession(env *cli.Env, w *workspace.Workspace, typ *registry.Type, ini
 	if err != nil {
 		return "", "", err
 	}
-	if !attached[typ.Name] {
+	if !typ.SessionAttached {
 		if initiative != "" {
-			return "", "", cli.Usagef("--initiative only applies to %s, not %s", strings.Join(slices.Sorted(maps.Keys(attached)), " or "), typ.Name)
+			var names []string
+			for _, t := range registry.Load().Types {
+				if t.SessionAttached {
+					names = append(names, t.Name)
+				}
+			}
+			slices.Sort(names)
+			return "", "", cli.Usagef("--initiative only applies to %s, not %s", strings.Join(names, " or "), typ.Name)
 		}
 		return "", "", nil
 	}

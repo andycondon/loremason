@@ -51,8 +51,8 @@ var newCmd = &cli.Command{
 				r := &refs{}
 				links[name] = r
 				usage := fmt.Sprintf("a `record` to link along %s, one of %s; repeatable%s", name, strings.Join(typ.Edges[name].To, ", "), slugNote(typ.Edges[name]))
-				if typ.Name == "task" && name == "tracked_in" {
-					usage = "" // refused below, so not offered: only `mason hollow` links a task to its issue
+				if name == typ.TrackedBy {
+					usage = "" // refused below, so not offered: only `mason hollow` links a tracked record to its issue
 				}
 				fs.Var(r, edgeFlag(name), usage)
 			}
@@ -78,8 +78,9 @@ var newCmd = &cli.Command{
 			if err != nil {
 				return cli.Usagef("%v", err)
 			}
-			if typ.Name == "task" && links["tracked_in"] != nil && len(*links["tracked_in"]) > 0 {
-				return cli.Usagef("--tracked-in can't be used with a task: a task's content moves to the issue when it is promoted; write the task, then run `mason hollow <task> --tracked-in <artifact>`")
+			if r := links[typ.TrackedBy]; typ.TrackedBy != "" && r != nil && len(*r) > 0 {
+				flagName := edgeFlag(typ.TrackedBy)
+				return cli.Usagef("--%s can't be used with a %s: a %s's content moves to the issue when it is promoted; write the %s, then run `mason hollow <%s> --%s <artifact>`", flagName, typ.Name, typ.Name, typ.Name, typ.Name, flagName)
 			}
 			given, err := resolveLinks(env, w.Root, w.Config.Allow, typ, links)
 			if err != nil {

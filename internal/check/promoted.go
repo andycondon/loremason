@@ -8,7 +8,7 @@ import (
 
 // promoted reports what a promoted task (Node.Promoted) holds beyond its title,
 // its links and its issue link: a body of more than one line, a `progress`
-// field, or a tracked_in link to an artifact that isn't of kind `issue`. A link
+// field, or a link by its tracking edge (tracked_in) to an artifact that isn't of kind `issue`. A link
 // to a missing or non-artifact target is left to target. Misplaced and
 // unreadable files aren't checked.
 //
@@ -28,10 +28,12 @@ func (c *checker) promoted(f *graph.File) {
 	if lines > 1 {
 		c.ds.Contentf(f.At(f.Record.BodyLine), lead+"its content belongs in the issue")
 	}
-	if _, ok := f.Node.Fields.Get("progress"); ok {
-		c.ds.Contentf(f.At(f.Node.Fields.KeyLine("progress")), lead+"remove `progress`, since the issue holds its state")
+	if spec := f.Type.Progress; spec != nil {
+		if _, ok := f.Node.Fields.Get(spec.Field); ok {
+			c.ds.Contentf(f.At(f.Node.Fields.KeyLine(spec.Field)), lead+"remove `%s`, since the issue holds its state", spec.Field)
+		}
 	}
-	for _, e := range f.Node.Links("tracked_in") {
+	for _, e := range f.Node.Links(f.Type.TrackedBy) {
 		if e.Target == nil || e.Target.Kind.Name != "artifact" {
 			continue
 		}
