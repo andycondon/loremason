@@ -55,6 +55,8 @@ Record "still holds" only after reading the record against the change. If you're
 
 Never re-bare a stale pin to clear it: sync would quietly re-pin it with no evidence.
 
+A change to a promoted task's issue shows as "<task>'s issue changed since it was last acknowledged". It is cleared the same way: `mason recheck <record> <task>` shows the issue as this checkout last fetched it and, when the cache holds the acknowledged copy, a diff; `mason recheck <record> <task> -m "<why>"` records that the link still holds and acknowledges the new text. If the cache doesn't hold the issue, run `mason show <task> --refresh` first.
+
 ## Tasks
 
 A task's body has these sections:
@@ -70,6 +72,8 @@ A task's body has these sections:
 A task with any `tracked_in` link is promoted (a target that isn't an issue artifact is a validation error). It holds only its title, its links and one line linking the issue, and has no `progress`. The issue is the source of truth: a promoted task's content lives only there, so changes go to the issue, not the graph. `mason validate` reports a Content error for anything more. Promote a task with the `promote-task` skill, or by hand: `mason issue-body <task>` prints what to file, then `mason hollow <task> --tracked-in <artifact>` hollows the task once the issue and its artifact exist. Hollowing wipes the task's content and progress; nothing is kept locally. `mason new task --tracked-in` is refused.
 
 How a task was shaped goes in a decision or finding it links to, not in the body. `new-task` writes a task by hand; `draft-task` drafts one from a conversation.
+
+A promoted task's `issue_fp` is the fingerprint of its issue's title and body as last acknowledged. The first fetch of the issue writes it (the `promote-task` skill does that with `mason show <task> --refresh`), and `mason recheck -m` writes it after that. Never edit it by hand. A task blocked by a promoted task isn't released when the issue closes: it stays blocked until its `blocked_by` link is removed by hand.
 
 ## Who decides
 
@@ -89,10 +93,10 @@ Run `go run ./cmd/mason --help` (or `mason --help` once installed) for the full 
 | `revise` | open a new revision before changing a sealed record's meaning |
 | `sync` | pin links, record fingerprints, regenerate pages |
 | `validate` | check every record |
-| `find`, `show` | look a record up by words or ID |
+| `find`, `show` | look a record up by words or ID; promoted tasks are read from their issues (`show --refresh` fetches now) |
 | `dependents` | see what is built on a record |
 | `stale`, `reopened` | see what needs a re-check |
-| `where` | see where an initiative stands (the session's, if you name none) |
+| `where` | see where an initiative stands (the session's, if you name none); `--refresh` asks GitHub about its promoted tasks now |
 | `session` | name the session's initiative, or show it |
 
 The workspace is the nearest folder, here or above, with a `.loremason/` folder; set `LOREMASON_WORKSPACE` to use another. Inside Claude Code, `mason` reads the session from `CLAUDE_CODE_SESSION_ID`; `LOREMASON_SESSION` overrides it and names the session elsewhere. So `mason new` attaches the findings and evidence that `new` and `recheck` write to the session. Name the session's initiative once with `mason session <initiative>`, or by starting one with `mason new initiative`. After that, `mason new` fills `--part-of` for questions, tasks, decisions, design docs, PRDs and plans, and `mason where` needs no argument. With no session, pass `--part-of` on records; a finding or evidence then can't be traced to an initiative, so it is written unattached. A requirement still needs `--part-of`. See the implementation part, section 6.
@@ -118,5 +122,7 @@ A file is skipped, and `mason` doesn't mention it, only when it is a regular fil
 `.loremason/config.yaml` holds `version`, `allow` (see above) and `review`. `review: <command>` names the tool that opens a record for review. `mason show <id> --review` then prints `cd <workspace root> && <command> <id>`, ready to run in a terminal. Without the setting it says so and fails. `--review` can't be combined with `--links`.
 
 `--links` on `show`, `where` and `find` writes each record as `[title](file:///path) (id)  type  status`, so a terminal or editor can open the file. The path is absolute, and the title and path are escaped so they can't end the link.
+
+`issues.expiry` is how long a fetched issue is used before GitHub is asked again, a Go duration above zero such as `5m` (the default) or `1h`. `issues.fetch` is `on` (the default) or `off`; `off` stops `where`, `show` and `find` asking GitHub. `LOREMASON_ISSUES_FETCH=on|off` wins over `issues.fetch` for one run. With fetching off, or when GitHub can't be reached, they print the cached copy or the title the task was promoted with, with a notice.
 
 An older `mason` rejects a config with the `review` key, because it reads the config strictly and refuses a key it doesn't know. Install the new `mason` before setting it.
