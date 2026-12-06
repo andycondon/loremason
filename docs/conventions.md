@@ -75,6 +75,14 @@ How a task was shaped goes in a decision or finding it links to, not in the body
 
 A promoted task's `issue_fp` is the fingerprint of its issue's title and body as last acknowledged. The first fetch of the issue writes it (the `promote-task` skill does that with `mason show <task> --refresh`), unless the task is no longer in force, and `mason recheck -m` writes it after that. Never edit it by hand. A task blocked by a promoted task isn't released when the issue closes: it stays blocked until its `blocked_by` link is removed by hand.
 
+## Parts and held files
+
+- Parts belong to no initiative.
+- A part's title carries its manufacturer and part number, since `mason find` searches titles and bodies.
+- A design's own numbers go in its records, which mention the part.
+- A held file is an artifact of kind `file`. It needs `path` and `sha256`. `mason validate` warns when it goes missing or changes, naming the records to re-read.
+- A revised sheet replaces the held one. Update its `sha256` after those records are re-read.
+
 ## Who decides
 
 - **Only the person who decides accepts a decision or answers a question.** An agent records its proposal with status `proposed`, lays out the options, and waits. Only that person sets `leaning` or `accepted`.

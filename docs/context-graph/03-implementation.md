@@ -55,6 +55,7 @@ An ID is a short type prefix, an underscore, and six random characters. The char
 | `belief` | `bel_` | `design_doc` | `dd_` |
 | `finding` | `fnd_` | `task` | `task_` |
 | `question` | `q_` | `plan` / `step` | `plan_` / `step_` |
+| `part` | `part_` | | |
 
 Sub-records add a slash and a local part: `bel_7k3m9q/s1` is a support link and `q_3fz8km/o1` an option. A revision adds `@`, as in `plan_k2x8wd@r2`.
 
@@ -137,6 +138,7 @@ Some types put their main content in the body:
 | `plan`, `step` | The code model, and each step's exact instructions. |
 | `belief`, `decision`, `question` | Optional reasoning. The claim, choice and wording are header fields. |
 | `initiative` | Purpose and goals. |
+| `part` | The datasheet facts: ratings with pages, package and pinout, errata, what wasn't read. |
 
 ## 3. Schemas
 
@@ -179,6 +181,9 @@ task:
 - **`ready_sections`** and **`optional_sections`** name sections of a type's body. `ready_sections` (for `task`, Intent and Acceptance criteria) must each be one of `sections` and must hold written text before the record's content can leave the graph, which `issue-body` checks. `optional_sections` (for `task`, Notes) are the ones the template says to delete when empty, which `issue-body` leaves out while they hold only the template. Names are matched without case; a name can't repeat within a list or be in both.
 - **`progress`**, **`tracked_by`**, **`tracked_fp`**, **`drop_field`** and **`session_attached`** say where a type keeps behaviour that tools would otherwise name by type. `progress` is `{field, done}`: the header field holding how far the work has got (it must be a schema field that lists its values) and the values meaning it is finished (at least one, each one the schema allows, none twice); `task` has `field: progress, done: [done]`. `tracked_by` names an edge of the type: a record with a link by it has its content and state elsewhere (`task`: `tracked_in`). `tracked_fp` names a header field holding the fingerprint of the tracked issue's title and body as last acknowledged (`task`: `issue_fp`). It is outside the record's meaning, so writing it opens no revision. Loading refuses a `tracked_fp` with no `tracked_by`, one the schema has no field for, and one that is a meaning field. `drop_field` names the header field whose presence means the record was given up on (`question`: `dropped`), and must be a schema field. `session_attached: true` (`finding`, `evidence`) means `mason new` attaches the record to the session's activity. All are optional, and loading refuses a name the schema or edges don't have.
 - **`promoted`** checks a promoted task, one with a `tracked_in` link. It reports a body of more than one non-blank line, a `progress` field, and a `tracked_in` target that is an artifact but not of kind `issue`. A missing or non-artifact target is left to the link checks. These are Content errors, not errors that break the file, because the fix is an edit to a record that may be sealed, so `revise` and `sync` must still work on it.
+- **`held_file`** names the artifact fields that say which file the workspace holds: `{path, sha256}`. A held `path` that isn't a clean workspace-relative path (absolute, or reaching outside with `..`) is an error. The same `sha256` on two records is a warning, since one file is probably held twice.
+
+The disk pass is separate. Only `mason validate` runs it (`check.HeldFilesOnDisk`), reading each held file through `os.Root` so a path can't leave the workspace. It warns when a held file is missing, can't be read inside the workspace, has no `sha256`, or has changed since the checksum was written. A changed file's warning names the records that link to it, so they can be re-read.
 
 **Where work stands is separate from how settled it is.** A task's `status` says how settled the commitment is. Its `progress` says where the work is: `todo` (the default, so a task without the field is `todo`), `in_progress`, `blocked` or `done`. A blocked task can name what it waits on in `blocked_by`, a list of links to any record. A question has no status: it is open until an answer settles it, or until it is marked `dropped:` with the reason. Answering a question never edits it. Neither progress nor dropping is part of a record's meaning, so neither makes a link stale.
 
