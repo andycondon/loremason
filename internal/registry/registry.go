@@ -89,6 +89,7 @@ type Type struct {
 	Subrecords      map[string]*Kind `yaml:"subrecords"`       // by the field that lists them
 	TemplateText    string           `yaml:"template"`         // the template as types.yaml writes it; Load parses it into Template, and nothing else reads it
 	Body            string           `yaml:"body"`             // the body `mason new` writes
+	Sections        []string         `yaml:"sections"`         // the level-2 headings a record's body must have, such as Intent for a task
 
 	Template []TemplateField    `yaml:"-"` // the header fields mason new writes after id and title, in order
 	Schema   *jsonschema.Schema `yaml:"-"`

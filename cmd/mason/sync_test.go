@@ -39,7 +39,7 @@ func TestSyncSkipsFilesWithErrors(t *testing.T) {
 func TestRevise(t *testing.T) {
 	newWorkspace(t, map[string]string{
 		"design-doc/dd_c5r1tw.md": "---\nid: dd_c5r1tw\ntitle: Reading files safely\nstatus: accepted\ncreated: 2026-11-22\n---\n\nThe design.\n",
-		"task/task_9w4hzd.md":     "---\nid: task_9w4hzd\ntitle: Do it\nstatus: accepted\nderived_from: dd_c5r1tw\ncreated: 2026-11-22\n---\n",
+		"task/task_9w4hzd.md":     "---\nid: task_9w4hzd\ntitle: Do it\nstatus: accepted\nderived_from: dd_c5r1tw\ncreated: 2026-11-22\n---\n" + taskSections,
 	})
 	mason("sync")
 	// A design doc's old text is left to git, and the workspace isn't in

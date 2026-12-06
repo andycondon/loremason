@@ -142,8 +142,14 @@ extra:
     spread over two lines.
 ---
 
-## Outcome
+## Intent
 validate names any file it can't read.
 
   Indented line.
+
+## Value
+
+## Scope
+
+## Acceptance criteria
 `

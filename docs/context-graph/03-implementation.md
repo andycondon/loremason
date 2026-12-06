@@ -100,11 +100,17 @@ relies_on:
 created: 2026-11-22
 ---
 
-## Outcome
+## Intent
 validate names any file it can't read and the encoding it expected,
 then carries on with the rest.
 
-## Approach
+## Value
+…
+
+## Scope
+…
+
+## Acceptance criteria
 …
 ```
 
@@ -127,7 +133,8 @@ Some types put their main content in the body:
 |---|---|
 | `evidence` | The verbatim quote or observation. Never edited. |
 | `finding`, `design_doc`, `prd` | The document itself. |
-| `task`, `plan`, `step` | Outcome, approach, the exact instructions. |
+| `task` | Intent, value, scope and Gherkin acceptance criteria. |
+| `plan`, `step` | The code model, and each step's exact instructions. |
 | `belief`, `decision`, `question` | Optional reasoning. The claim, choice and wording are header fields. |
 | `initiative` | Purpose and goals. |
 
@@ -168,6 +175,7 @@ task:
   - `sealed` lists the statuses at which the record's current revision is sealed (section 5): for a decision, `accepted`, `rejected`, `deprecated` and `superseded`. A question has no status, so for it the key is "settled"; for a step, which has no status of its own, it is its plan's status. `status_from` names the edge a status-less record takes its status from (a step's `part_of`); the record's in-force state and `sealed` key follow it;
   - on an edge, `target_status` lists the statuses the target should be in (`supersedes` to `superseded`). It applies only when the source is in force and sealed by its status (for a decision, `accepted`), so a draft that isn't yet in force isn't warned about;
   - on an `answers` edge, `settles` lists the source's statuses in which it settles the question (a decision at `accepted`, a belief at `held`), and `pending` lists those in which it is an answer still waiting (a decision at `proposed` or `leaning`).
+- **`sections`** lists the level-2 headings a type's body must have: for `task`, Intent, Value, Scope and Acceptance criteria. `validate` reports an error at the body's first line for each one missing from a record in force whose `progress` isn't `done`, so closed and finished records aren't checked. A heading counts even with nothing under it, so a fresh `mason new task` passes, and a `#` line inside a fenced code block isn't a heading. The type's `body` template writes every listed heading, and a test keeps the two in agreement.
 
 **Where work stands is separate from how settled it is.** A task's `status` says how settled the commitment is. Its `progress` says where the work is: `todo` (the default, so a task without the field is `todo`), `in_progress`, `blocked` or `done`. A blocked task can name what it waits on in `blocked_by`, a list of links to any record. A question has no status: it is open until an answer settles it, or until it is marked `dropped:` with the reason. Answering a question never edits it. Neither progress nor dropping is part of a record's meaning, so neither makes a link stale.
 

@@ -8,7 +8,7 @@ import (
 )
 
 // task is a task that relies on the belief testws.Belief.
-const task = "---\nid: task_9w4hzd\ntitle: Do it\nstatus: accepted\nrelies_on: [bel_7k3m9q]\ncreated: 2026-11-22\n---\n\nThe task.\n"
+const task = "---\nid: task_9w4hzd\ntitle: Do it\nstatus: accepted\nrelies_on: [bel_7k3m9q]\ncreated: 2026-11-22\n---\n\nThe task.\n" + taskSections
 
 func beliefAndTask(t *testing.T) *testws.Workspace {
 	t.Helper()
@@ -75,7 +75,7 @@ func TestShow(t *testing.T) {
 func TestShowListsTheTrackedArtifact(t *testing.T) {
 	newWorkspace(t, map[string]string{
 		"artifact/art_5g0wxe.md": "---\nid: art_5g0wxe\ntitle: validate\nkind: code\nurl: https://example.com/validate\ncreated: 2026-11-22\n---\n",
-		"task/task_9w4hzd.md":    "---\nid: task_9w4hzd\ntitle: Do it\nstatus: accepted\ntracked_in: [art_5g0wxe]\ncreated: 2026-11-22\n---\n\nThe task.\n",
+		"task/task_9w4hzd.md":    "---\nid: task_9w4hzd\ntitle: Do it\nstatus: accepted\ntracked_in: [art_5g0wxe]\ncreated: 2026-11-22\n---\n\nThe task.\n" + taskSections,
 	})
 	mason("sync")
 	code, out, errOut := mason("show", "task_9w4hzd")

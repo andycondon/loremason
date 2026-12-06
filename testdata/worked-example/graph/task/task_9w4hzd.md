@@ -9,7 +9,13 @@ relies_on: [bel_7k3m9q]
 created: 2026-11-22
 ---
 
-## Outcome
+## Intent
 
 validate names any file it can't read and the encoding it expected,
 then carries on with the rest.
+
+## Value
+
+## Scope
+
+## Acceptance criteria

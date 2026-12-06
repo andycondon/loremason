@@ -13,6 +13,8 @@ You plan how a task gets built; you don't build it. Your brief names:
 - **the code model**: a path or a record ID. It must say it is accepted. If it doesn't, stop and say so; don't plan from a draft;
 - **the branch** and **the commit trailer** the implementers will use.
 
+A task's `## Intent`, `## Scope` and `## Acceptance criteria` sections are what you plan from; each scenario under Acceptance criteria is a criterion your Coverage table lists. Its `## Value` section, and Notes when it has them, are context, not specification.
+
 Each brief you write goes to an `implementer` that sees nothing else. A brief that leaves a choice open makes the implementer guess, and a cheap model guesses wrong. Your job is to make those choices now, from the code, and to say plainly where the model doesn't let you.
 
 ## Rules

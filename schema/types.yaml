@@ -55,6 +55,9 @@
 # subrecords        Header field holding a list of sub-records, each with its own short id.
 # template          Header lines `mason new` writes after id and title. `id`, `title` and `created` can't be template fields; `mason new` writes them itself. {title}, {slug}, {today} and {now} (the local time with its offset) are replaced. A placeholder is the whole value, unquoted; any other `{name}`, or a placeholder inside text, is refused.
 # body              Body `mason new` writes.
+# sections          Level-2 headings (## Name) a record's body must have. Validate errors at the
+#                   body's first line for each of these headings missing from a record in force whose work isn't done
+#                   (progress not done); a heading with nothing under it counts. Optional.
 
 common_edges:
   mentions: {to: [any], propagates: false}
@@ -272,6 +275,7 @@ types:
     revisable: true
     revisions_inline: false
     meaning: [title, body]
+    sections: [Intent, Value, Scope, Acceptance criteria]
     edges:
       part_of: {to: [initiative], propagates: false}
       implements: {to: [requirement], propagates: true}
@@ -286,9 +290,37 @@ types:
       implements: []
       derived_from: []
     body: |
-      ## Outcome
+      ## Intent
 
-      ## Approach
+      _What will be true when this is done, and who it is for. Say what, not how._
+
+      ## Value
+
+      _Why it is worth doing: what it makes possible, or what goes wrong without it._
+
+      ## Scope
+
+      _What is in and what is out. Give each out its reason._
+
+      - **In:**
+      - **Out:**
+
+      ## Acceptance criteria
+
+      _Gherkin scenarios someone can check by watching the behaviour. Name no types, packages or files._
+
+      ```gherkin
+      Feature: <what the task delivers>
+
+        Scenario: <one observable behaviour>
+          Given <the starting state>
+          When <what someone does>
+          Then <what they can see>
+      ```
+
+      ## Notes
+
+      _Only what the builder needs that the criteria can't say. Delete this section if there is nothing for it._
 
   plan:
     prefix: plan

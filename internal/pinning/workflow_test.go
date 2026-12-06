@@ -83,7 +83,7 @@ func TestReviseThenEdit(t *testing.T) {
 func TestNonBreakingRevisionsRepinQuietly(t *testing.T) {
 	w := testws.New(t, map[string]string{
 		"requirement/req_5txk3a.md": "---\nid: req_5txk3a\ntitle: Unreadable files\nstatement: validate reports unreadable files\nstatus: accepted\ncreated: 2026-11-22\n---\n",
-		"task/task_9w4hzd.md":       "---\nid: task_9w4hzd\ntitle: Report them\nstatus: accepted\nimplements: req_5txk3a\ncreated: 2026-11-22\n---\n",
+		"task/task_9w4hzd.md":       "---\nid: task_9w4hzd\ntitle: Report them\nstatus: accepted\nimplements: req_5txk3a\ncreated: 2026-11-22\n---\n\n## Intent\n\n## Value\n\n## Scope\n\n## Acceptance criteria\n",
 	})
 	sync(t, w)
 	revise(t, w, "req_5txk3a", false)
@@ -132,7 +132,7 @@ func TestSyncIsIdempotentWithNamedRevisions(t *testing.T) {
 	sync(t, w)
 	revise(t, w, "bel_7k3m9q", false)
 	w.Edit("belief/bel_7k3m9q.md", "non-UTF-8 input", "non-UTF-8 input, such as Latin-1")
-	w.Write("task/task_2b4cdf.md", "---\nid: task_2b4cdf\ntitle: Another\nstatus: proposed\nrelies_on: [bel_7k3m9q@r1]\ncreated: 2026-11-22\n---\n")
+	w.Write("task/task_2b4cdf.md", "---\nid: task_2b4cdf\ntitle: Another\nstatus: proposed\nrelies_on: [bel_7k3m9q@r1]\ncreated: 2026-11-22\n---\n\n## Intent\n\n## Value\n\n## Scope\n\n## Acceptance criteria\n")
 	if got := actions(sync(t, w)); !strings.Contains(got, "pin `relies_on[0]` to bel_7k3m9q@r2, since every revision after r1 is non-breaking") {
 		t.Errorf("got %s", got)
 	}
@@ -163,7 +163,7 @@ func TestReviseRefuses(t *testing.T) {
 func TestNonBreakingRepinKeepsTheVia(t *testing.T) {
 	w := testws.New(t, map[string]string{
 		"requirement/req_5txk3a.md": "---\nid: req_5txk3a\ntitle: Unreadable files\nstatement: validate reports unreadable files\nstatus: accepted\ncreated: 2026-11-22\n---\n",
-		"task/task_9w4hzd.md":       "---\nid: task_9w4hzd\ntitle: Report them\nstatus: accepted\nimplements: req_5txk3a\ncreated: 2026-11-22\n---\n",
+		"task/task_9w4hzd.md":       "---\nid: task_9w4hzd\ntitle: Report them\nstatus: accepted\nimplements: req_5txk3a\ncreated: 2026-11-22\n---\n\n## Intent\n\n## Value\n\n## Scope\n\n## Acceptance criteria\n",
 		"evidence/ev_m3q8vb.md":     "---\nid: ev_m3q8vb\ntitle: It still holds\nobserved_at: 2026-11-29\nabout: task_9w4hzd\ncreated: 2026-11-29\n---\n",
 	})
 	sync(t, w)
@@ -196,7 +196,7 @@ func TestNonBreakingRepinKeepsTheViaAgainstADoubt(t *testing.T) {
 		"evidence/ev_e2e2e2.md": "---\nid: ev_e2e2e2\ntitle: Against it\nobserved_at: 2026-11-23\nundermines: [ev_e1e1e1]\ncreated: 2026-11-23\n---\n",
 		"evidence/ev_m3q8vb.md": "---\nid: ev_m3q8vb\ntitle: It still holds\nobserved_at: 2026-11-29\nabout: task_9w4hzd\ncreated: 2026-11-29\n---\n",
 		"belief/bel_7k3m9q.md":  strings.Replace(testws.Belief, "created:", "support: [{id: s1, evidence: ev_e1e1e1, direction: supports}]\ncreated:", 1),
-		"task/task_9w4hzd.md":   "---\nid: task_9w4hzd\ntitle: Report them\nstatus: accepted\nrelies_on: [bel_7k3m9q]\ncreated: 2026-11-22\n---\n",
+		"task/task_9w4hzd.md":   "---\nid: task_9w4hzd\ntitle: Report them\nstatus: accepted\nrelies_on: [bel_7k3m9q]\ncreated: 2026-11-22\n---\n\n## Intent\n\n## Value\n\n## Scope\n\n## Acceptance criteria\n",
 	})
 	sync(t, w)
 	concerns := func() graph.Concern {

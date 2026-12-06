@@ -29,6 +29,30 @@ func TestNew(t *testing.T) {
 	}
 }
 
+func TestNewTaskStartsInTheIntentFirstShape(t *testing.T) {
+	newWorkspace(t, map[string]string{
+		"initiative/" + sessionIni + ".md": "---\nid: " + sessionIni + "\ntitle: Search\nslug: search\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
+	})
+	code, out, errOut := mason("new", "task", "--title", "Retry uploads", "--part-of", "search")
+	if code != 0 || errOut != "" {
+		t.Fatalf("exit %d, stderr %q, stdout %q", code, errOut, out)
+	}
+	data, err := os.ReadFile(strings.TrimSuffix(out, "\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(data)
+	for _, want := range []string{"## Intent\n\n_", "## Value\n\n_", "## Scope\n\n_", "## Acceptance criteria\n\n_"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %q in\n%s", want, body)
+		}
+	}
+	_, after, _ := strings.Cut(body, "## Acceptance criteria")
+	if !strings.Contains(after, "```gherkin\n") {
+		t.Errorf("no gherkin block after Acceptance criteria in\n%s", body)
+	}
+}
+
 func TestNewMistakes(t *testing.T) {
 	w := newWorkspace(t, nil)
 	for want, args := range map[string][]string{
@@ -461,7 +485,7 @@ func edgeWorkspace(t *testing.T) *testws.Workspace {
 	t.Helper()
 	return newWorkspace(t, map[string]string{
 		"initiative/" + edgeIni + ".md": "---\nid: " + edgeIni + "\ntitle: Search\nslug: search\naliases: [search]\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
-		"task/task_k3m9qx.md":           "---\nid: task_k3m9qx\ntitle: First\nstatus: proposed\nprogress: todo\npart_of: [" + edgeIni + "]\ncreated: 2026-11-22\n---\n\nBody.\n",
+		"task/task_k3m9qx.md":           "---\nid: task_k3m9qx\ntitle: First\nstatus: proposed\nprogress: todo\npart_of: [" + edgeIni + "]\ncreated: 2026-11-22\n---\n\nBody.\n" + taskSections,
 		"belief/bel_7k3m9q.md":          "---\nid: bel_7k3m9q\ntitle: A belief\nclaim: A belief\nstatus: held\nasserted_by: agent\ncreated: 2026-11-22\n---\n\nBody.\n",
 	})
 }

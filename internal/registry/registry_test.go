@@ -138,6 +138,26 @@ func TestTypeClosed(t *testing.T) {
 	}
 }
 
+func TestTypeSections(t *testing.T) {
+	if got := typ(t, "task").Sections; !slices.Equal(got, []string{"Intent", "Value", "Scope", "Acceptance criteria"}) {
+		t.Errorf("task sections = %v", got)
+	}
+	if got := typ(t, "finding").Sections; len(got) != 0 {
+		t.Errorf("finding sections = %v", got)
+	}
+}
+
+func TestEverySectionIsInItsTemplateBody(t *testing.T) {
+	for name, ty := range Load().Types {
+		lines := strings.Split(ty.Body, "\n")
+		for _, section := range ty.Sections {
+			if !slices.Contains(lines, "## "+section) {
+				t.Errorf("%s: section %q is not a heading in its body", name, section)
+			}
+		}
+	}
+}
+
 // A within or target_status that the type or its targets don't allow is refused.
 func TestRegistryRefusesBadConstraints(t *testing.T) {
 	r := Load()

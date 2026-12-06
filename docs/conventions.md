@@ -55,6 +55,20 @@ Record "still holds" only after reading the record against the change. If you're
 
 Never re-bare a stale pin to clear it: sync would quietly re-pin it with no evidence.
 
+## Tasks
+
+A task's body has these sections:
+
+- `## Intent`: what the task is for.
+- `## Value`: why it is worth doing.
+- `## Scope`: what is `In` and what is `Out`.
+- `## Acceptance criteria`: Gherkin scenarios of observable behaviour.
+- `## Notes`: optional. What the builder needs that the criteria can't say.
+
+`mason validate` reports an error for a task in force that lacks one of the first four headings. A heading with nothing under it is enough, so a new task passes. A done, rejected, deprecated or superseded task isn't checked. Notes is optional.
+
+How a task was shaped goes in a decision or finding it links to, not in the body. `new-task` writes a task by hand; `draft-task` drafts one from a conversation.
+
 ## Who decides
 
 - **Only the person who decides accepts a decision or answers a question.** An agent records its proposal with status `proposed`, lays out the options, and waits. Only that person sets `leaning` or `accepted`.

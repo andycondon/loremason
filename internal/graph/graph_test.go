@@ -391,6 +391,28 @@ func TestNodeProgressOfASubRecord(t *testing.T) {
 	}
 }
 
+func TestNodeUnfinished(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		text string
+		want bool
+	}{
+		{"accepted, no progress", file("task_p4n2xa", "status: accepted"), true},
+		{"accepted and done", file("task_p4n2xa", "status: accepted", "progress: done"), false},
+		{"superseded", file("task_p4n2xa", "status: superseded"), false},
+		{"rejected", file("task_p4n2xa", "status: rejected"), false},
+		{"accepted and in progress", file("task_p4n2xa", "status: accepted", "progress: in_progress"), true},
+		{"a held belief", file("bel_7k3m9q", "status: held"), true},
+		{"a withdrawn belief", file("bel_7k3m9q", "status: withdrawn"), false},
+	} {
+		g := load(t, c.text)
+		id := idLine.FindStringSubmatch(c.text)[1]
+		if got := g.Node(id).Unfinished(); got != c.want {
+			t.Errorf("%s: Unfinished = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 // ---- Node and Edge: settling a question ----
 
 // answered loads the records and a question, and returns the question.

@@ -16,8 +16,15 @@ const (
 	qid = "q_a1b2c3"
 )
 
+// taskSections are the headings a task in force must have.
+const taskSections = "\n## Intent\n\n## Value\n\n## Scope\n\n## Acceptance criteria\n"
+
 func rec(id, title string, lines ...string) string {
-	return "---\nid: " + id + "\ntitle: " + title + "\n" + strings.Join(lines, "\n") + "\ncreated: 2026-11-22\n---\n\nBody.\n"
+	body := "Body.\n"
+	if strings.HasPrefix(id, "task_") {
+		body += taskSections
+	}
+	return "---\nid: " + id + "\ntitle: " + title + "\n" + strings.Join(lines, "\n") + "\ncreated: 2026-11-22\n---\n\n" + body
 }
 
 // initiativeWorkspace has an initiative with a task in progress, a blocked

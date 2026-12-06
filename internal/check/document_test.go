@@ -77,7 +77,7 @@ func TestQuotedFindingIsFreeButPinnedDesignDocIsNot(t *testing.T) {
 	w := testws.New(t, map[string]string{
 		"finding/fnd_k3m9qx.md":   document(documents["finding/fnd_k3m9qx.md"]),
 		"design-doc/dd_c5r1tw.md": document(documents["design-doc/dd_c5r1tw.md"]),
-		"task/task_9w4hzd.md":     "---\nid: task_9w4hzd\ntitle: A task\nstatus: accepted\nderived_from:\n  - {to: dd_c5r1tw, rev: 1, fp: \"fp1:000000000000\"}\ncreated: 2026-11-22\n---\n",
+		"task/task_9w4hzd.md":     "---\nid: task_9w4hzd\ntitle: A task\nstatus: accepted\nderived_from:\n  - {to: dd_c5r1tw, rev: 1, fp: \"fp1:000000000000\"}\ncreated: 2026-11-22\n---\n" + taskSections,
 	})
 	evidenceFrom(t, w, "ev_p4n2xa", "fnd_k3m9qx")
 	_, got := run(t, w.Root)

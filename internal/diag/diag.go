@@ -20,6 +20,7 @@ type Severity uint8
 const (
 	Error   Severity = iota // keeps tools that write away from the file
 	Fixable                 // an error that `mason sync` repairs, so it doesn't keep sync from the file
+	Content                 // an error in a record's body that fails validate but doesn't keep tools that write away from the file, so the author can still revise and sync it
 	Warning
 )
 
@@ -49,6 +50,12 @@ func (l *List) Errorf(at Pos, format string, args ...any) {
 // Fixablef adds an error that `mason sync` repairs.
 func (l *List) Fixablef(at Pos, format string, args ...any) {
 	*l = append(*l, Diagnostic{Pos: at, Severity: Fixable, Msg: fmt.Sprintf(format, args...)})
+}
+
+// Contentf adds an error in a record's body, which fails validate but doesn't
+// keep tools that write away from the file.
+func (l *List) Contentf(at Pos, format string, args ...any) {
+	*l = append(*l, Diagnostic{Pos: at, Severity: Content, Msg: fmt.Sprintf(format, args...)})
 }
 
 // Warnf adds a warning.

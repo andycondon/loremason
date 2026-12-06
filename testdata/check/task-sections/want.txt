@@ -1,0 +1,3 @@
+graph/task/task_a1a1a1.md:7: error: the task has no `## Value` section; add it
+graph/task/task_g7g7g7.md:7: error: the task has no `## Value` section; add it
+graph/task/task_h8h8h8.md:7: error: the task has no `## Value` section; add it

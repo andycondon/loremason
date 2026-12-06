@@ -7,8 +7,15 @@ import (
 	"github.com/andycondon/loremason/internal/testws"
 )
 
+// taskSections are the four headings a task must carry, so test tasks pass the intent-first rules.
+const taskSections = "\n## Intent\n\n## Value\n\n## Scope\n\n## Acceptance criteria\n"
+
 func rec(id, title string, lines ...string) string {
-	return "---\nid: " + id + "\ntitle: " + title + "\n" + strings.Join(lines, "\n") + "\ncreated: 2026-11-22\n---\n\nBody.\n"
+	s := "---\nid: " + id + "\ntitle: " + title + "\n" + strings.Join(lines, "\n") + "\ncreated: 2026-11-22\n---\n\nBody.\n"
+	if strings.HasPrefix(id, "task_") {
+		s += taskSections
+	}
+	return s
 }
 
 // warnings returns the diagnostics of a workspace, which must hold no errors.

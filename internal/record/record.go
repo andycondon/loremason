@@ -16,9 +16,10 @@ import (
 
 // Record is one parsed file.
 type Record struct {
-	Header Map            // the header's fields; line numbers are the file's own
-	Data   map[string]any // the same fields as plain values, for the JSON Schema check
-	Body   string
+	Header   Map            // the header's fields; line numbers are the file's own
+	Data     map[string]any // the same fields as plain values, for the JSON Schema check
+	Body     string
+	BodyLine int // the file's line the body starts on: the line after the closing ---
 }
 
 // Error is a problem at a line of the file.
@@ -63,7 +64,7 @@ func Parse(data []byte) (*Record, []*Error) {
 	if root == nil {
 		return fail(1, "the header must be a list of `field: value` lines")
 	}
-	r := &Record{Header: Map{node: root, start: 1}, Body: string(body)}
+	r := &Record{Header: Map{node: root, start: 1}, Body: string(body), BodyLine: bytes.Count(data[:len(data)-len(body)], []byte("\n")) + 1}
 	var c converter
 	r.Data, _ = c.value(root).(map[string]any)
 	return r, c.errs

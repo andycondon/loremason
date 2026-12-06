@@ -98,13 +98,15 @@ The workspace records which version of `mason` made it. loremason is early, so t
 
 ## Using it with Claude Code
 
-The plugin ships the skills, three agents and a session-start hook. The skills call `mason`, so install it first. `promote-task` also needs the [GitHub CLI](https://cli.github.com/) (`gh`). Skills are namespaced by the plugin, for example `/loremason:new-task`, and most trigger from a plain request:
+The plugin ships the skills, five agents and a session-start hook. The skills call `mason`, so install it first. `promote-task` also needs the [GitHub CLI](https://cli.github.com/) (`gh`). Skills are namespaced by the plugin, for example `/loremason:new-task`, and most trigger from a plain request:
 
 | Skill | Ask for example | Writes |
 |---|---|---|
 | `new-initiative` | "Start an initiative for the billing rewrite" | an initiative, with its purpose and goals |
 | `capture-question` | "Capture a question: do we keep the old API?" | a question, part of the initiative |
-| `new-task` | "Write up a task to add retries" | a task, part of the initiative, with its outcome and approach |
+| `new-task` | "Write up a task to add retries" | a task, part of the initiative, with its intent, value, scope and acceptance criteria |
+| `draft-task` | "Draft a task from what we just discussed" | a proposed task drafted by `loremason:task-drafter`, with open questions and any history it proposes as a decision or finding |
+| `review-task` | "Review task_… against the shape" | nothing: `loremason:task-reviewer` reports one finding per problem |
 | `record-finding` | "Record that the cache is never warm on deploy" | a finding, attached to this session |
 | `recheck` | "Re-check what `mason stale` lists" | for each link: drop it, retarget it, record that it still holds, or revise the record |
 | `promote-task` | `/loremason:promote-task <task> [owner/repo]` (run only by you) | a GitHub issue for the task, and a link from the task to it |
@@ -116,6 +118,8 @@ Each skill finishes with `mason sync` and `mason validate` and reports the new r
 | `loremason:planner` | Cuts an accepted code model into small step briefs, in waves that can run in parallel, and reports any gaps |
 | `loremason:implementer` | Builds one task or brief against its acceptance criteria, committing as it goes |
 | `loremason:reviewer` | Reviews a change against its intent, and tries to break it |
+| `loremason:task-drafter` | Drafts one task from a conversation, as proposed, and flags a scope with more than one outcome |
+| `loremason:task-reviewer` | Checks a task against the shape and changes nothing |
 
 Inside Claude Code, `mason` reads the session's ID from `CLAUDE_CODE_SESSION_ID`, so findings recorded in it trace back to the session and its initiative. `LOREMASON_SESSION` overrides it, and names the session anywhere else. The hook only prints context. One line at startup: the session's initiative, or a hint to name one with `mason session <slug>`; if `mason` isn't on your `PATH`, it says how to install it. With no usable session ID, it says to pass `--part-of <slug>` to `mason new`.
 

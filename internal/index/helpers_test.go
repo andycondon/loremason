@@ -17,6 +17,9 @@ import (
 // The tests are in one file per source file, in the same order as the code.
 // Each test writes the records it needs, so what it proves is on the page.
 
+// taskSections are the headings a task in force must have.
+const taskSections = "\n## Intent\n\n## Value\n\n## Scope\n\n## Acceptance criteria\n"
+
 // record returns the text of a record: its ID, a title, the header lines
 // given, and a body.
 func record(id, title string, lines ...string) string {
@@ -24,7 +27,11 @@ func record(id, title string, lines ...string) string {
 	for _, l := range lines {
 		header += l + "\n"
 	}
-	return "---\nid: " + id + "\ntitle: " + title + "\n" + header + "created: 2026-11-22\n---\n\nBody of " + id + ".\n"
+	body := "\n\nBody of " + id + ".\n"
+	if strings.HasPrefix(id, "task_") {
+		body += taskSections
+	}
+	return "---\nid: " + id + "\ntitle: " + title + "\n" + header + "created: 2026-11-22\n---" + body
 }
 
 // newWS writes records, keyed by their path under graph/.

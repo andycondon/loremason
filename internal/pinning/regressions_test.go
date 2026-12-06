@@ -37,7 +37,7 @@ func TestCommentAfterTheLastLinkAppearsOnce(t *testing.T) {
 func TestReviseWarnsWhenNoCommitHoldsTheOldText(t *testing.T) {
 	w := testws.New(t, map[string]string{
 		"design-doc/dd_c5r1tw.md": "---\nid: dd_c5r1tw\ntitle: Reading files safely\nstatus: accepted\ncreated: 2026-11-22\n---\n\nThe design.\n",
-		"task/task_9w4hzd.md":     "---\nid: task_9w4hzd\ntitle: Do it\nstatus: accepted\nderived_from: dd_c5r1tw\ncreated: 2026-11-22\n---\n",
+		"task/task_9w4hzd.md":     "---\nid: task_9w4hzd\ntitle: Do it\nstatus: accepted\nderived_from: dd_c5r1tw\ncreated: 2026-11-22\n---\n\n## Intent\n\n## Value\n\n## Scope\n\n## Acceptance criteria\n",
 	})
 	sync(t, w)
 	p := revise(t, w, "dd_c5r1tw", false)
@@ -51,7 +51,7 @@ func TestPinnedBeforeSyncIsResolvedBySync(t *testing.T) {
 	// revisions list yet.
 	w := testws.New(t, map[string]string{
 		"belief/bel_7k3m9q.md": testws.Belief,
-		"task/task_9w4hzd.md":  "---\nid: task_9w4hzd\ntitle: Do it\nstatus: accepted\nrelies_on:\n  - {to: bel_7k3m9q, rev: 1, fp: \"" + testws.BeliefFP + "\"}\ncreated: 2026-11-22\n---\n",
+		"task/task_9w4hzd.md":  "---\nid: task_9w4hzd\ntitle: Do it\nstatus: accepted\nrelies_on:\n  - {to: bel_7k3m9q, rev: 1, fp: \"" + testws.BeliefFP + "\"}\ncreated: 2026-11-22\n---\n\n## Intent\n\n## Value\n\n## Scope\n\n## Acceptance criteria\n",
 	})
 	if got := problems(t, w); !strings.Contains(got, "warning: revision 1 is sealed but isn't written down yet; run `mason sync`") {
 		t.Error(got)

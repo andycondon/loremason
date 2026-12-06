@@ -591,6 +591,12 @@ func (n *Node) Progress() string {
 	return n.Type().Default("progress")
 }
 
+// Unfinished reports whether the node is in force (InForce) and its work isn't
+// done (its Progress isn't done). It only means something for types that close
+// through `closed` statuses and `progress`, such as a task; a type with neither
+// is unfinished whenever it is in force.
+func (n *Node) Unfinished() bool { return n.InForce() && n.Progress() != "done" }
+
 // dropped reports whether the node has a dropped field, the reason a question
 // was given up on.
 func (n *Node) dropped() bool {
