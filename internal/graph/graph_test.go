@@ -795,3 +795,35 @@ func TestNodeLinksTo(t *testing.T) {
 		t.Errorf("LinksTo to the other belief = %d links, want 1", n)
 	}
 }
+
+func TestNodeLinkedFrom(t *testing.T) {
+	g := load(t,
+		file("part_2b4cdf", "manufacturer: Acme", "part_number: A1"),
+		file("fnd_p4n2xa", "mentions: [part_2b4cdf]"),
+		file("task_9w4hzd", "relies_on:", "  - bel_7k3m9q", "  - bel_7k3m9q", "mentions: [part_2b4cdf]"),
+		file("bel_7k3m9q", "support:", "  - {id: s1, evidence: ev_k3m9qr, direction: supports}", "  - {id: s2, evidence: ev_k3m9qr, direction: disputes}"),
+		file("ev_k3m9qr"),
+		file("q_2wq8dn", "question: Alone?"),
+	)
+	ids := func(ns []*Node) []string {
+		var out []string
+		for _, n := range ns {
+			out = append(out, n.ID)
+		}
+		return out
+	}
+	if got, want := ids(g.Node("part_2b4cdf").LinkedFrom()), []string{"fnd_p4n2xa", "task_9w4hzd"}; !slices.Equal(got, want) {
+		t.Errorf("LinkedFrom a part = %v, want %v, the mentioning records in file order", got, want)
+	}
+	if got, want := ids(g.Node("bel_7k3m9q").LinkedFrom()), []string{"task_9w4hzd"}; !slices.Equal(got, want) {
+		t.Errorf("LinkedFrom a belief = %v, want %v, once for two links", got, want)
+	}
+	// The belief's support sub-records link to the evidence, twice; the
+	// links count as the belief's, once.
+	if got, want := ids(g.Node("ev_k3m9qr").LinkedFrom()), []string{"bel_7k3m9q"}; !slices.Equal(got, want) {
+		t.Errorf("LinkedFrom evidence = %v, want %v", got, want)
+	}
+	if got := g.Node("q_2wq8dn").LinkedFrom(); got != nil {
+		t.Errorf("LinkedFrom a node nothing links to = %v, want nil", got)
+	}
+}
