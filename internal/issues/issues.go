@@ -47,7 +47,9 @@ func SettingsFor(w *workspace.Workspace, getenv func(string) string) (Settings, 
 	return s, nil
 }
 
-// Refresher refreshes the issue cache for a workspace's promoted tasks.
+// Refresher refreshes the issue cache for a workspace's promoted tasks: its
+// Refresh method asks the Tracker about the tasks whose cached copy has
+// expired, writes the answers under Root, and returns what a view prints.
 type Refresher struct {
 	Root     string          // the workspace root, where the cache lives
 	Tracker  tracker.Tracker // what is asked about issues
