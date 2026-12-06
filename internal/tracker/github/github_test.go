@@ -3,9 +3,13 @@ package github
 import (
 	"context"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andycondon/loremason/internal/tracker"
 )
@@ -56,6 +60,13 @@ func TestParseURL(t *testing.T) {
 		"https://github.com/acme/widgets/issues/12/extra",
 		"https://github.com/acme/issues/12",
 		"acme/widgets#12",
+		"https://user@github.com/acme/widgets/issues/12",
+		"https://user:pw@github.com/acme/widgets/issues/12",
+		"https://github.com/../widgets/issues/12",
+		"https://github.com/acme/../issues/12",
+		"https://github.com/./widgets/issues/12",
+		"https://github.com/ac%20me/widgets/issues/12",
+		"https://github.com/acme/wid$gets/issues/12",
 	}
 	for _, in := range bad {
 		_, err := ParseURL(in)
@@ -141,7 +152,7 @@ func TestGet(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", state, err)
 		}
-		wantArgs := []string{"issue", "view", issueURL, "--json", "title,body,state,url"}
+		wantArgs := []string{"issue", "view", "--json", "title,body,state,url", "--", issueURL}
 		if !reflect.DeepEqual(f.args, wantArgs) {
 			t.Errorf("args = %q, want %q", f.args, wantArgs)
 		}
@@ -172,6 +183,16 @@ func TestGetRefusals(t *testing.T) {
 			t.Error("want an error")
 		}
 	})
+	t.Run("bad address never reaches gh", func(t *testing.T) {
+		f := &fakeRunner{out: "{}"}
+		_, err := (&GitHub{Run: f}).Get(context.Background(), tracker.Ref{URL: "--web"})
+		if err == nil || !strings.Contains(err.Error(), "expected https://github.com/") {
+			t.Errorf("err = %v, want the address error", err)
+		}
+		if f.calls != 0 {
+			t.Errorf("runner was called %d times", f.calls)
+		}
+	})
 	t.Run("runner error", func(t *testing.T) {
 		boom := errors.New("gh said no")
 		if _, err := (&GitHub{Run: &fakeRunner{err: boom}}).Get(context.Background(), ref); !errors.Is(err, boom) {
@@ -185,5 +206,76 @@ func TestExecRunnerWithoutGh(t *testing.T) {
 	_, err := ExecRunner{}.Run(context.Background(), "", "version")
 	if err == nil || !strings.Contains(err.Error(), "isn't installed") {
 		t.Errorf("err = %v, want the not-installed error", err)
+	}
+}
+
+// fakeGh puts a gh script with the given body first on PATH.
+func fakeGh(t *testing.T, body string) {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+}
+
+func TestExecRunnerStderrWrapsTheCause(t *testing.T) {
+	fakeGh(t, "echo 'no such issue' >&2; exit 3")
+	_, err := ExecRunner{}.Run(context.Background(), "", "issue", "view")
+	if err == nil || !strings.Contains(err.Error(), "no such issue") {
+		t.Fatalf("err = %v, want gh's stderr", err)
+	}
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 3 {
+		t.Errorf("err = %v, want it to wrap the ExitError", err)
+	}
+}
+
+func TestExecRunnerContextEndWrapsContextError(t *testing.T) {
+	fakeGh(t, "exec sleep 5")
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	_, err := ExecRunner{}.Run(ctx, "", "issue", "view")
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("err = %v, want it to wrap context.DeadlineExceeded", err)
+	}
+}
+
+func TestExecRunnerDoesNotHangOnLeftoverChild(t *testing.T) {
+	old := waitDelay
+	waitDelay = 100 * time.Millisecond
+	t.Cleanup(func() { waitDelay = old })
+	// gh leaves a child holding stdout open after it is killed. Cancel only
+	// once the child exists, so the test doesn't race gh's start-up.
+	ready := filepath.Join(t.TempDir(), "ready")
+	fakeGh(t, "sleep 3 &\ntouch "+ready+"\nexec sleep 3")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() {
+		for {
+			if _, err := os.Stat(ready); err == nil {
+				cancel()
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+	start := time.Now()
+	_, err := ExecRunner{}.Run(ctx, "", "issue", "view")
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("Run took %v; WaitDelay should have cut it short", d)
+	}
+}
+
+func TestNewLeavesTheDefaultRunnerToRunner(t *testing.T) {
+	g := New("acme/widgets")
+	if g.Run != nil {
+		t.Errorf("New set Run to %T; runner() is the one place that picks the default", g.Run)
+	}
+	if _, ok := g.runner().(ExecRunner); !ok {
+		t.Errorf("runner() = %T, want ExecRunner", g.runner())
 	}
 }

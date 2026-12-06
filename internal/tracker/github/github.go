@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/andycondon/loremason/internal/tracker"
 )
@@ -21,6 +22,10 @@ import (
 type Runner interface {
 	Run(ctx context.Context, stdin string, args ...string) (stdout string, err error)
 }
+
+// waitDelay is how long Run waits for gh's output pipes to close after the
+// context ends, so a gh that left a child holding them can't hang the caller.
+var waitDelay = 5 * time.Second
 
 // ExecRunner runs gh with os/exec.
 type ExecRunner struct{}
@@ -34,12 +39,16 @@ func (ExecRunner) Run(ctx context.Context, stdin string, args ...string) (string
 	var out, errOut bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errOut
+	cmd.WaitDelay = waitDelay
 	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return "", fmt.Errorf("gh %s: %w", strings.Join(args, " "), ctx.Err())
+		}
 		if errors.Is(err, exec.ErrNotFound) {
 			return "", errors.New("gh isn't installed or isn't on PATH")
 		}
 		if msg := strings.TrimSpace(errOut.String()); msg != "" {
-			return "", fmt.Errorf("gh %s: %s", strings.Join(args, " "), msg)
+			return "", fmt.Errorf("gh %s: %s: %w", strings.Join(args, " "), msg, err)
 		}
 		return "", fmt.Errorf("gh %s: %w", strings.Join(args, " "), err)
 	}
@@ -50,16 +59,16 @@ func (ExecRunner) Run(ctx context.Context, stdin string, args ...string) (string
 type GitHub struct {
 	// Repo is "owner/repo", or empty to let gh use the checkout's repo.
 	Repo string
-	// Run runs gh. When nil, ExecRunner is used.
+	// Run runs gh. When nil, ExecRunner is used (see runner).
 	Run Runner
 }
 
 var _ tracker.Tracker = (*GitHub)(nil)
 
 // New returns a GitHub for repo ("owner/repo", or "" for the checkout's
-// repo) that runs the real gh.
+// repo) that runs the real gh; Run is left nil so runner supplies ExecRunner.
 func New(repo string) *GitHub {
-	return &GitHub{Repo: repo, Run: ExecRunner{}}
+	return &GitHub{Repo: repo}
 }
 
 func (g *GitHub) runner() Runner {
@@ -99,7 +108,10 @@ func (g *GitHub) Create(ctx context.Context, d tracker.Draft) (tracker.Ref, erro
 
 // Get reads the issue at r with gh issue view.
 func (g *GitHub) Get(ctx context.Context, r tracker.Ref) (tracker.Issue, error) {
-	out, err := g.runner().Run(ctx, "", "issue", "view", r.URL, "--json", "title,body,state,url")
+	if _, err := ParseURL(r.URL); err != nil {
+		return tracker.Issue{}, err
+	}
+	out, err := g.runner().Run(ctx, "", "issue", "view", "--json", "title,body,state,url", "--", r.URL)
 	if err != nil {
 		return tracker.Issue{}, err
 	}
@@ -138,8 +150,11 @@ func ParseURL(raw string) (tracker.Ref, error) {
 	if err != nil || u.Scheme != "https" || u.Host != "github.com" {
 		return tracker.Ref{}, bad
 	}
+	if u.User != nil {
+		return tracker.Ref{}, bad
+	}
 	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
-	if len(parts) != 4 || parts[0] == "" || parts[1] == "" || parts[2] != "issues" {
+	if len(parts) != 4 || !validName(parts[0]) || !validName(parts[1]) || parts[2] != "issues" {
 		return tracker.Ref{}, bad
 	}
 	n, err := strconv.Atoi(parts[3])
@@ -150,4 +165,20 @@ func ParseURL(raw string) (tracker.Ref, error) {
 		URL:  fmt.Sprintf("https://github.com/%s/%s/issues/%d", parts[0], parts[1], n),
 		Name: fmt.Sprintf("%s/%s#%d", parts[0], parts[1], n),
 	}, nil
+}
+
+// validName reports whether s can be a GitHub owner or repo name: letters,
+// digits, '.', '_' and '-', and not "." or "..".
+func validName(s string) bool {
+	if s == "" || s == "." || s == ".." {
+		return false
+	}
+	for _, c := range s {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '.', c == '_', c == '-':
+		default:
+			return false
+		}
+	}
+	return true
 }

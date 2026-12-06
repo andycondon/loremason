@@ -46,7 +46,14 @@ Start reading at `internal/graph/graph.go`, then `load.go`, then `internal/check
 
 When a rule is also stated in a schema, a test keeps the two in agreement, as `TestParseRefAgreesWithTheSchema` does.
 
-**The type declares it; the model reads it.** `graph`, `index` and `check` don't name a record type or field (task, progress, tracked_in, Intent) in Go. When behaviour depends on the kind of record, the type declares it in `schema/types.yaml` and code reads it through `registry.Type`. A test builds a type with different names and checks the code honours it, as `TestReadyAndOptionalSectionsComeFromTheType` does. Exceptions: beliefs (`belief.go`, deliberately in Go), and the initiative, activity and evidence lookups in session, recheck, new and the `where` queries, until they are declared too.
+**The type declares it; the model reads it.** `graph`, `index` and `check` don't name a record type or field (task, progress, tracked_in, Intent) in Go. When behaviour depends on the kind of record, the type declares it in `schema/types.yaml` and code reads it through `registry.Type`. A test builds a type with different names and checks the code honours it, as `TestReadyAndOptionalSectionsComeFromTheType` does. Exceptions: beliefs (`belief.go`, deliberately in Go), and these names, which wait for the initiative-concept design task to declare them in the type:
+- `internal/index/where.go`: the `'task'` type and the progress values (`'in_progress'`, `'todo'`, `'blocked'`) in the `where` queries, and the `"initiative"` type check (~line 168).
+- `internal/graph/graph.go`: the `part_of` edge name (~line 681) and the `activity` kind (~line 707).
+- `internal/graph/create.go`: the `initiative` kind and the `slug` field (~lines 217 and 229).
+- `internal/graph/load.go`: the `evidence` target of `ViaEdge` (~line 242).
+- `internal/check/promoted.go` and `internal/pinning/pinning.go`: the `artifact` kind, its `kind` field and the `issue` value.
+
+Line numbers are hints; search for the name.
 
 **The graph holds facts about records, not workflows.** That a record is tracked elsewhere is a graph fact. Promoting a task (preview, confirm, filing the issue, hollowing) is a workflow; issue behaviour goes through `internal/tracker`, which never imports `graph`.
 
