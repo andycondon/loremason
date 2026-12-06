@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -295,5 +297,37 @@ func TestStaleWordsADriftedIssue(t *testing.T) {
 	out := mustMason(t, "stale")
 	if want := "(task_p1p1p1's issue changed since it was last acknowledged)"; !strings.Contains(out, want) || !strings.Contains(out, "plan_p1p1p1") {
 		t.Errorf("stale:\n%s", out)
+	}
+}
+
+func TestShowListsAPartsDatasheetsAndWhatMentionsIt(t *testing.T) {
+	sum := sha256.Sum256([]byte("sheet"))
+	w := newWorkspace(t, map[string]string{
+		"initiative/" + sessionIni + ".md": "---\nid: " + sessionIni + "\ntitle: Search\nslug: search\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
+		"activity/actv_a1b2c3.md":          "---\nid: actv_a1b2c3\ntitle: Reading sheets\nsession: s\nstarted_at: 2026-11-22\npart_of: " + sessionIni + "\ncreated: 2026-11-22\n---\n",
+		"finding/fnd_a1b2c3.md":            "---\nid: fnd_a1b2c3\ntitle: Buck needs a diode\ngenerated_by: actv_a1b2c3\nmentions: [part_a1b2c3]\ncreated: 2026-11-22\n---\n\nBody.\n",
+		"part/part_a1b2c3.md":              strings.Replace(heldPart, "%s", "art_aaaaaa", 1),
+		"artifact/art_aaaaaa.md":           fileArtifact("art_aaaaaa", "datasheets/a.pdf", hex.EncodeToString(sum[:])),
+	})
+	if err := os.MkdirAll(filepath.Join(w.Root, "datasheets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(w.Root, "datasheets", "a.pdf"), []byte("sheet"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mason("sync")
+	code, out, errOut := mason("show", "part_a1b2c3")
+	// The finding's mention is a link in to the part.
+	for _, want := range []string{"links out:\n  datasheets  art_aaaaaa  artifact  -  Sheet art_aaaaaa\n", "links in:\n  mentions  fnd_a1b2c3  finding  -  Buck needs a diode\n"} {
+		if code != 0 || errOut != "" || !strings.Contains(out, want) {
+			t.Errorf("missing %q: exit %d, stderr %q, stdout:\n%s", want, code, errOut, out)
+		}
+	}
+	if strings.Contains(w.Read("part/part_a1b2c3.md"), "part_of") {
+		t.Error("the part has part_of")
+	}
+	code, out, _ = mason("validate")
+	if code != 0 || strings.Contains(out, "part_a1b2c3") || strings.Contains(out, "art_aaaaaa") {
+		t.Errorf("validate: exit %d\n%s", code, out)
 	}
 }
