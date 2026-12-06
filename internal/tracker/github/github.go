@@ -36,8 +36,8 @@ var waitDelay = 5 * time.Second
 
 // ExecRunner runs gh with os/exec.
 type ExecRunner struct {
-	// Env is the environment gh runs with, as os.Environ returns it. It is empty
-	// by default, so a caller that wants gh to see its environment passes it.
+	// Env is the environment gh runs with, as os.Environ returns it. The zero
+	// value gives gh an empty environment; New is how callers get a real one.
 	Env []string
 }
 
@@ -99,9 +99,10 @@ type GitHub struct {
 var _ tracker.Tracker = (*GitHub)(nil)
 
 // New returns a GitHub for repo ("owner/repo", or "" for the checkout's
-// repo) that runs the real gh; Run is left nil so runner supplies ExecRunner.
-func New(repo string) *GitHub {
-	return &GitHub{Repo: repo}
+// repo) that runs the real gh with env, the environment gh sees (as
+// os.Environ returns it; gh needs PATH, HOME and any GH_TOKEN from it).
+func New(repo string, env []string) *GitHub {
+	return &GitHub{Repo: repo, Run: ExecRunner{Env: env}}
 }
 
 func (g *GitHub) runner() Runner {

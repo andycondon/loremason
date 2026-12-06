@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -411,13 +412,15 @@ func TestExecRunnerDoesNotHangOnLeftoverChild(t *testing.T) {
 	}
 }
 
-func TestNewLeavesTheDefaultRunnerToRunner(t *testing.T) {
-	g := New("acme/widgets")
-	if g.Run != nil {
-		t.Errorf("New set Run to %T; runner() is the one place that picks the default", g.Run)
+func TestNewRunsGhWithTheGivenEnvironment(t *testing.T) {
+	env := []string{"PATH=/x", "GH_TOKEN=t"}
+	g := New("acme/widgets", env)
+	r, ok := g.Run.(ExecRunner)
+	if !ok {
+		t.Fatalf("New set Run to %T, want ExecRunner", g.Run)
 	}
-	if _, ok := g.runner().(ExecRunner); !ok {
-		t.Errorf("runner() = %T, want ExecRunner", g.runner())
+	if !slices.Equal(r.Env, env) {
+		t.Errorf("ExecRunner.Env = %v, want %v", r.Env, env)
 	}
 }
 

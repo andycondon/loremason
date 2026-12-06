@@ -14,7 +14,7 @@ import (
 )
 
 // newTracker returns the tracker the views read issues through: GitHub through gh. Tests stand in a trackertest.Fake.
-var newTracker = func() tracker.Tracker { return &github.GitHub{Run: github.ExecRunner{Env: os.Environ()}} }
+var newTracker = func() tracker.Tracker { return github.New("", os.Environ()) }
 
 // openIndex opens the index again after a refresh; a test stands in one that fails.
 var openIndex = index.Open
