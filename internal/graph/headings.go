@@ -118,22 +118,18 @@ func leadingRun(s string, c byte) int {
 	return n
 }
 
-// requiredSections are the sections a task must have written before it can be
-// handed to an issue: what it is for, and how to tell it is done.
-var requiredSections = []string{"Intent", "Acceptance criteria"}
-
-// Unready returns the required sections (Intent, Acceptance criteria) that
-// aren't written yet, in that order. A section is written when it holds a
+// Unready returns the sections the type declares ready (for a task, Intent
+// and Acceptance criteria) that aren't written yet, in the type's order. A section is written when it holds a
 // non-blank line that isn't a line of the type's template body, so the
 // template's guide lines and placeholder blocks don't count. A missing
 // heading is unready too. A sub-record, an unreadable file and a type with no
-// Sections have none.
+// ReadySections have none.
 func (n *Node) Unready() []string {
-	if n.IsSubrecord() || n.File == nil || n.File.Record == nil || len(n.Type().Sections) == 0 {
+	if n.IsSubrecord() || n.File == nil || n.File.Record == nil || len(n.Type().ReadySections) == 0 {
 		return nil
 	}
 	var out []string
-	for _, name := range requiredSections {
+	for _, name := range n.Type().ReadySections {
 		if !n.written(name) {
 			out = append(out, name)
 		}
@@ -156,9 +152,6 @@ func (n *Node) written(name string) bool {
 	}
 	return false
 }
-
-// optionalSections are the sections the template says to delete when empty.
-var optionalSections = []string{"Notes"}
 
 // TemplateOnly returns the level-2 sections of the body, in order, that still
 // hold only the type's template lines, so nothing has been written in them.
@@ -186,9 +179,9 @@ func (n *Node) Body() string {
 	return n.File.Record.Body
 }
 
-// BodyWithoutEmptyOptional returns the body less any optional section (Notes)
-// that still holds only the template, since the template says to delete it
-// when empty.
+// BodyWithoutEmptyOptional returns the body less any section the type declares
+// optional (for a task, Notes) that still holds only the template, since the
+// template says to delete it when empty.
 func (n *Node) BodyWithoutEmptyOptional() string {
 	if n.IsSubrecord() || n.File == nil || n.File.Record == nil {
 		return ""
@@ -198,7 +191,7 @@ func (n *Node) BodyWithoutEmptyOptional() string {
 	headings := n.Headings()
 	for i, h := range headings {
 		name := strings.TrimSpace(h.Text)
-		if h.Level != 2 || n.written(name) || !slices.ContainsFunc(optionalSections, func(o string) bool { return strings.EqualFold(o, name) }) {
+		if h.Level != 2 || n.written(name) || !slices.ContainsFunc(n.Type().OptionalSections, func(o string) bool { return strings.EqualFold(o, name) }) {
 			continue
 		}
 		start, end := h.Line-rec.BodyLine, len(lines)

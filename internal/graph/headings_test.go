@@ -196,3 +196,25 @@ func TestBody(t *testing.T) {
 		t.Errorf("Body of an unreadable file = %q", got)
 	}
 }
+
+// TestReadyAndOptionalSectionsComeFromTheType gives a node a type whose ready
+// section is Value and whose optional section is Scope, and expects those, not
+// a task's Intent, Acceptance criteria and Notes, to be honoured.
+func TestReadyAndOptionalSectionsComeFromTheType(t *testing.T) {
+	n := taskWithBody(t, "## Intent\nWritten.\n## Value\n\n## Scope\n\n_Scope guide._\n\n## Notes\n\n_Notes guide._\n")
+	ty := *n.File.Type
+	ty.ReadySections, ty.OptionalSections = []string{"Value"}, []string{"Scope"}
+	ty.Body = "## Intent\n## Value\n## Scope\n_Scope guide._\n## Notes\n_Notes guide._\n"
+	n.File.Type = &ty
+	if got := n.Unready(); !reflect.DeepEqual(got, []string{"Value"}) {
+		t.Errorf("Unready = %v, want [Value]", got)
+	}
+	got := n.BodyWithoutEmptyOptional()
+	if strings.Contains(got, "## Scope") || !strings.Contains(got, "## Notes") {
+		t.Errorf("BodyWithoutEmptyOptional should drop Scope and keep Notes:\n%s", got)
+	}
+	ty.ReadySections = nil
+	if got := n.Unready(); got != nil {
+		t.Errorf("a type with no ReadySections: unready %v", got)
+	}
+}

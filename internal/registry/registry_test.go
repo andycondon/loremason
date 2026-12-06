@@ -626,3 +626,31 @@ func TestEveryTemplateLoads(t *testing.T) {
 		}
 	}
 }
+
+func TestTypeReadyAndOptionalSections(t *testing.T) {
+	task := typ(t, "task")
+	if !slices.Equal(task.ReadySections, []string{"Intent", "Acceptance criteria"}) || !slices.Equal(task.OptionalSections, []string{"Notes"}) {
+		t.Errorf("task ready %v, optional %v", task.ReadySections, task.OptionalSections)
+	}
+	if err := task.checkSections(); err != nil {
+		t.Errorf("task's own sections: %v", err)
+	}
+	for _, c := range []struct {
+		name            string
+		ready, optional []string
+		want            string
+	}{
+		{"ready not a section", []string{"Intent", "Gone"}, []string{"Notes"}, "types.yaml: task lists `Gone` as a ready section, but it isn't one of its sections"},
+		{"ready differs only in case", []string{"intent"}, nil, ""},
+		{"ready twice", []string{"Intent", "intent"}, nil, "types.yaml: task lists `intent` twice in ready_sections"},
+		{"optional twice", nil, []string{"Notes", "Notes"}, "types.yaml: task lists `Notes` twice in optional_sections"},
+		{"both ready and optional", []string{"Intent"}, []string{"INTENT"}, "types.yaml: task lists `Intent` as both ready and optional; a section is one or the other"},
+	} {
+		c2 := *task
+		c2.ReadySections, c2.OptionalSections = c.ready, c.optional
+		err := c2.checkSections()
+		if c.want == "" && err != nil || c.want != "" && (err == nil || err.Error() != c.want) {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
+	}
+}

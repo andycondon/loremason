@@ -58,6 +58,11 @@
 # sections          Level-2 headings (## Name) a record's body must have. Validate errors at the
 #                   body's first line for each of these headings missing from a record in force whose work isn't done
 #                   (progress not done); a heading with nothing under it counts. Optional.
+# ready_sections    Names from sections that must hold written text (more than the template's own
+#                   lines) before the record's content can leave the graph, such as promoted to an
+#                   issue. `mason issue-body` refuses a record with any unwritten. Optional.
+# optional_sections Level-2 headings the template says to delete when empty. `mason issue-body`
+#                   leaves one out while it holds only the template. Optional.
 
 common_edges:
   mentions: {to: [any], propagates: false}
@@ -276,6 +281,8 @@ types:
     revisions_inline: false
     meaning: [title, body]
     sections: [Intent, Value, Scope, Acceptance criteria]
+    ready_sections: [Intent, Acceptance criteria]
+    optional_sections: [Notes]
     edges:
       part_of: {to: [initiative], propagates: false}
       implements: {to: [requirement], propagates: true}
