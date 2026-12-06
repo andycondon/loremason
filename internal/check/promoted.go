@@ -6,11 +6,12 @@ import (
 	"github.com/andycondon/loremason/internal/graph"
 )
 
-// promoted reports what a promoted task (Node.Promoted) holds beyond its title,
-// its links and its issue link: a body of more than one line, a `progress`
-// field, or a link by its tracking edge (tracked_in) to an artifact that isn't of kind `issue`. A link
-// to a missing or non-artifact target is left to target. Misplaced and
-// unreadable files aren't checked.
+// promoted reports what a promoted record (Node.Promoted) holds beyond its
+// title, its links and its issue link: a body of more than one line, the
+// header field its type declares for progress (Type.Progress.Field), or a link
+// by its type's tracking edge (Type.TrackedBy) to an artifact that isn't of
+// kind `issue`. A link to a missing or non-artifact target is left to target.
+// Misplaced and unreadable files aren't checked.
 //
 // These are content errors, not errors that break the file: the fix is an edit
 // to a record that may be sealed, so revise and sync must still work on it.

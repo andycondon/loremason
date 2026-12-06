@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -32,14 +31,7 @@ func attachSession(env *cli.Env, w *workspace.Workspace, typ *registry.Type, ini
 	}
 	if !typ.SessionAttached {
 		if initiative != "" {
-			var names []string
-			for _, t := range registry.Load().Types {
-				if t.SessionAttached {
-					names = append(names, t.Name)
-				}
-			}
-			slices.Sort(names)
-			return "", "", cli.Usagef("--initiative only applies to %s, not %s", strings.Join(names, " or "), typ.Name)
+			return "", "", cli.Usagef("--initiative only applies to %s, not %s", strings.Join(registry.Load().SessionAttached(), " or "), typ.Name)
 		}
 		return "", "", nil
 	}

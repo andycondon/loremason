@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
 )
 
@@ -238,6 +239,93 @@ func TestCheckHollow(t *testing.T) {
 func TestHollowNeedsAnArtifact(t *testing.T) {
 	w := testws.New(t, map[string]string{"task/task_9w4hzd.md": readyTask, "plan/plan_k2x8wd.md": hollowPlan})
 	if _, err := tryHollow(t, w, "task_9w4hzd", "plan_k2x8wd"); err == nil || !strings.Contains(err.Error(), "isn't an issue") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+// withTaskType changes the shared task type for one test, and puts it back.
+func withTaskType(t *testing.T, trackedBy string, progress *registry.ProgressSpec) {
+	t.Helper()
+	task, err := registry.Load().Find("task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldTracked, oldProgress := task.TrackedBy, task.Progress
+	t.Cleanup(func() { task.TrackedBy, task.Progress = oldTracked, oldProgress })
+	task.TrackedBy, task.Progress = trackedBy, progress
+}
+
+func hollowWorkspace(t *testing.T) *testws.Workspace {
+	t.Helper()
+	return testws.New(t, map[string]string{
+		"artifact/art_a1a1a1.md": hollowIssue,
+		"task/task_9w4hzd.md":    readyTask,
+	})
+}
+
+func planText(p *Plan) string {
+	var all string
+	for _, a := range p.Actions {
+		all += a.What + "\n"
+	}
+	return all
+}
+
+// A type that tracks by another edge and keeps its progress in another field
+// gets that edge written and that field removed.
+func TestHollowWritesTheTypesOwnTrackingEdgeAndDropsItsProgressField(t *testing.T) {
+	withTaskType(t, "blocked_by", &registry.ProgressSpec{Field: "part_of", Done: []string{"done"}})
+	w := hollowWorkspace(t)
+	p, err := tryHollow(t, w, "task_9w4hzd", "art_a1a1a1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := w.Read("task/task_9w4hzd.md")
+	if !strings.Contains(got, "blocked_by:\n  - art_a1a1a1\n") || strings.Contains(got, "tracked_in") {
+		t.Errorf("want blocked_by written, not tracked_in:\n%s", got)
+	}
+	if strings.Contains(got, "part_of") || !strings.Contains(got, "progress: in_progress") {
+		t.Errorf("want part_of removed and progress kept:\n%s", got)
+	}
+	if want := "link to art_a1a1a1, drop part_of, and replace the body"; !strings.Contains(planText(p), want) {
+		t.Errorf("plan lacks %q:\n%s", want, planText(p))
+	}
+}
+
+func TestHollowOmitsTheProgressStepForATypeWithoutOne(t *testing.T) {
+	withTaskType(t, "tracked_in", nil)
+	w := hollowWorkspace(t)
+	p, err := tryHollow(t, w, "task_9w4hzd", "art_a1a1a1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "link to art_a1a1a1 and replace the body with a line pointing at the issue"; !strings.Contains(planText(p), want) {
+		t.Errorf("plan lacks %q:\n%s", want, planText(p))
+	}
+	if !strings.Contains(w.Read("task/task_9w4hzd.md"), "progress: in_progress") {
+		t.Error("the progress field was removed")
+	}
+}
+
+func TestHollowPlanNamesTheProgressFieldOfAShippedTask(t *testing.T) {
+	w := hollowWorkspace(t)
+	p, err := tryHollow(t, w, "task_9w4hzd", "art_a1a1a1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "link to art_a1a1a1, drop progress, and replace the body with a line pointing at the issue"; !strings.Contains(planText(p), want) {
+		t.Errorf("plan lacks %q:\n%s", want, planText(p))
+	}
+}
+
+// A type that can't be tracked says so even when its file also has errors.
+func TestCheckHollowSaysATypeCantBeTrackedBeforeReportingErrors(t *testing.T) {
+	withTaskType(t, "", nil)
+	w := hollowWorkspace(t)
+	w.Write("task/task_9w4hzd.md", "---\nid: task_9w4hzd\ntitle: Broken\nstatus: nonsense\ncreated: 2026-11-22\n---\n")
+	res := checked(t, w)
+	err := CheckHollow(res.Graph.Node("task_9w4hzd"), res.Broken(), today)
+	if err == nil || !strings.Contains(err.Error(), "which can't be tracked in an issue") {
 		t.Errorf("err = %v", err)
 	}
 }

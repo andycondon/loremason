@@ -41,7 +41,7 @@ var newCmd = &cli.Command{
 	Args:    []string{"record type"},
 	SetupFor: func(fs *flag.FlagSet, first string) cli.Action {
 		title := fs.String("title", "", "the record's `title`")
-		initiative := fs.String("initiative", "", "the `initiative` of the session's activity, for a finding or evidence")
+		initiative := fs.String("initiative", "", "the `initiative` of the session's activity, for "+strings.Join(registry.Load().SessionAttached(), " or "))
 		// A flag for each edge of the type, so a link is made as the record
 		// is. An unknown type has none: the action reports it.
 		links := map[string]*refs{}

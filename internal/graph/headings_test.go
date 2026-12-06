@@ -218,3 +218,19 @@ func TestReadyAndOptionalSectionsComeFromTheType(t *testing.T) {
 		t.Errorf("a type with no ReadySections: unready %v", got)
 	}
 }
+
+// TestUnwrittenSectionsLeaveOutTheTypesOptionalOnes gives a node a type whose
+// optional section is Scope: Notes is reported as unwritten, Scope is not.
+func TestUnwrittenSectionsLeaveOutTheTypesOptionalOnes(t *testing.T) {
+	n := taskWithBody(t, "\n## Intent\n\nWritten.\n\n## Scope\n\n_Scope guide._\n\n## Notes\n\n_Notes guide._\n")
+	ty := *n.File.Type
+	ty.OptionalSections = []string{"scope"}
+	ty.Body = "## Intent\n## Scope\n_Scope guide._\n## Notes\n_Notes guide._\n"
+	n.File.Type = &ty
+	if got := strings.Join(n.UnwrittenSections(), ","); got != "Notes" {
+		t.Errorf("UnwrittenSections = %q, want Notes", got)
+	}
+	if got := (&Node{}).UnwrittenSections(); got != nil {
+		t.Errorf("UnwrittenSections of an unreadable file = %v", got)
+	}
+}

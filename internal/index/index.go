@@ -57,6 +57,7 @@ const SchemaVersion = 10
 // Index is an open index. Close it when done.
 type Index struct {
 	db       *sql.DB
+	reg      *registry.Registry // the record types the index was opened with
 	problems int
 	rebuilt  bool
 	temp     string // an index built outside the workspace, removed on Close; "" otherwise
@@ -85,7 +86,7 @@ func Open(root string, reg *registry.Registry, allowed graph.Allowed) (*Index, e
 	if err != nil {
 		return nil, err
 	}
-	return openWith(root, sig, func() (*check.Result, error) { return check.Run(root, reg, allowed) })
+	return openWith(root, reg, sig, func() (*check.Result, error) { return check.Run(root, reg, allowed) })
 }
 
 // FromCheck opens the index of the workspace at root for a command that has
@@ -93,14 +94,14 @@ func Open(root string, reg *registry.Registry, allowed graph.Allowed) (*Index, e
 // index from res instead of loading the graph again. sig is the Signature
 // taken before the graph was loaded, so a file edited while the command runs
 // makes the next open rebuild. res is only read when the index has to be
-// built.
-func FromCheck(root string, res *check.Result, sig string) (*Index, error) {
-	return openWith(root, sig, func() (*check.Result, error) { return res, nil })
+// built. reg is the registry res was checked with.
+func FromCheck(root string, reg *registry.Registry, res *check.Result, sig string) (*Index, error) {
+	return openWith(root, reg, sig, func() (*check.Result, error) { return res, nil })
 }
 
 // openWith returns the index of the workspace at root for the files signed sig,
 // building it from what load returns when it is out of date.
-func openWith(root, sig string, load func() (*check.Result, error)) (*Index, error) {
+func openWith(root string, reg *registry.Registry, sig string, load func() (*check.Result, error)) (*Index, error) {
 	ws, err := workspace.Find(root, root)
 	if err != nil {
 		return nil, err
@@ -137,7 +138,7 @@ func openWith(root, sig string, load func() (*check.Result, error)) (*Index, err
 		}
 		return nil, err
 	}
-	return &Index{db: db, problems: got.Problems, rebuilt: rebuilt, temp: temp}, nil
+	return &Index{db: db, reg: reg, problems: got.Problems, rebuilt: rebuilt, temp: temp}, nil
 }
 
 // notWritable reports whether err says a file couldn't be created because

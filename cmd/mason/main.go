@@ -82,7 +82,7 @@ func load(root string, allowed graph.Allowed) (*check.Result, *index.Index, erro
 	if err != nil {
 		return nil, nil, err
 	}
-	x, err := index.FromCheck(root, res, sig)
+	x, err := index.FromCheck(root, registry.Load(), res, sig)
 	if err != nil {
 		return nil, nil, err
 	}

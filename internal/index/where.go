@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
 	"github.com/andycondon/loremason/internal/graph"
-	"github.com/andycondon/loremason/internal/registry"
 )
 
 // View is where an initiative stands: the answer to mason where. The records
@@ -268,19 +268,27 @@ func (x *Index) Where(name string) (*View, error) {
 // the url of the artifact the first one leads to, by ID. With inForceOnly it
 // leaves out tasks no longer in force.
 func (x *Index) promoted(ini string, inForceOnly bool) ([]Promoted, error) {
-	edges := trackedByEdges()
+	// Each type's own tracking edge, so another type's edge never gives a url.
+	var tracking []string
+	var args []any
+	for _, name := range slices.Sorted(maps.Keys(x.reg.Types)) {
+		if edge := x.reg.Types[name].TrackedBy; edge != "" {
+			tracking = append(tracking, "(n.type = ? AND e.name = ?)")
+			args = append(args, name, edge)
+		}
+	}
+	cond := "0"
+	if len(tracking) > 0 {
+		cond = "(" + strings.Join(tracking, " OR ") + ")"
+	}
 	q := `SELECT ` + summaryCols + `, COALESCE((SELECT json_extract(a.header, '$.url') FROM edges e JOIN nodes a ON a.id = e.dst
-			WHERE e.src = n.id AND e.name IN (` + strings.TrimSuffix(strings.Repeat("?,", len(edges)), ",") + `) AND a.type = 'artifact' ORDER BY e.rowid LIMIT 1), '')
+			WHERE e.src = n.id AND ` + cond + ` AND a.type = 'artifact' ORDER BY e.rowid LIMIT 1), '')
 		FROM nodes n JOIN members m ON m.id = n.id
 		WHERE m.initiative = ? AND n.type = 'task'`
 	if inForceOnly {
 		q += ` AND n.in_force = 1`
 	}
 	q += ` AND n.promoted = 1 ORDER BY n.id`
-	args := []any{}
-	for _, e := range edges {
-		args = append(args, e)
-	}
 	rows, err := x.db.Query(q, append(args, ini)...)
 	if err != nil {
 		return nil, err
@@ -295,19 +303,6 @@ func (x *Index) promoted(ini string, inForceOnly bool) ([]Promoted, error) {
 		out = append(out, p)
 	}
 	return out, rows.Err()
-}
-
-// trackedByEdges returns the edges the types declare as tracking a record
-// elsewhere (Type.TrackedBy), without repeats, so the query names none itself.
-func trackedByEdges() []string {
-	var out []string
-	for _, t := range registry.Load().Types {
-		if t.TrackedBy != "" && !slices.Contains(out, t.TrackedBy) {
-			out = append(out, t.TrackedBy)
-		}
-	}
-	slices.Sort(out)
-	return out
 }
 
 // blocked returns the initiative's blocked tasks, with what each waits on.

@@ -580,6 +580,19 @@ func (r *Registry) Names() []string {
 	return names
 }
 
+// SessionAttached lists the names of the types that attach to the session's
+// activity (Type.SessionAttached), in order.
+func (r *Registry) SessionAttached() []string {
+	var names []string
+	for n, t := range r.Types {
+		if t.SessionAttached {
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
 // SubschemaAt returns the compiled schema at a location a validation error
 // names, or nil.
 func (r *Registry) SubschemaAt(url string) *jsonschema.Schema {

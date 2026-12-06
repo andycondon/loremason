@@ -170,6 +170,20 @@ func (n *Node) TemplateOnly() []string {
 	return out
 }
 
+// UnwrittenSections returns the sections TemplateOnly returns, in order, less
+// those the type declares optional (OptionalSections, compared ignoring case):
+// the sections that still hold only the template though nothing says to
+// delete them. The guards are TemplateOnly's.
+func (n *Node) UnwrittenSections() []string {
+	var out []string
+	for _, name := range n.TemplateOnly() {
+		if !slices.ContainsFunc(n.Type().OptionalSections, func(o string) bool { return strings.EqualFold(o, name) }) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
 // Body returns the record's body, or "" for a sub-record and for a file that
 // couldn't be read.
 func (n *Node) Body() string {

@@ -696,3 +696,17 @@ func TestTypeCheckBehaviourRefusals(t *testing.T) {
 		}
 	}
 }
+
+func TestSessionAttachedListsTheTypesThatSaySo(t *testing.T) {
+	r := &Registry{Types: map[string]*Type{
+		"zeta":  {Name: "zeta", SessionAttached: true},
+		"mid":   {Name: "mid"},
+		"alpha": {Name: "alpha", SessionAttached: true},
+	}}
+	if got := r.SessionAttached(); !slices.Equal(got, []string{"alpha", "zeta"}) {
+		t.Errorf("SessionAttached = %v", got)
+	}
+	if got := Load().SessionAttached(); !slices.Equal(got, []string{"evidence", "finding"}) {
+		t.Errorf("shipped SessionAttached = %v", got)
+	}
+}

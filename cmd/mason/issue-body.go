@@ -3,7 +3,6 @@ package main
 import (
 	"flag"
 	"fmt"
-	"strings"
 
 	"github.com/andycondon/loremason/internal/check"
 	"github.com/andycondon/loremason/internal/cli"
@@ -36,10 +35,8 @@ var issueBodyCmd = &cli.Command{
 			for _, l := range tracker.Unportable(n.Body(), func(id string) bool { return res.Graph.Node(id) != nil }) {
 				env.Warnf("%s: %s won't work in an issue", n.ID, l)
 			}
-			for _, name := range n.TemplateOnly() {
-				if !strings.EqualFold(name, "Notes") {
-					env.Warnf("%s: %s still holds only the template; it will be filed as is", n.ID, name)
-				}
+			for _, name := range n.UnwrittenSections() {
+				env.Warnf("%s: %s still holds only the template; it will be filed as is", n.ID, name)
 			}
 			fmt.Fprint(env.Stdout, n.BodyWithoutEmptyOptional())
 			return nil

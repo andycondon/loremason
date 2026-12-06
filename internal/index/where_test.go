@@ -905,3 +905,52 @@ func TestPromotedAgreesWithTheGraphWhenTheLinkLeadsNowhere(t *testing.T) {
 		}
 	}
 }
+
+// withTrackedBy makes the named types track by the edges given, for the
+// test's length. The registry is shared, so the types are restored after.
+func withTrackedBy(t *testing.T, edges map[string]string) {
+	t.Helper()
+	for name, edge := range edges {
+		ty, err := registry.Load().Find(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := ty.TrackedBy
+		ty.TrackedBy = edge
+		t.Cleanup(func() { ty.TrackedBy = old })
+	}
+}
+
+// TestPromotedUrlComesFromTheTypesOwnTrackingEdge makes another type track by
+// blocked_by, which a task's links list before tracked_in. A task with a
+// blocked_by link to one issue and a tracked_in link to another gets the url
+// of the tracked_in one, since blocked_by tracks nothing for a task.
+func TestPromotedUrlComesFromTheTypesOwnTrackingEdge(t *testing.T) {
+	withTrackedBy(t, map[string]string{"finding": "blocked_by"})
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"artifact/art_a1a1a1.md":     issue("art_a1a1a1", "https://github.com/o/r/issues/1"),
+		"artifact/art_b2b2b2.md":     issue("art_b2b2b2", "https://github.com/o/r/issues/2"),
+		"task/task_p1p1p1.md": "---\nid: task_p1p1p1\ntitle: Promoted\nstatus: accepted\npart_of: " + iniA +
+			"\nblocked_by: [art_a1a1a1]\ntracked_in: [art_b2b2b2]\ncreated: 2026-11-22\n---\n\nSee the issue.\n",
+	})
+	x := open(t, w)
+	v := where(t, x, "alpha")
+	if len(v.Promoted) != 1 || v.Promoted[0].URL != "https://github.com/o/r/issues/2" {
+		t.Errorf("promoted = %+v, want the url of the tracked_in issue", v.Promoted)
+	}
+}
+
+// With no type tracking anything, nothing is promoted and no url is looked up.
+func TestPromotedWithNoTrackingTypeHasNoUrl(t *testing.T) {
+	withTrackedBy(t, map[string]string{"task": ""})
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"artifact/art_a1a1a1.md":     issue("art_a1a1a1", "https://github.com/o/r/issues/1"),
+		"task/task_p1p1p1.md":        promotedTask("task_p1p1p1", "Promoted", iniA, "art_a1a1a1", "progress: todo"),
+	})
+	v := where(t, open(t, w), "alpha")
+	if len(v.Promoted) != 0 {
+		t.Errorf("promoted = %+v, want none", v.Promoted)
+	}
+}

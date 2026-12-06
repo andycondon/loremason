@@ -237,7 +237,7 @@ func TestFromCheckBuildsOnceThenReusesACurrentIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	x, err := FromCheck(w.Root, res, sig)
+	x, err := FromCheck(w.Root, registry.Load(), res, sig)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +253,7 @@ func TestFromCheckBuildsOnceThenReusesACurrentIndex(t *testing.T) {
 	}
 
 	// The index is current, so the result isn't read: nil would panic if it were.
-	x, err = FromCheck(w.Root, nil, sig)
+	x, err = FromCheck(w.Root, registry.Load(), nil, sig)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +279,7 @@ func TestFromCheckWithAnOldSignatureMakesTheNextOpenRebuild(t *testing.T) {
 	}
 	// A file edited while the command ran.
 	edit(t, w, "belief/bel_7k3m9q.md", "validate and encodings", "validate and encoding")
-	x, err := FromCheck(w.Root, res, sig)
+	x, err := FromCheck(w.Root, registry.Load(), res, sig)
 	if err != nil {
 		t.Fatal(err)
 	}

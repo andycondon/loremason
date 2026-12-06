@@ -296,12 +296,14 @@ func (e *noRevisionNeeded) Error() string { return e.msg }
 
 // CheckHollow returns why task can't be promoted to an issue now, or nil when
 // Hollow would go ahead (given an artifact that is an issue). It writes
-// nothing. It is the one gate for promoting: the record must be a task, its
-// file free of errors, it mustn't be promoted already, its required sections
-// must be written (Unready), and Revise's refusals apply, such as a meaning
-// that changed under a pin without `mason revise`. A breaking revision still
-// being edited is refused too: hollowing would wipe the content the revision
-// is changing, and leave what pins the task flagged for a change that is gone.
+// nothing. It is the one gate for promoting: the record's type must declare a
+// tracking edge (Type.TrackedBy), its file must be free of errors, it mustn't
+// be promoted already, the sections its type declares ready
+// (Type.ReadySections) must be written (Unready), and Revise's refusals
+// apply, such as a meaning that changed under a pin without `mason revise`. A
+// breaking revision still being edited is refused too: hollowing would wipe
+// the content the revision is changing, and leave what pins the task flagged
+// for a change that is gone.
 func CheckHollow(task *graph.Node, broken Broken, today string) error {
 	_, _, err := planHollowRevision(task, broken, today, "")
 	return err
@@ -314,12 +316,12 @@ func planHollowRevision(task *graph.Node, broken Broken, today, commit string) (
 	switch {
 	case task.IsSubrecord():
 		return nil, 0, fmt.Errorf("%s is part of %s, not a task", task.ID, task.Record().ID)
+	case task.Type().TrackedBy == "":
+		return nil, 0, fmt.Errorf("%s is of type %s, which can't be tracked in an issue", task.ID, task.Kind.Name)
 	case task.File.Record == nil || broken[task.File.Path]:
 		return nil, 0, fmt.Errorf("%s has errors; fix them first (see `mason validate`)", task.File.Path)
 	case task.Promoted():
 		return nil, 0, fmt.Errorf("%s is already promoted", task.ID)
-	case task.Type().TrackedBy == "":
-		return nil, 0, fmt.Errorf("%s is of type %s, which can't be tracked in an issue", task.ID, task.Kind.Name)
 	}
 	if un := task.Unready(); len(un) > 0 {
 		return nil, 0, fmt.Errorf("%s isn't ready to promote: write %s first", task.ID, strings.Join(un, " and "))
@@ -371,7 +373,11 @@ func Hollow(task, artifact *graph.Node, broken Broken, today, commit string) (*P
 		e.remove = []string{f.Type.Progress.Field}
 	}
 	e.body = &body
-	p.say(f, "link to %s, drop progress, and replace the body with a line pointing at the issue", artifact.ID)
+	if f.Type.Progress != nil {
+		p.say(f, "link to %s, drop %s, and replace the body with a line pointing at the issue", artifact.ID, f.Type.Progress.Field)
+	} else {
+		p.say(f, "link to %s and replace the body with a line pointing at the issue", artifact.ID)
+	}
 	return p, nil
 }
 
