@@ -272,3 +272,29 @@ func TestDuplicateOptionalSectionsAreJudgedByTheirOwnText(t *testing.T) {
 		}
 	}
 }
+
+// TestTemplateOnlyReportsANameOnceWhateverItsCase: "## Intent" and "## INTENT",
+// both template-only, report Intent once.
+func TestTemplateOnlyReportsANameOnceWhateverItsCase(t *testing.T) {
+	const guide = "_What will be true when this is done, and who it is for. Say what, not how._\n"
+	n := taskWithBody(t, "## Intent\n"+guide+"## INTENT\n"+guide)
+	if got := strings.Join(n.TemplateOnly(), ","); got != "Intent" {
+		t.Errorf("TemplateOnly = %q, want Intent once", got)
+	}
+	if got := strings.Join(n.UnwrittenSections(), ","); got != "Intent" {
+		t.Errorf("UnwrittenSections = %q, want Intent once", got)
+	}
+}
+
+// TestSectionAndUnreadyUseTheFirstSectionWithAName: when Intent appears twice,
+// the first decides, even if the second is written.
+func TestSectionAndUnreadyUseTheFirstSectionWithAName(t *testing.T) {
+	const guide = "_What will be true when this is done, and who it is for. Say what, not how._"
+	n := taskWithBody(t, "## Intent\n"+guide+"\n## Intent\nFor Andy.\n## Acceptance criteria\nGiven x\n")
+	if got, ok := n.Section("Intent"); !ok || got != guide {
+		t.Errorf("Section = %q, %v; want the first's text", got, ok)
+	}
+	if got := n.Unready(); !reflect.DeepEqual(got, []string{"Intent"}) {
+		t.Errorf("Unready = %v, want [Intent]", got)
+	}
+}

@@ -112,7 +112,7 @@ func leadingRun(s string, c byte) int {
 // non-blank line that isn't a line of the type's template body, so the
 // template's guide lines and placeholder blocks don't count. A missing
 // heading is unready too. A sub-record, an unreadable file and a type with no
-// ReadySections have none.
+// ReadySections have none. Only the first section with a name counts.
 func (n *Node) Unready() []string {
 	if n.IsSubrecord() || n.File == nil || n.File.Record == nil || len(n.Type().ReadySections) == 0 {
 		return nil
@@ -196,7 +196,7 @@ func (n *Node) TemplateOnly() []string {
 	var out []string
 	for _, s := range n.level2Sections() {
 		name := strings.TrimSpace(s.Heading.Text)
-		if !n.writtenText(s.text) && !slices.Contains(out, name) {
+		if !n.writtenText(s.text) && !slices.ContainsFunc(out, func(o string) bool { return strings.EqualFold(o, name) }) {
 			out = append(out, name)
 		}
 	}
