@@ -14,16 +14,24 @@ _What the part is, in a sentence or two. Facts from the datasheet only: a design
 
 ## Ratings
 
-_One row per value. Page is the PDF page (the viewer's page number, not the printed footer). Read from: `text` (clean extracted text), `image` (read from a rendered page) or `check` (scrambled, read from a drawing, or otherwise worth a second look)._
+_One row per value. Page is the PDF page (the viewer's page number, not the printed footer). Read from: `text` (read from clean extracted text), `image` (read from a rendered page) or `check` (worth a second look: read from a drawing or graph and still unsure, unclear even when rendered, or its condition is unclear)._
 
 | Item | Value | Condition | Page | Read from |
 | --- | --- | --- | --- | --- |
 
 ## Package and pinout
 
+_The package and the pinout, each value with its Page and Read from as in Ratings._
+
+| Item | Value | Page | Read from |
+| --- | --- | --- | --- |
+
+| Pin | Name | Function | Page | Read from |
+| --- | --- | --- | --- |
+
 ## Errata
 
-_Each erratum, and the chip versions it applies to._
+_Each erratum: what it is, the chip versions it applies to, the workaround, its page and Read from._
 
 ## Not read or not stated
 
@@ -31,4 +39,4 @@ _What the datasheet doesn't say, and what wasn't read._
 
 ## Extraction
 
-_The datasheet's title, version or release date, the pages read, how they were read, and the spot check._
+_The datasheet's title and version or release date, the pages read, how they were read, and the spot check. Pages throughout are PDF pages._

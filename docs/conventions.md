@@ -80,6 +80,9 @@ A promoted task's `issue_fp` is the fingerprint of its issue's title and body as
 - Parts belong to no initiative.
 - A part's title carries its manufacturer and part number, since `mason find` searches titles and bodies.
 - A design's own numbers go in its records, which mention the part.
+- A part isn't attached to the session and isn't a source. Evidence comes `from` the datasheet's artifact, not the part. A design's belief about a rating cites that evidence, and the design's records `mention` the part.
+- Held sheets go in `datasheets/` at the workspace root, unless the workspace's CLAUDE.md names another folder. Name each `<manufacturer>-<part or series>.pdf`, lowercase, with hyphens.
+- The `part-intake` skill files a part and its datasheet.
 - A held file is an artifact of kind `file`. It needs `path` and `sha256`. `mason validate` warns when it goes missing or changes, naming the records to re-read.
 - A revised sheet replaces the held one. Update its `sha256` after those records are re-read.
 
