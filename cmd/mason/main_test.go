@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/andycondon/loremason/internal/session"
 	"github.com/andycondon/loremason/internal/testws"
 	"github.com/andycondon/loremason/internal/tracker"
 	"github.com/andycondon/loremason/internal/tracker/trackertest"
@@ -29,7 +28,7 @@ func newWorkspace(t *testing.T, records map[string]string) *testws.Workspace {
 	t.Setenv("LOREMASON_ISSUES_FETCH", "")
 	useTracker(t, trackertest.NewStrict(t))
 	// The caller's own session must not leak into a test.
-	for _, v := range session.EnvVars {
+	for _, v := range sessionEnvVars {
 		t.Setenv(v, "")
 	}
 	return w

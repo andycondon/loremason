@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -12,7 +13,6 @@ import (
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/index"
 	"github.com/andycondon/loremason/internal/registry"
-	"github.com/andycondon/loremason/internal/session"
 	"github.com/andycondon/loremason/internal/workspace"
 )
 
@@ -25,11 +25,11 @@ var app = &cli.App{
 	Version: Version,
 	Summary: "mason creates and checks the records of a context graph, keeps the links\nbetween them pinned, and answers questions about them.",
 	Footer: "The workspace is the nearest folder, here or above, with a .loremason folder.\n" +
-		"Set " + workspace.Env + " to use another.\n" +
+		"Set " + workspaceEnv + " to use another.\n" +
 		"\n" +
-		"To name a session, " + session.HowToName + ".\n" +
+		"To name a session, " + howToNameSession + ".\n" +
 		"`new` and `recheck` attach each finding and evidence they write to the session's\n" +
-		"activity. " + session.EnvActor + " says who ran it.\n" +
+		"activity. " + actorEnv + " says who ran it.\n" +
 		"\n" +
 		"`mason session <initiative>` names the session's initiative once. `new` then fills in\n" +
 		"part_of from it when the type's part_of is only an initiative and --part-of is left\n" +
@@ -53,8 +53,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 // loremason. It fails when the environment's issue fetch setting (see
 // issueSettings) is not on or off, so every command rejects it alike.
 func open(env *cli.Env) (*workspace.Workspace, error) {
-	w, err := workspace.Find(".", os.Getenv(workspace.Env))
-	if err != nil {
+	w, err := workspace.Find(".", os.Getenv(workspaceEnv))
+	var unmarked *workspace.NotMarkedError
+	if errors.As(err, &unmarked) {
+		return nil, fmt.Errorf("%s is %w", workspaceEnv, err)
+	} else if err != nil {
 		return nil, err
 	}
 	if _, err := issueSettings(w); err != nil {

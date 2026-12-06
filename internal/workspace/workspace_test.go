@@ -38,7 +38,7 @@ func TestErrors(t *testing.T) {
 	plain := t.TempDir()
 	for name, c := range map[string]struct{ dir, override, want string }{
 		"no workspace":    {plain, "", "no workspace here"},
-		"bad override":    {newWorkspace(t, "version: 1\n"), plain, Env},
+		"bad override":    {newWorkspace(t, "version: 1\n"), plain, "which has no"},
 		"unknown setting": {newWorkspace(t, "version: 1\nversoin: 2\n"), "", "versoin"},
 		"empty config":    {newWorkspace(t, ""), "", "`version` is missing"},
 	} {

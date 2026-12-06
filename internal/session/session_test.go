@@ -27,17 +27,30 @@ func workspace(t *testing.T) *testws.Workspace {
 	})
 }
 
-func TestFromEnv(t *testing.T) {
-	t.Setenv(EnvClaudeSession, "")
-	t.Setenv(EnvSession, "")
-	if s, err := FromEnv(); s != nil || err != nil {
-		t.Errorf("unset: got %v, %v", s, err)
+func TestNew(t *testing.T) {
+	for _, blank := range []string{"", "   ", " \t "} {
+		if s, err := New(blank, ""); s != nil || err != nil {
+			t.Errorf("%q: got %v, %v", blank, s, err)
+		}
 	}
-	t.Setenv(EnvSession, "abc-123")
-	t.Setenv(EnvActor, "act_k3m9qx")
-	s, err := FromEnv()
-	if err != nil || *s != (Session{Key: "abc-123", Actor: "act_k3m9qx"}) {
+	if s, err := New("  abc-123  ", "act_k3m9qx"); err != nil || *s != (Session{Key: "abc-123", Actor: "act_k3m9qx"}) {
 		t.Errorf("got %v, %v", s, err)
+	}
+	if s, err := New("k", "andy"); err != nil || s.Actor != "andy" {
+		t.Errorf("an alias: %v, %v", s, err)
+	}
+}
+
+func TestNewRejectsWhatWouldBreakTheActivity(t *testing.T) {
+	for _, key := range []string{"a\nb", "a\rb"} {
+		if _, err := New(key, ""); !errors.Is(err, ErrKeyLines) {
+			t.Errorf("key %q: err %v, want ErrKeyLines", key, err)
+		}
+	}
+	for _, actor := range []string{"a], status: x", "Andy Condon", "a\nb"} {
+		if _, err := New("k", actor); err == nil {
+			t.Errorf("actor %q: no error", actor)
+		}
 	}
 }
 
@@ -188,20 +201,6 @@ func read(w *testws.Workspace, rel string) string {
 	return string(data)
 }
 
-func TestFromEnvRejectsAnActorThatIsNotAReference(t *testing.T) {
-	t.Setenv(EnvSession, "k")
-	for _, actor := range []string{"a], status: x", "Andy Condon", "a\nb"} {
-		t.Setenv(EnvActor, actor)
-		if _, err := FromEnv(); err == nil || !strings.Contains(err.Error(), EnvActor) {
-			t.Errorf("%q: got %v", actor, err)
-		}
-	}
-	t.Setenv(EnvActor, "andy")
-	if s, err := FromEnv(); err != nil || s.Actor != "andy" {
-		t.Errorf("an alias: %v, %v", s, err)
-	}
-}
-
 func TestRenderQuotesTheActor(t *testing.T) {
 	// A reference can still hold characters YAML treats as syntax.
 	typ, _ := registry.Load().Find("activity")
@@ -214,58 +213,6 @@ func TestRenderQuotesTheActor(t *testing.T) {
 		}
 		if v, _ := rec.Header.Get("associated_with"); len(v.Items()) != 1 {
 			t.Errorf("%s: %v", actor, v.Plain())
-		}
-	}
-}
-
-func TestFromEnvClaudeSession(t *testing.T) {
-	t.Setenv(EnvActor, "")
-	t.Setenv(EnvSession, "")
-	t.Setenv(EnvClaudeSession, "")
-	if s, err := FromEnv(); s != nil || err != nil {
-		t.Errorf("neither: got %v, %v", s, err)
-	}
-	t.Setenv(EnvClaudeSession, "claude-1")
-	if s, err := FromEnv(); err != nil || s == nil || s.Key != "claude-1" {
-		t.Errorf("only CLAUDE_CODE_SESSION_ID: %v, %v", s, err)
-	}
-	t.Setenv(EnvSession, "mine")
-	if s, err := FromEnv(); err != nil || s == nil || s.Key != "mine" {
-		t.Errorf("both: LOREMASON_SESSION should win: %v, %v", s, err)
-	}
-	t.Setenv(EnvClaudeSession, "")
-	if s, err := FromEnv(); err != nil || s == nil || s.Key != "mine" {
-		t.Errorf("only LOREMASON_SESSION: %v, %v", s, err)
-	}
-	t.Setenv(EnvSession, " ")
-	t.Setenv(EnvClaudeSession, "claude-2")
-	if s, err := FromEnv(); err != nil || s == nil || s.Key != "claude-2" {
-		t.Errorf("blank LOREMASON_SESSION falls back: %v, %v", s, err)
-	}
-	t.Setenv(EnvSession, "")
-	t.Setenv(EnvClaudeSession, "a\nb")
-	if _, err := FromEnv(); err == nil || !strings.Contains(err.Error(), EnvClaudeSession) {
-		t.Errorf("multi-line CLAUDE_CODE_SESSION_ID: got %v", err)
-	}
-}
-
-func TestFromEnvKey(t *testing.T) {
-	t.Setenv(EnvClaudeSession, "")
-	t.Setenv(EnvActor, "")
-	for _, blank := range []string{"", "   ", " \t "} {
-		t.Setenv(EnvSession, blank)
-		if s, err := FromEnv(); s != nil || err != nil {
-			t.Errorf("%q: got %v, %v", blank, s, err)
-		}
-	}
-	t.Setenv(EnvSession, "  abc  ")
-	if s, err := FromEnv(); err != nil || s.Key != "abc" {
-		t.Errorf("trimmed: %v, %v", s, err)
-	}
-	for _, key := range []string{"a\nb", "a\rb"} {
-		t.Setenv(EnvSession, key)
-		if _, err := FromEnv(); err == nil || !strings.Contains(err.Error(), EnvSession) {
-			t.Errorf("%q: got %v", key, err)
 		}
 	}
 }

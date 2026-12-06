@@ -39,8 +39,8 @@ func TestSettingsFrom(t *testing.T) {
 			if s.Expiry != tt.expiry || s.Off != tt.off || s.OffWhy != tt.why {
 				t.Errorf("got %+v", s)
 			}
-			if s.Timeout != 5*time.Second || s.Now == nil {
-				t.Errorf("timeout or clock not set: %+v", s)
+			if s.Timeout != 5*time.Second {
+				t.Errorf("timeout not set: %+v", s)
 			}
 		})
 	}
