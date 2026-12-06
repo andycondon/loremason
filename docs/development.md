@@ -21,7 +21,7 @@ internal/diag/      errors and warnings, each at a place in a file
 internal/workspace/ finding or creating the workspace, and reading its config
 internal/id/        making and recognising IDs
 internal/suggest/   "did you mean"
-internal/tracker/   work that lives in an issue tracker: its types, and the checks before a task is copied out; never imports graph
+internal/tracker/   work that lives in an issue tracker: its types, and the checks before a task is copied out; never imports graph. `tracker/github` is the `gh` adapter (nothing calls it yet; the promote-task skill still runs `gh` itself)
 internal/testws/    workspaces for tests
 schema/             types.yaml and one JSON Schema per record type, embedded
 testdata/           workspaces the tests load
