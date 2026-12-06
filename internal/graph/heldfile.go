@@ -21,9 +21,9 @@ type HeldFile struct {
 
 // HeldFile returns the file the node says is held. ok is false for a
 // sub-record, when the node's type declares no held file, or when its path
-// field is empty. Being held depends only on the path field: an artifact of
-// any kind with a path is held. No code tests the artifact's kind; the
-// schema makes the path required for kind file and allows it on the others.
+// field is empty or only whitespace (it holds nothing; the schema reports the
+// blank). Being held depends only on the path field: a record with a path is
+// held, whatever else it says.
 func (n *Node) HeldFile() (HeldFile, bool) {
 	if n.IsSubrecord() {
 		return HeldFile{}, false
@@ -33,7 +33,7 @@ func (n *Node) HeldFile() (HeldFile, bool) {
 		return HeldFile{}, false
 	}
 	path := n.Fields.Text(spec.Path)
-	if path == "" {
+	if strings.TrimSpace(path) == "" {
 		return HeldFile{}, false
 	}
 	h := HeldFile{
@@ -54,7 +54,8 @@ func (n *Node) HeldFile() (HeldFile, bool) {
 
 // PathProblem says, in words for the message, what is wrong with the path's
 // text, or "" when it is lexically a clean path from the workspace root. The
-// problems, each with its wording: absolute ("write it relative to the
+// problems, each with its wording, the first found: whitespace at either end
+// ("remove the spaces around the path"); absolute ("write it relative to the
 // workspace root, without the leading /"); a backslash ("use / between
 // folders"); a ".." segment ("it leads outside the workspace"); a "."
 // segment ("write it without ./"); an empty segment, from a doubled or
@@ -63,6 +64,8 @@ func (n *Node) HeldFile() (HeldFile, bool) {
 func (h HeldFile) PathProblem() string {
 	p := h.Path
 	switch {
+	case strings.TrimSpace(p) != p:
+		return "remove the spaces around the path"
 	case strings.HasPrefix(p, "/"):
 		return "write it relative to the workspace root, without the leading /"
 	case strings.Contains(p, `\`):
@@ -103,11 +106,12 @@ func (h HeldFile) SumWellFormed() bool {
 	return true
 }
 
-// HeldFiles returns every record's held file, in file order.
+// HeldFiles returns every record's held file, in file order. A file that is
+// misplaced, or has no record, holds nothing: the checks don't look at it.
 func (g *Graph) HeldFiles() []HeldFile {
 	var out []HeldFile
 	for _, f := range g.Files {
-		if f.Node == nil {
+		if f.Node == nil || f.Record == nil || f.Misplaced() {
 			continue
 		}
 		if h, ok := f.Node.HeldFile(); ok {

@@ -119,6 +119,10 @@ func TestHeldFilePathProblem(t *testing.T) {
 		{"a.pdf", ""},
 		{"a/b/c.d.pdf", ""},
 		{".hidden/..x/a...", ""},
+		{" a.pdf", "remove the spaces around the path"},
+		{"a.pdf ", "remove the spaces around the path"},
+		{"\ta.pdf", "remove the spaces around the path"},
+		{" /a.pdf", "remove the spaces around the path"},
 		{"/etc/passwd", "write it relative to the workspace root, without the leading /"},
 		{`sheets\a.pdf`, "use / between folders"},
 		{`/sheets\a.pdf`, "write it relative to the workspace root, without the leading /"},
@@ -183,5 +187,29 @@ func TestGraphHeldFiles(t *testing.T) {
 	}
 	if len(got) != 3 || strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("HeldFiles = %v, want %v, three in file order", got, want)
+	}
+}
+
+func TestHeldFileOfOnlyWhitespaceHoldsNothing(t *testing.T) {
+	for _, path := range []string{`" "`, `"  "`, `"\t"`} {
+		// The schema's line rule reports the blank; this test is about HeldFile.
+		g, _ := loadFiles(t, map[string]string{"artifact/art_2b4cdf.md": file("art_2b4cdf", "kind: file", "path: "+path)})
+		if _, ok := g.Node("art_2b4cdf").HeldFile(); ok {
+			t.Errorf("path %s is held", path)
+		}
+	}
+}
+
+func TestGraphHeldFilesSkipsAMisplacedFile(t *testing.T) {
+	g, _ := loadFiles(t, map[string]string{
+		"artifact/art_2b4cdf.md": file("art_2b4cdf", "kind: file", "path: a.pdf"),
+		"task/art_7k3m9q.md":     file("art_7k3m9q", "kind: file", "path: b.pdf"),
+	})
+	var got []string
+	for _, h := range g.HeldFiles() {
+		got = append(got, h.Node.ID)
+	}
+	if strings.Join(got, ",") != "art_2b4cdf" {
+		t.Errorf("HeldFiles = %v, want only art_2b4cdf", got)
 	}
 }

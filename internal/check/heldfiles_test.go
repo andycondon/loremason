@@ -51,7 +51,6 @@ func TestHeldFilesOnDisk(t *testing.T) {
 		"datasheets/bad.pdf":     {Data: []byte("good")},
 		"datasheets/dir":         {Mode: fs.ModeDir},
 		"datasheets/lonely.pdf":  {Data: []byte("good")},
-		"datasheets/two.pdf":     {Data: []byte("good")},
 	}
 	cases := []struct {
 		name    string
@@ -74,8 +73,8 @@ func TestHeldFilesOnDisk(t *testing.T) {
 		{"matches", map[string]string{"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/ok.pdf", good)}, nil},
 		{"empty sum", map[string]string{"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/empty.pdf", "")}, nil},
 		{"malformed sum", map[string]string{"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/bad.pdf", "ABC")}, nil},
-		{"one per file", map[string]string{"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/two.pdf", "-")},
-			[]string{"no checksum recorded"}},
+		{"missing and no checksum is one", map[string]string{"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/gone.pdf", "-")},
+			[]string{"no file at datasheets/gone.pdf"}},
 		{"nothing held", map[string]string{"artifact/art_a1a1a1.md": "---\nid: art_a1a1a1\ntitle: A page\nkind: page\nurl: https://example.com/p\ncreated: 2026-11-22\n---\n"}, nil},
 	}
 	for _, c := range cases {
@@ -102,6 +101,7 @@ type recordingFS struct {
 	asked    []string
 	statErr  error
 	readFail bool
+	mode     fs.FileMode // the mode Stat reports, when set
 }
 
 func (r *recordingFS) Open(name string) (fs.File, error) {
@@ -114,7 +114,7 @@ func (r *recordingFS) Stat(name string) (fs.FileInfo, error) {
 	if r.statErr != nil {
 		return nil, &fs.PathError{Op: "stat", Path: name, Err: r.statErr}
 	}
-	return fstest.MapFS{name: {Data: []byte("x")}}.Stat(name)
+	return fstest.MapFS{name: {Data: []byte("x"), Mode: r.mode}}.Stat(name)
 }
 
 type failingFile struct {
@@ -174,6 +174,7 @@ func TestHeldFilesOnDiskUsesTheTypesFieldNames(t *testing.T) {
 		spec.Path, spec.SHA256 = "url", "commit"
 		ty.HeldFile = &spec
 		f.Type = &ty
+		f.Folder = f.Type // not misplaced
 	}
 	got := lines(HeldFilesOnDisk(fstest.MapFS{"datasheets/b.pdf": {Data: []byte("good")}}, g))
 	for _, want := range []string{"restore it, or correct `url`", "then update `commit`", "add `commit: <the file's SHA-256>`"} {
@@ -207,5 +208,63 @@ func TestHeldFilesOnDiskThroughRootRefusesALinkOut(t *testing.T) {
 	got := lines(HeldFilesOnDisk(root.FS(), g))
 	if !strings.Contains(got, "warning: can't read datasheets/out.pdf as a file inside the workspace (") || strings.Count(got, "\n") != 1 {
 		t.Errorf("got:\n%s", got)
+	}
+}
+
+// An unreadable file with a malformed checksum gets the one warning about
+// the read, not a second from the checksum.
+func TestHeldFilesOnDiskOneDiagnosticForAnUnreadableFile(t *testing.T) {
+	g := loadRecords(t, map[string]string{"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/x.pdf", "ABC")})
+	got := lines(HeldFilesOnDisk(&recordingFS{statErr: fs.ErrPermission}, g))
+	if !strings.Contains(got, "warning: can't read datasheets/x.pdf") || strings.Count(got, "\n") != 1 {
+		t.Errorf("got:\n%s", got)
+	}
+}
+
+// A FIFO or a device is reported and never opened: opening a FIFO can block.
+func TestHeldFilesOnDiskNeverOpensAFifoOrDevice(t *testing.T) {
+	g := loadRecords(t, map[string]string{"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/x.pdf", sumHex("x"))})
+	for _, c := range []struct {
+		name string
+		mode fs.FileMode
+	}{
+		{"fifo", fs.ModeNamedPipe},
+		{"device", fs.ModeDevice},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := &recordingFS{mode: c.mode}
+			got := lines(HeldFilesOnDisk(r, g))
+			if strings.Count(got, "\n") != 1 || strings.Count(got, "not a regular file") != 1 {
+				t.Errorf("got:\n%s", got)
+			}
+			for _, a := range r.asked {
+				if strings.HasPrefix(a, "open ") {
+					t.Errorf("asked %v, which opens the file", r.asked)
+				}
+			}
+		})
+	}
+}
+
+// A misplaced record is checked against neither type, so its file isn't
+// looked for either.
+func TestHeldFilesOnDiskSkipsAMisplacedRecord(t *testing.T) {
+	g := loadRecords(t, map[string]string{"task/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/gone.pdf", sumHex("x"))})
+	r := &recordingFS{}
+	if got := lines(HeldFilesOnDisk(r, g)); got != "" || len(r.asked) != 0 {
+		t.Errorf("got %q, asked %v", got, r.asked)
+	}
+}
+
+// A path with spaces around it, or only spaces, gets the path diagnostic or
+// the schema's, never a disk warning too.
+func TestHeldFilesOnDiskNeverAsksForASpacedPath(t *testing.T) {
+	g := loadRecords(t, map[string]string{
+		"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "'datasheets/a.pdf '", sumHex("x")),
+		"artifact/art_b2b2b2.md": heldRecord("art_b2b2b2", "' '", sumHex("y")),
+	})
+	r := &recordingFS{}
+	if got := lines(HeldFilesOnDisk(r, g)); got != "" || len(r.asked) != 0 {
+		t.Errorf("got %q, asked %v", got, r.asked)
 	}
 }
