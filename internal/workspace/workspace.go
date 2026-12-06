@@ -16,8 +16,13 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Env names the environment variable that points at a workspace explicitly.
-const Env = "LOREMASON_WORKSPACE"
+// NotMarkedError is returned by Find when the override names a folder that
+// isn't a workspace.
+type NotMarkedError struct{ Path string }
+
+func (e *NotMarkedError) Error() string {
+	return fmt.Sprintf("%s, which has no %s folder", e.Path, marker)
+}
 
 const marker = ".loremason"
 
@@ -137,7 +142,7 @@ func shellQuote(s string) string {
 func Find(dir, override string) (*Workspace, error) {
 	if override != "" {
 		if !isMarked(override) {
-			return nil, fmt.Errorf("%s is %s, which has no %s folder", Env, override, marker)
+			return nil, &NotMarkedError{Path: override}
 		}
 		root, err := filepath.Abs(override)
 		if err != nil {

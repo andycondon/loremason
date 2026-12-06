@@ -15,17 +15,7 @@ import (
 
 // errSessionUnnamed is the usage error for a command that needs the session
 // and finds none named.
-var errSessionUnnamed = cli.Envf("the session isn't named; %s", session.HowToName)
-
-// sessionFromEnv is session.FromEnv with its error made an environment error:
-// exit 2 from every command, with no pointer to the command's help.
-func sessionFromEnv() (*session.Session, error) {
-	sess, err := session.FromEnv()
-	if err != nil {
-		return nil, cli.Envf("%v", err)
-	}
-	return sess, nil
-}
+var errSessionUnnamed = cli.Envf("the session isn't named; %s", howToNameSession)
 
 // initiativeUsage makes the errors of naming an initiative usage errors: one
 // that doesn't resolve, and one that disagrees with the session's activity.
@@ -62,7 +52,7 @@ func initiativeHint(sess *session.Session, pass string) string {
 	case sess != nil:
 		return "run mason session <slug>, or " + pass
 	case pass == "":
-		return session.HowToName + ", then run mason session <slug>"
+		return howToNameSession + ", then run mason session <slug>"
 	}
 	return pass
 }

@@ -44,8 +44,8 @@ var initCmd = &cli.Command{
 				return err
 			}
 			fmt.Fprintf(env.Stdout, "created a workspace in %s\nnext: %s\n", w.Root, next)
-			if set := os.Getenv(workspace.Env); set != "" && !samePath(set, w.Root) {
-				env.Warnf("%s is set to %s, so other commands will use that workspace, not this one", workspace.Env, set)
+			if set := os.Getenv(workspaceEnv); set != "" && !samePath(set, w.Root) {
+				env.Warnf("%s is set to %s, so other commands will use that workspace, not this one", workspaceEnv, set)
 			}
 			return nil
 		}

@@ -37,10 +37,10 @@ func attachSession(env *cli.Env, w *workspace.Workspace, typ *registry.Type, ini
 	}
 	if sess == nil {
 		if initiative != "" {
-			return "", "", cli.Usagef("--initiative needs a named session; %s", session.HowToName)
+			return "", "", cli.Usagef("--initiative needs a named session; %s", howToNameSession)
 		}
 		if !generated {
-			fmt.Fprintf(env.Stderr, "note: this %s isn't attached to a session; %s to attach records you write\n", typ.Name, session.HowToName)
+			fmt.Fprintf(env.Stderr, "note: this %s isn't attached to a session; %s to attach records you write\n", typ.Name, howToNameSession)
 		}
 		return "", "", nil
 	}

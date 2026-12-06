@@ -19,23 +19,6 @@ import (
 	"github.com/andycondon/loremason/internal/registry"
 )
 
-// The variables that name the session.
-const (
-	EnvSession = "LOREMASON_SESSION"
-	// EnvClaudeSession is the session ID Claude Code sets in the commands,
-	// hooks and servers it starts. EnvSession wins over it.
-	EnvClaudeSession = "CLAUDE_CODE_SESSION_ID"
-	EnvActor         = "LOREMASON_ACTOR"
-)
-
-// EnvVars are the variables that name the session or who ran it, for tests
-// that must not see the caller's.
-var EnvVars = []string{EnvSession, EnvClaudeSession, EnvActor}
-
-// HowToName tells a user how to name a session. Inside Claude Code the session
-// is named already, so it never says to set EnvClaudeSession.
-const HowToName = "set " + EnvSession + " (inside Claude Code, " + EnvClaudeSession + " names it)"
-
 // ErrNoInitiative is returned by Ensure when the session's activity doesn't
 // exist yet and no initiative says where to put it.
 var ErrNoInitiative = errors.New("the session has no activity yet and no initiative says where to put it")
@@ -90,7 +73,7 @@ func (e *elsewhereError) Is(target error) bool { return target == ErrElsewhere }
 // initiative that no longer exists.
 var ErrInitiativeGone = errors.New("the session's activity names an initiative that no longer exists")
 
-// Session is the session a command runs in, as the environment names it.
+// Session is the session a command runs in.
 type Session struct {
 	Key   string // whatever the harness calls the session
 	Actor string // who the activity is associated with; "" when unset
@@ -100,36 +83,24 @@ type Session struct {
 	Created bool
 }
 
-// FromEnv returns the session the environment names, or nil when both
-// LOREMASON_SESSION and CLAUDE_CODE_SESSION_ID are unset or blank. A key that
-// spans lines, or an actor that isn't a reference, is an error, which callers
-// treat as an environment error (exit 2): either would be written into the activity's header and break the file.
-func FromEnv() (*Session, error) {
-	name, key := sessionKey()
+// New returns the session key names, or nil when key is blank. It trims the
+// key. A key that spans lines, or an actor that isn't a reference, is an
+// error: either would be written into the activity's header and break the
+// file. actor may be "".
+func New(key, actor string) (*Session, error) {
+	key = strings.TrimSpace(key)
 	if key == "" {
 		return nil, nil
 	}
 	if strings.ContainsAny(key, "\r\n") {
-		return nil, fmt.Errorf("%s must be one line", name)
+		return nil, errors.New("must be one line")
 	}
-	actor := os.Getenv(EnvActor)
 	if actor != "" {
 		if _, err := graph.ParseRef(actor); err != nil {
-			return nil, fmt.Errorf("%s: %w", EnvActor, err)
+			return nil, err
 		}
 	}
 	return &Session{Key: key, Actor: actor}, nil
-}
-
-// sessionKey reads the session's name, and the variable it came from.
-// EnvSession comes first; when it is unset or blank, EnvClaudeSession is read.
-func sessionKey() (string, string) {
-	for _, name := range []string{EnvSession, EnvClaudeSession} {
-		if key := strings.TrimSpace(os.Getenv(name)); key != "" {
-			return name, key
-		}
-	}
-	return "", ""
 }
 
 // ActivityID is the ID of the session's activity. It comes from the key

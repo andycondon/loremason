@@ -54,10 +54,10 @@ type refresh struct {
 // limit, a missing login or the deadline. It never fails: what couldn't be
 // asked is shown from the cache, and the reason is in Run.Failures.
 func (r *Refresher) Refresh(ctx context.Context, ts []index.Tracked, force bool) *Run {
-	now := time.Now()
-	if r.Settings.Now != nil {
-		now = r.Settings.Now()
+	if r.Settings.Now == nil {
+		panic("issues: Settings.Now is not set")
 	}
+	now := r.Settings.Now()
 	f := &refresh{r: r, now: now, run: &Run{Shown: map[string]Shown{}, timeout: r.Settings.timeout()}, seen: map[tracker.ErrorKind]bool{}}
 	snap, err := issuecache.Read(r.Root)
 	if err != nil {

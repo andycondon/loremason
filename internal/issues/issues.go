@@ -32,12 +32,12 @@ type Settings struct {
 	Off     bool             // true when GitHub must not be asked
 	OffWhy  string           // why Off is true, as a person reads it
 	Timeout time.Duration    // how long the whole refresh may take
-	Now     func() time.Time // the clock
+	Now     func() time.Time // the clock; the caller sets it
 }
 
 // SettingsFrom returns the settings a run starts from: the workspace's issues config, with fetching off when the config says so.
 func SettingsFrom(cfg workspace.IssuesConfig) Settings {
-	s := Settings{Expiry: cfg.ExpiryOrDefault(), Timeout: Timeout, Now: time.Now}
+	s := Settings{Expiry: cfg.ExpiryOrDefault(), Timeout: Timeout}
 	if cfg.FetchOff() {
 		s.Off, s.OffWhy = true, "fetch: off in .loremason/config.yaml"
 	}
