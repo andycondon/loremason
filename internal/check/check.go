@@ -8,6 +8,11 @@
 // has the sections its type requires, and that no two
 // records look like the same thing. Held files' paths must stay inside the
 // workspace, and no two records may hold the same file.
+//
+// HeldFilesOnDisk is the one check that reads files other than records: it
+// compares each held file's checksum with the file's. It is separate from
+// Graph because it reads every held file in full; validate runs it, and the
+// commands that write don't.
 package check
 
 import (

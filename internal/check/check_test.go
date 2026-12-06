@@ -23,11 +23,16 @@ func run(t *testing.T, root string) (*Result, string) {
 	if res.Records == 0 {
 		t.Fatalf("%s holds no records", root)
 	}
+	return res, lines(res.Diagnostics)
+}
+
+// lines writes diagnostics one per line.
+func lines(ds diag.List) string {
 	var out strings.Builder
-	for _, d := range res.Diagnostics {
+	for _, d := range ds {
 		out.WriteString(d.String() + "\n")
 	}
-	return res, out.String()
+	return out.String()
 }
 
 // Each folder in testdata/check, at the top of the repo, is a workspace for
@@ -39,7 +44,11 @@ func TestFixtures(t *testing.T) {
 	}
 	for _, dir := range dirs {
 		t.Run(filepath.Base(dir), func(t *testing.T) {
-			_, got := run(t, dir)
+			res, _ := run(t, dir)
+			ds := append(diag.List{}, res.Diagnostics...)
+			ds = append(ds, HeldFilesOnDisk(os.DirFS(dir), res.Graph)...)
+			ds.Sort()
+			got := lines(ds)
 			path := filepath.Join(dir, "want.txt")
 			if *update {
 				if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
