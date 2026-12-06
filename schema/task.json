@@ -48,6 +48,10 @@
     "tracked_in": {
       "$ref": "common.json#/$defs/links"
     },
+    "issue_fp": {
+      "description": "the fingerprint of the issue's title and body as last acknowledged; written by mason",
+      "$ref": "common.json#/$defs/fingerprint"
+    },
     "mentions": {
       "$ref": "common.json#/$defs/links"
     },

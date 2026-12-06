@@ -660,6 +660,9 @@ func TestTypeBehaviourKeys(t *testing.T) {
 	if task.Progress == nil || task.Progress.Field != "progress" || !slices.Equal(task.Progress.Done, []string{"done"}) || task.TrackedBy != "tracked_in" {
 		t.Errorf("task progress %+v, tracked_by %q", task.Progress, task.TrackedBy)
 	}
+	if task.TrackedFP != "issue_fp" {
+		t.Errorf("task tracked_fp %q", task.TrackedFP)
+	}
 	if got := typ(t, "question").DropField; got != "dropped" {
 		t.Errorf("question drop_field %q", got)
 	}
@@ -688,12 +691,23 @@ func TestTypeCheckBehaviourRefusals(t *testing.T) {
 		{"done twice", func(x *Type) { x.Progress = &ProgressSpec{Field: "progress", Done: []string{"done", "done"}} }, "types.yaml: task lists `done` twice in progress done"},
 		{"drop field not in schema", func(x *Type) { x.DropField = "gone" }, "types.yaml: task has drop_field `gone`, but its schema has no such field"},
 		{"tracked_by not an edge", func(x *Type) { x.TrackedBy = "gone" }, "types.yaml: task has tracked_by `gone`, but it isn't one of its edges"},
+		{"tracked_fp without tracked_by", func(x *Type) { x.TrackedBy = "" }, "types.yaml: task has tracked_fp `issue_fp`, but no tracked_by"},
+		{"tracked_fp not in schema", func(x *Type) { x.TrackedFP = "gone" }, "types.yaml: task has tracked_fp `gone`, but its schema has no such field"},
+		{"tracked_fp in meaning", func(x *Type) { x.TrackedFP = "title" }, "types.yaml: task has tracked_fp `title`, but it is one of its meaning fields"},
 	} {
 		c2 := *typ(t, "task")
 		c.set(&c2)
 		if err := c2.checkBehaviour(); err == nil || err.Error() != c.want {
 			t.Errorf("%s: %v, want %q", c.name, err, c.want)
 		}
+	}
+}
+
+func TestTypeTrackedFPHonoursTheDeclaredName(t *testing.T) {
+	c := *typ(t, "task")
+	c.TrackedFP = "progress"
+	if err := c.checkBehaviour(); err != nil {
+		t.Errorf("tracked_fp progress: %v", err)
 	}
 }
 
