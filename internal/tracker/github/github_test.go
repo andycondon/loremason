@@ -295,6 +295,8 @@ func TestExecRunnerLeftoverChildAfterSuccessStillSucceeds(t *testing.T) {
 	}
 }
 
+// This is a behaviour check: a failing gh returns *exec.ExitError, not
+// exec.ErrWaitDelay, so the ProcessState.Success() guard does not decide it.
 func TestExecRunnerFailingGhWithLeftoverChildStillErrors(t *testing.T) {
 	old := waitDelay
 	waitDelay = 100 * time.Millisecond

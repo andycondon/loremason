@@ -23,14 +23,20 @@ type Runner interface {
 	Run(ctx context.Context, stdin string, args ...string) (stdout string, err error)
 }
 
-// waitDelay is how long Run waits for gh's output pipes to close after the
-// context ends, so a gh that left a child holding them can't hang the caller.
+// waitDelay is how long Run waits for gh's output pipes to close once gh has
+// exited or the context has ended, whichever comes first, so a gh that left a
+// child holding them can't hang the caller. A gh that leaves a child therefore
+// adds up to waitDelay to a call, and output the child writes after gh exits
+// can be included in what Run returns.
 var waitDelay = 5 * time.Second
 
 // ExecRunner runs gh with os/exec.
 type ExecRunner struct{}
 
-// Run runs gh. On failure the error carries gh's own message from stderr.
+// Run runs gh. On failure the error carries gh's own message from stderr. When
+// gh succeeded but a child held the pipe open past waitDelay, the output is
+// returned with no error; that holds even if ctx was cancelled during the
+// delay, since gh itself had already succeeded.
 func (ExecRunner) Run(ctx context.Context, stdin string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "gh", args...)
 	if stdin != "" {

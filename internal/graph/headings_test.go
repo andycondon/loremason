@@ -248,3 +248,27 @@ func TestBodyWithoutEmptyOptionalDropsEveryEmptyOne(t *testing.T) {
 		t.Errorf("want both optional sections gone:\n%s", got)
 	}
 }
+
+// TestDuplicateOptionalSectionsAreJudgedByTheirOwnText: with two Notes
+// sections, only the template-only one is removed, whichever comes first.
+func TestDuplicateOptionalSectionsAreJudgedByTheirOwnText(t *testing.T) {
+	const guide = "_Only what the builder needs that the criteria can't say. Delete this section if there is nothing for it._\n"
+	for _, tc := range []struct {
+		name, body, want string
+	}{
+		{"template first", "\n## Intent\n\nA.\n\n## Notes\n\n" + guide + "\n## Notes\n\nKeep this.\n", "\n## Intent\n\nA.\n\n## Notes\n\nKeep this.\n"},
+		{"written first", "\n## Intent\n\nA.\n\n## Notes\n\nKeep this.\n\n## Notes\n\n" + guide, "\n## Intent\n\nA.\n\n## Notes\n\nKeep this.\n"},
+	} {
+		n := taskWithBody(t, tc.body)
+		if got := n.BodyWithoutEmptyOptional(); got != tc.want {
+			t.Errorf("%s: BodyWithoutEmptyOptional:\n%q\nwant\n%q", tc.name, got, tc.want)
+		}
+		// Notes is optional, so it is template-only yet not unwritten.
+		if got := strings.Join(n.TemplateOnly(), ","); got != "Notes" {
+			t.Errorf("%s: TemplateOnly = %q, want Notes", tc.name, got)
+		}
+		if got := n.UnwrittenSections(); len(got) != 0 {
+			t.Errorf("%s: UnwrittenSections = %v, want none", tc.name, got)
+		}
+	}
+}

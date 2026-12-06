@@ -67,23 +67,12 @@ func (n *Node) Section(name string) (text string, ok bool) {
 	if n.IsSubrecord() || n.File == nil || n.File.Record == nil {
 		return "", false
 	}
-	rec := n.File.Record
-	lines := strings.Split(strings.ReplaceAll(rec.Body, "\r\n", "\n"), "\n")
-	headings := n.Headings()
-	i := slices.IndexFunc(headings, func(h Heading) bool {
-		return h.Level == 2 && strings.EqualFold(strings.TrimSpace(h.Text), name)
-	})
-	if i < 0 {
-		return "", false
-	}
-	start, end := headings[i].Line-rec.BodyLine+1, len(lines)
-	for _, h := range headings[i+1:] {
-		if h.Level <= 2 {
-			end = h.Line - rec.BodyLine
-			break
+	for _, sec := range n.level2Sections() {
+		if strings.EqualFold(strings.TrimSpace(sec.Heading.Text), name) {
+			return sec.text, true
 		}
 	}
-	return strings.TrimSpace(strings.Join(lines[start:end], "\n")), true
+	return "", false
 }
 
 // MissingSections returns the names in the type's Sections, in the type's
@@ -137,10 +126,53 @@ func (n *Node) Unready() []string {
 	return out
 }
 
-// written reports whether the named section holds a non-blank line that isn't
-// a line of the type's template body. A missing section isn't written.
+// level2 is one level-2 section of a body: its heading, the body-line range
+// [start, end) it spans (heading line included, up to the next heading of level
+// 1 or 2), and its own text with the space around it trimmed.
+type level2 struct {
+	Heading    Heading
+	start, end int
+	text       string
+}
+
+// level2Sections returns the body's level-2 sections in order, each with its
+// own span and text. A sub-record and an unreadable file have none. It is the
+// one place spans are worked out.
+func (n *Node) level2Sections() []level2 {
+	if n.IsSubrecord() || n.File == nil || n.File.Record == nil {
+		return nil
+	}
+	rec := n.File.Record
+	lines := strings.Split(strings.ReplaceAll(rec.Body, "\r\n", "\n"), "\n")
+	headings := n.Headings()
+	var out []level2
+	for i, h := range headings {
+		if h.Level != 2 {
+			continue
+		}
+		start, end := h.Line-rec.BodyLine, len(lines)
+		for _, next := range headings[i+1:] {
+			if next.Level <= 2 {
+				end = next.Line - rec.BodyLine
+				break
+			}
+		}
+		out = append(out, level2{h, start, end, strings.TrimSpace(strings.Join(lines[start+1:end], "\n"))})
+	}
+	return out
+}
+
+// written reports whether the named section (the first with that name) holds
+// a non-blank line that isn't a line of the type's template body. A missing
+// section isn't written.
 func (n *Node) written(name string) bool {
 	text, _ := n.Section(name)
+	return n.writtenText(text)
+}
+
+// writtenText reports whether text holds a non-blank line that isn't a line of
+// the type's template body.
+func (n *Node) writtenText(text string) bool {
 	template := map[string]bool{}
 	for _, line := range strings.Split(n.Type().Body, "\n") {
 		template[strings.TrimSpace(line)] = true
@@ -153,17 +185,18 @@ func (n *Node) written(name string) bool {
 	return false
 }
 
-// TemplateOnly returns the level-2 sections of the body, in order, that still
-// hold only the type's template lines, so nothing has been written in them.
-// A sub-record, an unreadable file and a type with no Sections have none.
+// TemplateOnly returns the names of the level-2 sections of the body, in
+// order, that still hold only the type's template lines, so nothing has been
+// written in them. Each section is judged by its own text, and a name appears
+// once. A sub-record, an unreadable file and a type with no Sections have none.
 func (n *Node) TemplateOnly() []string {
 	if n.IsSubrecord() || n.File == nil || n.File.Record == nil || len(n.Type().Sections) == 0 {
 		return nil
 	}
 	var out []string
-	for _, h := range n.Headings() {
-		name := strings.TrimSpace(h.Text)
-		if h.Level == 2 && !n.written(name) && !slices.Contains(out, name) {
+	for _, s := range n.level2Sections() {
+		name := strings.TrimSpace(s.Heading.Text)
+		if !n.writtenText(s.text) && !slices.Contains(out, name) {
 			out = append(out, name)
 		}
 	}
@@ -202,22 +235,14 @@ func (n *Node) BodyWithoutEmptyOptional() string {
 	}
 	rec := n.File.Record
 	lines := strings.SplitAfter(rec.Body, "\n")
-	headings := n.Headings()
 	type span struct{ start, end int }
 	var cuts []span
-	for i, h := range headings {
-		name := strings.TrimSpace(h.Text)
-		if h.Level != 2 || n.written(name) || !slices.ContainsFunc(n.Type().OptionalSections, func(o string) bool { return strings.EqualFold(o, name) }) {
+	for _, s := range n.level2Sections() {
+		name := strings.TrimSpace(s.Heading.Text)
+		if n.writtenText(s.text) || !slices.ContainsFunc(n.Type().OptionalSections, func(o string) bool { return strings.EqualFold(o, name) }) {
 			continue
 		}
-		start, end := h.Line-rec.BodyLine, len(lines)
-		for _, next := range headings[i+1:] {
-			if next.Level <= 2 {
-				end = next.Line - rec.BodyLine
-				break
-			}
-		}
-		cuts = append(cuts, span{start, end})
+		cuts = append(cuts, span{s.start, s.end})
 	}
 	if len(cuts) == 0 {
 		return rec.Body
