@@ -2,13 +2,14 @@ package index
 
 import (
 	"cmp"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
+	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/graph"
 )
 
@@ -21,7 +22,7 @@ type View struct {
 	InProgress []Summary  // member tasks in force with progress in_progress
 	Next       []Summary  // member tasks in force with progress todo, by ID
 	Blocked    []Blocked  // member tasks in force with progress blocked
-	Promoted   []Promoted // member tasks in force with a tracking link, by ID
+	Promoted   []Tracked  // member tasks in force with a tracking link, by ID
 	Open       []Question // member questions nothing settles
 	Recheck    []Change   // records that changed under the members' links, by record
 	Notes      string     // the initiative's body, trimmed (see trimBody); "" when it has none
@@ -31,12 +32,6 @@ type View struct {
 type Blocked struct {
 	Task Summary
 	By   []Summary // the targets of its blocked_by links; none when it names no blocker
-}
-
-// Promoted is a task promoted to an issue, with the issue's URL.
-type Promoted struct {
-	Task Summary
-	URL  string // the url of the artifact its first tracking link leads to; "" when it has none
 }
 
 // Question is a question still open, with the answers waiting for it.
@@ -70,8 +65,8 @@ type Overview struct {
 	DesignDocs []Entry
 	PRDs       []Entry
 	Tasks      []Entry
-	Promoted   []Promoted // member tasks with a tracking link, by title (see sortByTitle)
-	Findings   []Entry    // findings produced in the initiative's activities; not members, and with no status
+	Promoted   []Tracked // member tasks with a tracking link, by title (see sortByTitle)
+	Findings   []Entry   // findings produced in the initiative's activities; not members, and with no status
 }
 
 // Person is someone an initiative involves, and their role in it.
@@ -247,7 +242,7 @@ func (x *Index) Where(name string) (*View, error) {
 	if v.Blocked, err = x.blocked(id); err != nil {
 		return nil, err
 	}
-	if v.Promoted, err = x.promoted(id, true); err != nil {
+	if v.Promoted, err = x.Tracked(id); err != nil {
 		return nil, err
 	}
 	if v.Open, err = x.openQuestions(id); err != nil {
@@ -264,45 +259,81 @@ func (x *Index) Where(name string) (*View, error) {
 	return v, nil
 }
 
-// promoted returns the initiative's promoted tasks (Node.Promoted), with
-// the url of the artifact the first one leads to, by ID. With inForceOnly it
-// leaves out tasks no longer in force.
-func (x *Index) promoted(ini string, inForceOnly bool) ([]Promoted, error) {
-	// Each type's own tracking edge, so another type's edge never gives a url.
-	var tracking []string
+// Tracked is a promoted task and the issue it is tracked in: what a refresh of the issue needs.
+type Tracked struct {
+	Task  Summary
+	URL   string         // the url of the artifact its tracking link leads to (graph.Node.TrackedURL); "" when none
+	Acked fingerprint.FP // the issue's content as last acknowledged (graph.Node.Acknowledged); zero when none
+	Gone  bool           // the task is no longer in force (rejected or superseded); only TrackedTask returns such a task
+}
+
+// Tracked returns the promoted tasks in force that are members of the
+// initiative with ID initiative, or every promoted task in force when it is
+// "", by ID.
+func (x *Index) Tracked(initiative string) ([]Tracked, error) {
+	return x.tracked(initiative, true)
+}
+
+// tracked returns the promoted tasks (the tracked table) that are members of
+// the initiative with ID initiative, or every one when it is "", by ID. With
+// inForceOnly it leaves out tasks no longer in force.
+func (x *Index) tracked(initiative string, inForceOnly bool) ([]Tracked, error) {
+	q := `SELECT ` + summaryCols + `, t.url, t.acked, n.in_force FROM tracked t JOIN nodes n ON n.id = t.id`
 	var args []any
-	for _, name := range slices.Sorted(maps.Keys(x.reg.Types)) {
-		if edge := x.reg.Types[name].TrackedBy; edge != "" {
-			tracking = append(tracking, "(n.type = ? AND e.name = ?)")
-			args = append(args, name, edge)
-		}
+	if initiative != "" {
+		q += ` JOIN members m ON m.id = n.id WHERE m.initiative = ?`
+		args = append(args, initiative)
+	} else {
+		q += ` WHERE 1 = 1`
 	}
-	cond := "0"
-	if len(tracking) > 0 {
-		cond = "(" + strings.Join(tracking, " OR ") + ")"
-	}
-	q := `SELECT ` + summaryCols + `, COALESCE((SELECT json_extract(a.header, '$.url') FROM edges e JOIN nodes a ON a.id = e.dst
-			WHERE e.src = n.id AND ` + cond + ` AND a.type = 'artifact' ORDER BY e.rowid LIMIT 1), '')
-		FROM nodes n JOIN members m ON m.id = n.id
-		WHERE m.initiative = ? AND n.type = 'task'`
 	if inForceOnly {
 		q += ` AND n.in_force = 1`
 	}
-	q += ` AND n.promoted = 1 ORDER BY n.id`
-	rows, err := x.db.Query(q, append(args, ini)...)
+	rows, err := x.db.Query(q+` ORDER BY n.id`, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []Promoted
+	var out []Tracked
 	for rows.Next() {
-		var p Promoted
-		if err := rows.Scan(&p.Task.ID, &p.Task.Type, &p.Task.Title, &p.Task.Status, &p.Task.Path, &p.URL); err != nil {
+		t, err := scanTracked(rows)
+		if err != nil {
 			return nil, err
 		}
-		out = append(out, p)
+		out = append(out, t)
 	}
 	return out, rows.Err()
+}
+
+// TrackedTask returns the promoted task with ID id, in force or not; ok is
+// false when it isn't promoted.
+func (x *Index) TrackedTask(id string) (t Tracked, ok bool, err error) {
+	row := x.db.QueryRow(`SELECT `+summaryCols+`, t.url, t.acked, n.in_force FROM tracked t JOIN nodes n ON n.id = t.id WHERE t.id = ?`, id)
+	t, err = scanTracked(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Tracked{}, false, nil
+	}
+	if err != nil {
+		return Tracked{}, false, err
+	}
+	return t, true, nil
+}
+
+// scanTracked reads one row of the Tracked queries.
+func scanTracked(r interface{ Scan(...any) error }) (Tracked, error) {
+	var url, acked string
+	var inForce int
+	s, err := scanSummary(r, &url, &acked, &inForce)
+	if err != nil {
+		return Tracked{}, err
+	}
+	var fp fingerprint.FP // zero when nothing was acknowledged
+	if acked != "" {
+		if fp, err = fingerprint.Parse(acked); err != nil {
+			return Tracked{}, err
+		}
+	}
+	return Tracked{Task: s, URL: url, Acked: fp, Gone: inForce == 0}, nil
 }
 
 // blocked returns the initiative's blocked tasks, with what each waits on.
@@ -380,10 +411,10 @@ func (x *Index) Overview(slug string) (*Overview, error) {
 			return nil, err
 		}
 	}
-	if o.Promoted, err = x.promoted(id, false); err != nil {
+	if o.Promoted, err = x.tracked(id, false); err != nil {
 		return nil, err
 	}
-	slices.SortStableFunc(o.Promoted, func(a, b Promoted) int { return byTitle(a.Task, b.Task) })
+	slices.SortStableFunc(o.Promoted, func(a, b Tracked) int { return byTitle(a.Task, b.Task) })
 	if o.Findings, err = x.findings(id); err != nil {
 		return nil, err
 	}

@@ -68,6 +68,8 @@
 #                   that mean the work is finished. Optional.
 # tracked_by        An edge of the type: a record with a link by it has its content and state
 #                   somewhere else (a task tracked in an issue). Optional.
+# tracked_fp        A header field of the type, outside its meaning: the fingerprint of the tracked issue's title and
+#                   body as last acknowledged. Needs tracked_by. Optional.
 # drop_field        A header field of the type: a record that has it was given up on (a question
 #                   with `dropped`). Optional.
 # session_attached  true: `mason new` attaches a record of this type to the session's activity.
@@ -297,6 +299,7 @@ types:
     optional_sections: [Notes]
     progress: {field: progress, done: [done]}
     tracked_by: tracked_in
+    tracked_fp: issue_fp
     edges:
       part_of: {to: [initiative], propagates: false}
       implements: {to: [requirement], propagates: true}

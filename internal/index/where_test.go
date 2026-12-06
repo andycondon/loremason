@@ -12,6 +12,7 @@ import (
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/testws/wscache"
 )
 
 // ---- records ----
@@ -203,7 +204,7 @@ func TestWhereListsPromotedTasksInTheirOwnSection(t *testing.T) {
 	if len(v.InProgress) != 0 || len(v.Blocked) != 0 {
 		t.Errorf("in progress %+v, blocked %+v, want none", v.InProgress, v.Blocked)
 	}
-	want := []Promoted{{Task: Summary{ID: "task_p1p1p1", Type: "task", Title: "Promoted", Status: "accepted", Path: "graph/task/task_p1p1p1.md"}, URL: "https://github.com/o/r/issues/1"}}
+	want := []Tracked{{Task: Summary{ID: "task_p1p1p1", Type: "task", Title: "Promoted", Status: "accepted", Path: "graph/task/task_p1p1p1.md"}, URL: "https://github.com/o/r/issues/1"}}
 	if !reflect.DeepEqual(v.Promoted, want) {
 		t.Errorf("promoted = %+v, want %+v", v.Promoted, want)
 	}
@@ -224,7 +225,7 @@ func TestWhereListsAPromotedTaskWhoseProgressWasAddedBack(t *testing.T) {
 	}
 }
 
-func promotedIDs(ps []Promoted) string {
+func promotedIDs(ps []Tracked) string {
 	var out []string
 	for _, p := range ps {
 		out = append(out, p.Task.ID)
@@ -664,7 +665,7 @@ func TestOverviewListsPromotedTasksApart(t *testing.T) {
 	if !reflect.DeepEqual(tasks, []string{"task_t1t1t1"}) {
 		t.Errorf("tasks = %v, want only the local task", tasks)
 	}
-	want := []Promoted{
+	want := []Tracked{
 		{Task: Summary{ID: "task_p2p2p2", Type: "task", Title: "Alpha", Status: "accepted", Path: "graph/task/task_p2p2p2.md"}, URL: "https://github.com/o/r/issues/2"},
 		{Task: Summary{ID: "task_p1p1p1", Type: "task", Title: "Zeta", Status: "accepted", Path: "graph/task/task_p1p1p1.md"}, URL: "https://github.com/o/r/issues/1"},
 	}
@@ -952,5 +953,58 @@ func TestPromotedWithNoTrackingTypeHasNoUrl(t *testing.T) {
 	v := where(t, open(t, w), "alpha")
 	if len(v.Promoted) != 0 {
 		t.Errorf("promoted = %+v, want none", v.Promoted)
+	}
+}
+
+func TestTrackedGivesTheTaskItsUrlAndAcknowledgedFingerprint(t *testing.T) {
+	const url = "https://github.com/o/r/issues/1"
+	ack := issueFP("T", "A")
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"initiative/" + iniB + ".md": initiative(iniB, "beta"),
+		"artifact/art_a1a1a1.md":     issue("art_a1a1a1", url),
+		"task/task_p1p1p1.md":        promotedTask("task_p1p1p1", "Promoted", iniA, "art_a1a1a1", `issue_fp: "`+ack.String()+`"`),
+		"task/task_p2p2p2.md":        promotedTask("task_p2p2p2", "Other", iniB, "art_a1a1a1"),
+		"task/task_p3p3p3.md":        strings.Replace(promotedTask("task_p3p3p3", "Gone", iniA, "art_a1a1a1"), "status: accepted", "status: rejected", 1),
+		"task/task_t1t1t1.md":        task("task_t1t1t1", "Local", iniA, "progress: todo"),
+	})
+	x := open(t, w)
+	all, err := x.Tracked("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 2 || all[0].Task.ID != "task_p1p1p1" || all[1].Task.ID != "task_p2p2p2" {
+		t.Fatalf("Tracked(\"\") = %+v, want the two in force, by ID", all)
+	}
+	if all[0].URL != url || all[0].Acked != ack || !all[1].Acked.IsZero() {
+		t.Errorf("url and acked = %+v", all)
+	}
+	got, err := x.Tracked(iniA)
+	if err != nil || len(got) != 1 || got[0].Task.ID != "task_p1p1p1" {
+		t.Errorf("Tracked(alpha) = %+v, %v", got, err)
+	}
+	gone, ok, err := x.TrackedTask("task_p3p3p3")
+	if err != nil || !ok || gone.URL != url {
+		t.Errorf("TrackedTask of a task not in force = %+v, %v, %v", gone, ok, err)
+	}
+	if _, ok, err := x.TrackedTask("task_t1t1t1"); err != nil || ok {
+		t.Errorf("TrackedTask of a local task: ok = %v, err = %v", ok, err)
+	}
+}
+
+func TestOverviewKeepsTheFrozenTitlesWithAnIssueCached(t *testing.T) {
+	const url = "https://github.com/o/r/issues/1"
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"artifact/art_a1a1a1.md":     issue("art_a1a1a1", url),
+		"task/task_p1p1p1.md":        promotedTask("task_p1p1p1", "Promoted", iniA, "art_a1a1a1"),
+	})
+	wscache.Issue(t, w, url, "Renamed on GitHub", "Body")
+	o, err := open(t, w).Overview("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(o.Promoted) != 1 || o.Promoted[0].Task.Title != "Promoted" || o.Promoted[0].URL != url {
+		t.Errorf("Overview.Promoted = %+v, want the frozen title", o.Promoted)
 	}
 }

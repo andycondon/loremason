@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/andycondon/loremason/internal/diag"
+	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/registry"
 )
 
@@ -388,6 +389,126 @@ func TestNodePromoted(t *testing.T) {
 		if got := g.Node(id).Promoted(); got != want {
 			t.Errorf("Promoted of %s = %v, want %v", id, got, want)
 		}
+	}
+}
+
+// ---- Node: tracked issues ----
+
+const (
+	fpA = "fp1:aaaaaaaaaaaa"
+	fpB = "fp1:bbbbbbbbbbbb"
+)
+
+const issueURL = "https://github.com/o/r/issues/1"
+
+func mustFP(t *testing.T, s string) fingerprint.FP {
+	t.Helper()
+	fp, err := fingerprint.Parse(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fp
+}
+
+// driftGraph is a plan, with the given status, derived from a promoted task
+// whose issue_fp is ack ("" for none).
+func driftGraph(t *testing.T, status, ack string) *Graph {
+	t.Helper()
+	task := []string{"tracked_in: [" + promotedIssue + "]"}
+	if ack != "" {
+		task = append(task, `issue_fp: "`+ack+`"`)
+	}
+	return load(t,
+		file("plan_k2x8wd", "status: "+status, "derived_from: task_x1x1x1"),
+		file("task_x1x1x1", task...),
+		issueFile(),
+	)
+}
+
+func drifted(t *testing.T, g *Graph) bool {
+	t.Helper()
+	return edge(t, g, "plan_k2x8wd", "derived_from").Concerns().Has(Drifted)
+}
+
+func TestNodeTrackedURL(t *testing.T) {
+	g := load(t, file("task_p4n2xa", "tracked_in: ["+promotedIssue+"]"), issueFile(), file("task_k3m9qr"))
+	if got := g.Node("task_p4n2xa").TrackedURL(); got != issueURL {
+		t.Errorf("TrackedURL = %q", got)
+	}
+	if got := g.Node("task_k3m9qr").TrackedURL(); got != "" {
+		t.Errorf("local task TrackedURL = %q", got)
+	}
+}
+
+func TestNodeAcknowledged(t *testing.T) {
+	g := load(t,
+		file("task_p4n2xa", "tracked_in: ["+promotedIssue+"]", `issue_fp: "`+fpA+`"`),
+		file("task_k3m9qr"),
+		issueFile(),
+	)
+	if got := g.Node("task_p4n2xa").Acknowledged(); got != mustFP(t, fpA) {
+		t.Errorf("Acknowledged = %v", got)
+	}
+	if got := g.Node("task_k3m9qr").Acknowledged(); !got.IsZero() {
+		t.Errorf("task with no issue_fp: Acknowledged = %v", got)
+	}
+}
+
+// TestAcknowledgedReadsTheFieldTheTypeNames makes the task type name another
+// field, one the schema allows, and expects that field, not issue_fp, read.
+func TestAcknowledgedReadsTheFieldTheTypeNames(t *testing.T) {
+	ty, err := registry.Load().Find("task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := ty.TrackedFP
+	ty.TrackedFP = "title"
+	t.Cleanup(func() { ty.TrackedFP = old })
+	g := load(t, "---\nid: task_p4n2xa\ntitle: \""+fpA+"\"\nissue_fp: \""+fpB+"\"\ncreated: 2026-11-22\n---\n\nBody.\n")
+	if got := g.Node("task_p4n2xa").Acknowledged(); got != mustFP(t, fpA) {
+		t.Errorf("Acknowledged = %v, want the title's value", got)
+	}
+}
+
+func TestEdgeDriftsWhenTheIssueChanged(t *testing.T) {
+	g := driftGraph(t, "accepted", fpA)
+	if drifted(t, g) {
+		t.Error("drifted before any observation")
+	}
+	g.Observe(map[string]fingerprint.FP{issueURL: mustFP(t, fpB)})
+	if !drifted(t, g) {
+		t.Error("not drifted though the issue's fingerprint differs")
+	}
+	g.Observe(map[string]fingerprint.FP{issueURL: mustFP(t, fpA)})
+	if drifted(t, g) {
+		t.Error("drifted though the fingerprint is the acknowledged one (labels or comments)")
+	}
+	g.Observe(map[string]fingerprint.FP{issueURL: mustFP(t, fpB)})
+	g.Observe(nil)
+	if drifted(t, g) {
+		t.Error("a second Observe didn't replace the first")
+	}
+}
+
+func TestEdgeDoesNotDriftWithoutAcknowledgement(t *testing.T) {
+	g := driftGraph(t, "accepted", "")
+	g.Observe(map[string]fingerprint.FP{issueURL: mustFP(t, fpB)})
+	if drifted(t, g) {
+		t.Error("drifted with no issue_fp")
+	}
+}
+
+func TestEdgeFromARejectedPlanDoesNotDrift(t *testing.T) {
+	g := driftGraph(t, "rejected", fpA)
+	g.Observe(map[string]fingerprint.FP{issueURL: mustFP(t, fpB)})
+	if drifted(t, g) {
+		t.Error("a rejected plan's link drifted")
+	}
+}
+
+func TestConcernStringNamesDrifted(t *testing.T) {
+	if got := (Stale | Drifted).String(); got != "stale, drifted" {
+		t.Errorf("String = %q", got)
 	}
 }
 

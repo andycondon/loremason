@@ -50,6 +50,7 @@ func syncWorkspace(env *cli.Env, w *workspace.Workspace, dryRun bool) (nothing b
 		return false, err
 	}
 	defer x.Close()
+	warnCache(env, x)
 	plan := pinning.Sync(res.Graph, res.Broken(), today())
 	pages, _, err := page.Plan(w.Root, x)
 	if err != nil {

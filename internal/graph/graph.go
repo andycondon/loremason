@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/andycondon/loremason/internal/diag"
+	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/record"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/suggest"
@@ -56,6 +57,8 @@ type Node struct {
 	Incoming []*Edge
 	// Outgoing are the edges whose link this node holds.
 	Outgoing []*Edge
+
+	observed fingerprint.FP // what the tracked issue's content was last seen as in this checkout (Graph.Observe); zero when none
 }
 
 // Edge is one link, from the node whose field holds it. A pin on it is a
@@ -376,10 +379,14 @@ const (
 	// Doubted: the target is a belief whose support is undercut or whose
 	// evidence is undermined, and no re-check since says otherwise.
 	Doubted
+	// Drifted: the target is promoted and its issue's content, as last
+	// fetched in this checkout, differs from the fingerprint the target
+	// records as acknowledged.
+	Drifted
 )
 
 // concerns is every concern, in the order String lists them.
-var concerns = []Concern{Stale, Reopens, Orphaned, Doubted}
+var concerns = []Concern{Stale, Reopens, Orphaned, Doubted, Drifted}
 
 // Each returns the concerns c includes, one flag apiece, in the order String
 // lists them.
@@ -407,7 +414,7 @@ func (c Concern) String() string {
 	return strings.Join(parts, ", ")
 }
 
-var concernNames = map[Concern]string{Stale: "stale", Reopens: "reopens", Orphaned: "orphaned", Doubted: "doubted"}
+var concernNames = map[Concern]string{Stale: "stale", Reopens: "reopens", Orphaned: "orphaned", Doubted: "doubted", Drifted: "drifted"}
 
 // Concerns says why the link needs a re-check, or 0 when it doesn't. Only a
 // link that propagates to a target, from a record in the committing layer that
@@ -430,6 +437,11 @@ func (e *Edge) Concerns() Concern {
 	}
 	if e.doubts() {
 		c |= Doubted
+	}
+	if t := e.Target; t.Promoted() {
+		if obs, ack := t.Observed(), t.Acknowledged(); !obs.IsZero() && !ack.IsZero() && obs != ack {
+			c |= Drifted
+		}
 	}
 	return c
 }
@@ -536,7 +548,8 @@ func (e *Edge) ClearedBy(pin Pin, at time.Time) bool { return e.NotClearedBy(pin
 // fingerprint, so a target edited without a revision doesn't clear. A target
 // that has fallen or is out of force never clears. Doubted clears when at is
 // not before any of the evidence that doubts the target (see
-// doubtNotCleared).
+// doubtNotCleared). Drifted is cleared by the re-check itself, since
+// Recheck.Plan records the observed fingerprint as acknowledged.
 func (e *Edge) NotClearedBy(pin Pin, at time.Time) string {
 	t := e.Target
 	if t == nil {
@@ -584,6 +597,54 @@ func (e *Edge) Attr(name string) string {
 func (n *Node) Promoted() bool {
 	t := n.Type().TrackedBy
 	return !n.IsSubrecord() && t != "" && len(n.Links(t)) > 0
+}
+
+// TrackedURL returns the url of the artifact the node's tracking link
+// (Type.TrackedBy) leads to, or "" when the node isn't promoted or no such link
+// resolves. It reads the artifact's `url` field, an excepted name awaiting the
+// initiative-concept design task; it is the one home of this question.
+func (n *Node) TrackedURL() string {
+	if !n.Promoted() {
+		return ""
+	}
+	for _, e := range n.Links(n.Type().TrackedBy) {
+		if e.Target != nil {
+			return e.Target.Fields.Text("url")
+		}
+	}
+	return ""
+}
+
+// Acknowledged returns the fingerprint of the node's issue as last
+// acknowledged: the header field its type declares (Type.TrackedFP), or the
+// zero fingerprint when the type declares none, the field is missing or it
+// doesn't parse.
+func (n *Node) Acknowledged() fingerprint.FP {
+	name := n.Type().TrackedFP
+	if name == "" {
+		return fingerprint.FP{}
+	}
+	fp, err := fingerprint.Parse(n.Fields.Text(name))
+	if err != nil {
+		return fingerprint.FP{}
+	}
+	return fp
+}
+
+// Observed returns what the node's issue was last seen as in this checkout
+// (see Graph.Observe), or the zero fingerprint when it hasn't been.
+func (n *Node) Observed() fingerprint.FP { return n.observed }
+
+// Observe sets what each promoted node's issue was last seen as, from byURL,
+// keyed by the issue's url; a node whose url is absent is left with none, so a
+// second Observe replaces the first. It changes the graph it is given;
+// issuecache is the only caller outside tests.
+func (g *Graph) Observe(byURL map[string]fingerprint.FP) {
+	for _, f := range g.Files {
+		if n := f.Node; n.Promoted() {
+			n.observed = byURL[n.TrackedURL()]
+		}
+	}
 }
 
 // Progress returns the node's progress: the header's value of the field its

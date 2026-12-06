@@ -381,6 +381,34 @@ func Hollow(task, artifact *graph.Node, broken Broken, today, commit string) (*P
 	return p, nil
 }
 
+// ErrAlreadyAcknowledged is returned by Acknowledge for a task whose issue is
+// already acknowledged.
+var ErrAlreadyAcknowledged = errors.New("the task's issue is already acknowledged")
+
+// Acknowledge plans recording fp as the issue a promoted task was first
+// fetched as, in the field its type declares for it (Type.TrackedFP). A fetch
+// never overwrites a recorded acknowledgement: for a task that has one it
+// returns ErrAlreadyAcknowledged and plans nothing. It also refuses a file
+// with errors, and a record that isn't a promoted task whose type records an
+// acknowledged issue, or an fp that is zero.
+func Acknowledge(task *graph.Node, fp fingerprint.FP, broken Broken) (*Plan, error) {
+	f := task.File
+	if broken[f.Path] {
+		return nil, fmt.Errorf("%s has errors; fix them first (see `mason validate`)", f.Path)
+	}
+	field := task.Type().TrackedFP
+	if !task.Promoted() || field == "" || fp.IsZero() {
+		return nil, fmt.Errorf("%s isn't a promoted task whose type records an acknowledged issue", task.ID)
+	}
+	if !task.Acknowledged().IsZero() {
+		return nil, ErrAlreadyAcknowledged
+	}
+	p := newPlan()
+	p.edit(f).set = map[string]string{field: record.Render(field, record.Quoted(fp.String()))}
+	p.say(f, "set %s to %s: the issue as first fetched is acknowledged", field, fp)
+	return p, nil
+}
+
 // ErrNoConcern is returned by NewRecheck for a link that needs no re-check.
 var ErrNoConcern = errors.New("the link needs no re-check")
 
@@ -419,7 +447,9 @@ type Recheck struct {
 // (*graph.Node).LinksTo returns them, can be re-pinned together, with
 // evidence observed at at. Only links with a concern are re-pinned: each
 // one's pin moves to the target's current revision. A doubted link whose pin
-// is current is re-pinned to the same revision and fingerprint. The errors
+// is current is re-pinned to the same revision and fingerprint, and so is a
+// drifted link: Plan also records the target's observed issue fingerprint.
+// The errors
 // are:
 //
 //   - ErrNoConcern, when no link has a concern;
@@ -477,15 +507,43 @@ func NewRecheck(edges []*graph.Edge, broken Broken, at time.Time) (*Recheck, err
 }
 
 // Plan re-pins each link, with via naming the evidence that says it still
-// holds.
+// holds. When a link has drifted, it also sets the target's recorded issue
+// fingerprint to the observed one, and names each other record whose drifted
+// link that clears.
 func (r *Recheck) Plan(via graph.Ref) *Plan {
 	p := newPlan()
+	drifted := false
 	for _, e := range r.Links {
 		pin := r.pins[e]
 		pin.Via = &via
 		p.edit(e.From.File).pins[e] = pin
 		p.say(e.From.File, "re-pin `%s` to %s@r%d: it still holds, as %s says", e.Item.Path, e.Target.ID, pin.Rev, via.Name)
+		drifted = drifted || e.Concerns().Has(graph.Drifted)
 	}
+	if !drifted {
+		return p
+	}
+	target := r.Links[0].Target
+	field := target.Type().TrackedFP
+	obs := target.Observed()
+	te := p.edit(target.File)
+	if te.set == nil {
+		te.set = map[string]string{}
+	}
+	te.set[field] = record.Render(field, record.Quoted(obs.String()))
+	var others []string
+	for _, in := range target.Incoming {
+		id := in.From.Record().ID
+		if in.Concerns().Has(graph.Drifted) && in.From.Record() != r.Links[0].From.Record() && !slices.Contains(others, id) {
+			others = append(others, id)
+		}
+	}
+	slices.Sort(others)
+	what := fmt.Sprintf("set %s to %s: the issue as it is now is acknowledged", field, obs)
+	if len(others) > 0 {
+		what += "; this also clears the issue change for " + strings.Join(others, ", ")
+	}
+	p.Actions = append(p.Actions, Action{target.File.Path, what})
 	return p
 }
 

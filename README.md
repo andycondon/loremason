@@ -135,10 +135,10 @@ The skills run these for you, but every record is a plain file and `mason` works
 | `mason new <type> --title "…"` | Create a record and print its path. Links are flags named after the type's edges (`--part-of`, `--blocked-by`, …), each repeatable. `--part-of` defaults to the session's initiative where the type allows only an initiative. `mason new <type> --help` lists them |
 | `mason sync` | Pin links, record fingerprints and regenerate the initiative pages. Run it after editing records |
 | `mason validate` | Check every record against its schema and the graph |
-| `mason show <id>` | Print a record and its links in both directions. `--links` writes each record as a Markdown link to its file; `--review` prints the command that opens it in the review tool set by `review` in the config |
+| `mason show <id>` | Print a record and its links in both directions. `--links` writes each record as a Markdown link to its file; `--review` prints the command that opens it in the review tool set by `review` in the config. A promoted task is shown from its issue; `--refresh` asks GitHub about it now, ignoring the expiry |
 | `mason find <words>` | List the records whose title or body has all the words. `--links` writes each record as a Markdown link to its file |
 | `mason session [initiative]` | Name this session's initiative, or with no argument show it |
-| `mason where [initiative]` | Show what's in progress, next, blocked and open in an initiative, and its notes. With no argument, it uses the session's initiative. `--links` writes each record as a Markdown link to its file |
+| `mason where [initiative]` | Show what's in progress, next, blocked and open in an initiative, and its notes. With no argument, it uses the session's initiative. `--links` writes each record as a Markdown link to its file. Promoted tasks are listed from their issues; `--refresh` asks GitHub about all of them now, ignoring the expiry |
 | `mason dependents <id>` | List what relies on a record, directly or through others |
 | `mason stale` | List links that need a re-check because their target changed |
 | `mason recheck <id> <target>` | Show what changed in a link's target, or with `-m` record that it still holds |
@@ -172,6 +172,14 @@ In another session, `mason session smoke-test` names the initiative once. `--par
 | `LOREMASON_SESSION` | The session's name; `new` and `recheck` attach each finding and evidence to its activity. Overrides `CLAUDE_CODE_SESSION_ID`; use it outside Claude Code |
 | `CLAUDE_CODE_SESSION_ID` | The session's name inside Claude Code, which sets it. Used when `LOREMASON_SESSION` is unset or blank |
 | `LOREMASON_ACTOR` | Who ran the session |
+| `LOREMASON_ISSUES_FETCH` | `on` or `off`: whether `where`, `show` and `find` may ask GitHub about promoted tasks' issues in this run. Wins over `issues.fetch` in the config. Every command refuses any other value |
+
+`.loremason/config.yaml` takes two keys for promoted tasks' issues:
+
+| Key | Means |
+|---|---|
+| `issues.expiry` | How long a fetched issue is used before GitHub is asked again, a Go duration such as `5m` or `1h`. Default `5m` |
+| `issues.fetch` | `on` (the default) or `off`. `off` stops `where`, `show` and `find` asking GitHub |
 
 [docs/conventions.md](docs/conventions.md) is the short guide to working in a workspace: IDs, links, revising, re-checking, and who decides. Each type's fields are defined by a JSON Schema in [`schema/`](schema/), and [`schema/types.yaml`](schema/types.yaml) holds the rest: ID prefixes, which edges point where, and which fields make up a record's meaning.
 

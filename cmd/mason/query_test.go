@@ -1,10 +1,15 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/andycondon/loremason/internal/issuecache"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/tracker"
+	"github.com/andycondon/loremason/internal/tracker/trackertest"
 )
 
 // task is a task that relies on the belief testws.Belief.
@@ -77,6 +82,7 @@ func TestShowListsTheTrackedArtifact(t *testing.T) {
 		"artifact/art_5g0wxe.md": "---\nid: art_5g0wxe\ntitle: validate\nkind: issue\nurl: https://example.com/validate\ncreated: 2026-11-22\n---\n",
 		"task/task_9w4hzd.md":    "---\nid: task_9w4hzd\ntitle: Do it\nstatus: accepted\ntracked_in: [art_5g0wxe]\ncreated: 2026-11-22\n---\n\nPromoted to [validate](https://example.com/validate).\n",
 	})
+	t.Setenv("LOREMASON_ISSUES_FETCH", "off")
 	mason("sync")
 	code, out, errOut := mason("show", "task_9w4hzd")
 	if code != 0 || errOut != "" || !strings.HasSuffix(out, "links out:\n  tracked_in  art_5g0wxe  artifact  -  validate\n") {
@@ -151,5 +157,143 @@ func TestQueryAnswersWhenTheGraphHasErrors(t *testing.T) {
 	code, out, errOut := mason("find", "utf-8")
 	if code != 0 || out != "bel_7k3m9q  belief  held  validate and encodings\n" || errOut != "mason: warning: the graph has 1 error; run mason validate\n" {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+}
+
+// promotedShowFiles is a hollowed task tracked in the issue at issueURL, in an initiative, and a local task.
+func promotedShowFiles(t *testing.T) map[string]string {
+	files := initiativeWorkspace(t)
+	files["artifact/art_a1a1a1.md"] = rec("art_a1a1a1", "Issue one", "kind: issue", "url: "+issueURL)
+	files["task/task_p1p1p1.md"] = "---\nid: task_p1p1p1\ntitle: Promoted one\nstatus: accepted\npart_of: " + ini + "\ntracked_in: [art_a1a1a1]\ncreated: 2026-11-22\n---\n\nPromoted to [Issue one](" + issueURL + ").\n"
+	return files
+}
+
+func TestShowPrintsAPromotedTaskFromItsIssue(t *testing.T) {
+	newWorkspace(t, promotedShowFiles(t))
+	f := issueFake("Issue title", "What the issue says.")
+	useTracker(t, f)
+	code, out, errOut := mason("show", "task_p1p1p1")
+	if code != 0 || errOut != ackLine(f) {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if !strings.HasPrefix(out, "task_p1p1p1  task  accepted  Issue title\nstate  open\n\nWhat the issue says.\n") {
+		t.Errorf("stdout:\n%s", out)
+	}
+	if !strings.Contains(out, "\nlinks out:\n") || !strings.Contains(out, "  tracked_in  art_a1a1a1  artifact  -  Issue one\n") {
+		t.Errorf("links missing:\n%s", out)
+	}
+	if strings.Contains(out, "Promoted to") {
+		t.Errorf("hollow line printed:\n%s", out)
+	}
+}
+
+func TestShowPrintsAClosedIssueAsClosed(t *testing.T) {
+	newWorkspace(t, promotedShowFiles(t))
+	f := issueFake("Issue title", "Done.")
+	iss := f.Issues[issueURL]
+	iss.State = tracker.Closed
+	f.Issues[issueURL] = iss
+	useTracker(t, f)
+	code, out, _ := mason("show", "task_p1p1p1")
+	if code != 0 || !strings.Contains(out, "\nstate  closed\n") {
+		t.Errorf("exit %d, stdout:\n%s", code, out)
+	}
+}
+
+func TestShowRefreshFillsTheCache(t *testing.T) {
+	w := newWorkspace(t, promotedShowFiles(t))
+	f := issueFake("Issue title", "Body.")
+	useTracker(t, f)
+	code, _, errOut := mason("show", "task_p1p1p1", "--refresh")
+	if code != 0 || errOut != ackLine(f) {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	snap, err := issuecache.Read(w.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := snap.Entry(issueURL); !ok {
+		t.Errorf("no cache entry for %s", issueURL)
+	}
+	if got := w.Read("task/task_p1p1p1.md"); !strings.Contains(got, `issue_fp: "fp1:`) {
+		t.Errorf("no issue_fp in:\n%s", got)
+	}
+	strict := trackertest.NewStrict(t)
+	useTracker(t, strict)
+	if code, _, e := mason("where", "search"); code != 0 {
+		t.Errorf("where: exit %d, stderr %q", code, e)
+	}
+	if len(strict.Calls) != 0 {
+		t.Errorf("where called the tracker: %v", strict.Calls)
+	}
+}
+
+func TestShowReviewWithRefreshPrintsOnlyTheCommand(t *testing.T) {
+	w := newWorkspace(t, promotedShowFiles(t))
+	cfg := filepath.Join(w.Root, ".loremason", "config.yaml")
+	data, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cfg, append(data, []byte("review: bin/review\n")...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f := issueFake("Issue title", "Body.")
+	useTracker(t, f)
+	code, out, _ := mason("show", "task_p1p1p1", "--review", "--refresh")
+	if want := "cd " + w.Root + " && bin/review task_p1p1p1\n"; code != 0 || out != want {
+		t.Errorf("exit %d, stdout %q, want %q", code, out, want)
+	}
+	if len(f.Calls) == 0 {
+		t.Error("the refresh made no call")
+	}
+}
+
+func TestShowOfALocalTaskMakesNoCall(t *testing.T) {
+	newWorkspace(t, promotedShowFiles(t)) // strict fake
+	code, out, errOut := mason("show", "task_a1a1a1")
+	if code != 0 || errOut != "" || !strings.HasPrefix(out, "task_a1a1a1  task  accepted  Build the index\n") {
+		t.Errorf("exit %d, stderr %q, stdout:\n%s", code, errOut, out)
+	}
+}
+
+func TestShowWhenTheIssueCannotBeFetched(t *testing.T) {
+	newWorkspace(t, promotedShowFiles(t))
+	f := trackertest.New()
+	f.Errs["Get"] = &tracker.Error{Kind: tracker.Unreachable}
+	f.Errs["Updated"] = &tracker.Error{Kind: tracker.Unreachable}
+	useTracker(t, f)
+	code, out, errOut := mason("show", "task_p1p1p1")
+	if code != 0 || !strings.Contains(errOut, "couldn't be reached") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+	if !strings.Contains(out, "its content couldn't be fetched") || !strings.Contains(out, "Promoted to") || strings.Contains(out, "state  ") {
+		t.Errorf("stdout:\n%s", out)
+	}
+}
+
+func TestFindSearchesTheIssueText(t *testing.T) {
+	newWorkspace(t, promotedShowFiles(t))
+	useTracker(t, issueFake("Issue title", "It hits rate limits often."))
+	code, out, _ := mason("find", "rate", "limits")
+	if code != 0 || out != "task_p1p1p1  task  accepted  Issue title\n" {
+		t.Errorf("exit %d, stdout %q", code, out)
+	}
+	if code, out, _ := mason("find", "nonsense"); code != 0 || out != "" {
+		t.Errorf("no match: exit %d, stdout %q", code, out)
+	}
+}
+
+func TestShowHelpListsRefresh(t *testing.T) {
+	if _, out, _ := mason("show", "--help"); !strings.Contains(out, "--refresh") {
+		t.Errorf("help:\n%s", out)
+	}
+}
+
+func TestStaleWordsADriftedIssue(t *testing.T) {
+	driftedIssue(t, true)
+	out := mustMason(t, "stale")
+	if want := "(task_p1p1p1's issue changed since it was last acknowledged)"; !strings.Contains(out, want) || !strings.Contains(out, "plan_p1p1p1") {
+		t.Errorf("stale:\n%s", out)
 	}
 }

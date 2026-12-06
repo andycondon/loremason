@@ -9,9 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/tracker"
 )
 
 // The tests are in one file per source file, in the same order as the code.
@@ -199,4 +201,9 @@ func scaleDir() string {
 		panic(err)
 	}
 	return d
+}
+
+// issueFP returns the fingerprint of an issue with the title and body.
+func issueFP(title, body string) fingerprint.FP {
+	return tracker.Issue{Title: title, Body: body}.Fingerprint()
 }

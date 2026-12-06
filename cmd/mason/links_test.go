@@ -267,8 +267,10 @@ func TestWhereLinksEverySection(t *testing.T) {
 	files["belief/bel_7k3m9q.md"] = strings.Replace(testws.Belief, "status: held", "status: withdrawn", 1)
 	files["task/task_d4d4d4.md"] = rec("task_d4d4d4", "Relies", "status: accepted", "part_of: "+ini, "relies_on: [bel_7k3m9q]")
 	newWorkspace(t, files)
+	f := issueFake("Issue title", "Body.")
+	useTracker(t, f)
 	code, out, errOut := mason("where", "search", "--links")
-	if code != 0 || errOut != "" {
+	if code != 0 || errOut != ackLine(f) {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
 	// Each section, by heading, and the records that must be links in it.

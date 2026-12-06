@@ -18,6 +18,7 @@ import (
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/testws/wscache"
 	"github.com/andycondon/loremason/schema"
 )
 
@@ -115,7 +116,7 @@ func buildWith(t *testing.T, w *testws.Workspace, method int) error {
 	if err != nil {
 		return err
 	}
-	return Build(indexPath(w), w.Load(), Meta{Version: "other", FingerprintMethod: method, Signature: sig})
+	return Build(indexPath(w), w.Load(), Meta{Version: "other", FingerprintMethod: method, Signature: sig}, nil)
 }
 
 func TestOpenRebuildsForAnOlderIndexSchemaOrChangedTypes(t *testing.T) {
@@ -138,7 +139,7 @@ func TestOpenRebuildsForAnOlderIndexSchemaOrChangedTypes(t *testing.T) {
 	} {
 		m := current()
 		change(&m)
-		if err := Build(indexPath(w), w.Load(), m); err != nil {
+		if err := Build(indexPath(w), w.Load(), m, nil); err != nil {
 			t.Fatal(err)
 		}
 		x := open(t, w)
@@ -267,6 +268,59 @@ func TestFromCheckBuildsOnceThenReusesACurrentIndex(t *testing.T) {
 	}
 }
 
+func TestFromCheckObservesTheGraphEvenWhenTheIndexIsCurrent(t *testing.T) {
+	const url = "https://github.com/o/r/issues/1"
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"artifact/art_a1a1a1.md":     issue("art_a1a1a1", url),
+		"task/task_p1p1p1.md":        promotedTask("task_p1p1p1", "Promoted", iniA, "art_a1a1a1"),
+	})
+	wscache.Issue(t, w, url, "T", "B")
+	sig, err := Signature(w.Root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fromCheck := func() (*Index, *check.Result) {
+		t.Helper()
+		res, err := check.Run(w.Root, registry.Load(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		x, err := FromCheck(w.Root, registry.Load(), res, sig)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return x, res
+	}
+	x, _ := fromCheck()
+	x.Close()
+	x, res := fromCheck()
+	defer x.Close()
+	if x.Rebuilt() {
+		t.Fatal("the second FromCheck should reuse the index")
+	}
+	if got := res.Graph.Node("task_p1p1p1").Observed(); got != issueFP("T", "B") {
+		t.Errorf("observed = %v, want the cached issue's fingerprint", got)
+	}
+}
+
+func TestAnUnreadableIssueCacheCountsAsEmpty(t *testing.T) {
+	w := newWS(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief})
+	if err := os.MkdirAll(filepath.Join(w.Root, ".loremason", "cache"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(w.Root, ".loremason", "cache", "issues"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	x := open(t, w)
+	if x.CacheErr() == nil {
+		t.Error("no CacheErr for an unreadable cache")
+	}
+	if got, err := x.Show("bel_7k3m9q"); err != nil || got.Title != "validate and encodings" {
+		t.Errorf("index unusable: %+v, %v", got, err)
+	}
+}
+
 func TestFromCheckWithAnOldSignatureMakesTheNextOpenRebuild(t *testing.T) {
 	w := newWS(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief})
 	sig, err := Signature(w.Root, nil)
@@ -385,13 +439,16 @@ func TestOpenWritesGitignoreOnce(t *testing.T) {
 	if strings.Contains(string(data), "config.yaml") {
 		t.Errorf(".gitignore hides the config:\n%s", data)
 	}
+	if !ignored(string(data), "cache/") {
+		t.Errorf(".gitignore doesn't cover the issue cache:\n%s", data)
+	}
 	if err := os.WriteFile(p, []byte("mine\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	open(t, w).Close()
 	// An older file without the lock line gets it appended; the user's own
 	// lines stay, and a further open adds nothing.
-	if data, _ = os.ReadFile(p); string(data) != "mine\nindex.db*\nlock\n" {
+	if data, _ = os.ReadFile(p); string(data) != "mine\nindex.db*\nlock\ncache/\n" {
 		t.Errorf("an existing .gitignore was not extended:\n%s", data)
 	}
 	if err := os.WriteFile(p, []byte("mine\nindex.db*"), 0o644); err != nil {
@@ -399,7 +456,7 @@ func TestOpenWritesGitignoreOnce(t *testing.T) {
 	}
 	open(t, w).Close()
 	open(t, w).Close()
-	if data, _ = os.ReadFile(p); string(data) != "mine\nindex.db*\nlock\n" {
+	if data, _ = os.ReadFile(p); string(data) != "mine\nindex.db*\nlock\ncache/\n" {
 		t.Errorf("a missing line wasn't appended once:\n%s", data)
 	}
 }
@@ -620,5 +677,47 @@ func TestOpenWithAllowedFilesHasNoProblemsAndDoesNotRebuildOnTheirEdit(t *testin
 	put(t, w, "belief/bel_7k3m9q.md.comments.json", "{\"a\":1}")
 	if x = openAllowed(); x.Rebuilt() || x.Problems() != 0 {
 		t.Errorf("after editing an allowed file: rebuilt %v, Problems = %d", x.Rebuilt(), x.Problems())
+	}
+}
+
+func TestOpenRebuildsWhenTheIssueCacheContentChanges(t *testing.T) {
+	const url = "https://github.com/o/r/issues/1"
+	w := newWS(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief})
+	if !open(t, w).Rebuilt() {
+		t.Fatal("the first open didn't build")
+	}
+	wscache.Issue(t, w, url, "T", "B")
+	if !open(t, w).Rebuilt() {
+		t.Error("a new cache entry didn't rebuild the index")
+	}
+	if open(t, w).Rebuilt() {
+		t.Error("an open with no change rebuilt the index")
+	}
+	wscache.Issue(t, w, url, "T", "B") // only CheckedAt is new
+	if open(t, w).Rebuilt() {
+		t.Error("an entry with only a new CheckedAt rebuilt the index")
+	}
+	wscache.Issue(t, w, url, "T2", "B")
+	if !open(t, w).Rebuilt() {
+		t.Error("an edited issue didn't rebuild the index")
+	}
+}
+
+func TestReadMetaWithoutTheIssuesRowIsNotOK(t *testing.T) {
+	w := newWS(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief})
+	open(t, w).Close()
+	db, err := sql.Open("sqlite", indexPath(w))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`DELETE FROM meta WHERE key = 'issues'`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if _, ok := readMeta(indexPath(w)); ok {
+		t.Error("readMeta accepted an index with no issues row")
+	}
+	if !open(t, w).Rebuilt() {
+		t.Error("an index with no issues row wasn't rebuilt")
 	}
 }

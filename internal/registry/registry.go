@@ -100,6 +100,7 @@ type Type struct {
 	OptionalSections []string         `yaml:"optional_sections"` // the level-2 headings the template says to delete when empty
 	Progress         *ProgressSpec    `yaml:"progress"`          // the header field holding how far the work has got, and the values meaning it is finished
 	TrackedBy        string           `yaml:"tracked_by"`        // the edge that, when a record has a link by it, means the record's content and state live elsewhere
+	TrackedFP        string           `yaml:"tracked_fp"`        // the header field holding the fingerprint of the tracked issue's content as last acknowledged; outside the meaning, so writing it opens no revision
 	DropField        string           `yaml:"drop_field"`        // the header field whose presence means the record was given up on
 	SessionAttached  bool             `yaml:"session_attached"`  // mason new attaches records of this type to the session's activity
 
@@ -247,7 +248,8 @@ func (t *Type) checkSections() error {
 
 // checkBehaviour reports a progress field or drop field the type's schema
 // lacks, a progress field with no enum, a done value outside it, an empty or
-// repeated done list, and a tracked_by that isn't one of the type's edges.
+// repeated done list, a tracked_by that isn't one of the type's edges, and a
+// tracked_fp with no tracked_by, no schema field, or a place in the meaning.
 func (t *Type) checkBehaviour() error {
 	if t.DropField != "" && t.field(t.DropField) == nil {
 		return fmt.Errorf("types.yaml: %s has drop_field `%s`, but its schema has no such field", t.Name, t.DropField)
@@ -255,6 +257,17 @@ func (t *Type) checkBehaviour() error {
 	if t.TrackedBy != "" {
 		if _, ok := t.Edges[t.TrackedBy]; !ok {
 			return fmt.Errorf("types.yaml: %s has tracked_by `%s`, but it isn't one of its edges", t.Name, t.TrackedBy)
+		}
+	}
+	if t.TrackedFP != "" {
+		if t.TrackedBy == "" {
+			return fmt.Errorf("types.yaml: %s has tracked_fp `%s`, but no tracked_by", t.Name, t.TrackedFP)
+		}
+		if t.field(t.TrackedFP) == nil {
+			return fmt.Errorf("types.yaml: %s has tracked_fp `%s`, but its schema has no such field", t.Name, t.TrackedFP)
+		}
+		if slices.Contains(t.Meaning, t.TrackedFP) {
+			return fmt.Errorf("types.yaml: %s has tracked_fp `%s`, but it is one of its meaning fields", t.Name, t.TrackedFP)
 		}
 	}
 	p := t.Progress

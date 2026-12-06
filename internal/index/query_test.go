@@ -8,8 +8,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/testws/wscache"
 )
 
 // ---- the index is a cache ----
@@ -484,5 +486,36 @@ func TestQueriesOnAClosedIndex(t *testing.T) {
 	}
 	if _, err := x.Reopened(); err == nil {
 		t.Error("Reopened on a closed index succeeded")
+	}
+}
+
+// driftWS is a plan derived from a promoted task whose issue_fp is ack.
+func driftWS(t *testing.T, ack fingerprint.FP) *testws.Workspace {
+	t.Helper()
+	return newWS(t, map[string]string{
+		"artifact/art_a1a1a1.md": issue("art_a1a1a1", "https://github.com/o/r/issues/1"),
+		"task/task_p1p1p1.md":    promotedTask("task_p1p1p1", "Promoted", iniA, "art_a1a1a1", "issue_fp: \""+ack.String()+"\""),
+		"plan/plan_k2x8wd.md":    record("plan_k2x8wd", "Plan", "status: proposed", "derived_from: task_p1p1p1"),
+	})
+}
+
+func TestStaleListsALinkToAnIssueThatChanged(t *testing.T) {
+	const url = "https://github.com/o/r/issues/1"
+	a := issueFP("T", "A")
+	w := driftWS(t, a)
+	if got, err := open(t, w).Stale(); err != nil || len(got) != 0 {
+		t.Fatalf("a fresh checkout with an empty cache: Stale = %+v, %v", got, err)
+	}
+	wscache.Issue(t, w, url, "T", "B")
+	got, err := open(t, w).Stale()
+	if err != nil || len(got) != 1 || len(got[0].Links) != 1 {
+		t.Fatalf("after an edited issue: Stale = %+v, %v", got, err)
+	}
+	if l := got[0].Links[0]; l.Other.ID != "plan_k2x8wd" || !l.Concerns.Has(graph.Drifted) {
+		t.Errorf("link = %+v, want the plan's, drifted", l)
+	}
+	wscache.Issue(t, w, url, "T", "A")
+	if got, err := open(t, w).Stale(); err != nil || len(got) != 0 {
+		t.Errorf("after the issue went back to the acknowledged content: Stale = %+v, %v", got, err)
 	}
 }

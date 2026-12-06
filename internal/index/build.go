@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/andycondon/loremason/internal/graph"
+	"github.com/andycondon/loremason/internal/issuecache"
 )
 
 const tables = `
@@ -52,6 +53,7 @@ CREATE TABLE produced (
 	id TEXT NOT NULL,
 	PRIMARY KEY (initiative, id)
 );
+CREATE TABLE tracked (id TEXT PRIMARY KEY, url TEXT NOT NULL, acked TEXT NOT NULL);
 CREATE TABLE initiatives (
 	id TEXT PRIMARY KEY,
 	slug TEXT NOT NULL,
@@ -81,9 +83,12 @@ const Containment = "subrecord_of"
 // its concerns (graph.Concern: why it needs a re-check, if it does),
 // whether it settles its target or is a pending answer, and its role. Each initiative gets a row in initiatives and a row
 // in members for each record in it, and a row in produced for each record
-// produced in its activities. A second file with an ID the graph already has
-// is left out.
-func Build(path string, g *graph.Graph, m Meta) (err error) {
+// produced in its activities. Each promoted task gets a row in tracked, with
+// its issue's url and the fingerprint last acknowledged. When issues is not
+// nil, a promoted task's row in nodes_fts also holds the title and body of
+// its issue, as the snapshot has them. A second file with an ID the graph
+// already has is left out.
+func Build(path string, g *graph.Graph, m Meta, issues *issuecache.Snapshot) (err error) {
 	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
 	if err != nil {
 		return err
@@ -102,7 +107,7 @@ func Build(path string, g *graph.Graph, m Meta) (err error) {
 	if err != nil {
 		return err
 	}
-	if err = write(db, g, m); err != nil {
+	if err = write(db, g, m, issues); err != nil {
 		db.Close()
 		return err
 	}
@@ -114,7 +119,7 @@ func Build(path string, g *graph.Graph, m Meta) (err error) {
 
 // write puts the tables, the meta rows and everything in g into db, in one
 // transaction.
-func write(db *sql.DB, g *graph.Graph, m Meta) error {
+func write(db *sql.DB, g *graph.Graph, m Meta, issues *issuecache.Snapshot) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err
@@ -129,6 +134,7 @@ func write(db *sql.DB, g *graph.Graph, m Meta) error {
 		{"types", m.Types},
 		{"fingerprint_method", strconv.Itoa(m.FingerprintMethod)},
 		{"signature", m.Signature},
+		{"issues", m.Issues},
 		{"problems", strconv.Itoa(m.Problems)},
 	}
 	for _, kv := range meta {
@@ -136,7 +142,7 @@ func write(db *sql.DB, g *graph.Graph, m Meta) error {
 			return err
 		}
 	}
-	w := &writer{g: g, tx: tx}
+	w := &writer{g: g, tx: tx, issues: issues}
 	if err := w.nodes(); err != nil {
 		return err
 	}
@@ -146,6 +152,9 @@ func write(db *sql.DB, g *graph.Graph, m Meta) error {
 	if err := w.edges(); err != nil {
 		return err
 	}
+	if err := w.tracked(); err != nil {
+		return err
+	}
 	if err := w.initiatives(); err != nil {
 		return err
 	}
@@ -153,8 +162,9 @@ func write(db *sql.DB, g *graph.Graph, m Meta) error {
 }
 
 type writer struct {
-	g  *graph.Graph
-	tx *sql.Tx
+	g      *graph.Graph
+	tx     *sql.Tx
+	issues *issuecache.Snapshot // the issues' text; nil for none
 }
 
 // canonical reports whether n is the node the graph knows by its ID. A
@@ -202,7 +212,13 @@ func (w *writer) nodes() error {
 				return err
 			}
 			if !n.IsSubrecord() {
-				if _, err := fts.Exec(n.ID, title, body); err != nil {
+				ftsTitle, ftsBody := title, body
+				if n.Promoted() {
+					if e, ok := w.issues.Entry(n.TrackedURL()); ok && e.Result == issuecache.Found {
+						ftsTitle, ftsBody = title+"\n"+e.Title, body+"\n\n"+e.Body
+					}
+				}
+				if _, err := fts.Exec(n.ID, ftsTitle, ftsBody); err != nil {
 					return err
 				}
 			}
@@ -263,6 +279,26 @@ func (w *writer) edges() error {
 			if _, err := ins.Exec(c.ID, f.Node.ID, Containment, nil, "", false, 0, false, false, ""); err != nil {
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+// tracked writes each promoted task's issue url and the fingerprint last
+// acknowledged.
+func (w *writer) tracked() error {
+	ins, err := w.tx.Prepare(`INSERT INTO tracked VALUES (?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer ins.Close()
+	for _, f := range w.g.Files {
+		n := f.Node
+		if !w.canonical(n) || n.IsSubrecord() || !n.Promoted() {
+			continue
+		}
+		if _, err := ins.Exec(n.ID, n.TrackedURL(), n.Acknowledged().String()); err != nil {
+			return err
 		}
 	}
 	return nil

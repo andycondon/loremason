@@ -6,6 +6,8 @@ import (
 
 	"github.com/andycondon/loremason/internal/session"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/tracker"
+	"github.com/andycondon/loremason/internal/tracker/trackertest"
 )
 
 // These tests cover the wiring: that each command calls the domain, prints
@@ -24,11 +26,21 @@ func newWorkspace(t *testing.T, records map[string]string) *testws.Workspace {
 	useVersion(t, testws.Version)
 	w := testws.New(t, records)
 	t.Setenv("LOREMASON_WORKSPACE", w.Root)
+	t.Setenv("LOREMASON_ISSUES_FETCH", "")
+	useTracker(t, trackertest.NewStrict(t))
 	// The caller's own session must not leak into a test.
 	for _, v := range session.EnvVars {
 		t.Setenv(v, "")
 	}
 	return w
+}
+
+// useTracker makes the views read issues through tr for the rest of the test.
+func useTracker(t *testing.T, tr tracker.Tracker) {
+	t.Helper()
+	old := newTracker
+	newTracker = func() tracker.Tracker { return tr }
+	t.Cleanup(func() { newTracker = old })
 }
 
 func useVersion(t *testing.T, v string) {

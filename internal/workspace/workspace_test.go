@@ -363,6 +363,42 @@ func TestUnusableAllowPatternsAreRefused(t *testing.T) {
 	}
 }
 
+func TestIssuesSettingsAreRead(t *testing.T) {
+	w, err := Find(newWorkspace(t, "version: 1\nissues:\n  expiry: 30m\n"), "")
+	if err != nil || w.Config.Issues.ExpiryOrDefault() != 30*time.Minute || w.Config.Issues.FetchOff() {
+		t.Fatalf("got %+v, %v", w, err)
+	}
+	w, err = Find(newWorkspace(t, "version: 1\n"), "")
+	if err != nil || w.Config.Issues.ExpiryOrDefault() != DefaultExpiry || w.Config.Issues.FetchOff() {
+		t.Fatalf("got %+v, %v", w, err)
+	}
+	w, err = Find(newWorkspace(t, "version: 1\nissues:\n  fetch: off\n"), "")
+	if err != nil || !w.Config.Issues.FetchOff() {
+		t.Fatalf("got %+v, %v", w, err)
+	}
+}
+
+func TestUnusableIssuesSettingsAreRefused(t *testing.T) {
+	for _, line := range []string{"expiry: soon", "expiry: 0s", "expiry: -1m", "fetch: maybe", "fetch: \"true\""} {
+		_, err := Find(newWorkspace(t, "version: 1\nissues:\n  "+line+"\n"), "")
+		if err == nil || !strings.Contains(err.Error(), "config.yaml") {
+			t.Errorf("%s: got %v", line, err)
+		}
+	}
+}
+
+func TestParseFetch(t *testing.T) {
+	for in, tc := range map[string]struct {
+		off bool
+		bad bool
+	}{"": {}, "on": {}, "off": {off: true}, "OFF": {bad: true}, "no": {bad: true}} {
+		off, err := ParseFetch(in)
+		if off != tc.off || (err != nil) != tc.bad {
+			t.Errorf("ParseFetch(%q) = %v, %v", in, off, err)
+		}
+	}
+}
+
 // ---- review and files ----
 
 func TestReviewSettingIsRead(t *testing.T) {

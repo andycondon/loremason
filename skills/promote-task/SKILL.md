@@ -14,12 +14,14 @@ Promoting moves the task's content into an issue. The task is hollowed to its ti
 4. Write the body to a file outside the workspace's `graph/` directory, such as a temporary file. Read the task's title from the first line of `mason show <task>`, which is its ID, type, status and title. Run `gh issue create --title "<task title>" --body-file <file>`, adding `--repo <owner/repo>` when given. `gh` prints the issue's URL; its number is the end of that URL.
 5. Run `mason new artifact --title "<owner/repo>#<n>"`, using the repo `gh` created the issue in. Edit the artifact: set `kind: issue` and `url` to the issue's URL.
 6. Run `mason hollow <task> --tracked-in <artifact>`. It empties the task, adds the `tracked_in` link and re-pins what depends on it.
-7. Run `mason sync`, then `mason validate`. Fix what it reports about the records you just wrote. Report any other error without editing those records. `mason show <task>` now lists the issue.
-8. Report the issue's URL and the artifact's ID. Remind the user that the local task no longer holds the content: changes go to the issue.
+7. Run `mason show <task> --refresh`. It fetches the new issue into this checkout's cache and records its content as acknowledged (`issue_fp`). If it prints a notice that the issue couldn't be fetched, report the notice and go on: the first `mason where` that reaches GitHub records it.
+8. Run `mason sync`, then `mason validate`. Fix what it reports about the records you just wrote. Report any other error without editing those records. `mason show <task>` now lists the issue.
+9. Report the issue's URL and the artifact's ID. Remind the user that the local task no longer holds the content: changes go to the issue.
 
 ## Rules
 
-- Only this skill calls `gh`. `mason issue-body` and `mason hollow` are local.
+- Only this skill creates issues. `mason where`, `show` and `find` read them through `gh`; `mason issue-body` and `mason hollow` are local.
+- A skill that changes an issue afterwards runs `mason show <task> --refresh`.
 - If `gh issue create` fails, stop and report. Create nothing: no artifact, and no `mason hollow`.
 - If a `mason` step fails after the issue exists, report the issue's URL along with the failure, so the issue isn't lost or filed twice. Never run `gh issue create` again for the task. Create the artifact if it is missing, then run `mason hollow`.
 - Write only with `mason`, `gh` and your own file edits. No scripts, heredocs or `sed` on record files.

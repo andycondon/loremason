@@ -21,8 +21,13 @@ internal/diag/      errors and warnings, each at a place in a file
 internal/workspace/ finding or creating the workspace, and reading its config
 internal/id/        making and recognising IDs
 internal/suggest/   "did you mean"
-internal/tracker/   work that lives in an issue tracker: its types, and the checks before a task is copied out; never imports graph. `tracker/github` is the `gh` adapter (nothing calls it yet; the promote-task skill still runs `gh` itself)
+internal/tracker/   work that lives in an issue tracker: its types, and the checks before a task is copied out; never imports graph. `tracker/github` is the `gh` adapter that `where`, `show` and `find` call through `issues`
+internal/tracker/trackertest/ a recording stand-in tracker for tests
+internal/issuecache/ the local cache of fetched issues, one file per issue
+internal/issues/    refreshes the cache for promoted tasks and says how each stands; imports index, never the reverse
+internal/textdiff/  a line diff
 internal/testws/    workspaces for tests
+internal/testws/wscache/ puts issues in a test workspace's issue cache
 schema/             types.yaml and one JSON Schema per record type, embedded
 testdata/           workspaces the tests load
 ```
@@ -47,9 +52,9 @@ Start reading at `internal/graph/graph.go`, then `load.go`, then `internal/check
 When a rule is also stated in a schema, a test keeps the two in agreement, as `TestParseRefAgreesWithTheSchema` does.
 
 **The type declares it; the model reads it.** `graph`, `index`, `check` and `pinning` don't name a record type or field (task, progress, tracked_in, Intent) in Go. When behaviour depends on the kind of record, the type declares it in `schema/types.yaml` and code reads it through `registry.Type`. A test builds a type with different names and checks the code honours it, as `TestReadyAndOptionalSectionsComeFromTheType` does. The fields every record has (`id`, `title`, `status`, `aliases`, `revisions`) are the record's envelope, not the type's, and are exempt from the rule. Exceptions: beliefs (`belief.go`, deliberately in Go), and these names, which wait for the initiative-concept design task to declare them in the type:
-- `internal/index/where.go`: the `'task'` type and the progress values (`'in_progress'`, `'todo'`, `'blocked'`) in the `where` queries; the `"initiative"` type check (~line 168); the `'artifact'` type and the `'$.url'` header path (~line 284); the `'blocked_by'` edge (~line 318); the `"design_doc"`, `"prd"` and `"task"` names (~line 378); the `'finding'` type (~line 414); the `'involves'` edge (~line 438).
+- `internal/index/where.go`: the `'task'` type and the progress values (`'in_progress'`, `'todo'`, `'blocked'`) in the `where` queries; the `"initiative"` type check (~line 163); the `'blocked_by'` edge (~line 347); the `"design_doc"`, `"prd"` and `"task"` names (~line 407); the `'finding'` type (~line 443); the `'involves'` edge (~line 467).
 - `internal/index/build.go`: the `initiative` kind and its `slug`, `purpose` and `goals` fields (~lines 291-306).
-- `internal/graph/graph.go`: the `part_of` edge name (~line 681), the `activity` kind and `generated_by` edge (~lines 707-711), and the `observed_at` field (~line 496).
+- `internal/graph/graph.go`: the `part_of` edge name (~line 742), the `activity` kind and `generated_by` edge (~lines 768-772), the `observed_at` field (~line 508), and `TrackedURL` (~line 606), which reads the tracking target's `url` field. The artifact type doesn't declare which field locates it; that waits for the same design task, with the `url` reads in `pinning.go`.
 - `internal/graph/create.go`: the `initiative` kind and the `slug` field (~lines 217 and 229), and the `generated_by` link (~line 99).
 - `internal/graph/load.go`: the `evidence` target of `ViaEdge` (~line 242); `internal/graph/belief.go` names `EdgeEvidence` and is already excepted.
 - `internal/check/promoted.go` and `internal/pinning/pinning.go`: the `artifact` kind, its `kind` field and the `issue` value; `pinning.go` also reads the artifact's `url` and `title` (~lines 356-369).
