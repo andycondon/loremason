@@ -26,9 +26,6 @@ func (s Settings) timeout() time.Duration {
 	return s.Timeout
 }
 
-// FetchEnv is the environment variable that turns fetching on or off for one run.
-const FetchEnv = "LOREMASON_ISSUES_FETCH"
-
 // Settings is how one run treats the issue cache.
 type Settings struct {
 	Expiry  time.Duration    // how long a fetched issue is used before GitHub is asked again
@@ -38,22 +35,13 @@ type Settings struct {
 	Now     func() time.Time // the clock
 }
 
-// SettingsFor returns the settings for this run: the workspace's issues config, with FetchEnv (read through getenv) winning when set. A FetchEnv other than on or off is an error.
-func SettingsFor(w *workspace.Workspace, getenv func(string) string) (Settings, error) {
-	s := Settings{Expiry: w.Config.Issues.ExpiryOrDefault(), Timeout: Timeout, Now: time.Now}
-	if env := getenv(FetchEnv); env != "" {
-		off, err := workspace.ParseFetch(env)
-		if err != nil {
-			return Settings{}, fmt.Errorf("%s: %w", FetchEnv, err)
-		}
-		s.Off = off
-		if off {
-			s.OffWhy = FetchEnv + "=off"
-		}
-	} else if w.Config.Issues.FetchOff() {
+// SettingsFrom returns the settings a run starts from: the workspace's issues config, with fetching off when the config says so.
+func SettingsFrom(cfg workspace.IssuesConfig) Settings {
+	s := Settings{Expiry: cfg.ExpiryOrDefault(), Timeout: Timeout, Now: time.Now}
+	if cfg.FetchOff() {
 		s.Off, s.OffWhy = true, "fetch: off in .loremason/config.yaml"
 	}
-	return s, nil
+	return s
 }
 
 // Refresher refreshes the issue cache for a workspace's promoted tasks: its

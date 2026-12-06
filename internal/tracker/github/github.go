@@ -9,9 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -35,9 +35,13 @@ type Runner interface {
 var waitDelay = 5 * time.Second
 
 // ExecRunner runs gh with os/exec.
-type ExecRunner struct{}
+type ExecRunner struct {
+	// Env is the environment gh runs with, as os.Environ returns it. It is empty
+	// by default, so a caller that wants gh to see its environment passes it.
+	Env []string
+}
 
-// Run runs gh without ever letting it prompt: it sets GH_PROMPT_DISABLED, and
+// Run runs gh with r.Env without ever letting it prompt: it appends GH_PROMPT_DISABLED, and
 // gives gh no stdin when there is none to send, so a gh with no login exits 4
 // instead of asking. On failure the error carries gh's own message from
 // stderr, named by gh and its first two arguments only (never the rest of the
@@ -45,13 +49,13 @@ type ExecRunner struct{}
 // gh succeeded but a child held the pipe open past waitDelay, the output is
 // returned with no error; that holds even if ctx was cancelled during the
 // delay, since gh itself had already succeeded.
-func (ExecRunner) Run(ctx context.Context, stdin string, args ...string) (string, error) {
+func (r ExecRunner) Run(ctx context.Context, stdin string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "gh", args...)
 	if stdin != "" {
 		cmd.Stdin = strings.NewReader(stdin)
 	}
 	var out, errOut bytes.Buffer
-	cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1")
+	cmd.Env = append(slices.Clone(r.Env), "GH_PROMPT_DISABLED=1")
 	cmd.Stdout = &out
 	cmd.Stderr = &errOut
 	cmd.WaitDelay = waitDelay

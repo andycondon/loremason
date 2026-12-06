@@ -14,7 +14,7 @@ import (
 )
 
 // newTracker returns the tracker the views read issues through: GitHub through gh. Tests stand in a trackertest.Fake.
-var newTracker = func() tracker.Tracker { return github.New("") }
+var newTracker = func() tracker.Tracker { return &github.GitHub{Run: github.ExecRunner{Env: os.Environ()}} }
 
 // openIndex opens the index again after a refresh; a test stands in one that fails.
 var openIndex = index.Open
@@ -30,7 +30,7 @@ func refreshed(env *cli.Env, w *workspace.Workspace, x *index.Index, targets []i
 	if len(targets) == 0 {
 		return &issues.Run{Shown: map[string]issues.Shown{}}, x, none, nil
 	}
-	settings, err := issues.SettingsFor(w, os.Getenv)
+	settings, err := issueSettings(w)
 	if err != nil {
 		return nil, x, none, err
 	}

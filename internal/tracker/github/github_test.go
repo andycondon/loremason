@@ -309,10 +309,21 @@ func TestExecRunnerWithoutGh(t *testing.T) {
 	}
 }
 
+func TestExecRunnerPassesEnvToGh(t *testing.T) {
+	dir := t.TempDir()
+	fakeGh(t, `printf '%s' "$FROM_ENV" > `+dir+`/env`)
+	if _, err := (ExecRunner{Env: []string{"FROM_ENV=hello"}}).Run(context.Background(), "", "api", "x"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(filepath.Join(dir, "env")); string(got) != "hello" {
+		t.Errorf("FROM_ENV = %q, want hello", got)
+	}
+}
+
 func TestExecRunnerNeverPrompts(t *testing.T) {
 	dir := t.TempDir()
 	fakeGh(t, `printf '%s' "$GH_PROMPT_DISABLED" > `+dir+`/env; cat > `+dir+`/stdin; echo partial; exit 4`)
-	out, err := ExecRunner{}.Run(context.Background(), "", "api", "x")
+	out, err := ExecRunner{Env: []string{"GH_PROMPT_DISABLED=0"}}.Run(context.Background(), "", "api", "x")
 	if err == nil {
 		t.Fatal("want an error")
 	}

@@ -3,7 +3,6 @@ package issues
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -13,44 +12,30 @@ import (
 	"github.com/andycondon/loremason/internal/workspace"
 )
 
-func settingsFor(t *testing.T, issuesYAML, env string) (Settings, error) {
-	t.Helper()
-	w := testws.New(t, nil)
-	cfg := "version: " + testws.Version + "\n" + issuesYAML
-	if err := os.WriteFile(filepath.Join(w.Root, ".loremason", "config.yaml"), []byte(cfg), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	ws, err := workspace.Find(w.Root, w.Root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return SettingsFor(ws, func(k string) string {
-		if k == FetchEnv {
-			return env
-		}
-		return ""
-	})
-}
-
-func TestSettingsFor(t *testing.T) {
+func TestSettingsFrom(t *testing.T) {
 	tests := []struct {
-		name, cfg, env string
-		expiry         time.Duration
-		off            bool
-		why            string
+		name, cfg string
+		expiry    time.Duration
+		off       bool
+		why       string
 	}{
-		{"no config", "", "", 5 * time.Minute, false, ""},
-		{"config expiry", "issues:\n  expiry: 30m\n", "", 30 * time.Minute, false, ""},
-		{"config fetch off", "issues:\n  fetch: off\n", "", 5 * time.Minute, true, "fetch: off in .loremason/config.yaml"},
-		{"env off wins over config on", "issues:\n  fetch: on\n", "off", 5 * time.Minute, true, "LOREMASON_ISSUES_FETCH=off"},
-		{"env on wins over config off", "issues:\n  fetch: off\n", "on", 5 * time.Minute, false, ""},
+		{"no config", "", 5 * time.Minute, false, ""},
+		{"config expiry", "issues:\n  expiry: 30m\n", 30 * time.Minute, false, ""},
+		{"config fetch off", "issues:\n  fetch: off\n", 5 * time.Minute, true, "fetch: off in .loremason/config.yaml"},
+		{"config fetch on", "issues:\n  fetch: on\n", 5 * time.Minute, false, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s, err := settingsFor(t, tt.cfg, tt.env)
+			w := testws.New(t, nil)
+			cfg := "version: " + testws.Version + "\n" + tt.cfg
+			if err := os.WriteFile(filepath.Join(w.Root, ".loremason", "config.yaml"), []byte(cfg), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			ws, err := workspace.Find(w.Root, w.Root)
 			if err != nil {
 				t.Fatal(err)
 			}
+			s := SettingsFrom(ws.Config.Issues)
 			if s.Expiry != tt.expiry || s.Off != tt.off || s.OffWhy != tt.why {
 				t.Errorf("got %+v", s)
 			}
@@ -59,12 +44,6 @@ func TestSettingsFor(t *testing.T) {
 			}
 		})
 	}
-	t.Run("bad env", func(t *testing.T) {
-		_, err := settingsFor(t, "", "maybe")
-		if err == nil || !strings.Contains(err.Error(), FetchEnv) {
-			t.Errorf("err = %v", err)
-		}
-	})
 }
 
 func TestNoticeString(t *testing.T) {
