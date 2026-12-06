@@ -169,6 +169,8 @@ func concernReasons(c graph.Concern, target index.Summary) string {
 			why = append(why, fmt.Sprintf("rests on %s, which is %s", target.ID, target.Status))
 		case graph.Doubted:
 			why = append(why, fmt.Sprintf("%s's support is undercut or undermined", target.ID))
+		case graph.Drifted:
+			why = append(why, fmt.Sprintf("%s's issue changed since it was last acknowledged", target.ID))
 		default:
 			why = append(why, f.String())
 		}

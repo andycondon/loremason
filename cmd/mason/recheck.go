@@ -15,9 +15,12 @@ import (
 	"github.com/andycondon/loremason/internal/check"
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/graph"
+	"github.com/andycondon/loremason/internal/issuecache"
+	"github.com/andycondon/loremason/internal/issues"
 	"github.com/andycondon/loremason/internal/pinning"
 	"github.com/andycondon/loremason/internal/record"
 	"github.com/andycondon/loremason/internal/registry"
+	"github.com/andycondon/loremason/internal/textdiff"
 )
 
 var recheckCmd = &cli.Command{
@@ -50,6 +53,9 @@ var recheckCmd = &cli.Command{
 			if errs, _ := res.Diagnostics.Count(); errs > 0 {
 				env.Warnf("the graph has %s; run mason validate", plural(errs, "error"))
 			}
+			if _, err := issuecache.Observe(w.Root, res.Graph); err != nil {
+				env.Warnf("the issue cache can't be read: %v", err)
+			}
 			rec, err := res.Graph.Lookup(args[0])
 			if err != nil {
 				return err
@@ -73,7 +79,7 @@ var recheckCmd = &cli.Command{
 			}
 			if !reasonSet {
 				for _, e := range r.Links {
-					printChange(env.Stdout, e)
+					printChange(env.Stdout, w.Root, e)
 				}
 				return nil
 			}
@@ -125,8 +131,9 @@ func withCleanup(err, cleanup error) error {
 	return err
 }
 
-// printChange prints what a re-check of the link needs to judge.
-func printChange(w io.Writer, e *graph.Edge) {
+// printChange prints what a re-check of the link needs to judge. root is the
+// workspace root, where a drifted issue's cached copy is read.
+func printChange(w io.Writer, root string, e *graph.Edge) {
 	c := e.Change()
 	head := fmt.Sprintf("%s %s %s: %s", e.From.ID, e.Name, e.Target.ID, c.Concerns)
 	if c.From > 0 && c.From < c.To {
@@ -148,6 +155,45 @@ func printChange(w io.Writer, e *graph.Edge) {
 			fmt.Fprintf(w, "    %s  %s\n", n.ID, n.Fields.Text("title"))
 		}
 	}
+	if c.Concerns.Has(graph.Drifted) {
+		printIssueChange(w, root, e.Target)
+	}
+}
+
+// printIssueChange prints what t's issue says now, from this checkout's cache,
+// and how it differs from the text t acknowledged.
+func printIssueChange(w io.Writer, root string, t *graph.Node) {
+	ack, err := issues.Acknowledgement(root, t.TrackedURL(), t.Acknowledged())
+	if err != nil {
+		fmt.Fprintf(w, "  the issue cache can't be read: %v\n", err)
+		return
+	}
+	if ack == nil {
+		fmt.Fprintf(w, "  the issue isn't in this checkout's cache; run `mason show %s --refresh`\n", t.ID)
+		return
+	}
+	fmt.Fprintf(w, "  the issue now, fetched %s: %s\n", issues.Ago(ack.Age), ack.URL)
+	fmt.Fprintf(w, "    title: %s\n", ack.Current.Title)
+	for _, l := range strings.Split(strings.TrimSpace(ack.Current.Body), "\n") {
+		if l == "" {
+			fmt.Fprintln(w)
+		} else {
+			fmt.Fprintf(w, "    %s\n", l)
+		}
+	}
+	if ack.Acknowledged == nil {
+		fmt.Fprintf(w, "  the acknowledged text (%s) isn't in this checkout's cache; see the issue's edit history at %s\n", t.Acknowledged(), ack.URL)
+		return
+	}
+	fmt.Fprintf(w, "  changed since it was acknowledged (%s):\n", t.Acknowledged())
+	for _, l := range strings.Split(strings.TrimSuffix(textdiff.Diff(issueText(*ack.Acknowledged), issueText(ack.Current)), "\n"), "\n") {
+		fmt.Fprintf(w, "    %s\n", l)
+	}
+}
+
+// issueText is the text of a cached issue copy that the diff compares.
+func issueText(c issuecache.Copy) string {
+	return "# " + c.Title + "\n\n" + c.Body
 }
 
 // changeKinds says whether the revisions between were breaking: "breaking"

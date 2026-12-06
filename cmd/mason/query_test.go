@@ -289,3 +289,11 @@ func TestShowHelpListsRefresh(t *testing.T) {
 		t.Errorf("help:\n%s", out)
 	}
 }
+
+func TestStaleWordsADriftedIssue(t *testing.T) {
+	driftedIssue(t, true)
+	out := mustMason(t, "stale")
+	if want := "(task_p1p1p1's issue changed since it was last acknowledged)"; !strings.Contains(out, want) || !strings.Contains(out, "plan_p1p1p1") {
+		t.Errorf("stale:\n%s", out)
+	}
+}
