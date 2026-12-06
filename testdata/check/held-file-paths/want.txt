@@ -1,0 +1,6 @@
+graph/artifact/art_000001.md:5: error: `path` must be a path inside the workspace, relative to its root (such as datasheets/x.pdf); write it relative to the workspace root, without the leading /
+graph/artifact/art_000002.md:5: error: `path` must be a path inside the workspace, relative to its root (such as datasheets/x.pdf); it leads outside the workspace
+graph/artifact/art_000003.md:5: error: `path` must be a path inside the workspace, relative to its root (such as datasheets/x.pdf); use / between folders
+graph/artifact/art_000004.md:5: error: `path` must be a path inside the workspace, relative to its root (such as datasheets/x.pdf); write it without ./
+graph/artifact/art_000005.md:5: error: `path` must be a path inside the workspace, relative to its root (such as datasheets/x.pdf); remove the extra /
+graph/artifact/art_000007.md:7: warning: same file as art_000006 (sha256 abb7f0ae43ba…); if it's the same document, use that record instead

@@ -6,7 +6,8 @@
 // points at something of a type its edge allows, that revisions and pins
 // are consistent and sealed revisions haven't changed, that each record's body
 // has the sections its type requires, and that no two
-// records look like the same thing.
+// records look like the same thing. Held files' paths must stay inside the
+// workspace, and no two records may hold the same file.
 package check
 
 import (
@@ -49,6 +50,7 @@ func Graph(g *graph.Graph, loaded diag.List, reg *registry.Registry) *Result {
 	for _, f := range g.Files {
 		c.placement(f)
 		c.shape(f)
+		c.heldFilePath(f)
 		c.revisionNumbers(f)
 		c.sealed(f)
 		c.fixed(f)
@@ -64,6 +66,7 @@ func Graph(g *graph.Graph, loaded diag.List, reg *registry.Registry) *Result {
 	}
 	c.oneInForce()
 	c.duplicates()
+	c.sameHeldFile()
 	c.ds.Sort()
 	return &Result{Graph: g, Records: len(g.Files), Diagnostics: c.ds}
 }

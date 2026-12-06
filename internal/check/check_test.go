@@ -104,3 +104,14 @@ func TestBrokenIgnoresContentDiagnostics(t *testing.T) {
 		t.Errorf("Broken = %v", got)
 	}
 }
+
+func TestHeldFilePathErrorsBreakTheFile(t *testing.T) {
+	res, _ := run(t, "../../testdata/check/held-file-paths")
+	broken := res.Broken()
+	if !broken["graph/artifact/art_000001.md"] {
+		t.Errorf("art_000001 isn't broken: %v", broken)
+	}
+	if broken["graph/artifact/art_000006.md"] {
+		t.Errorf("art_000006 is broken: %v", broken)
+	}
+}
