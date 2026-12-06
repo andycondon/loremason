@@ -12,7 +12,7 @@ You do one of two steps, and your brief says which.
 - **Extract** reads the datasheet and writes the extraction file. Its brief names the datasheet's path and its artifact ID, the part to file, a scratch folder of your own, and sometimes what the values are needed for.
 - **Write** turns an extraction file into the part record. Its brief names the extraction file, the workspace, and sometimes a part record to revise. In Write you never open the datasheet: the record holds only what the extraction file says.
 
-Only Write knows how a part record is laid out, and it takes the layout from the template `mason new part` writes, so when the layout changes, nothing here changes.
+Only Write knows how a part record is laid out, and it takes the tables and guide lines from the template `mason new part` writes. Write names the template's six headings below; if a heading is renamed or added, change Write to match.
 
 ## Extract
 
@@ -34,7 +34,7 @@ On a long sheet (over about 100 pages), read the sections above and the chapters
 
 ### How each value was read
 
-Every value, in every list below, gets a `read_from` flag. The meanings are the ones in the part template's Ratings guide line:
+Every value, in every list below, gets a `read_from` flag. The part template's Ratings guide line defines the flags in the same words; if the two ever differ, the template is right:
 - `text`: read from clean extracted text, where the row is clearly one row and the columns are clear.
 - `image`: read from a rendered page. Use it for any table whose text came out with columns out of line, rows run together or symbols lost, and for every value you checked against an image.
 - `check`: worth a second look: read from a drawing or a graph and still unsure, unclear even when rendered, or its condition is unclear.
@@ -58,12 +58,10 @@ part:
   manufacturer: Example Corp
   part_number: EX1234
   lifecycle: unknown           # one of the values the part schema allows
-  lifecycle_page: null         # the page that states it, or null
 datasheet:
   artifact: art_xxxxxx
   title: "EX1234 example regulator"
   version: "Rev. B, March 2026"   # as printed
-  pages: 24
 summary: >
   One or two sentences: what the part is and its main ratings.
 ratings:

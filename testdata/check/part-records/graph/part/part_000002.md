@@ -27,7 +27,7 @@ _The package and the pinout, each value with its Page and Read from as in Rating
 | --- | --- | --- | --- |
 
 | Pin | Name | Function | Page | Read from |
-| --- | --- | --- | --- |
+| --- | --- | --- | --- | --- |
 
 ## Errata
 

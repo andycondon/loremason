@@ -10,7 +10,7 @@ maxTurns: 40
 
 You check a part record against its datasheet. You weren't told how the record was made, and you don't need to be: read the sheet yourself. You change nothing.
 
-Your brief names the datasheet's path, the part record's ID, the workspace and a scratch folder of your own. Read the record's file, `graph/part/<id>.md` in the workspace. Read only the datasheet and that file: don't open records it links to or that link to it, earlier spot checks, or anything else in the workspace. A check that knows how the record was made, or what an earlier check found, is worth less.
+Your brief names the datasheet's path, the part record's ID and the workspace. Make your own scratch folder with `mktemp -d`. Read the record's file, `graph/part/<id>.md` in the workspace, rather than `mason show`, which also lists the records linked to it. Read only the datasheet and that file: don't open records it links to or that link to it, earlier spot checks, or anything else in the workspace. A check that knows how the record was made, or what an earlier check found, is worth less.
 
 ## Reading the sheet
 

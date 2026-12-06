@@ -13,16 +13,16 @@ You run the cheap, exact steps here and leave the PDF to the agents, so the data
 ## Before you start
 
 - `pdftotext`, `pdftoppm` and `pdfinfo` (Homebrew's `poppler`) must be on PATH, and `shasum -a 256` or `sha256sum` for checksums. If one is missing, say which and stop.
-- Where held sheets go and how they are named is in `docs/conventions.md`, "Parts and held files": `datasheets/` at the workspace root unless the workspace's CLAUDE.md names another folder, and `<manufacturer>-<part or series>.pdf`, lowercase, with hyphens.
-- Make a scratch folder outside the workspace for downloads, and one more inside it for each agent you start.
+- Held sheets go in `datasheets/` at the workspace root, unless the workspace's CLAUDE.md names another folder, and are named `<manufacturer>-<part or series>.pdf`, lowercase, with hyphens.
+- Make a scratch folder outside the workspace for downloads, and one more inside it for the extract step.
 
 ## 1. Is it already held?
 
 Do this before asking anyone for a sheet. Asking for a sheet the workspace already has wastes the person's time.
 
-1. **By part.** `mason find` matches whole words, so try the part number as given, the base part number without its package or ordering suffix (for an ordering code such as `SN74AHCT125PWR`, also `SN74AHCT125`), and the manufacturer's name, and look at every record of type `part` in the results. A part record for the same part means it is already filed: show it and stop, unless the user wants it read again (then go to "Extract and write", with that record as the one to revise).
-2. **By content.** Get the file: a path the user gave, or a download of the URL into scratch (`curl -fL -o <scratch>/<name>.pdf <url>`). Take its checksum, then `grep -rl "sha256: <sum>" graph/` to find a file artifact with it. If one exists, the sheet is held: name the artifact, and the part records that link to it (`mason show <artifact>` lists links in). Don't file it twice: if no part record links to it, go straight to "Extract and write" with that artifact. If none exists, the sheet may still sit elsewhere in the workspace, unrecorded: hash the PDFs git knows of (`git ls-files -co --exclude-standard '*.pdf' | xargs shasum -a 256`, which skips ignored folders) and name any copy you find. When the user asked for a sheet by part number, that copy is the sheet to file; don't ask for it.
-3. **By name.** If a held sheet has the name you'd give this one but a different checksum, it is probably another version of the same document. Tell the user both versions (the dates or revisions printed on them) and ask whether to replace the held one. A revised sheet replaces the held one in place, under the same artifact: copy it over the old file, and `mason validate` then warns on the artifact, naming the records that cite it. Re-read each of those ("Extract and write", revising the part record), then update the artifact's `sha256`. Don't hold two versions side by side; if the user wants the old one kept, it is filed as a different document, under its own name.
+1. **By part.** `mason find` matches whole words, so try the part number as given, the base part number without its package or ordering suffix (for an ordering code such as `EX1234-TR`, also `EX1234`), and the manufacturer's name, and look at every record of type `part` in the results. A part record for the same part means it is already filed: show it and stop, unless the user wants it read again (then go to "Extract and write", with that record as the one to revise).
+2. **By content.** Get the file: a path the user gave, or a download of the URL into scratch (`curl -fL -o <scratch>/<name>.pdf <url>`). Take its checksum, then `grep -rl "sha256: <sum>" graph/` to find a file artifact with it. If one exists, the sheet is held: name the artifact, and the part records that link to it (`mason show <artifact>` lists links in). Don't file it twice: if no part record links to it, go straight to "Extract and write" with that artifact. If none exists, the sheet may still sit elsewhere in the workspace, unrecorded: hash the PDFs git knows of (`git ls-files -z -co --exclude-standard -- '*.pdf' '*.PDF' | xargs -0 shasum -a 256`, or `sha256sum`, which skips ignored folders) and name any copy you find. When the user asked for a sheet by part number, that copy is the sheet to file; don't ask for it.
+3. **By name.** If a held sheet has the name you'd give this one but a different checksum, it is probably another version of the same document. Tell the user both versions (the dates or revisions printed on them) and ask whether to replace the held one. A revised sheet replaces the held one in place, under the same artifact: copy it over the old file, and `mason validate` then warns on the artifact, naming the records that cite it. Re-read each of those ("Extract and write", revising the part record), then update the artifact's `sha256`. Don't hold two versions side by side.
 
 **When the sheet is missing and you need one,** say exactly which document (manufacturer, part number and the document's title), why it matters (which values, for which record), and give a direct link to the maker's page for it if you know one. Say if the link is a guess, or that you couldn't find one. Never ask just for "the datasheet". File nothing, and stop until the user gives the sheet.
 
@@ -37,7 +37,7 @@ Do this before asking anyone for a sheet. Asking for a sheet the workspace alrea
 Start the `loremason:part-intake` agent twice, one step each, so the step that writes the record never sees the datasheet.
 
 1. **Extract.** The brief says "Step: Extract" and names:
-   - the datasheet's workspace path and its artifact ID;
+   - the datasheet's absolute path and its artifact ID;
    - which part to file, when the sheet covers a series (the exact part number);
    - what the values are needed for, if the user said, so it reads those sections first;
    - its scratch folder.
@@ -47,7 +47,7 @@ Start the `loremason:part-intake` agent twice, one step each, so the step that w
 
 ## 4. Spot-check
 
-Start the `loremason:part-spot-check` agent with **only** the datasheet path, the part record's ID, the workspace path and its own scratch folder. Don't pass the extraction, the intake agent's reports or your own notes: the check is worth having because it doesn't see how the record was made.
+Start the `loremason:part-spot-check` agent with **only** the datasheet's absolute path, the part record's ID and the workspace path. Don't pass the extraction, the intake agent's reports or your own notes: the check is worth having because it doesn't see how the record was made.
 
 It reports each value it sampled as confirmed, wrong (with what the sheet says and on which page) or not found on the cited page.
 
