@@ -10,6 +10,7 @@ func TestHollowPromotesAReadyTask(t *testing.T) {
 		"artifact/art_a1a1a1.md": issueArtifact,
 		"task/task_9w4hzd.md":    readyTaskFile(""),
 	})
+	t.Setenv("LOREMASON_ISSUES_FETCH", "off")
 	code, out, errOut := mason("hollow", "task_9w4hzd", "--tracked-in", "art_a1a1a1")
 	if code != 0 {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)

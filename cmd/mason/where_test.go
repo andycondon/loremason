@@ -1,10 +1,15 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/andycondon/loremason/internal/tracker"
+	"github.com/andycondon/loremason/internal/tracker/trackertest"
 )
 
 // These tests only prove the commands are wired to the index and the pages.
@@ -58,21 +63,193 @@ func TestWhere(t *testing.T) {
 	}
 }
 
-func TestWhereListsPromotedTasks(t *testing.T) {
+const issueURL = "https://github.com/o/r/issues/1"
+
+var issueTime = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+
+// issueFake is a Fake that holds the issue at issueURL, open.
+func issueFake(title, body string) *trackertest.Fake {
+	f := trackertest.New()
+	f.Issues[issueURL] = tracker.Issue{Ref: tracker.Ref{URL: issueURL}, Title: title, Body: body, State: tracker.Open, Updated: issueTime}
+	return f
+}
+
+// promotedFiles is initiativeWorkspace with a local task and a promoted one.
+func promotedFiles(t *testing.T) map[string]string {
 	files := initiativeWorkspace(t)
-	files["artifact/art_a1a1a1.md"] = rec("art_a1a1a1", "Issue one", "kind: issue", "url: https://github.com/o/r/issues/1")
+	files["artifact/art_a1a1a1.md"] = rec("art_a1a1a1", "Issue one", "kind: issue", "url: "+issueURL)
 	files["task/task_p1p1p1.md"] = "---\nid: task_p1p1p1\ntitle: Promoted one\nstatus: accepted\npart_of: " + ini + "\ntracked_in: [art_a1a1a1]\ncreated: 2026-11-22\n---\n\nSee the issue.\n"
 	files["task/task_c3c3c3.md"] = rec("task_c3c3c3", "Write the docs", "status: proposed", "part_of: "+ini)
-	newWorkspace(t, files)
+	return files
+}
+
+const promotedLines = "\npromoted\n  task_p1p1p1  task  accepted  Issue title\n    issue  " + issueURL + "  open\n"
+
+func ackLine(f *trackertest.Fake) string {
+	return "mason: recorded task_p1p1p1's issue as acknowledged (" + f.Issues[issueURL].Fingerprint().String() + ")\n"
+}
+
+func TestWhereListsPromotedTasks(t *testing.T) {
+	newWorkspace(t, promotedFiles(t))
+	f := issueFake("Issue title", "Body.")
+	useTracker(t, f)
 	code, out, errOut := mason("where", "search")
-	if code != 0 || errOut != "" {
+	if code != 0 || errOut != ackLine(f) {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
-	if want := "\npromoted\n  task_p1p1p1  task  accepted  Promoted one\n    issue  https://github.com/o/r/issues/1\n"; !strings.Contains(out, want) {
-		t.Errorf("stdout lacks %q:\n%s", want, out)
+	if !strings.Contains(out, promotedLines) {
+		t.Errorf("stdout lacks %q:\n%s", promotedLines, out)
 	}
 	if want := "\nnext up\n  task_c3c3c3  task  proposed  Write the docs\n"; !strings.Contains(out, want) {
 		t.Errorf("stdout lacks %q:\n%s", want, out)
+	}
+}
+
+func TestWhereAcknowledgesTheFirstFetchOnce(t *testing.T) {
+	files := promotedFiles(t)
+	files["plan/plan_k2x8wd.md"] = "---\nid: plan_k2x8wd\ntitle: The plan\nstatus: accepted\nderived_from: task_p1p1p1\npart_of: " + ini + "\ncreated: 2026-11-22\n---\n\nBody.\n"
+	w := newWorkspace(t, files)
+	f := issueFake("Issue title", "Body.")
+	useTracker(t, f)
+	if code, _, e := mason("sync"); code != 0 {
+		t.Fatalf("sync: %d %s", code, e)
+	}
+	code, _, errOut := mason("where", "search")
+	if code != 0 || errOut != ackLine(f) {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if got := w.Read("task/task_p1p1p1.md"); !strings.Contains(got, `issue_fp: "fp1:`) {
+		t.Errorf("no issue_fp in:\n%s", got)
+	}
+	if code, out, e := mason("stale"); code != 0 || out != "" {
+		t.Errorf("stale: exit %d, %q %q", code, out, e)
+	}
+	if code, _, e := mason("where", "search"); code != 0 || e != "" {
+		t.Errorf("second where: exit %d, stderr %q", code, e)
+	}
+	iss := f.Issues[issueURL]
+	iss.Body = "Changed."
+	iss.Updated = issueTime.Add(time.Hour)
+	f.Issues[issueURL] = iss
+	if code, _, e := mason("where", "search", "--refresh"); code != 0 {
+		t.Fatalf("refresh: exit %d, %s", code, e)
+	}
+	if code, out, _ := mason("stale"); code != 0 || !strings.Contains(out, "plan_k2x8wd") {
+		t.Errorf("stale: exit %d, %q", code, out)
+	}
+}
+
+func TestWhereRefreshIgnoresTheExpiry(t *testing.T) {
+	newWorkspace(t, promotedFiles(t))
+	f := issueFake("Issue title", "Body.")
+	useTracker(t, f)
+	mason("where", "search")
+	iss := f.Issues[issueURL]
+	iss.Title, iss.Updated = "New title", issueTime.Add(time.Hour)
+	f.Issues[issueURL] = iss
+	if _, out, _ := mason("where", "search"); !strings.Contains(out, "Issue title") {
+		t.Errorf("fresh copy not used:\n%s", out)
+	}
+	if _, out, _ := mason("where", "search", "--refresh"); !strings.Contains(out, "  task_p1p1p1  task  accepted  New title\n") {
+		t.Errorf("refresh not shown:\n%s", out)
+	}
+}
+
+func TestWhereFollowsATransfer(t *testing.T) {
+	newWorkspace(t, promotedFiles(t))
+	const to = "https://github.com/o/r/issues/9"
+	f := trackertest.New()
+	f.Transfers[issueURL] = to
+	f.Issues[to] = tracker.Issue{Ref: tracker.Ref{URL: to}, Title: "Moved", Body: "B", State: tracker.Open, Updated: issueTime}
+	useTracker(t, f)
+	_, out, _ := mason("where", "search")
+	if want := "    issue  " + to + "  open  (moved from " + issueURL + ")\n"; !strings.Contains(out, want) {
+		t.Errorf("stdout lacks %q:\n%s", want, out)
+	}
+}
+
+func TestWhereDropsAClosedIssue(t *testing.T) {
+	newWorkspace(t, promotedFiles(t))
+	f := issueFake("Issue title", "Body.")
+	iss := f.Issues[issueURL]
+	iss.State = tracker.Closed
+	f.Issues[issueURL] = iss
+	useTracker(t, f)
+	_, out, _ := mason("where", "search")
+	if !strings.Contains(out, "\npromoted\n  none\n") {
+		t.Errorf("closed task listed:\n%s", out)
+	}
+}
+
+func TestWhereNotFoundShowsTheFrozenTitle(t *testing.T) {
+	newWorkspace(t, promotedFiles(t))
+	useTracker(t, trackertest.New())
+	code, out, _ := mason("where", "search")
+	if code != 0 || !strings.Contains(out, "Promoted one") || !strings.Contains(out, "couldn't be found or read") {
+		t.Errorf("exit %d:\n%s", code, out)
+	}
+}
+
+func TestWhereUnreachableNeverFetched(t *testing.T) {
+	newWorkspace(t, promotedFiles(t))
+	f := trackertest.New()
+	f.Errs["Updated"] = &tracker.Error{Kind: tracker.Unreachable, Err: errors.New("boom")}
+	useTracker(t, f)
+	code, out, errOut := mason("where", "search")
+	if code != 0 || !strings.Contains(out, "Promoted one") || !strings.Contains(out, "its content couldn't be fetched") || !strings.Contains(errOut, "GitHub couldn't be reached: boom") {
+		t.Errorf("exit %d, stderr %q:\n%s", code, errOut, out)
+	}
+}
+
+func TestWhereNotLoggedInSaysSoOnce(t *testing.T) {
+	newWorkspace(t, promotedFiles(t))
+	f := trackertest.New()
+	f.Errs["Updated"] = &tracker.Error{Kind: tracker.NotLoggedIn}
+	useTracker(t, f)
+	code, _, errOut := mason("where", "search")
+	if code != 0 || strings.Count(errOut, "run `gh auth login`") != 1 {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+}
+
+func TestWhereFetchingOff(t *testing.T) {
+	newWorkspace(t, promotedFiles(t))
+	t.Setenv("LOREMASON_ISSUES_FETCH", "off")
+	code, out, _ := mason("where", "search")
+	if code != 0 || !strings.Contains(out, "fetching is off (LOREMASON_ISSUES_FETCH=off)") {
+		t.Errorf("exit %d:\n%s", code, out)
+	}
+}
+
+func TestWhereRejectsABadFetchSetting(t *testing.T) {
+	newWorkspace(t, promotedFiles(t))
+	t.Setenv("LOREMASON_ISSUES_FETCH", "maybe")
+	code, _, errOut := mason("where", "search")
+	if code != 1 || !strings.Contains(errOut, "LOREMASON_ISSUES_FETCH") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+}
+
+func TestWhereKeepsATaskBlockedByAClosedPromotedTask(t *testing.T) {
+	files := promotedFiles(t)
+	files["task/task_b4b4b4.md"] = rec("task_b4b4b4", "Waits", "status: accepted", "part_of: "+ini, "progress: blocked", "blocked_by: [task_p1p1p1]")
+	newWorkspace(t, files)
+	f := issueFake("Issue title", "Body.")
+	iss := f.Issues[issueURL]
+	iss.State = tracker.Closed
+	f.Issues[issueURL] = iss
+	useTracker(t, f)
+	_, out, _ := mason("where", "search")
+	_, rest, _ := strings.Cut(out, "\nblocked\n")
+	blocked, _, _ := strings.Cut(rest, "\n\n")
+	if !strings.Contains(blocked, "task_b4b4b4") {
+		t.Errorf("not blocked:\n%s", out)
+	}
+}
+
+func TestWhereHelpListsRefresh(t *testing.T) {
+	if _, out, _ := mason("where", "--help"); !strings.Contains(out, "--refresh") {
+		t.Errorf("help:\n%s", out)
 	}
 }
 

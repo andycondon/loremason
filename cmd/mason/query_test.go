@@ -77,6 +77,7 @@ func TestShowListsTheTrackedArtifact(t *testing.T) {
 		"artifact/art_5g0wxe.md": "---\nid: art_5g0wxe\ntitle: validate\nkind: issue\nurl: https://example.com/validate\ncreated: 2026-11-22\n---\n",
 		"task/task_9w4hzd.md":    "---\nid: task_9w4hzd\ntitle: Do it\nstatus: accepted\ntracked_in: [art_5g0wxe]\ncreated: 2026-11-22\n---\n\nPromoted to [validate](https://example.com/validate).\n",
 	})
+	t.Setenv("LOREMASON_ISSUES_FETCH", "off")
 	mason("sync")
 	code, out, errOut := mason("show", "task_9w4hzd")
 	if code != 0 || errOut != "" || !strings.HasSuffix(out, "links out:\n  tracked_in  art_5g0wxe  artifact  -  validate\n") {

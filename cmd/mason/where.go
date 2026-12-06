@@ -8,6 +8,7 @@ import (
 
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/index"
+	"github.com/andycondon/loremason/internal/issues"
 	"github.com/andycondon/loremason/internal/workspace"
 )
 
@@ -18,6 +19,7 @@ var whereCmd = &cli.Command{
 	Optional: true,
 	Setup: func(fs *flag.FlagSet) cli.Action {
 		links := linksFlag(fs)
+		refresh := fs.Bool("refresh", false, "ask GitHub about every promoted task now, ignoring the expiry")
 		return func(env *cli.Env, args []string) error {
 			return queryIn(func(w *workspace.Workspace, x *index.Index, args []string, out io.Writer) error {
 				ref := ""
@@ -40,7 +42,21 @@ var whereCmd = &cli.Command{
 				if err != nil {
 					return err
 				}
-				printView(out, recordFormat{ws: w, links: *links}, v)
+				targets, err := x.Tracked(v.Initiative.ID)
+				if err != nil {
+					return err
+				}
+				run, x2, err := refreshed(env, w, x, targets, *refresh)
+				if err != nil {
+					return err
+				}
+				if x2 != x {
+					defer x2.Close()
+					if v, err = x2.Where(ref); err != nil {
+						return err
+					}
+				}
+				printView(out, recordFormat{ws: w, links: *links}, v, issues.Overlay(v, run))
 				return nil
 			})(env, args)
 		}
@@ -49,9 +65,11 @@ var whereCmd = &cli.Command{
 
 // printView prints the view: the initiative, then its six sections (in
 // progress, next up, blocked, promoted, open questions, needs a re-check) and, when it
-// has any, its notes. A section with nothing in it says "none". Records print
+// has any, its notes. The promoted section prints listed (see issues.Overlay)
+// in place of v.Promoted: each task, then its issue's link, state and notice.
+// A section with nothing in it says "none". Records print
 // as f formats them, and what belongs to a record is indented under it.
-func printView(w io.Writer, f recordFormat, v *index.View) {
+func printView(w io.Writer, f recordFormat, v *index.View, listed []issues.Listed) {
 	fmt.Fprintln(w, f.line(v.Initiative))
 
 	section(w, "in progress", len(v.InProgress), func() {
@@ -72,14 +90,26 @@ func printView(w io.Writer, f recordFormat, v *index.View) {
 			}
 		}
 	})
-	section(w, "promoted", len(v.Promoted), func() {
-		for _, p := range v.Promoted {
-			fmt.Fprintf(w, "  %s\n", f.line(p.Task))
-			url := p.URL
+	section(w, "promoted", len(listed), func() {
+		for _, l := range listed {
+			t := l.Task
+			t.Title = l.Shown.Title
+			fmt.Fprintf(w, "  %s\n", f.line(t))
+			url := l.Shown.URL
 			if url == "" {
 				url = "none"
 			}
-			fmt.Fprintf(w, "    issue  %s\n", url)
+			line := "    issue  " + url
+			if l.Shown.State != "" {
+				line += "  " + string(l.Shown.State)
+			}
+			if l.Shown.MovedFrom != "" {
+				line += "  (moved from " + l.Shown.MovedFrom + ")"
+			}
+			fmt.Fprintln(w, line)
+			if l.Shown.Notice.Kind != issues.NoNotice {
+				fmt.Fprintf(w, "    %s\n", l.Shown.Notice.String())
+			}
 		}
 	})
 	section(w, "open questions", len(v.Open), func() {
