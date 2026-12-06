@@ -4,11 +4,19 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
 )
 
+// taskSections are the four headings a task must carry, so test tasks pass the intent-first rules.
+const taskSections = "\n## Intent\n\n## Value\n\n## Scope\n\n## Acceptance criteria\n"
+
 func rec(id, title string, lines ...string) string {
-	return "---\nid: " + id + "\ntitle: " + title + "\n" + strings.Join(lines, "\n") + "\ncreated: 2026-11-22\n---\n\nBody.\n"
+	s := "---\nid: " + id + "\ntitle: " + title + "\n" + strings.Join(lines, "\n") + "\ncreated: 2026-11-22\n---\n\nBody.\n"
+	if strings.HasPrefix(id, "task_") {
+		s += taskSections
+	}
+	return s
 }
 
 // warnings returns the diagnostics of a workspace, which must hold no errors.
@@ -143,5 +151,31 @@ func TestTimeWithoutOffsetWarns(t *testing.T) {
 	wantWarning(t, "no offset", warnings(t, ev("2026-11-28T13:19")), "has a time but no offset")
 	for _, observed := range []string{"2026-11-28", "2026-11-28T13:19Z", "2026-11-28T13:19:00-06:00"} {
 		wantWarning(t, observed, warnings(t, ev(observed)), "")
+	}
+}
+
+// A type that tracks by another edge and keeps its progress in another field
+// has the promoted rule read those, not the shipped task's names.
+func TestPromotedRuleReadsTheTypesOwnProgressFieldAndTrackingEdge(t *testing.T) {
+	task, err := registry.Load().Find("task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldTracked, oldProgress := task.TrackedBy, task.Progress
+	t.Cleanup(func() { task.TrackedBy, task.Progress = oldTracked, oldProgress })
+	task.TrackedBy = "blocked_by"
+	task.Progress = &registry.ProgressSpec{Field: "status", Done: []string{"done"}}
+
+	_, got := run(t, testws.New(t, map[string]string{
+		"artifact/art_a1a1a1.md": "---\nid: art_a1a1a1\ntitle: A page\nkind: page\nurl: https://example.com/page\ncreated: 2026-11-22\n---\n",
+		"task/task_9w4hzd.md":    "---\nid: task_9w4hzd\ntitle: Tracked\nstatus: accepted\nblocked_by: [art_a1a1a1]\ncreated: 2026-11-22\n---\n\nPromoted.\n",
+	}).Root)
+	for _, want := range []string{"remove `status`, since the issue holds its state", "`blocked_by[0]` must lead to an artifact of kind `issue`, not `page`"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "`progress`") || strings.Contains(got, "tracked_in") {
+		t.Errorf("names the shipped type's field or edge:\n%s", got)
 	}
 }

@@ -6,4 +6,4 @@ tracked_in: [q_3fz8km]
 created: 2026-11-22
 ---
 
-The task tracks a question.
+Promoted to [validate](https://example.com/validate).

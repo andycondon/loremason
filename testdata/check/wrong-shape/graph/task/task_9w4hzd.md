@@ -11,3 +11,11 @@ created: 22 Nov 2026
 aliases: T-001
 extra: none
 ---
+
+## Intent
+
+## Value
+
+## Scope
+
+## Acceptance criteria

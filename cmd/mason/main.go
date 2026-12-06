@@ -35,7 +35,7 @@ var app = &cli.App{
 		"part_of from it when the type's part_of is only an initiative and --part-of is left\n" +
 		"out, `new initiative` makes the new initiative the session's if it has none, and\n" +
 		"`where` with no argument shows it. With no session, pass --part-of.",
-	Commands: []*cli.Command{initCmd, validateCmd, newCmd, syncCmd, reviseCmd, recheckCmd, findCmd, showCmd, dependentsCmd, staleCmd, reopenedCmd, whereCmd, sessionCmd},
+	Commands: []*cli.Command{initCmd, validateCmd, newCmd, issueBodyCmd, hollowCmd, syncCmd, reviseCmd, recheckCmd, findCmd, showCmd, dependentsCmd, staleCmd, reopenedCmd, whereCmd, sessionCmd},
 }
 
 func main() {
@@ -82,7 +82,7 @@ func load(root string, allowed graph.Allowed) (*check.Result, *index.Index, erro
 	if err != nil {
 		return nil, nil, err
 	}
-	x, err := index.FromCheck(root, res, sig)
+	x, err := index.FromCheck(root, registry.Load(), res, sig)
 	if err != nil {
 		return nil, nil, err
 	}

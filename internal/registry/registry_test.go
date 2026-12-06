@@ -138,6 +138,26 @@ func TestTypeClosed(t *testing.T) {
 	}
 }
 
+func TestTypeSections(t *testing.T) {
+	if got := typ(t, "task").Sections; !slices.Equal(got, []string{"Intent", "Value", "Scope", "Acceptance criteria"}) {
+		t.Errorf("task sections = %v", got)
+	}
+	if got := typ(t, "finding").Sections; len(got) != 0 {
+		t.Errorf("finding sections = %v", got)
+	}
+}
+
+func TestEverySectionIsInItsTemplateBody(t *testing.T) {
+	for name, ty := range Load().Types {
+		lines := strings.Split(ty.Body, "\n")
+		for _, section := range ty.Sections {
+			if !slices.Contains(lines, "## "+section) {
+				t.Errorf("%s: section %q is not a heading in its body", name, section)
+			}
+		}
+	}
+}
+
 // A within or target_status that the type or its targets don't allow is refused.
 func TestRegistryRefusesBadConstraints(t *testing.T) {
 	r := Load()
@@ -604,5 +624,89 @@ func TestEveryTemplateLoads(t *testing.T) {
 		if n := len(typ(t, name).Template); n != 0 {
 			t.Errorf("%s has %d template fields, want none", name, n)
 		}
+	}
+}
+
+func TestTypeReadyAndOptionalSections(t *testing.T) {
+	task := typ(t, "task")
+	if !slices.Equal(task.ReadySections, []string{"Intent", "Acceptance criteria"}) || !slices.Equal(task.OptionalSections, []string{"Notes"}) {
+		t.Errorf("task ready %v, optional %v", task.ReadySections, task.OptionalSections)
+	}
+	if err := task.checkSections(); err != nil {
+		t.Errorf("task's own sections: %v", err)
+	}
+	for _, c := range []struct {
+		name            string
+		ready, optional []string
+		want            string
+	}{
+		{"ready not a section", []string{"Intent", "Gone"}, []string{"Notes"}, "types.yaml: task lists `Gone` as a ready section, but it isn't one of its sections"},
+		{"ready differs only in case", []string{"intent"}, nil, ""},
+		{"ready twice", []string{"Intent", "intent"}, nil, "types.yaml: task lists `intent` twice in ready_sections"},
+		{"optional twice", nil, []string{"Notes", "Notes"}, "types.yaml: task lists `Notes` twice in optional_sections"},
+		{"both ready and optional", []string{"Intent"}, []string{"INTENT"}, "types.yaml: task lists `Intent` as both ready and optional; a section is one or the other"},
+	} {
+		c2 := *task
+		c2.ReadySections, c2.OptionalSections = c.ready, c.optional
+		err := c2.checkSections()
+		if c.want == "" && err != nil || c.want != "" && (err == nil || err.Error() != c.want) {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
+	}
+}
+
+func TestTypeBehaviourKeys(t *testing.T) {
+	task := typ(t, "task")
+	if task.Progress == nil || task.Progress.Field != "progress" || !slices.Equal(task.Progress.Done, []string{"done"}) || task.TrackedBy != "tracked_in" {
+		t.Errorf("task progress %+v, tracked_by %q", task.Progress, task.TrackedBy)
+	}
+	if got := typ(t, "question").DropField; got != "dropped" {
+		t.Errorf("question drop_field %q", got)
+	}
+	for _, name := range []string{"finding", "evidence"} {
+		if !typ(t, name).SessionAttached {
+			t.Errorf("%s isn't session attached", name)
+		}
+	}
+	for _, name := range []string{"task", "question"} {
+		if err := typ(t, name).checkBehaviour(); err != nil {
+			t.Errorf("%s's own keys: %v", name, err)
+		}
+	}
+}
+
+func TestTypeCheckBehaviourRefusals(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		set  func(*Type)
+		want string
+	}{
+		{"progress field not in schema", func(x *Type) { x.Progress = &ProgressSpec{Field: "gone", Done: []string{"done"}} }, "types.yaml: task has progress field `gone`, but its schema has no such field"},
+		{"progress field without enum", func(x *Type) { x.Progress = &ProgressSpec{Field: "part_of", Done: []string{"done"}} }, "types.yaml: task has progress field `part_of`, but its schema lists no values for it"},
+		{"done empty", func(x *Type) { x.Progress = &ProgressSpec{Field: "progress"} }, "types.yaml: task has progress with no done values"},
+		{"done not in enum", func(x *Type) { x.Progress = &ProgressSpec{Field: "progress", Done: []string{"finished"}} }, "types.yaml: task lists `finished` as a done progress, but its schema doesn't allow it for `progress`"},
+		{"done twice", func(x *Type) { x.Progress = &ProgressSpec{Field: "progress", Done: []string{"done", "done"}} }, "types.yaml: task lists `done` twice in progress done"},
+		{"drop field not in schema", func(x *Type) { x.DropField = "gone" }, "types.yaml: task has drop_field `gone`, but its schema has no such field"},
+		{"tracked_by not an edge", func(x *Type) { x.TrackedBy = "gone" }, "types.yaml: task has tracked_by `gone`, but it isn't one of its edges"},
+	} {
+		c2 := *typ(t, "task")
+		c.set(&c2)
+		if err := c2.checkBehaviour(); err == nil || err.Error() != c.want {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
+	}
+}
+
+func TestSessionAttachedListsTheTypesThatSaySo(t *testing.T) {
+	r := &Registry{Types: map[string]*Type{
+		"zeta":  {Name: "zeta", SessionAttached: true},
+		"mid":   {Name: "mid"},
+		"alpha": {Name: "alpha", SessionAttached: true},
+	}}
+	if got := r.SessionAttached(); !slices.Equal(got, []string{"alpha", "zeta"}) {
+		t.Errorf("SessionAttached = %v", got)
+	}
+	if got := Load().SessionAttached(); !slices.Equal(got, []string{"evidence", "finding"}) {
+		t.Errorf("shipped SessionAttached = %v", got)
 	}
 }

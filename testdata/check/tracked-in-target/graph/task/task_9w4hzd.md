@@ -6,4 +6,4 @@ tracked_in: [art_5g0wxe]
 created: 2026-11-22
 ---
 
-The task tracks its issue.
+Promoted to [validate](https://example.com/validate).

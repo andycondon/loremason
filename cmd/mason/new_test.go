@@ -29,6 +29,30 @@ func TestNew(t *testing.T) {
 	}
 }
 
+func TestNewTaskStartsInTheIntentFirstShape(t *testing.T) {
+	newWorkspace(t, map[string]string{
+		"initiative/" + sessionIni + ".md": "---\nid: " + sessionIni + "\ntitle: Search\nslug: search\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
+	})
+	code, out, errOut := mason("new", "task", "--title", "Retry uploads", "--part-of", "search")
+	if code != 0 || errOut != "" {
+		t.Fatalf("exit %d, stderr %q, stdout %q", code, errOut, out)
+	}
+	data, err := os.ReadFile(strings.TrimSuffix(out, "\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(data)
+	for _, want := range []string{"## Intent\n\n_", "## Value\n\n_", "## Scope\n\n_", "## Acceptance criteria\n\n_"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %q in\n%s", want, body)
+		}
+	}
+	_, after, _ := strings.Cut(body, "## Acceptance criteria")
+	if !strings.Contains(after, "```gherkin\n") {
+		t.Errorf("no gherkin block after Acceptance criteria in\n%s", body)
+	}
+}
+
 func TestNewMistakes(t *testing.T) {
 	w := newWorkspace(t, nil)
 	for want, args := range map[string][]string{
@@ -461,7 +485,7 @@ func edgeWorkspace(t *testing.T) *testws.Workspace {
 	t.Helper()
 	return newWorkspace(t, map[string]string{
 		"initiative/" + edgeIni + ".md": "---\nid: " + edgeIni + "\ntitle: Search\nslug: search\naliases: [search]\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
-		"task/task_k3m9qx.md":           "---\nid: task_k3m9qx\ntitle: First\nstatus: proposed\nprogress: todo\npart_of: [" + edgeIni + "]\ncreated: 2026-11-22\n---\n\nBody.\n",
+		"task/task_k3m9qx.md":           "---\nid: task_k3m9qx\ntitle: First\nstatus: proposed\nprogress: todo\npart_of: [" + edgeIni + "]\ncreated: 2026-11-22\n---\n\nBody.\n" + taskSections,
 		"belief/bel_7k3m9q.md":          "---\nid: bel_7k3m9q\ntitle: A belief\nclaim: A belief\nstatus: held\nasserted_by: agent\ncreated: 2026-11-22\n---\n\nBody.\n",
 	})
 }
@@ -499,21 +523,26 @@ func TestNewEdgeFlagsRepeatInOrder(t *testing.T) {
 	}
 }
 
-func TestNewTrackedInWritesTheArtifactLink(t *testing.T) {
-	newWorkspace(t, map[string]string{
-		"artifact/art_5g0wxe.md":           "---\nid: art_5g0wxe\ntitle: validate\nkind: code\nurl: https://example.com/validate\ncreated: 2026-11-22\n---\n",
+func TestNewTrackedInRefusedForATask(t *testing.T) {
+	w := newWorkspace(t, map[string]string{
+		"artifact/art_5g0wxe.md":           "---\nid: art_5g0wxe\ntitle: validate\nkind: issue\nurl: https://example.com/1\ncreated: 2026-11-22\n---\n",
 		"initiative/" + sessionIni + ".md": "---\nid: " + sessionIni + "\ntitle: Search\nslug: search\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
 	})
+	before, _ := filepath.Glob(filepath.Join(w.Root, "graph", "*", "*.md"))
 	code, out, errOut := mason("new", "task", "--title", "Ship it", "--tracked-in", "art_5g0wxe", "--part-of", "search")
-	if code != 0 || errOut != "" {
-		t.Fatalf("exit %d, stderr %q", code, errOut)
+	if code != 2 || out != "" || !strings.Contains(errOut, "mason hollow") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
 	}
-	if data, _ := os.ReadFile(strings.TrimSuffix(out, "\n")); !strings.Contains(string(data), "tracked_in:\n  - art_5g0wxe\n") {
-		t.Errorf("got:\n%s", data)
+	if after, _ := filepath.Glob(filepath.Join(w.Root, "graph", "*", "*.md")); len(after) != len(before) {
+		t.Errorf("a record was written: %v", after)
 	}
-	mason("sync")
-	if code, out, errOut := mason("validate"); code != 0 {
-		t.Errorf("validate: exit %d\n%s%s", code, out, errOut)
+}
+
+func TestNewTaskHelpDoesNotOfferTrackedIn(t *testing.T) {
+	newWorkspace(t, nil)
+	code, out, errOut := mason("new", "task", "--help")
+	if code != 0 || strings.Contains(out+errOut, "tracked-in") || !strings.Contains(out, "--part-of") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
 	}
 }
 

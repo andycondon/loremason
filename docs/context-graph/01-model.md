@@ -203,7 +203,7 @@ Walk-through:
 - `derived_from` links a commitment to what it was built from: a task to the design doc, a plan to its task. Staleness flows down it, and also down `part_of`, `elaborates` and `implements`: revise a requirement and the design doc and tasks built directly on it are re-checked. Each re-check either re-pins (still holds) or makes a new revision, and only a new revision passes the check further down.
 - One task has one **plan** (`validate` warns when a task has more than one in force). A plan is `part_of` its initiative, like every commitment; it has many **steps**, each `part_of` the plan. A task is the unit that ships (outcome criteria, reviewed). A step is the unit a small model executes.
 - `status` is the maturity status. Every record shown under `commitment` carries one; steps don't.
-- Some fields live only in the schema (part 3): a task's `progress` (todo, in progress, blocked, done) and its `blocked_by` and `tracked_in` (the artifacts, such as issues, that track it), a question's `dropped` text (having it means the question was dropped), an activity's `session`, and the `role` on `involves`.
+- Some fields live only in the schema (part 3): a task's `progress` (todo, in progress, blocked, done) and its `blocked_by` and `tracked_in` (the artifacts, such as issues, that track it; any `tracked_in` link makes a task promoted, a target that isn't an issue is a validation error, and a promoted task's content lives only in the issue), a question's `dropped` text (having it means the question was dropped), an activity's `session`, and the `role` on `involves`.
 
 Edges not drawn:
 

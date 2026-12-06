@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/andycondon/loremason/internal/graph"
 	"gopkg.in/yaml.v3"
@@ -35,8 +36,46 @@ type Workspace struct {
 
 // Config is .loremason/config.yaml.
 type Config struct {
-	Version string        `yaml:"version"`         // the loremason version this workspace uses
-	Allow   graph.Allowed `yaml:"allow,omitempty"` // file name patterns allowed beside records; see graph.Allowed
+	Version string        `yaml:"version"`          // the loremason version this workspace uses
+	Allow   graph.Allowed `yaml:"allow,omitempty"`  // file name patterns allowed beside records; see graph.Allowed
+	Review  string        `yaml:"review,omitempty"` // the command a person runs from the workspace root, with a record ID as its argument, to review that record
+}
+
+// File returns the absolute path of the file at rel, a path relative to the
+// workspace root written with forward slashes, as the index stores it.
+func (w *Workspace) File(rel string) string {
+	return filepath.Join(w.Root, filepath.FromSlash(rel))
+}
+
+// ErrNoReview is what ReviewCommand returns when the config sets no review
+// command.
+var ErrNoReview = errors.New("no review command is set: add `review: <command>` to .loremason/config.yaml")
+
+// ReviewCommand returns the line a person runs in a shell to review the
+// record with the given ID: it changes to the workspace root and runs the
+// config's review command with the ID. The root and the ID are quoted when a
+// shell would treat them specially; the command is the person's own and is
+// written as configured. It returns ErrNoReview when no command is set.
+func (w *Workspace) ReviewCommand(id string) (string, error) {
+	if strings.TrimSpace(w.Config.Review) == "" {
+		return "", ErrNoReview
+	}
+	return "cd " + shellQuote(w.Root) + " && " + strings.TrimSpace(w.Config.Review) + " " + shellQuote(id), nil
+}
+
+// shellQuote returns s as one shell word: unchanged when every character is
+// ordinary, otherwise in single quotes.
+func shellQuote(s string) string {
+	plain := s != ""
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_-./:@%+=,", r)) {
+			plain = false
+		}
+	}
+	if plain {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // Find opens the workspace that override names, or, when override is empty,
@@ -46,7 +85,11 @@ func Find(dir, override string) (*Workspace, error) {
 		if !isMarked(override) {
 			return nil, fmt.Errorf("%s is %s, which has no %s folder", Env, override, marker)
 		}
-		return open(override)
+		root, err := filepath.Abs(override)
+		if err != nil {
+			return nil, err
+		}
+		return open(root)
 	}
 	abs, err := filepath.Abs(dir)
 	if err != nil {

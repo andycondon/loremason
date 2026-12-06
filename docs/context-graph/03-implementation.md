@@ -19,7 +19,7 @@ Its value:
 ```
 workspace/
 ├── .loremason/
-│   ├── config.yaml        # which loremason version this workspace uses
+│   ├── config.yaml        # the workspace's settings: the loremason version, allowed files, review command
 │   ├── .gitignore         # ignores index.db and lock
 │   ├── index.db           # the SQLite index, rebuilt from graph/
 │   └── lock               # the write lock, held by commands that write
@@ -100,11 +100,17 @@ relies_on:
 created: 2026-11-22
 ---
 
-## Outcome
+## Intent
 validate names any file it can't read and the encoding it expected,
 then carries on with the rest.
 
-## Approach
+## Value
+…
+
+## Scope
+…
+
+## Acceptance criteria
 …
 ```
 
@@ -127,7 +133,8 @@ Some types put their main content in the body:
 |---|---|
 | `evidence` | The verbatim quote or observation. Never edited. |
 | `finding`, `design_doc`, `prd` | The document itself. |
-| `task`, `plan`, `step` | Outcome, approach, the exact instructions. |
+| `task` | Intent, value, scope and Gherkin acceptance criteria. |
+| `plan`, `step` | The code model, and each step's exact instructions. |
 | `belief`, `decision`, `question` | Optional reasoning. The claim, choice and wording are header fields. |
 | `initiative` | Purpose and goals. |
 
@@ -168,6 +175,10 @@ task:
   - `sealed` lists the statuses at which the record's current revision is sealed (section 5): for a decision, `accepted`, `rejected`, `deprecated` and `superseded`. A question has no status, so for it the key is "settled"; for a step, which has no status of its own, it is its plan's status. `status_from` names the edge a status-less record takes its status from (a step's `part_of`); the record's in-force state and `sealed` key follow it;
   - on an edge, `target_status` lists the statuses the target should be in (`supersedes` to `superseded`). It applies only when the source is in force and sealed by its status (for a decision, `accepted`), so a draft that isn't yet in force isn't warned about;
   - on an `answers` edge, `settles` lists the source's statuses in which it settles the question (a decision at `accepted`, a belief at `held`), and `pending` lists those in which it is an answer still waiting (a decision at `proposed` or `leaning`).
+- **`sections`** lists the level-2 headings a type's body must have: for `task`, Intent, Value, Scope and Acceptance criteria. `validate` reports an error at the body's first line for each one missing from a record in force whose `progress` isn't `done`, so closed and finished records aren't checked, and neither is a promoted task (see `promoted`). A heading counts even with nothing under it, so a fresh `mason new task` passes, and a `#` line inside a fenced code block isn't a heading. The type's `body` template writes every listed heading, and a test keeps the two in agreement.
+- **`ready_sections`** and **`optional_sections`** name sections of a type's body. `ready_sections` (for `task`, Intent and Acceptance criteria) must each be one of `sections` and must hold written text before the record's content can leave the graph, which `issue-body` checks. `optional_sections` (for `task`, Notes) are the ones the template says to delete when empty, which `issue-body` leaves out while they hold only the template. Names are matched without case; a name can't repeat within a list or be in both.
+- **`progress`**, **`tracked_by`**, **`drop_field`** and **`session_attached`** say where a type keeps behaviour that tools would otherwise name by type. `progress` is `{field, done}`: the header field holding how far the work has got (it must be a schema field that lists its values) and the values meaning it is finished (at least one, each one the schema allows, none twice); `task` has `field: progress, done: [done]`. `tracked_by` names an edge of the type: a record with a link by it has its content and state elsewhere (`task`: `tracked_in`). `drop_field` names the header field whose presence means the record was given up on (`question`: `dropped`), and must be a schema field. `session_attached: true` (`finding`, `evidence`) means `mason new` attaches the record to the session's activity. All are optional, and loading refuses a name the schema or edges don't have.
+- **`promoted`** checks a promoted task, one with a `tracked_in` link. It reports a body of more than one non-blank line, a `progress` field, and a `tracked_in` target that is an artifact but not of kind `issue`. A missing or non-artifact target is left to the link checks. These are Content errors, not errors that break the file, because the fix is an edit to a record that may be sealed, so `revise` and `sync` must still work on it.
 
 **Where work stands is separate from how settled it is.** A task's `status` says how settled the commitment is. Its `progress` says where the work is: `todo` (the default, so a task without the field is `todo`), `in_progress`, `blocked` or `done`. A blocked task can name what it waits on in `blocked_by`, a list of links to any record. A question has no status: it is open until an answer settles it, or until it is marked `dropped:` with the reason. Answering a question never edits it. Neither progress nor dropping is part of a record's meaning, so neither makes a link stale.
 
@@ -366,7 +377,7 @@ erDiagram
 
 **The rules are computed once, in Go, and stored.** Whether a link needs a re-check, and why, is one value, its concerns: any of stale (its pin no longer matches the target's current revision and fingerprint), reopens, orphaned and doubted, all worked out in one place by the same code `sync` and `validate` use. They are written to the one column `edges.concerns`. A link has concerns only when it propagates, its source is a commitment still in force, and its target exists. The queries only select on that column, so a rule has one home and `stale` and `where` can never disagree with `sync` or each other.
 
-The same goes for where work stands: a task's progress (with its default), whether a node is settled (dropped, or settled by an incoming `answers` link), whether a question is still open (not settled, or settled with an answer that is still pending), whether each `answers` link settles or is pending, and each initiative's members are worked out in Go and stored, and `mason where` only selects.
+The same goes for where work stands: a task's progress (with its default, and none for a promoted task), whether a node is settled (dropped, or settled by an incoming `answers` link), whether a question is still open (not settled, or settled with an answer that is still pending), whether each `answers` link settles or is pending, and each initiative's members are worked out in Go and stored, and `mason where` only selects.
 
 A link **reopens** its source when it propagates, its source is a commitment still in force, and its target's status is one its type marks as fallen. Which statuses count as fallen is data, declared in `types.yaml` beside each type's statuses: for a belief, `incorrect` and `insufficient`. Which statuses close a record is data too (for commitments, `rejected`, `deprecated` and `superseded`; for a belief, `withdrawn`), so a commitment already turned down or replaced isn't listed again. A belief that is withdrawn reopens nothing, but a commitment in force that relies on one is reported separately ("rests on bel_x, which is withdrawn"). Generally, a propagating link from a record in force to a closed record is reported as needing a re-check, like a stale link ("rests on X, which is <status>"), and it is one of the link's concerns, so `mason stale` and `mason where` list it.
 
@@ -382,17 +393,17 @@ Following links is done in Go, not in SQL. `mason dependents` loads the links th
 
 | Command | Answers |
 |---|---|
-| `mason find <words>` | Which records match these words? Takes one or more words, unquoted if you like. Shows each record's ID, type, status and title. |
-| `mason show <id>` | One record's text, with its links out and the links pointing at it, each showing the record at the other end by ID, type, status and title. |
+| `mason find <words>` | Which records match these words? Takes one or more words, unquoted if you like. Shows each record's ID, type, status and title. With `--links`, each record is a Markdown link to its file: `[title](file:///path) (id)  type  status`. |
+| `mason show <id>` | One record's text, with its links out and the links pointing at it, each showing the record at the other end by ID, type, status and title. `--links` writes each record as a Markdown link to its file. `--review` prints the command, set by `review` in the config, that opens the record for review, and nothing else. |
 | `mason dependents <id>` | What is built on this, directly and further down? Follows links that propagate, with each record's depth; a record that only mentions this one isn't listed. |
 | `mason stale` | Which links need a re-check (stale pin, reopened, orphaned or doubted), and why, grouped by the record that changed? `mason reopened` lists only the reopened ones. |
 | `mason reopened` | Which commitments rely on a belief that has fallen? |
 | `mason session [initiative]` | Names or shows the session's initiative (see below). |
-| `mason where [initiative]` | The "where are we" view of an initiative, named by slug, ID or alias, or by default the session's initiative: tasks in progress, "next up" (tasks in force not yet started), blocked tasks with what they wait on, open questions with their pending answers, and the links from the initiative's records (and their sub-records) that need a re-check, grouped by the record that changed. It ends with the initiative's notes, its body. With no argument and no session initiative, it's a usage error that says how to name one. |
+| `mason where [initiative]` | The "where are we" view of an initiative, named by slug, ID or alias, or by default the session's initiative: tasks in progress, "next up" (tasks in force not yet started), blocked tasks with what they wait on, promoted tasks (in force, with `tracked_in` links) with each issue's URL, open questions with their pending answers, and the links from the initiative's records (and their sub-records) that need a re-check, grouped by the record that changed. It ends with the initiative's notes, its body. With no argument and no session initiative, it's a usage error that says how to name one. `--links` writes each record as a Markdown link to its file. |
 
 Queries print plain text, one stable line per result, which people and agents both read. Structured output can come with the MCP server (section 10).
 
-Writing commands are kept separate and few. `mason new <type>` creates a record with a fresh ID (links can be filled in as it goes; see below), `mason revise <id>` makes a new revision, `mason recheck <record> <target> -m "<why>"` writes the evidence for a re-check and re-pins the links, and `mason sync` fills pins, refreshes unsealed fingerprints, re-pins across non-breaking revisions and regenerates views. `validate` only reads, and fails on any error.
+Writing commands are kept separate and few. `mason new <type>` creates a record with a fresh ID (links can be filled in as it goes; see below), `mason revise <id>` makes a new revision, `mason recheck <record> <target> -m "<why>"` writes the evidence for a re-check and re-pins the links, `mason hollow <task> --tracked-in <artifact>` promotes a task (see below), and `mason sync` fills pins, refreshes unsealed fingerprints, re-pins across non-breaking revisions and regenerates views. `validate` only reads, and fails on any error.
 
 **Links at creation.** Each edge of a type gets a flag on `mason new`, with underscores as dashes: `part_of` becomes `--part-of`, `blocked_by` becomes `--blocked-by`. The flags are generated from `types.yaml`, so a schema change needs no code. They cover a type's own edges and the common ones, not sub-record edges. Each flag takes one reference and is repeatable:
 
@@ -402,7 +413,9 @@ mason new task --title "Index the titles" --part-of search --blocked-by q_7k3m9q
 
 `mason new <type> --help` lists that type's flags. Each reference must resolve, and its target must be a type the edge allows. The ID is written bare under the edge's field, and `mason sync` pins it as usual. A flag that isn't an edge of the type (with a "did you mean"), a reference that doesn't resolve, or a target of the wrong type is a usage error, and nothing is written.
 
-A link to an existing record has no command yet: add the bare ID under the field by hand and run `mason sync`, which checks and pins it. A task records the GitHub issue made from it this way: the issue is an `artifact` (`kind: issue`, with its `url`), and the task points at it along `tracked_in`, which never propagates. `mason show` lists it like any link. The task stays whole; the issue is a copy.
+A link to an existing record has no command yet: add the bare ID under the field by hand and run `mason sync`, which checks and pins it. A task is not linked to its issue this way. The issue is an `artifact` (`kind: issue`, with its `url`), and the task points at it along `tracked_in`, which never propagates, but only `mason hollow` writes that link, because a task with a `tracked_in` link is promoted: it holds only its title, its links and one line linking the issue, and has no progress. `mason new task --tracked-in` is refused and points to `mason hollow`; the flag is left out of `mason new task --help`.
+
+**Promoting a task.** Two commands, both local; the `promote-task` skill is what calls `gh`. `mason issue-body <task>` prints the task's body for the issue, and writes a warning to stderr for each record ID or relative link in it, since neither works in an issue. It exits 1, printing nothing, if the task is already promoted or lacks an Intent or Acceptance criteria with real content (lines beyond the template's own). `mason hollow <task> --tracked-in <artifact>` replaces the body with one line linking the issue, removes `progress`, sets `tracked_in`, and re-pins what depends on the task. Hollowing is a non-breaking revision, so dependents are re-pinned and not flagged; a revision is opened only when `mason revise` would open one, and where `revise` would refuse, `hollow` refuses with the same message and changes nothing. `issue-body` makes the same checks, so it refuses what `hollow` would. A task with a breaking revision still open is refused too ("finish or undo revision N first"), since hollowing it in place would wipe the content that revision is changing and leave its dependents flagged for a change that is gone. Everything local is wiped: the issue is the source of truth afterwards. `mason where` lists promoted tasks with the issue's URL.
 
 `mason sync` works in a fixed order, because a propagating pin (or a status that seals) fixes the revision it names: first it writes revision 1 where it's missing, then it records fingerprints of revisions that aren't sealed yet, then it pins bare links, then it re-pins across non-breaking revisions. It leaves a file with errors alone and says so, because re-writing a link list it can't read could lose what a person wrote. `mason sync --dry-run` says what it would do. Rewritten fields always take one form: links as a block list of `{to, rev, fp, via}` maps, revisions as a block list of maps. Every other line keeps its bytes, comments and spacing.
 
@@ -430,7 +443,7 @@ Nothing is kept outside the records, so parallel sessions in one checkout don't 
 
 ## 7. Generated pages
 
-Each initiative's `README.md` is built from the records in it and written to `initiatives/<slug>/README.md`, so browsing an initiative on GitHub still starts there. It shows the title, purpose, goals and body of the `initiative` record, who is involved and their roles, and the initiative's design docs, PRDs and tasks. Each is linked by title to its record file and shows its status, and a task its progress. After the tasks comes a Findings section: the findings the initiative's activities produced (section 6), linked by title and showing no status, since findings have none. It's left out when there are none. Closed records stay listed, because the page is the list of what exists.
+Each initiative's `README.md` is built from the records in it and written to `initiatives/<slug>/README.md`, so browsing an initiative on GitHub still starts there. It shows the title, purpose, goals and body of the `initiative` record, who is involved and their roles, and the initiative's design docs, PRDs and tasks. Each is linked by title to its record file and shows its status, and a task its progress. Promoted tasks are left out of Tasks and listed in a Promoted tasks section after it, each linked to its issue. After those comes a Findings section: the findings the initiative's activities produced (section 6), linked by title and showing no status, since findings have none. It's left out when there are none. Closed records stay listed, because the page is the list of what exists.
 
 After its title, the page has a hidden marker line (line 3) and a visible line saying it's generated and from which record. It's a read-only snapshot: nothing reads it back except to compare it with a fresh render. Its rules:
 - **Kept current.** `mason sync` regenerates it, and `validate` fails when it no longer matches the records, so a hand edit can't quietly drift.

@@ -16,7 +16,8 @@ var whereCmd = &cli.Command{
 	Summary:  "show where an initiative stands",
 	Args:     []string{"initiative"},
 	Optional: true,
-	Setup: func(*flag.FlagSet) cli.Action {
+	Setup: func(fs *flag.FlagSet) cli.Action {
+		links := linksFlag(fs)
 		return func(env *cli.Env, args []string) error {
 			return queryIn(func(w *workspace.Workspace, x *index.Index, args []string, out io.Writer) error {
 				ref := ""
@@ -39,48 +40,58 @@ var whereCmd = &cli.Command{
 				if err != nil {
 					return err
 				}
-				printView(out, v)
+				printView(out, recordFormat{ws: w, links: *links}, v)
 				return nil
 			})(env, args)
 		}
 	},
 }
 
-// printView prints the view: the initiative, then its five sections (in
-// progress, next up, blocked, open questions, needs a re-check) and, when it
+// printView prints the view: the initiative, then its six sections (in
+// progress, next up, blocked, promoted, open questions, needs a re-check) and, when it
 // has any, its notes. A section with nothing in it says "none". Records print
-// as line formats them, and what belongs to a record is indented under it.
-func printView(w io.Writer, v *index.View) {
-	fmt.Fprintln(w, line(v.Initiative))
+// as f formats them, and what belongs to a record is indented under it.
+func printView(w io.Writer, f recordFormat, v *index.View) {
+	fmt.Fprintln(w, f.line(v.Initiative))
 
 	section(w, "in progress", len(v.InProgress), func() {
 		for _, s := range v.InProgress {
-			fmt.Fprintf(w, "  %s\n", line(s))
+			fmt.Fprintf(w, "  %s\n", f.line(s))
 		}
 	})
 	section(w, "next up", len(v.Next), func() {
 		for _, s := range v.Next {
-			fmt.Fprintf(w, "  %s\n", line(s))
+			fmt.Fprintf(w, "  %s\n", f.line(s))
 		}
 	})
 	section(w, "blocked", len(v.Blocked), func() {
 		for _, b := range v.Blocked {
-			fmt.Fprintf(w, "  %s\n", line(b.Task))
+			fmt.Fprintf(w, "  %s\n", f.line(b.Task))
 			for _, by := range b.By {
-				fmt.Fprintf(w, "    waiting on  %s\n", line(by))
+				fmt.Fprintf(w, "    waiting on  %s\n", f.line(by))
 			}
+		}
+	})
+	section(w, "promoted", len(v.Promoted), func() {
+		for _, p := range v.Promoted {
+			fmt.Fprintf(w, "  %s\n", f.line(p.Task))
+			url := p.URL
+			if url == "" {
+				url = "none"
+			}
+			fmt.Fprintf(w, "    issue  %s\n", url)
 		}
 	})
 	section(w, "open questions", len(v.Open), func() {
 		for _, q := range v.Open {
-			fmt.Fprintf(w, "  %s\n", line(q.Summary))
+			fmt.Fprintf(w, "  %s\n", f.line(q.Summary))
 			for _, p := range q.Pending {
-				fmt.Fprintf(w, "    answer waiting  %s\n", line(p))
+				fmt.Fprintf(w, "    answer waiting  %s\n", f.line(p))
 			}
 		}
 	})
 	section(w, "needs a re-check", len(v.Recheck), func() {
-		printRechecks(w, v.Recheck, "  ")
+		printRechecks(w, f, v.Recheck, "  ")
 	})
 	if v.Notes != "" {
 		fmt.Fprint(w, "\nnotes\n")

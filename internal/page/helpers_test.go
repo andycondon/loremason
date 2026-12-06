@@ -23,14 +23,21 @@ const (
 	ci   = "who_b2b2b2"
 )
 
+// taskSections are the headings a task in force must have.
+const taskSections = "\n## Intent\n\n## Value\n\n## Scope\n\n## Acceptance criteria\n"
+
 // record returns the text of a record: its ID, a title, the header lines
-// given, and a body.
+// given, and a body. A task's body also carries the headings a task must have.
 func record(id, title string, lines ...string) string {
 	header := ""
 	for _, l := range lines {
 		header += l + "\n"
 	}
-	return "---\nid: " + id + "\ntitle: " + title + "\n" + header + "created: 2026-11-22\n---\n\nBody of " + id + ".\n"
+	body := "\n\nBody of " + id + ".\n"
+	if strings.HasPrefix(id, "task_") {
+		body += taskSections
+	}
+	return "---\nid: " + id + "\ntitle: " + title + "\n" + header + "created: 2026-11-22\n---" + body
 }
 
 // initiative is an initiative record with a slug and the lines given.

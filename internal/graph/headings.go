@@ -1,0 +1,254 @@
+package graph
+
+import (
+	"slices"
+	"strings"
+)
+
+// Heading is a markdown heading in a record's body.
+type Heading struct {
+	Level int    // 2 for "##"
+	Text  string // "Acceptance criteria"
+	Line  int    // the file's own line number
+}
+
+// Headings returns the body's headings in order, skipping fenced code. A
+// sub-record, or a record whose file couldn't be read, has none.
+func (n *Node) Headings() []Heading {
+	if n.IsSubrecord() || n.File == nil || n.File.Record == nil {
+		return nil
+	}
+	var out []Heading
+	var fenceChar byte
+	var fenceLen int
+	for i, line := range strings.Split(n.File.Record.Body, "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		rest, ok := indented(line)
+		if !ok {
+			continue
+		}
+		if fenceLen > 0 {
+			run := leadingRun(rest, fenceChar)
+			if run >= fenceLen && strings.Trim(rest[run:], " ") == "" {
+				fenceLen = 0
+			}
+			continue
+		}
+		if c := rest[:min(1, len(rest))]; c == "`" || c == "~" {
+			if run := leadingRun(rest, c[0]); run >= 3 {
+				fenceChar, fenceLen = c[0], run
+				continue
+			}
+		}
+		level := leadingRun(rest, '#')
+		if level < 1 || level > 6 {
+			continue
+		}
+		after := rest[level:]
+		if after != "" && after[0] != ' ' && after[0] != '\t' {
+			continue
+		}
+		text := strings.TrimSpace(after)
+		if t := strings.TrimRight(text, "#"); t != text && (t == "" || t[len(t)-1] == ' ' || t[len(t)-1] == '\t') {
+			text = strings.TrimSpace(t)
+		}
+		out = append(out, Heading{Level: level, Text: text, Line: n.File.Record.BodyLine + i})
+	}
+	return out
+}
+
+// Section returns the text under the body's first level-2 heading whose text
+// matches name (without case or surrounding space, as MissingSections
+// matches), up to the next heading of level 1 or 2 or the end of the body,
+// with the space around it trimmed. ok is false when there is no such
+// heading, for a sub-record, and for a file that couldn't be read. It is the
+// one home for matching a heading.
+func (n *Node) Section(name string) (text string, ok bool) {
+	if n.IsSubrecord() || n.File == nil || n.File.Record == nil {
+		return "", false
+	}
+	for _, sec := range n.level2Sections() {
+		if strings.EqualFold(strings.TrimSpace(sec.Heading.Text), name) {
+			return sec.text, true
+		}
+	}
+	return "", false
+}
+
+// MissingSections returns the names in the type's Sections, in the type's
+// order, for which the body has no level-2 heading with that text (compared
+// without case). It matches through Section. A sub-record, an unreadable file
+// or a type with no Sections has none missing.
+func (n *Node) MissingSections() []string {
+	if n.IsSubrecord() || n.File == nil || n.File.Record == nil {
+		return nil
+	}
+	var missing []string
+	for _, name := range n.Type().Sections {
+		if _, ok := n.Section(name); !ok {
+			missing = append(missing, name)
+		}
+	}
+	return missing
+}
+
+// indented drops up to 3 leading spaces; ok is false when there are more.
+func indented(line string) (string, bool) {
+	rest := strings.TrimLeft(line, " ")
+	return rest, len(line)-len(rest) <= 3
+}
+
+// leadingRun counts the leading c bytes of s.
+func leadingRun(s string, c byte) int {
+	n := 0
+	for n < len(s) && s[n] == c {
+		n++
+	}
+	return n
+}
+
+// Unready returns the sections the type declares ready (for a task, Intent
+// and Acceptance criteria) that aren't written yet, in the type's order. A section is written when it holds a
+// non-blank line that isn't a line of the type's template body, so the
+// template's guide lines and placeholder blocks don't count. A missing
+// heading is unready too. A sub-record, an unreadable file and a type with no
+// ReadySections have none. Only the first section with a name counts.
+func (n *Node) Unready() []string {
+	if n.IsSubrecord() || n.File == nil || n.File.Record == nil || len(n.Type().ReadySections) == 0 {
+		return nil
+	}
+	var out []string
+	for _, name := range n.Type().ReadySections {
+		if !n.written(name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// level2 is one level-2 section of a body: its heading, the body-line range
+// [start, end) it spans (heading line included, up to the next heading of level
+// 1 or 2), and its own text with the space around it trimmed.
+type level2 struct {
+	Heading    Heading
+	start, end int
+	text       string
+}
+
+// level2Sections returns the body's level-2 sections in order, each with its
+// own span and text. A sub-record and an unreadable file have none. It is the
+// one place spans are worked out.
+func (n *Node) level2Sections() []level2 {
+	if n.IsSubrecord() || n.File == nil || n.File.Record == nil {
+		return nil
+	}
+	rec := n.File.Record
+	lines := strings.Split(strings.ReplaceAll(rec.Body, "\r\n", "\n"), "\n")
+	headings := n.Headings()
+	var out []level2
+	for i, h := range headings {
+		if h.Level != 2 {
+			continue
+		}
+		start, end := h.Line-rec.BodyLine, len(lines)
+		for _, next := range headings[i+1:] {
+			if next.Level <= 2 {
+				end = next.Line - rec.BodyLine
+				break
+			}
+		}
+		out = append(out, level2{h, start, end, strings.TrimSpace(strings.Join(lines[start+1:end], "\n"))})
+	}
+	return out
+}
+
+// written reports whether the named section (the first with that name) holds
+// a non-blank line that isn't a line of the type's template body. A missing
+// section isn't written.
+func (n *Node) written(name string) bool {
+	text, _ := n.Section(name)
+	return n.writtenText(text)
+}
+
+// writtenText reports whether text holds a non-blank line that isn't a line of
+// the type's template body.
+func (n *Node) writtenText(text string) bool {
+	template := map[string]bool{}
+	for _, line := range strings.Split(n.Type().Body, "\n") {
+		template[strings.TrimSpace(line)] = true
+	}
+	for _, line := range strings.Split(text, "\n") {
+		if line = strings.TrimSpace(line); line != "" && !template[line] {
+			return true
+		}
+	}
+	return false
+}
+
+// TemplateOnly returns the names of the level-2 sections of the body, in
+// order, that still hold only the type's template lines, so nothing has been
+// written in them. Each section is judged by its own text, and a name appears
+// once. A sub-record, an unreadable file and a type with no Sections have none.
+func (n *Node) TemplateOnly() []string {
+	if n.IsSubrecord() || n.File == nil || n.File.Record == nil || len(n.Type().Sections) == 0 {
+		return nil
+	}
+	var out []string
+	for _, s := range n.level2Sections() {
+		name := strings.TrimSpace(s.Heading.Text)
+		if !n.writtenText(s.text) && !slices.ContainsFunc(out, func(o string) bool { return strings.EqualFold(o, name) }) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// UnwrittenSections returns the sections TemplateOnly returns, in order, less
+// those the type declares optional (OptionalSections, compared ignoring case):
+// the sections that still hold only the template though nothing says to
+// delete them. The guards are TemplateOnly's.
+func (n *Node) UnwrittenSections() []string {
+	var out []string
+	for _, name := range n.TemplateOnly() {
+		if !slices.ContainsFunc(n.Type().OptionalSections, func(o string) bool { return strings.EqualFold(o, name) }) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// Body returns the record's body, or "" for a sub-record and for a file that
+// couldn't be read.
+func (n *Node) Body() string {
+	if n.IsSubrecord() || n.File == nil || n.File.Record == nil {
+		return ""
+	}
+	return n.File.Record.Body
+}
+
+// BodyWithoutEmptyOptional returns the body less any section the type declares
+// optional (for a task, Notes) that still holds only the template, since the
+// template says to delete it when empty.
+func (n *Node) BodyWithoutEmptyOptional() string {
+	if n.IsSubrecord() || n.File == nil || n.File.Record == nil {
+		return ""
+	}
+	rec := n.File.Record
+	lines := strings.SplitAfter(rec.Body, "\n")
+	type span struct{ start, end int }
+	var cuts []span
+	for _, s := range n.level2Sections() {
+		name := strings.TrimSpace(s.Heading.Text)
+		if n.writtenText(s.text) || !slices.ContainsFunc(n.Type().OptionalSections, func(o string) bool { return strings.EqualFold(o, name) }) {
+			continue
+		}
+		cuts = append(cuts, span{s.start, s.end})
+	}
+	if len(cuts) == 0 {
+		return rec.Body
+	}
+	for i := len(cuts) - 1; i >= 0; i-- {
+		lines = append(slices.Clone(lines[:cuts[i].start]), lines[cuts[i].end:]...)
+	}
+	return strings.TrimRight(strings.Join(lines, ""), "\n") + "\n"
+}

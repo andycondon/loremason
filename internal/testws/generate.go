@@ -381,7 +381,7 @@ func (g *generator) task(id string, inis, reqs []string, reqFP map[string]string
 	req := g.pick(reqs)
 	h := []string{g.maturity(), "part_of: " + g.pick(inis), "implements:", fmt.Sprintf("  - {to: %s, rev: 1, fp: %q}", req, reqFP[req]),
 		"derived_from: " + g.pick(dds), "created: " + g.date()}
-	return record(id, g.unique("task", 4), h, "## Outcome\n\n"+g.paragraph())
+	return record(id, g.unique("task", 4), h, "## Intent\n\n"+g.paragraph()+"\n\n## Value\n\n## Scope\n\n## Acceptance criteria\n")
 }
 
 func (g *generator) plan(id string, inis, tasks []string) string {

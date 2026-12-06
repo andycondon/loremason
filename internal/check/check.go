@@ -4,7 +4,8 @@
 // The rules here then check what's left: that each file is in the right
 // place, that each header has the shape its schema gives, that each link
 // points at something of a type its edge allows, that revisions and pins
-// are consistent and sealed revisions haven't changed, and that no two
+// are consistent and sealed revisions haven't changed, that each record's body
+// has the sections its type requires, and that no two
 // records look like the same thing.
 package check
 
@@ -53,6 +54,8 @@ func Graph(g *graph.Graph, loaded diag.List, reg *registry.Registry) *Result {
 		c.fixed(f)
 		c.disputedBelief(f)
 		c.timeNoOffset(f)
+		c.sections(f)
+		c.promoted(f)
 	}
 	for _, e := range g.Edges {
 		c.target(e)
@@ -66,8 +69,10 @@ func Graph(g *graph.Graph, loaded diag.List, reg *registry.Registry) *Result {
 }
 
 // Broken returns the paths of the files that have errors, not just
-// warnings or errors that `mason sync` repairs. Tools that write leave these
-// files alone.
+// warnings, errors that `mason sync` repairs, or content errors in the body (a
+// missing section, or a promoted task holding more than its link), which the
+// author fixes with `mason revise` and `mason sync`. Tools that write leave
+// these files alone.
 func (r *Result) Broken() map[string]bool {
 	broken := map[string]bool{}
 	for _, d := range r.Diagnostics {

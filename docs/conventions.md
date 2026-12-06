@@ -55,6 +55,22 @@ Record "still holds" only after reading the record against the change. If you're
 
 Never re-bare a stale pin to clear it: sync would quietly re-pin it with no evidence.
 
+## Tasks
+
+A task's body has these sections:
+
+- `## Intent`: what the task is for.
+- `## Value`: why it is worth doing.
+- `## Scope`: what is `In` and what is `Out`.
+- `## Acceptance criteria`: Gherkin scenarios of observable behaviour.
+- `## Notes`: optional. What the builder needs that the criteria can't say.
+
+`mason validate` reports an error for a task in force that lacks one of the first four headings. A heading with nothing under it is enough, so a new task passes. A done, rejected, deprecated or superseded task isn't checked. Notes is optional.
+
+A task with any `tracked_in` link is promoted (a target that isn't an issue artifact is a validation error). It holds only its title, its links and one line linking the issue, and has no `progress`. The issue is the source of truth: a promoted task's content lives only there, so changes go to the issue, not the graph. `mason validate` reports a Content error for anything more. Promote a task with the `promote-task` skill, or by hand: `mason issue-body <task>` prints what to file, then `mason hollow <task> --tracked-in <artifact>` hollows the task once the issue and its artifact exist. Hollowing wipes the task's content and progress; nothing is kept locally. `mason new task --tracked-in` is refused.
+
+How a task was shaped goes in a decision or finding it links to, not in the body. `new-task` writes a task by hand; `draft-task` drafts one from a conversation.
+
 ## Who decides
 
 - **Only the person who decides accepts a decision or answers a question.** An agent records its proposal with status `proposed`, lays out the options, and waits. Only that person sets `leaning` or `accepted`.
@@ -96,3 +112,11 @@ Each entry is a file name pattern, with `*`, `?` and `[...]` as in Go's `path.Ma
 A file is skipped, and `mason` doesn't mention it, only when it is a regular file (a symlink counts as what it points to) directly in a type folder, its name matches, and its name doesn't end in `.md`. A file ending in `.md` is never skipped, whatever the pattern, so `*` can't hide a record. A top-level file in `graph/`, a folder (even one named like an allowed file) and a broken symlink are still reported, as is every other stray file.
 
 `mason` refuses to run, naming the config file and the pattern, when a pattern is malformed, contains a `/`, or ends in `.md`.
+
+## Config keys and command flags
+
+`.loremason/config.yaml` holds `version`, `allow` (see above) and `review`. `review: <command>` names the tool that opens a record for review. `mason show <id> --review` then prints `cd <workspace root> && <command> <id>`, ready to run in a terminal. Without the setting it says so and fails. `--review` can't be combined with `--links`.
+
+`--links` on `show`, `where` and `find` writes each record as `[title](file:///path) (id)  type  status`, so a terminal or editor can open the file. The path is absolute, and the title and path are escaped so they can't end the link.
+
+An older `mason` rejects a config with the `review` key, because it reads the config strictly and refuses a key it doesn't know. Install the new `mason` before setting it.

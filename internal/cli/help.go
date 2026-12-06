@@ -43,11 +43,15 @@ func (c *Command) help(a *App, w io.Writer, fs *flag.FlagSet) {
 
 // writeFlags lists a flag set's flags, and --help, which every flag set has.
 // A flag that takes a value shows the value's name, taken from a word in
-// backquotes in its usage, as package flag does.
+// backquotes in its usage, as package flag does. A flag with no usage text is
+// hidden: it works but isn't listed.
 func writeFlags(w io.Writer, fs *flag.FlagSet) {
 	fmt.Fprint(w, "\nFlags:\n")
 	tw := table(w)
 	fs.VisitAll(func(f *flag.Flag) {
+		if f.Usage == "" {
+			return
+		}
 		name, usage := flag.UnquoteUsage(f)
 		if name != "" {
 			name = " <" + name + ">"

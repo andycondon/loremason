@@ -21,6 +21,7 @@ internal/diag/      errors and warnings, each at a place in a file
 internal/workspace/ finding or creating the workspace, and reading its config
 internal/id/        making and recognising IDs
 internal/suggest/   "did you mean"
+internal/tracker/   work that lives in an issue tracker: its types, and the checks before a task is copied out; never imports graph. `tracker/github` is the `gh` adapter (nothing calls it yet; the promote-task skill still runs `gh` itself)
 internal/testws/    workspaces for tests
 schema/             types.yaml and one JSON Schema per record type, embedded
 testdata/           workspaces the tests load
@@ -44,6 +45,21 @@ Start reading at `internal/graph/graph.go`, then `load.go`, then `internal/check
 - Whether a file is safe to write is decided once, by `check` (`Result.Broken`), and every writing tool takes that set.
 
 When a rule is also stated in a schema, a test keeps the two in agreement, as `TestParseRefAgreesWithTheSchema` does.
+
+**The type declares it; the model reads it.** `graph`, `index`, `check` and `pinning` don't name a record type or field (task, progress, tracked_in, Intent) in Go. When behaviour depends on the kind of record, the type declares it in `schema/types.yaml` and code reads it through `registry.Type`. A test builds a type with different names and checks the code honours it, as `TestReadyAndOptionalSectionsComeFromTheType` does. The fields every record has (`id`, `title`, `status`, `aliases`, `revisions`) are the record's envelope, not the type's, and are exempt from the rule. Exceptions: beliefs (`belief.go`, deliberately in Go), and these names, which wait for the initiative-concept design task to declare them in the type:
+- `internal/index/where.go`: the `'task'` type and the progress values (`'in_progress'`, `'todo'`, `'blocked'`) in the `where` queries; the `"initiative"` type check (~line 168); the `'artifact'` type and the `'$.url'` header path (~line 284); the `'blocked_by'` edge (~line 318); the `"design_doc"`, `"prd"` and `"task"` names (~line 378); the `'finding'` type (~line 414); the `'involves'` edge (~line 438).
+- `internal/index/build.go`: the `initiative` kind and its `slug`, `purpose` and `goals` fields (~lines 291-306).
+- `internal/graph/graph.go`: the `part_of` edge name (~line 681), the `activity` kind and `generated_by` edge (~lines 707-711), and the `observed_at` field (~line 496).
+- `internal/graph/create.go`: the `initiative` kind and the `slug` field (~lines 217 and 229), and the `generated_by` link (~line 99).
+- `internal/graph/load.go`: the `evidence` target of `ViaEdge` (~line 242); `internal/graph/belief.go` names `EdgeEvidence` and is already excepted.
+- `internal/check/promoted.go` and `internal/pinning/pinning.go`: the `artifact` kind, its `kind` field and the `issue` value; `pinning.go` also reads the artifact's `url` and `title` (~lines 356-369).
+- `internal/check/consistency.go`: the `observed_at` field (~lines 39-49).
+
+This list awaits the initiative-concept design task, which will declare these names in the types. The rule covers those four packages only. `internal/session` and `cmd/mason` (the session and `mason new`) also name the initiative concept, such as `initiative`, `activity`, `slug`, `session`, `part_of`, `generated_by`; they fall under the same design task and are not listed.
+
+Line numbers are hints; search for the name.
+
+**The graph holds facts about records, not workflows.** That a record is tracked elsewhere is a graph fact. Promoting a task (preview, confirm, filing the issue, hollowing) is a workflow; issue behaviour goes through `internal/tracker`, which never imports `graph`.
 
 **Loading and checking have a fixed boundary.** `graph.Load` reports only what keeps a file, name or link out of the graph: a folder no type has, a second record with the same ID, an alias already taken. Everything that made it into the graph but is wrong (a link to the wrong type, a field the schema rejects) is found by a rule in `check`. When the schema can report a bad value, the loader skips that value silently rather than reporting it twice.
 

@@ -18,11 +18,30 @@ func TestParse(t *testing.T) {
 		if want := strings.ReplaceAll("\nBody\n---\nmore\n", "\n", eol); r.Body != want {
 			t.Errorf("body is %q", r.Body)
 		}
+		if r.BodyLine != 9 {
+			t.Errorf("body starts on line %d", r.BodyLine)
+		}
 		if got := r.Header.LineOf(Path{"support", "1", "rev"}); got != 7 {
 			t.Errorf("rev is on line %d", got)
 		}
 		if got := r.Header.LineOf(Path{"support", "1", "nope"}); got != 6 {
 			t.Errorf("a missing field points at line %d", got)
+		}
+	}
+}
+
+func TestParseBodyLine(t *testing.T) {
+	for src, want := range map[string]int{
+		"\ufeff---\nid: x\n---\n":         4,
+		"---\nid: x\n---\n":               4,
+		"---\nid: x\na: 1\n---\n\nText\n": 5,
+	} {
+		r, errs := Parse([]byte(src))
+		if len(errs) > 0 {
+			t.Fatal(errs)
+		}
+		if r.BodyLine != want {
+			t.Errorf("%q: body starts on line %d, want %d", src, r.BodyLine, want)
 		}
 	}
 }

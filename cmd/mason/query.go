@@ -9,6 +9,7 @@ import (
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/index"
+	"github.com/andycondon/loremason/internal/mdlink"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/workspace"
 )
@@ -18,11 +19,13 @@ var findCmd = &cli.Command{
 	Summary:  "list the records whose title or body has all of the words",
 	Args:     []string{"words"},
 	Variadic: true,
-	Setup: func(*flag.FlagSet) cli.Action {
-		search := query(func(x *index.Index, args []string, w io.Writer) error {
+	Setup: func(fs *flag.FlagSet) cli.Action {
+		links := linksFlag(fs)
+		search := queryIn(func(ws *workspace.Workspace, x *index.Index, args []string, w io.Writer) error {
+			f := recordFormat{ws: ws, links: *links}
 			found, err := x.Find(strings.Join(args, " "))
 			for _, s := range found {
-				fmt.Fprintln(w, line(s))
+				fmt.Fprintln(w, f.line(s))
 			}
 			return err
 		})
@@ -40,20 +43,36 @@ var showCmd = &cli.Command{
 	Name:    "show",
 	Summary: "print a record's text and its links in both directions",
 	Args:    []string{"record ID"},
-	Setup: func(*flag.FlagSet) cli.Action {
-		return query(func(x *index.Index, args []string, w io.Writer) error {
-			d, err := x.Show(args[0])
-			if err != nil {
-				return err
+	Setup: func(fs *flag.FlagSet) cli.Action {
+		links := linksFlag(fs)
+		review := fs.Bool("review", false, "print the command that opens the record for review, which the workspace config sets as review, and nothing else")
+		return func(env *cli.Env, args []string) error {
+			if *review && *links {
+				return cli.Usagef("show takes --review or --links, not both: --review prints one command line and no record")
 			}
-			fmt.Fprintln(w, line(d.Summary))
-			if body := strings.TrimSpace(d.Body); body != "" {
-				fmt.Fprintf(w, "\n%s\n", body)
-			}
-			printLinks(w, "links out:", d.Out)
-			printLinks(w, "links in:", d.In)
-			return nil
-		})
+			return queryIn(func(ws *workspace.Workspace, x *index.Index, args []string, w io.Writer) error {
+				d, err := x.Show(args[0])
+				if err != nil {
+					return err
+				}
+				if *review {
+					cmd, err := ws.ReviewCommand(d.ID)
+					if err != nil {
+						return err
+					}
+					fmt.Fprintln(w, cmd)
+					return nil
+				}
+				f := recordFormat{ws: ws, links: *links}
+				fmt.Fprintln(w, f.line(d.Summary))
+				if body := strings.TrimSpace(d.Body); body != "" {
+					fmt.Fprintf(w, "\n%s\n", body)
+				}
+				printLinks(w, f, "links out:", d.Out)
+				printLinks(w, f, "links in:", d.In)
+				return nil
+			})(env, args)
+		}
 	},
 }
 
@@ -65,7 +84,7 @@ var dependentsCmd = &cli.Command{
 		return query(func(x *index.Index, args []string, w io.Writer) error {
 			deps, err := x.Dependents(args[0])
 			for _, d := range deps {
-				fmt.Fprintf(w, "%d  %s  via %s of %s\n", d.Depth, line(d.Summary), d.Field, d.On.ID)
+				fmt.Fprintf(w, "%d  %s  via %s of %s\n", d.Depth, recordFormat{}.line(d.Summary), d.Field, d.On.ID)
 			}
 			return err
 		})
@@ -78,19 +97,19 @@ var staleCmd = &cli.Command{
 	Setup: func(*flag.FlagSet) cli.Action {
 		return query(func(x *index.Index, _ []string, w io.Writer) error {
 			changes, err := x.Stale()
-			printRechecks(w, changes, "")
+			printRechecks(w, recordFormat{}, changes, "")
 			return err
 		})
 	},
 }
 
 // printRechecks prints each changed record, then its links, each with why it
-// needs a re-check, indented by indent.
-func printRechecks(w io.Writer, changes []index.Change, indent string) {
+// needs a re-check, indented by indent. Records print as f says.
+func printRechecks(w io.Writer, f recordFormat, changes []index.Change, indent string) {
 	for _, c := range changes {
-		fmt.Fprintf(w, "%s%s  r%d\n", indent, line(c.Target), c.Revision)
+		fmt.Fprintf(w, "%s%s  r%d\n", indent, f.line(c.Target), c.Revision)
 		for _, l := range c.Links {
-			fmt.Fprintf(w, "%s  %s  %s  (%s)\n", indent, l.Field, linkLine(l.Link), concernReasons(l.Concerns, c.Target))
+			fmt.Fprintf(w, "%s  %s  %s  (%s)\n", indent, l.Field, f.linkLine(l.Link), concernReasons(l.Concerns, c.Target))
 		}
 	}
 }
@@ -119,7 +138,7 @@ var reopenedCmd = &cli.Command{
 		return query(func(x *index.Index, _ []string, w io.Writer) error {
 			rs, err := x.Reopened()
 			for _, r := range rs {
-				fmt.Fprintf(w, "%s  rests on  %s  %s  (%s)\n", line(r.Commitment), r.Belief.ID, r.Belief.Title, r.Status)
+				fmt.Fprintf(w, "%s  rests on  %s  %s  (%s)\n", recordFormat{}.line(r.Commitment), r.Belief.ID, r.Belief.Title, r.Status)
 			}
 			return err
 		})
@@ -154,19 +173,36 @@ func queryIn(run func(w *workspace.Workspace, x *index.Index, args []string, std
 	}
 }
 
-// line is the one format for a record in a list: ID, type, status and title,
-// two spaces apart. A record with no status shows "-".
-func line(s index.Summary) string {
+// recordFormat is how a record is written in a list. The zero value writes
+// the plain line; with links on, the record's title is a link to its file.
+type recordFormat struct {
+	ws    *workspace.Workspace // where record files are; needed only for links
+	links bool
+}
+
+// linksFlag declares the --links flag of the commands that list records.
+func linksFlag(fs *flag.FlagSet) *bool {
+	return fs.Bool("links", false, "write each record as a Markdown link to its file, with its ID after the title")
+}
+
+// line is the one format for a record in a list. Plain, it is ID, type,
+// status and title, two spaces apart. With links, it is
+// "[title](file:///path) (ID)  type  status". A record with no status shows
+// "-". A record with no known file, or a format with no workspace, is plain.
+func (f recordFormat) line(s index.Summary) string {
 	status := s.Status
 	if status == "" {
 		status = "-"
 	}
-	return fmt.Sprintf("%s  %s  %s  %s", s.ID, s.Type, status, s.Title)
+	if !f.links || f.ws == nil || s.Path == "" {
+		return fmt.Sprintf("%s  %s  %s  %s", s.ID, s.Type, status, s.Title)
+	}
+	return fmt.Sprintf("[%s](%s) (%s)  %s  %s", mdlink.Text(s.Title), mdlink.FileURL(f.ws.File(s.Path)), s.ID, s.Type, status)
 }
 
 // linkLine is the record at the other end of a link, with its pin if any.
-func linkLine(l index.Link) string {
-	s := line(l.Other)
+func (f recordFormat) linkLine(l index.Link) string {
+	s := f.line(l.Other)
 	if l.Pin != nil {
 		s += fmt.Sprintf("  pinned r%d", l.Pin.Rev)
 		if l.Pin.FP != "" {
@@ -176,7 +212,7 @@ func linkLine(l index.Link) string {
 	return s
 }
 
-func printLinks(w io.Writer, heading string, links []index.Link) {
+func printLinks(w io.Writer, f recordFormat, heading string, links []index.Link) {
 	if len(links) == 0 {
 		return
 	}
@@ -186,6 +222,6 @@ func printLinks(w io.Writer, heading string, links []index.Link) {
 		if l.Local != "" {
 			field += " [" + l.Local + "]" // made by that sub-record
 		}
-		fmt.Fprintf(w, "  %s  %s\n", field, linkLine(l))
+		fmt.Fprintf(w, "  %s  %s\n", field, f.linkLine(l))
 	}
 }

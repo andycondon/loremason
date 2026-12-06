@@ -173,6 +173,65 @@ func TestWhereListsNextUp(t *testing.T) {
 	}
 }
 
+// promotedTask is a task promoted to an issue, written as raw text: one body
+// line, no progress, and a tracked_in link.
+func promotedTask(id, title, ini, art string, lines ...string) string {
+	h := "---\nid: " + id + "\ntitle: " + title + "\nstatus: accepted\npart_of: " + ini + "\ntracked_in: [" + art + "]\n"
+	for _, l := range lines {
+		h += l + "\n"
+	}
+	return h + "created: 2026-11-22\n---\n\nSee the issue.\n"
+}
+
+// issue is an artifact of kind issue.
+func issue(id, url string) string {
+	return record(id, "Issue "+id, "kind: issue", "url: "+url)
+}
+
+func TestWhereListsPromotedTasksInTheirOwnSection(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"artifact/art_a1a1a1.md":     issue("art_a1a1a1", "https://github.com/o/r/issues/1"),
+		"task/task_p1p1p1.md":        promotedTask("task_p1p1p1", "Promoted", iniA, "art_a1a1a1"),
+		"task/task_t1t1t1.md":        task("task_t1t1t1", "Local", iniA, "progress: todo"),
+	})
+	valid(t, w)
+	v := where(t, open(t, w), "alpha")
+	if got := ids(v.Next); got != "task_t1t1t1" {
+		t.Errorf("next = %q, want only the local task", got)
+	}
+	if len(v.InProgress) != 0 || len(v.Blocked) != 0 {
+		t.Errorf("in progress %+v, blocked %+v, want none", v.InProgress, v.Blocked)
+	}
+	want := []Promoted{{Task: Summary{ID: "task_p1p1p1", Type: "task", Title: "Promoted", Status: "accepted", Path: "graph/task/task_p1p1p1.md"}, URL: "https://github.com/o/r/issues/1"}}
+	if !reflect.DeepEqual(v.Promoted, want) {
+		t.Errorf("promoted = %+v, want %+v", v.Promoted, want)
+	}
+}
+
+func TestWhereListsAPromotedTaskWhoseProgressWasAddedBack(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"artifact/art_a1a1a1.md":     issue("art_a1a1a1", "https://github.com/o/r/issues/1"),
+		"task/task_p1p1p1.md":        promotedTask("task_p1p1p1", "Promoted", iniA, "art_a1a1a1", "progress: in_progress"),
+	})
+	v := where(t, open(t, w), "alpha")
+	if len(v.InProgress) != 0 || len(v.Next) != 0 || len(v.Blocked) != 0 {
+		t.Errorf("in progress %+v, next %+v, blocked %+v, want none", v.InProgress, v.Next, v.Blocked)
+	}
+	if got := promotedIDs(v.Promoted); got != "task_p1p1p1" {
+		t.Errorf("promoted = %q", got)
+	}
+}
+
+func promotedIDs(ps []Promoted) string {
+	var out []string
+	for _, p := range ps {
+		out = append(out, p.Task.ID)
+	}
+	return strings.Join(out, " ")
+}
+
 func TestWhereHoldsTheNotes(t *testing.T) {
 	w := newWS(t, map[string]string{
 		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
@@ -560,8 +619,8 @@ func TestOverviewHoldsWhatTheREADMEShows(t *testing.T) {
 	if o.Initiative.ID != iniA || o.Initiative.Title != "Make it robust" || o.Slug != "alpha" || o.Purpose != "it should cope" {
 		t.Errorf("header = %+v", o)
 	}
-	if o.Path != "graph/initiative/"+iniA+".md" || !strings.Contains(o.Body, "Body of "+iniA) {
-		t.Errorf("path %q, body %q", o.Path, o.Body)
+	if o.Initiative.Path != "graph/initiative/"+iniA+".md" || !strings.Contains(o.Body, "Body of "+iniA) {
+		t.Errorf("path %q, body %q", o.Initiative.Path, o.Body)
 	}
 	if !reflect.DeepEqual(o.Goals, []string{"First goal", "Second goal"}) {
 		t.Errorf("goals = %v", o.Goals)
@@ -582,6 +641,35 @@ func TestOverviewHoldsWhatTheREADMEShows(t *testing.T) {
 	want := []string{"task_t2t2t2:todo", "task_t1t1t1:in_progress", "task_t3t3t3:done"}
 	if !reflect.DeepEqual(tasks, want) {
 		t.Errorf("tasks = %v, want %v (by title, then ID; another initiative's task left out)", tasks, want)
+	}
+}
+
+func TestOverviewListsPromotedTasksApart(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"artifact/art_a1a1a1.md":     issue("art_a1a1a1", "https://github.com/o/r/issues/1"),
+		"artifact/art_a2a2a2.md":     issue("art_a2a2a2", "https://github.com/o/r/issues/2"),
+		"task/task_p1p1p1.md":        promotedTask("task_p1p1p1", "Zeta", iniA, "art_a1a1a1"),
+		"task/task_p2p2p2.md":        promotedTask("task_p2p2p2", "Alpha", iniA, "art_a2a2a2"),
+		"task/task_t1t1t1.md":        task("task_t1t1t1", "Local", iniA, "progress: todo"),
+	})
+	o, err := open(t, w).Overview("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tasks []string
+	for _, e := range o.Tasks {
+		tasks = append(tasks, e.ID)
+	}
+	if !reflect.DeepEqual(tasks, []string{"task_t1t1t1"}) {
+		t.Errorf("tasks = %v, want only the local task", tasks)
+	}
+	want := []Promoted{
+		{Task: Summary{ID: "task_p2p2p2", Type: "task", Title: "Alpha", Status: "accepted", Path: "graph/task/task_p2p2p2.md"}, URL: "https://github.com/o/r/issues/2"},
+		{Task: Summary{ID: "task_p1p1p1", Type: "task", Title: "Zeta", Status: "accepted", Path: "graph/task/task_p1p1p1.md"}, URL: "https://github.com/o/r/issues/1"},
+	}
+	if !reflect.DeepEqual(o.Promoted, want) {
+		t.Errorf("promoted = %+v, want %+v", o.Promoted, want)
 	}
 }
 
@@ -788,5 +876,81 @@ func TestQuestionWithAHeldBeliefAndAPendingAnswerStaysOpen(t *testing.T) {
 	}
 	if got != "dec_d3d3d3" {
 		t.Errorf("q3's pending answers = %q, want dec_d3d3d3 (the held belief settles it, but the decision still waits)", got)
+	}
+}
+
+// A task whose tracked_in link leads nowhere is still promoted, as the graph
+// says (Node.Promoted); where and the overview must agree with it.
+func TestPromotedAgreesWithTheGraphWhenTheLinkLeadsNowhere(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"task/task_p1p1p1.md":        promotedTask("task_p1p1p1", "Lost", iniA, "art_zzzzzz"),
+		"task/task_t1t1t1.md":        task("task_t1t1t1", "Local", iniA, "progress: todo"),
+	})
+	x := open(t, w)
+	v := where(t, x, "alpha")
+	if got := promotedIDs(v.Promoted); got != "task_p1p1p1" {
+		t.Errorf("where: promoted = %q, want task_p1p1p1", got)
+	}
+	o, err := x.Overview("alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := promotedIDs(o.Promoted); got != "task_p1p1p1" {
+		t.Errorf("overview: promoted = %q, want task_p1p1p1", got)
+	}
+	for _, e := range o.Tasks {
+		if e.ID == "task_p1p1p1" {
+			t.Errorf("overview lists the promoted task among the tasks")
+		}
+	}
+}
+
+// withTrackedBy makes the named types track by the edges given, for the
+// test's length. The registry is shared, so the types are restored after.
+func withTrackedBy(t *testing.T, edges map[string]string) {
+	t.Helper()
+	for name, edge := range edges {
+		ty, err := registry.Load().Find(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		old := ty.TrackedBy
+		ty.TrackedBy = edge
+		t.Cleanup(func() { ty.TrackedBy = old })
+	}
+}
+
+// TestPromotedUrlComesFromTheTypesOwnTrackingEdge makes another type track by
+// blocked_by, which a task's links list before tracked_in. A task with a
+// blocked_by link to one issue and a tracked_in link to another gets the url
+// of the tracked_in one, since blocked_by tracks nothing for a task.
+func TestPromotedUrlComesFromTheTypesOwnTrackingEdge(t *testing.T) {
+	withTrackedBy(t, map[string]string{"finding": "blocked_by"})
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"artifact/art_a1a1a1.md":     issue("art_a1a1a1", "https://github.com/o/r/issues/1"),
+		"artifact/art_b2b2b2.md":     issue("art_b2b2b2", "https://github.com/o/r/issues/2"),
+		"task/task_p1p1p1.md": "---\nid: task_p1p1p1\ntitle: Promoted\nstatus: accepted\npart_of: " + iniA +
+			"\nblocked_by: [art_a1a1a1]\ntracked_in: [art_b2b2b2]\ncreated: 2026-11-22\n---\n\nSee the issue.\n",
+	})
+	x := open(t, w)
+	v := where(t, x, "alpha")
+	if len(v.Promoted) != 1 || v.Promoted[0].URL != "https://github.com/o/r/issues/2" {
+		t.Errorf("promoted = %+v, want the url of the tracked_in issue", v.Promoted)
+	}
+}
+
+// With no type tracking anything, nothing is promoted and no url is looked up.
+func TestPromotedWithNoTrackingTypeHasNoUrl(t *testing.T) {
+	withTrackedBy(t, map[string]string{"task": ""})
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"artifact/art_a1a1a1.md":     issue("art_a1a1a1", "https://github.com/o/r/issues/1"),
+		"task/task_p1p1p1.md":        promotedTask("task_p1p1p1", "Promoted", iniA, "art_a1a1a1", "progress: todo"),
+	})
+	v := where(t, open(t, w), "alpha")
+	if len(v.Promoted) != 0 {
+		t.Errorf("promoted = %+v, want none", v.Promoted)
 	}
 }

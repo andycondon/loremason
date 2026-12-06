@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -20,6 +21,7 @@ type View struct {
 	InProgress []Summary  // member tasks in force with progress in_progress
 	Next       []Summary  // member tasks in force with progress todo, by ID
 	Blocked    []Blocked  // member tasks in force with progress blocked
+	Promoted   []Promoted // member tasks in force with a tracking link, by ID
 	Open       []Question // member questions nothing settles
 	Recheck    []Change   // records that changed under the members' links, by record
 	Notes      string     // the initiative's body, trimmed (see trimBody); "" when it has none
@@ -29,6 +31,12 @@ type View struct {
 type Blocked struct {
 	Task Summary
 	By   []Summary // the targets of its blocked_by links; none when it names no blocker
+}
+
+// Promoted is a task promoted to an issue, with the issue's URL.
+type Promoted struct {
+	Task Summary
+	URL  string // the url of the artifact its first tracking link leads to; "" when it has none
 }
 
 // Question is a question still open, with the answers waiting for it.
@@ -55,7 +63,6 @@ type RecheckLink struct {
 type Overview struct {
 	Initiative Summary
 	Slug       string
-	Path       string // the initiative's record file, relative to the workspace, as stored
 	Purpose    string
 	Body       string // the initiative's body, trimmed (see trimBody); "" when it has none
 	Goals      []string
@@ -63,7 +70,8 @@ type Overview struct {
 	DesignDocs []Entry
 	PRDs       []Entry
 	Tasks      []Entry
-	Findings   []Entry // findings produced in the initiative's activities; not members, and with no status
+	Promoted   []Promoted // member tasks with a tracking link, by title (see sortByTitle)
+	Findings   []Entry    // findings produced in the initiative's activities; not members, and with no status
 }
 
 // Person is someone an initiative involves, and their role in it.
@@ -76,7 +84,6 @@ type Person struct {
 // sortByTitle).
 type Entry struct {
 	Summary
-	Path     string // the record's file, relative to the workspace, as stored
 	Progress string // a task's progress; "" for other records
 }
 
@@ -205,7 +212,7 @@ func (x *Index) Initiatives() ([]Initiative, error) {
 	var out []Initiative
 	for rows.Next() {
 		var i Initiative
-		if err := rows.Scan(&i.ID, &i.Type, &i.Title, &i.Status, &i.Slug); err != nil {
+		if err := rows.Scan(&i.ID, &i.Type, &i.Title, &i.Status, &i.Path, &i.Slug); err != nil {
 			return nil, err
 		}
 		out = append(out, i)
@@ -240,6 +247,9 @@ func (x *Index) Where(name string) (*View, error) {
 	if v.Blocked, err = x.blocked(id); err != nil {
 		return nil, err
 	}
+	if v.Promoted, err = x.promoted(id, true); err != nil {
+		return nil, err
+	}
 	if v.Open, err = x.openQuestions(id); err != nil {
 		return nil, err
 	}
@@ -252,6 +262,47 @@ func (x *Index) Where(name string) (*View, error) {
 	}
 	v.Notes = trimBody(body)
 	return v, nil
+}
+
+// promoted returns the initiative's promoted tasks (Node.Promoted), with
+// the url of the artifact the first one leads to, by ID. With inForceOnly it
+// leaves out tasks no longer in force.
+func (x *Index) promoted(ini string, inForceOnly bool) ([]Promoted, error) {
+	// Each type's own tracking edge, so another type's edge never gives a url.
+	var tracking []string
+	var args []any
+	for _, name := range slices.Sorted(maps.Keys(x.reg.Types)) {
+		if edge := x.reg.Types[name].TrackedBy; edge != "" {
+			tracking = append(tracking, "(n.type = ? AND e.name = ?)")
+			args = append(args, name, edge)
+		}
+	}
+	cond := "0"
+	if len(tracking) > 0 {
+		cond = "(" + strings.Join(tracking, " OR ") + ")"
+	}
+	q := `SELECT ` + summaryCols + `, COALESCE((SELECT json_extract(a.header, '$.url') FROM edges e JOIN nodes a ON a.id = e.dst
+			WHERE e.src = n.id AND ` + cond + ` AND a.type = 'artifact' ORDER BY e.rowid LIMIT 1), '')
+		FROM nodes n JOIN members m ON m.id = n.id
+		WHERE m.initiative = ? AND n.type = 'task'`
+	if inForceOnly {
+		q += ` AND n.in_force = 1`
+	}
+	q += ` AND n.promoted = 1 ORDER BY n.id`
+	rows, err := x.db.Query(q, append(args, ini)...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Promoted
+	for rows.Next() {
+		var p Promoted
+		if err := rows.Scan(&p.Task.ID, &p.Task.Type, &p.Task.Title, &p.Task.Status, &p.Task.Path, &p.URL); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }
 
 // blocked returns the initiative's blocked tasks, with what each waits on.
@@ -308,10 +359,10 @@ func (x *Index) Overview(slug string) (*Overview, error) {
 	}
 	o := &Overview{Slug: slug}
 	var goals string
-	if err := x.db.QueryRow(`SELECT `+summaryCols+`, n.path, n.body, i.purpose, i.goals
+	if err := x.db.QueryRow(`SELECT `+summaryCols+`, n.body, i.purpose, i.goals
 		FROM nodes n JOIN initiatives i ON i.id = n.id WHERE n.id = ?`, id).Scan(
-		&o.Initiative.ID, &o.Initiative.Type, &o.Initiative.Title, &o.Initiative.Status,
-		&o.Path, &o.Body, &o.Purpose, &goals); err != nil {
+		&o.Initiative.ID, &o.Initiative.Type, &o.Initiative.Title, &o.Initiative.Status, &o.Initiative.Path,
+		&o.Body, &o.Purpose, &goals); err != nil {
 		return nil, err
 	}
 	o.Body = trimBody(o.Body)
@@ -329,6 +380,10 @@ func (x *Index) Overview(slug string) (*Overview, error) {
 			return nil, err
 		}
 	}
+	if o.Promoted, err = x.promoted(id, false); err != nil {
+		return nil, err
+	}
+	slices.SortStableFunc(o.Promoted, func(a, b Promoted) int { return byTitle(a.Task, b.Task) })
 	if o.Findings, err = x.findings(id); err != nil {
 		return nil, err
 	}
@@ -344,15 +399,18 @@ func trimBody(body string) string {
 // sortByTitle sorts entries by title ignoring case, for every letter, not
 // only A to Z (strings.ToLower), then by ID.
 func sortByTitle(es []Entry) {
-	slices.SortStableFunc(es, func(a, b Entry) int {
-		return cmp.Or(strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)), strings.Compare(a.ID, b.ID))
-	})
+	slices.SortStableFunc(es, func(a, b Entry) int { return byTitle(a.Summary, b.Summary) })
+}
+
+// byTitle compares two records by title ignoring case, then by ID.
+func byTitle(a, b Summary) int {
+	return cmp.Or(strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)), strings.Compare(a.ID, b.ID))
 }
 
 // findings returns the findings produced in the initiative's activities, by
 // title (see sortByTitle).
 func (x *Index) findings(ini string) ([]Entry, error) {
-	rows, err := x.db.Query(`SELECT `+summaryCols+`, n.path, n.progress FROM nodes n JOIN produced p ON p.id = n.id
+	rows, err := x.db.Query(`SELECT `+summaryCols+`, n.progress FROM nodes n JOIN produced p ON p.id = n.id
 		WHERE p.initiative = ? AND n.type = 'finding' ORDER BY n.id`, ini)
 	if err != nil {
 		return nil, err
@@ -385,7 +443,7 @@ func (x *Index) people(ini string) ([]Person, error) {
 	var out []Person
 	for rows.Next() {
 		var p Person
-		if err := rows.Scan(&p.ID, &p.Type, &p.Title, &p.Status, &p.Role); err != nil {
+		if err := rows.Scan(&p.ID, &p.Type, &p.Title, &p.Status, &p.Path, &p.Role); err != nil {
 			return nil, err
 		}
 		out = append(out, p)
@@ -394,10 +452,12 @@ func (x *Index) people(ini string) ([]Person, error) {
 }
 
 // entries returns the initiative's members of one type, by title (see
-// sortByTitle).
+// sortByTitle). It leaves out promoted tasks: they are promoted
+// to an issue and listed apart (see promoted).
 func (x *Index) entries(ini, typ string) ([]Entry, error) {
-	rows, err := x.db.Query(`SELECT `+summaryCols+`, n.path, n.progress FROM nodes n JOIN members m ON m.id = n.id
-		WHERE m.initiative = ? AND n.type = ? ORDER BY n.id`, ini, typ)
+	rows, err := x.db.Query(`SELECT `+summaryCols+`, n.progress FROM nodes n JOIN members m ON m.id = n.id
+		WHERE m.initiative = ? AND n.type = ?
+		AND n.promoted = 0 ORDER BY n.id`, ini, typ)
 	if err != nil {
 		return nil, err
 	}

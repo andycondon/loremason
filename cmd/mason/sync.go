@@ -11,6 +11,7 @@ import (
 	"github.com/andycondon/loremason/internal/pinning"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/vcs"
+	"github.com/andycondon/loremason/internal/workspace"
 )
 
 var syncCmd = &cli.Command{
@@ -30,51 +31,60 @@ var syncCmd = &cli.Command{
 				}
 				defer unlock()
 			}
-			res, x, err := load(w.Root, w.Config.Allow)
-			if err != nil {
-				return err
-			}
-			defer x.Close()
-			plan := pinning.Sync(res.Graph, res.Broken(), today())
-			pages, _, err := page.Plan(w.Root, x)
-			if err != nil {
-				return err
-			}
-			printWarnings(env, plan)
-			for _, path := range plan.Skipped {
-				fmt.Fprintf(env.Stdout, "%s: skipped, since it has errors; see `mason validate`\n", path)
-			}
-			for _, s := range pages.Skipped {
-				fmt.Fprintln(env.Stdout, s)
-			}
-			verb := ""
-			if *dryRun {
-				verb = "would "
-			}
-			for _, a := range plan.Actions {
-				fmt.Fprintf(env.Stdout, "%s: %s%s\n", a.Path, verb, a.What)
-			}
-			for _, a := range pages.Actions {
-				fmt.Fprintf(env.Stdout, "%s: %s%s\n", a.Path, verb, a.What)
-			}
-			if !*dryRun {
-				if err := pinning.Apply(w.Root, plan); err != nil {
-					return err
-				}
-				if err := pages.Apply(w.Root); err != nil {
-					return err
-				}
-			}
-			skipped := len(plan.Skipped) > 0 || len(pages.Skipped) > 0
-			if plan.Empty() && pages.Empty() && !skipped {
+			nothing, err := syncWorkspace(env, w, *dryRun)
+			if nothing {
 				fmt.Fprintln(env.Stdout, "nothing to sync")
 			}
-			if skipped {
-				return cli.ErrFailed
-			}
-			return nil
+			return err
 		}
 	},
+}
+
+// syncWorkspace pins links, records fingerprints and regenerates the pages,
+// saying what it did (or would do, for a dry run). The caller holds the lock
+// when it isn't a dry run. nothing is true when there was nothing to do and
+// nothing was skipped. It returns cli.ErrFailed when a file was skipped.
+func syncWorkspace(env *cli.Env, w *workspace.Workspace, dryRun bool) (nothing bool, err error) {
+	res, x, err := load(w.Root, w.Config.Allow)
+	if err != nil {
+		return false, err
+	}
+	defer x.Close()
+	plan := pinning.Sync(res.Graph, res.Broken(), today())
+	pages, _, err := page.Plan(w.Root, x)
+	if err != nil {
+		return false, err
+	}
+	printWarnings(env, plan)
+	for _, path := range plan.Skipped {
+		fmt.Fprintf(env.Stdout, "%s: skipped, since it has errors; see `mason validate`\n", path)
+	}
+	for _, s := range pages.Skipped {
+		fmt.Fprintln(env.Stdout, s)
+	}
+	verb := ""
+	if dryRun {
+		verb = "would "
+	}
+	for _, a := range plan.Actions {
+		fmt.Fprintf(env.Stdout, "%s: %s%s\n", a.Path, verb, a.What)
+	}
+	for _, a := range pages.Actions {
+		fmt.Fprintf(env.Stdout, "%s: %s%s\n", a.Path, verb, a.What)
+	}
+	if !dryRun {
+		if err := pinning.Apply(w.Root, plan); err != nil {
+			return false, err
+		}
+		if err := pages.Apply(w.Root); err != nil {
+			return false, err
+		}
+	}
+	skipped := len(plan.Skipped) > 0 || len(pages.Skipped) > 0
+	if skipped {
+		return false, cli.ErrFailed
+	}
+	return plan.Empty() && pages.Empty(), nil
 }
 
 var reviseCmd = &cli.Command{

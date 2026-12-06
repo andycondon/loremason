@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/andycondon/loremason/internal/diag"
 	"github.com/andycondon/loremason/internal/registry"
 )
 
@@ -91,5 +92,15 @@ func TestSymlinksAreFollowed(t *testing.T) {
 	os.Symlink(filepath.Join(elsewhere, "kept.md"), filepath.Join(elsewhere, "graph", "belief", "bel_c9d4se.md"))
 	if res, got := run(t, root); res.Records != 26 || got != "" {
 		t.Errorf("%d records:\n%s", res.Records, got)
+	}
+}
+
+func TestBrokenIgnoresContentDiagnostics(t *testing.T) {
+	var ds diag.List
+	ds.Contentf(diag.Pos{Path: "graph/task/task_a1a1a1.md", Line: 7}, "content")
+	ds.Errorf(diag.Pos{Path: "graph/task/task_b2b2b2.md", Line: 1}, "broken")
+	got := (&Result{Diagnostics: ds}).Broken()
+	if got["graph/task/task_a1a1a1.md"] || !got["graph/task/task_b2b2b2.md"] || len(got) != 1 {
+		t.Errorf("Broken = %v", got)
 	}
 }

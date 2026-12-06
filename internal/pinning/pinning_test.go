@@ -39,6 +39,14 @@ implements:
 relies_on: [req_5txk3a@r1]
 created: 2026-11-22
 ---
+
+## Intent
+
+## Value
+
+## Scope
+
+## Acceptance criteria
 `
 
 func actions(p *Plan) string {

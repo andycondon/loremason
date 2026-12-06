@@ -55,6 +55,12 @@ type Kind struct {
 	Document bool `yaml:"document"`
 }
 
+// ProgressSpec says where a type keeps how far its work has got.
+type ProgressSpec struct {
+	Field string   `yaml:"field"` // the header field holding the progress
+	Done  []string `yaml:"done"`  // the values of Field that mean the work is finished
+}
+
 // Placeholder is a name in braces that mason new fills in.
 type Placeholder string
 
@@ -76,19 +82,26 @@ type TemplateField struct {
 
 // Type is one record type.
 type Type struct {
-	Kind            `yaml:",inline"`
-	Prefix          string           `yaml:"prefix"`           // the ID prefix: bel for bel_7k3m9q
-	Layer           string           `yaml:"layer"`            // Knowing, Committing or Scope
-	RevisionsInline bool             `yaml:"revisions_inline"` // old wording is kept in the file, not left to git
-	Meaning         []string         `yaml:"meaning"`          // fields a fingerprint covers; "body" for the body
-	Fixed           bool             `yaml:"fixed"`            // the record never changes once written; it keeps its own fp (evidence)
-	StatusFrom      string           `yaml:"status_from"`      // an edge of the type: a record with no status of its own takes its status from that edge's target (a step from its plan)
-	Sealed          Sealed           `yaml:"sealed"`           // when the current revision is sealed by state, not only by a pin
-	Closed          []string         `yaml:"closed"`           // statuses meaning the record is no longer in force; each is one of the schema's statuses
-	Fallen          []string         `yaml:"fallen"`           // statuses meaning the record no longer holds; each is one of the schema's statuses
-	Subrecords      map[string]*Kind `yaml:"subrecords"`       // by the field that lists them
-	TemplateText    string           `yaml:"template"`         // the template as types.yaml writes it; Load parses it into Template, and nothing else reads it
-	Body            string           `yaml:"body"`             // the body `mason new` writes
+	Kind             `yaml:",inline"`
+	Prefix           string           `yaml:"prefix"`            // the ID prefix: bel for bel_7k3m9q
+	Layer            string           `yaml:"layer"`             // Knowing, Committing or Scope
+	RevisionsInline  bool             `yaml:"revisions_inline"`  // old wording is kept in the file, not left to git
+	Meaning          []string         `yaml:"meaning"`           // fields a fingerprint covers; "body" for the body
+	Fixed            bool             `yaml:"fixed"`             // the record never changes once written; it keeps its own fp (evidence)
+	StatusFrom       string           `yaml:"status_from"`       // an edge of the type: a record with no status of its own takes its status from that edge's target (a step from its plan)
+	Sealed           Sealed           `yaml:"sealed"`            // when the current revision is sealed by state, not only by a pin
+	Closed           []string         `yaml:"closed"`            // statuses meaning the record is no longer in force; each is one of the schema's statuses
+	Fallen           []string         `yaml:"fallen"`            // statuses meaning the record no longer holds; each is one of the schema's statuses
+	Subrecords       map[string]*Kind `yaml:"subrecords"`        // by the field that lists them
+	TemplateText     string           `yaml:"template"`          // the template as types.yaml writes it; Load parses it into Template, and nothing else reads it
+	Body             string           `yaml:"body"`              // the body `mason new` writes
+	Sections         []string         `yaml:"sections"`          // the level-2 headings a record's body must have, such as Intent for a task
+	ReadySections    []string         `yaml:"ready_sections"`    // the level-2 headings that must hold written text before the record's content can leave the graph; each is one of Sections
+	OptionalSections []string         `yaml:"optional_sections"` // the level-2 headings the template says to delete when empty
+	Progress         *ProgressSpec    `yaml:"progress"`          // the header field holding how far the work has got, and the values meaning it is finished
+	TrackedBy        string           `yaml:"tracked_by"`        // the edge that, when a record has a link by it, means the record's content and state live elsewhere
+	DropField        string           `yaml:"drop_field"`        // the header field whose presence means the record was given up on
+	SessionAttached  bool             `yaml:"session_attached"`  // mason new attaches records of this type to the session's activity
 
 	Template []TemplateField    `yaml:"-"` // the header fields mason new writes after id and title, in order
 	Schema   *jsonschema.Schema `yaml:"-"`
@@ -205,6 +218,68 @@ func (t *Type) statuses() []string {
 		}
 	}
 	return out
+}
+
+// checkSections reports a ready section the type's Sections lacks, a name
+// repeated within ReadySections or OptionalSections, and a name in both.
+// Names are compared without case, as headings are matched.
+func (t *Type) checkSections() error {
+	for _, k := range []struct {
+		key  string
+		list []string
+	}{{"ready_sections", t.ReadySections}, {"optional_sections", t.OptionalSections}} {
+		for i, name := range k.list {
+			if slices.ContainsFunc(k.list[:i], func(o string) bool { return strings.EqualFold(o, name) }) {
+				return fmt.Errorf("types.yaml: %s lists `%s` twice in %s", t.Name, name, k.key)
+			}
+		}
+	}
+	for _, name := range t.ReadySections {
+		if !slices.ContainsFunc(t.Sections, func(o string) bool { return strings.EqualFold(o, name) }) {
+			return fmt.Errorf("types.yaml: %s lists `%s` as a ready section, but it isn't one of its sections", t.Name, name)
+		}
+		if slices.ContainsFunc(t.OptionalSections, func(o string) bool { return strings.EqualFold(o, name) }) {
+			return fmt.Errorf("types.yaml: %s lists `%s` as both ready and optional; a section is one or the other", t.Name, name)
+		}
+	}
+	return nil
+}
+
+// checkBehaviour reports a progress field or drop field the type's schema
+// lacks, a progress field with no enum, a done value outside it, an empty or
+// repeated done list, and a tracked_by that isn't one of the type's edges.
+func (t *Type) checkBehaviour() error {
+	if t.DropField != "" && t.field(t.DropField) == nil {
+		return fmt.Errorf("types.yaml: %s has drop_field `%s`, but its schema has no such field", t.Name, t.DropField)
+	}
+	if t.TrackedBy != "" {
+		if _, ok := t.Edges[t.TrackedBy]; !ok {
+			return fmt.Errorf("types.yaml: %s has tracked_by `%s`, but it isn't one of its edges", t.Name, t.TrackedBy)
+		}
+	}
+	p := t.Progress
+	if p == nil {
+		return nil
+	}
+	f := t.field(p.Field)
+	if f == nil {
+		return fmt.Errorf("types.yaml: %s has progress field `%s`, but its schema has no such field", t.Name, p.Field)
+	}
+	if f.Enum == nil {
+		return fmt.Errorf("types.yaml: %s has progress field `%s`, but its schema lists no values for it", t.Name, p.Field)
+	}
+	if len(p.Done) == 0 {
+		return fmt.Errorf("types.yaml: %s has progress with no done values", t.Name)
+	}
+	for i, v := range p.Done {
+		if slices.Contains(p.Done[:i], v) {
+			return fmt.Errorf("types.yaml: %s lists `%s` twice in progress done", t.Name, v)
+		}
+		if !slices.Contains(f.Enum.Values, any(v)) {
+			return fmt.Errorf("types.yaml: %s lists `%s` as a done progress, but its schema doesn't allow it for `%s`", t.Name, v, p.Field)
+		}
+	}
+	return nil
 }
 
 // checkStatuses reports a fallen or closed status the type's schema doesn't
@@ -505,6 +580,19 @@ func (r *Registry) Names() []string {
 	return names
 }
 
+// SessionAttached lists the names of the types that attach to the session's
+// activity (Type.SessionAttached), in order.
+func (r *Registry) SessionAttached() []string {
+	var names []string
+	for n, t := range r.Types {
+		if t.SessionAttached {
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
 // SubschemaAt returns the compiled schema at a location a validation error
 // names, or nil.
 func (r *Registry) SubschemaAt(url string) *jsonschema.Schema {
@@ -573,6 +661,12 @@ func parse() (*Registry, error) {
 			return nil, err
 		}
 		if err := t.checkStatuses(); err != nil {
+			return nil, err
+		}
+		if err := t.checkSections(); err != nil {
+			return nil, err
+		}
+		if err := t.checkBehaviour(); err != nil {
 			return nil, err
 		}
 		if err := t.checkDocument(); err != nil {

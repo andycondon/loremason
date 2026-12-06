@@ -16,8 +16,15 @@ const (
 	qid = "q_a1b2c3"
 )
 
+// taskSections are the headings a task in force must have.
+const taskSections = "\n## Intent\n\n## Value\n\n## Scope\n\n## Acceptance criteria\n"
+
 func rec(id, title string, lines ...string) string {
-	return "---\nid: " + id + "\ntitle: " + title + "\n" + strings.Join(lines, "\n") + "\ncreated: 2026-11-22\n---\n\nBody.\n"
+	body := "Body.\n"
+	if strings.HasPrefix(id, "task_") {
+		body += taskSections
+	}
+	return "---\nid: " + id + "\ntitle: " + title + "\n" + strings.Join(lines, "\n") + "\ncreated: 2026-11-22\n---\n\n" + body
 }
 
 // initiativeWorkspace has an initiative with a task in progress, a blocked
@@ -42,11 +49,30 @@ func TestWhere(t *testing.T) {
 		"\nin progress\n  task_a1a1a1  task  accepted  Build the index\n" +
 		"\nnext up\n  task_c3c3c3  task  proposed  Write the docs\n" +
 		"\nblocked\n  task_b2b2b2  task  accepted  Ship it\n    waiting on  task_a1a1a1  task  accepted  Build the index\n" +
+		"\npromoted\n  none\n" +
 		"\nopen questions\n  q_a1b2c3  question  -  Which engine?\n    answer waiting  dec_c3c3c3  decision  leaning  Use SQLite\n" +
 		"\nneeds a re-check\n  none\n" +
 		"\nnotes\n  Body.\n"
 	if code != 0 || errOut != "" || out != want {
 		t.Errorf("exit %d, stderr %q, stdout:\n%s\nwant:\n%s", code, errOut, out, want)
+	}
+}
+
+func TestWhereListsPromotedTasks(t *testing.T) {
+	files := initiativeWorkspace(t)
+	files["artifact/art_a1a1a1.md"] = rec("art_a1a1a1", "Issue one", "kind: issue", "url: https://github.com/o/r/issues/1")
+	files["task/task_p1p1p1.md"] = "---\nid: task_p1p1p1\ntitle: Promoted one\nstatus: accepted\npart_of: " + ini + "\ntracked_in: [art_a1a1a1]\ncreated: 2026-11-22\n---\n\nSee the issue.\n"
+	files["task/task_c3c3c3.md"] = rec("task_c3c3c3", "Write the docs", "status: proposed", "part_of: "+ini)
+	newWorkspace(t, files)
+	code, out, errOut := mason("where", "search")
+	if code != 0 || errOut != "" {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if want := "\npromoted\n  task_p1p1p1  task  accepted  Promoted one\n    issue  https://github.com/o/r/issues/1\n"; !strings.Contains(out, want) {
+		t.Errorf("stdout lacks %q:\n%s", want, out)
+	}
+	if want := "\nnext up\n  task_c3c3c3  task  proposed  Write the docs\n"; !strings.Contains(out, want) {
+		t.Errorf("stdout lacks %q:\n%s", want, out)
 	}
 }
 
@@ -60,7 +86,7 @@ func TestWhereAcceptsAnID(t *testing.T) {
 func TestWhereEmptySectionsSayNone(t *testing.T) {
 	newWorkspace(t, map[string]string{"initiative/" + ini + ".md": rec(ini, "Search", "slug: search", "status: active")})
 	_, out, _ := mason("where", "search")
-	if strings.Count(out, "  none\n") != 5 {
+	if strings.Count(out, "  none\n") != 6 {
 		t.Errorf("stdout:\n%s", out)
 	}
 }

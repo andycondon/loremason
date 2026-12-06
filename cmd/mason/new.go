@@ -41,7 +41,7 @@ var newCmd = &cli.Command{
 	Args:    []string{"record type"},
 	SetupFor: func(fs *flag.FlagSet, first string) cli.Action {
 		title := fs.String("title", "", "the record's `title`")
-		initiative := fs.String("initiative", "", "the `initiative` of the session's activity, for a finding or evidence")
+		initiative := fs.String("initiative", "", "the `initiative` of the session's activity, for "+strings.Join(registry.Load().SessionAttached(), " or "))
 		// A flag for each edge of the type, so a link is made as the record
 		// is. An unknown type has none: the action reports it.
 		links := map[string]*refs{}
@@ -50,7 +50,11 @@ var newCmd = &cli.Command{
 			for _, name := range slices.Sorted(maps.Keys(typ.Edges)) {
 				r := &refs{}
 				links[name] = r
-				fs.Var(r, edgeFlag(name), fmt.Sprintf("a `record` to link along %s, one of %s; repeatable%s", name, strings.Join(typ.Edges[name].To, ", "), slugNote(typ.Edges[name])))
+				usage := fmt.Sprintf("a `record` to link along %s, one of %s; repeatable%s", name, strings.Join(typ.Edges[name].To, ", "), slugNote(typ.Edges[name]))
+				if name == typ.TrackedBy {
+					usage = "" // refused below, so not offered: only `mason hollow` links a tracked record to its issue
+				}
+				fs.Var(r, edgeFlag(name), usage)
 			}
 		}
 		return func(env *cli.Env, args []string) error {
@@ -73,6 +77,10 @@ var newCmd = &cli.Command{
 			clean, err := graph.CleanTitle(*title)
 			if err != nil {
 				return cli.Usagef("%v", err)
+			}
+			if r := links[typ.TrackedBy]; typ.TrackedBy != "" && r != nil && len(*r) > 0 {
+				flagName := edgeFlag(typ.TrackedBy)
+				return cli.Usagef("--%s can't be used with a %s: a %s's content moves to the issue when it is promoted; write the %s, then run `mason hollow <%s> --%s <artifact>`", flagName, typ.Name, typ.Name, typ.Name, typ.Name, flagName)
 			}
 			given, err := resolveLinks(env, w.Root, w.Config.Allow, typ, links)
 			if err != nil {

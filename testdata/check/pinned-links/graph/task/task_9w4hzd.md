@@ -10,3 +10,11 @@ part_of:
   - {to: ini_2m8vqe, rev: 1, fp: "fp1:1d4a2ce0e19d"}
 created: 2026-11-22
 ---
+
+## Intent
+
+## Value
+
+## Scope
+
+## Acceptance criteria
