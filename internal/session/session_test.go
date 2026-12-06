@@ -43,8 +43,8 @@ func TestNew(t *testing.T) {
 
 func TestNewRejectsWhatWouldBreakTheActivity(t *testing.T) {
 	for _, key := range []string{"a\nb", "a\rb"} {
-		if _, err := New(key, ""); err == nil {
-			t.Errorf("key %q: no error", key)
+		if _, err := New(key, ""); !errors.Is(err, ErrKeyLines) {
+			t.Errorf("key %q: err %v, want ErrKeyLines", key, err)
 		}
 	}
 	for _, actor := range []string{"a], status: x", "Andy Condon", "a\nb"} {

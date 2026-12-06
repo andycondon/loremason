@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"strings"
 
@@ -45,11 +46,10 @@ func sessionFromEnv() (*session.Session, error) {
 	if strings.TrimSpace(key) == "" {
 		return nil, nil
 	}
-	actor := os.Getenv(actorEnv)
-	if _, err := session.New(key, ""); err != nil {
+	sess, err := session.New(key, os.Getenv(actorEnv))
+	if errors.Is(err, session.ErrKeyLines) {
 		return nil, cli.Envf("%s %v", name, err)
 	}
-	sess, err := session.New(key, actor)
 	if err != nil {
 		return nil, cli.Envf("%s: %v", actorEnv, err)
 	}

@@ -83,6 +83,9 @@ type Session struct {
 	Created bool
 }
 
+// ErrKeyLines is New's error for a key that spans lines.
+var ErrKeyLines = errors.New("must be one line")
+
 // New returns the session key names, or nil when key is blank. It trims the
 // key. A key that spans lines, or an actor that isn't a reference, is an
 // error: either would be written into the activity's header and break the
@@ -93,7 +96,7 @@ func New(key, actor string) (*Session, error) {
 		return nil, nil
 	}
 	if strings.ContainsAny(key, "\r\n") {
-		return nil, errors.New("must be one line")
+		return nil, ErrKeyLines
 	}
 	if actor != "" {
 		if _, err := graph.ParseRef(actor); err != nil {
