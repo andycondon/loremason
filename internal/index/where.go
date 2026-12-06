@@ -264,6 +264,7 @@ type Tracked struct {
 	Task  Summary
 	URL   string         // the url of the artifact its tracking link leads to (graph.Node.TrackedURL); "" when none
 	Acked fingerprint.FP // the issue's content as last acknowledged (graph.Node.Acknowledged); zero when none
+	Gone  bool           // the task is no longer in force (rejected or superseded); only TrackedTask returns such a task
 }
 
 // Tracked returns the promoted tasks in force that are members of the
@@ -277,7 +278,7 @@ func (x *Index) Tracked(initiative string) ([]Tracked, error) {
 // the initiative with ID initiative, or every one when it is "", by ID. With
 // inForceOnly it leaves out tasks no longer in force.
 func (x *Index) tracked(initiative string, inForceOnly bool) ([]Tracked, error) {
-	q := `SELECT ` + summaryCols + `, t.url, t.acked FROM tracked t JOIN nodes n ON n.id = t.id`
+	q := `SELECT ` + summaryCols + `, t.url, t.acked, n.in_force FROM tracked t JOIN nodes n ON n.id = t.id`
 	var args []any
 	if initiative != "" {
 		q += ` JOIN members m ON m.id = n.id WHERE m.initiative = ?`
@@ -307,7 +308,7 @@ func (x *Index) tracked(initiative string, inForceOnly bool) ([]Tracked, error) 
 // TrackedTask returns the promoted task with ID id, in force or not; ok is
 // false when it isn't promoted.
 func (x *Index) TrackedTask(id string) (t Tracked, ok bool, err error) {
-	row := x.db.QueryRow(`SELECT `+summaryCols+`, t.url, t.acked FROM tracked t JOIN nodes n ON n.id = t.id WHERE t.id = ?`, id)
+	row := x.db.QueryRow(`SELECT `+summaryCols+`, t.url, t.acked, n.in_force FROM tracked t JOIN nodes n ON n.id = t.id WHERE t.id = ?`, id)
 	t, err = scanTracked(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Tracked{}, false, nil
@@ -321,7 +322,8 @@ func (x *Index) TrackedTask(id string) (t Tracked, ok bool, err error) {
 // scanTracked reads one row of the Tracked queries.
 func scanTracked(r interface{ Scan(...any) error }) (Tracked, error) {
 	var url, acked string
-	s, err := scanSummary(r, &url, &acked)
+	var inForce int
+	s, err := scanSummary(r, &url, &acked, &inForce)
 	if err != nil {
 		return Tracked{}, err
 	}
@@ -331,7 +333,7 @@ func scanTracked(r interface{ Scan(...any) error }) (Tracked, error) {
 			return Tracked{}, err
 		}
 	}
-	return Tracked{Task: s, URL: url, Acked: fp}, nil
+	return Tracked{Task: s, URL: url, Acked: fp, Gone: inForce == 0}, nil
 }
 
 // blocked returns the initiative's blocked tasks, with what each waits on.

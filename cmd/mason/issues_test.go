@@ -73,7 +73,7 @@ func TestWhereRefreshIgnoresTheExpiry(t *testing.T) {
 }
 
 func TestShowWhenTheIndexCannotBeReopenedFailsWithoutPanicking(t *testing.T) {
-	newWorkspace(t, promotedShowFiles(t))
+	w := newWorkspace(t, promotedShowFiles(t))
 	useTracker(t, issueFake("Issue title", "Body."))
 	old := openIndex
 	openIndex = func(string, *registry.Registry, graph.Allowed) (*index.Index, error) {
@@ -81,6 +81,7 @@ func TestShowWhenTheIndexCannotBeReopenedFailsWithoutPanicking(t *testing.T) {
 	}
 	t.Cleanup(func() { openIndex = old })
 	for _, args := range [][]string{{"show", "task_p1p1p1", "--refresh"}, {"find", "Promoted"}, {"where", "search"}} {
+		os.RemoveAll(filepath.Join(w.Root, ".loremason", "cache", "issues")) // a warm cache would need no reopen
 		code, _, errOut := mason(args...)
 		if code == 0 || !strings.Contains(errOut, "reopen failed") {
 			t.Errorf("%v: exit %d, stderr %q", args, code, errOut)
@@ -169,5 +170,37 @@ func TestShowOfAPromotedTaskNotInForceRecordsNoAcknowledgement(t *testing.T) {
 	}
 	if got := w.Read("task/task_p1p1p1.md"); strings.Contains(got, "issue_fp") {
 		t.Errorf("issue_fp recorded:\n%s", got)
+	}
+}
+
+func TestAnUnreadableCacheWarnsOnceWhenIssuesAreFetched(t *testing.T) {
+	w := newWorkspace(t, promotedFiles(t))
+	useTracker(t, issueFake("Issue title", "Body."))
+	if code, _, e := mason("sync"); code != 0 {
+		t.Fatalf("sync: %d %s", code, e)
+	}
+	unreadableCache(t, w.Root)
+	code, _, errOut := mason("where", "search")
+	if code != 0 || strings.Count(errOut, "warning:") != 1 || !strings.Contains(errOut, "issue cache") {
+		t.Errorf("exit %d, want exactly one warning line, stderr %q", code, errOut)
+	}
+}
+
+func TestWhereDoesNotReopenTheIndexWhenNothingChanged(t *testing.T) {
+	newWorkspace(t, promotedFiles(t))
+	useTracker(t, issueFake("Issue title", "Body."))
+	t.Setenv("LOREMASON_ISSUES_FETCH", "off")
+	opens := 0
+	old := openIndex
+	openIndex = func(root string, r *registry.Registry, a graph.Allowed) (*index.Index, error) {
+		opens++
+		return old(root, r, a)
+	}
+	t.Cleanup(func() { openIndex = old })
+	if code, _, e := mason("where", "search"); code != 0 {
+		t.Fatalf("where: %d %s", code, e)
+	}
+	if opens != 0 { // openIndex is the reopen after a refresh; the command's own open doesn't go through it
+		t.Errorf("the index was reopened %d times though nothing changed", opens)
 	}
 }

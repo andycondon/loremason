@@ -270,9 +270,10 @@ func printLinks(w io.Writer, f recordFormat, heading string, links []index.Link)
 	}
 }
 
-// warnCache warns, once, when the issue cache couldn't be read and x was built as if it were empty.
+// warnCache warns, once, when the issue cache couldn't be read and x was built as if it were empty. A refresh that then
+// meets the same cache adds no second warning.
 func warnCache(env *cli.Env, x *index.Index) {
 	if err := x.CacheErr(); err != nil {
-		env.Warnf("couldn't read the issue cache, so issues show as never fetched: %v", err)
+		env.Warnf("couldn't read the issue cache, so issues are fetched each time or show as never fetched: %v", err)
 	}
 }

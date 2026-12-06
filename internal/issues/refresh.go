@@ -44,7 +44,7 @@ type refresh struct {
 	snap      *issuecache.Snapshot
 	run       *Run
 	seen      map[tracker.ErrorKind]bool
-	writeWarn bool
+	cacheWarn bool // a cache problem was already reported, by the command (a read) or by this run (a write)
 }
 
 // Refresh brings the issue cache up to date for ts and returns what a view
@@ -62,7 +62,7 @@ func (r *Refresher) Refresh(ctx context.Context, ts []index.Tracked, force bool)
 	snap, err := issuecache.Read(r.Root)
 	if err != nil {
 		snap = &issuecache.Snapshot{}
-		f.run.Warnings = append(f.run.Warnings, fmt.Sprintf("the issue cache couldn't be read: %v", err))
+		f.cacheWarn = true // the command's index met the same problem and has warned
 	}
 	f.snap = snap
 
@@ -273,7 +273,7 @@ func (f *refresh) writeFound(m *member, entry issuecache.Entry) {
 		ack = entry.FP
 		for _, t := range m.tasks {
 			if t.Acked.IsZero() {
-				f.run.FirstAcks = append(f.run.FirstAcks, FirstAck{Task: t.Task.ID, FP: entry.FP})
+				f.run.FirstAcks = append(f.run.FirstAcks, FirstAck{Task: t.Task.ID, FP: entry.FP, Gone: t.Gone})
 			}
 		}
 	}
@@ -327,11 +327,16 @@ func (f *refresh) canonical(url string) string {
 	return url
 }
 
-// write stores entry, warning once if it can't.
+// write stores entry and notes that the run wrote. It warns once if it can't, and not at all when the cache was already unreadable (the command has warned).
 func (f *refresh) write(entry issuecache.Entry) {
-	if err := issuecache.Write(f.r.Root, entry); err != nil && !f.writeWarn {
-		f.writeWarn = true
-		f.run.Warnings = append(f.run.Warnings, fmt.Sprintf("the issue cache couldn't be written, so this run's answers weren't kept: %v", err))
+	err := issuecache.Write(f.r.Root, entry)
+	if err == nil {
+		f.run.Wrote = true
+		return
+	}
+	if !f.cacheWarn {
+		f.cacheWarn = true
+		f.run.Warnings = append(f.run.Warnings, fmt.Sprintf("the issue cache can't be written, so issues are fetched each time: %v", err))
 	}
 }
 

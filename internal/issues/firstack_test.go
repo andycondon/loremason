@@ -66,3 +66,11 @@ func TestRecordFirstAcks(t *testing.T) {
 		t.Fatalf("second call recorded %+v, err %v", got, err)
 	}
 }
+
+func TestRecordFirstAcksSkipsTasksNotInForceBeforeTheLock(t *testing.T) {
+	// A workspace that was never found has no root to lock: reaching the lock would fail.
+	got, err := RecordFirstAcks(&workspace.Workspace{Root: "/nonexistent/loremason"}, []FirstAck{{Task: "task_8v3gyc", Gone: true}})
+	if err != nil || len(got) != 0 {
+		t.Fatalf("recorded %+v, err %v", got, err)
+	}
+}

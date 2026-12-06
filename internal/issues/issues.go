@@ -70,6 +70,7 @@ type Run struct {
 	Shown     map[string]Shown // what a view prints, by task ID
 	Failures  []*tracker.Error // one per kind of failure in the run; word them with FailureLines
 	FirstAcks []FirstAck       // acknowledged copies this run saw for the first time
+	Wrote     bool             // the run wrote to the issue cache
 	Warnings  []string         // things the run couldn't do but the views still answered, such as a cache it couldn't write; one line each
 	timeout   time.Duration    // the deadline the run used, for wording NotReached
 }
@@ -96,6 +97,7 @@ func withTimeout(s string, kind tracker.ErrorKind, d time.Duration) string {
 type FirstAck struct {
 	Task string
 	FP   fingerprint.FP
+	Gone bool // the task is no longer in force, so RecordFirstAcks leaves it alone
 }
 
 // NoticeKind is what a view says about a task's issue beside its content.
