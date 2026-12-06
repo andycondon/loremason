@@ -38,8 +38,9 @@ type Issue struct {
 	Updated time.Time // the tracker's own last-updated time
 }
 
-// Fingerprint fingerprints the issue's title and body, normalised first, so
-// the same content read two ways gives one FP. It is the one home of "the
+// Fingerprint fingerprints the issue's title and body. Only the body is
+// normalised first (see fingerprint.NormalizeBody), so the same body read two
+// ways gives one FP; the title is taken as it is. It is the one home of "the
 // issue's content".
 func (i Issue) Fingerprint() fingerprint.FP {
 	return fingerprint.Of(map[string]any{"title": i.Title}, i.Body, true)

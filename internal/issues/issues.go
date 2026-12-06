@@ -1,7 +1,8 @@
 // Package issues says how each promoted task's issue stands: the settings a
 // run uses, what a view prints for each task (Shown and its Notice), the
 // promoted section of where (Overlay), and what a re-check shows
-// (Acknowledgement). Only views call it. It imports index, never the reverse.
+// (Acknowledgement). Views call it to refresh and show, and re-check calls it
+// for Acknowledgement. It imports index, never the reverse.
 package issues
 
 import (
@@ -16,6 +17,14 @@ import (
 
 // Timeout is how long a whole refresh may take; it is fixed, not a config key.
 const Timeout = 5 * time.Second
+
+// timeout returns how long the refresh may take: Settings.Timeout, or Timeout when that isn't positive.
+func (s Settings) timeout() time.Duration {
+	if s.Timeout <= 0 {
+		return Timeout
+	}
+	return s.Timeout
+}
 
 // FetchEnv is the environment variable that turns fetching on or off for one run.
 const FetchEnv = "LOREMASON_ISSUES_FETCH"
@@ -58,11 +67,29 @@ type Refresher struct {
 
 // Run is what one refresh found.
 type Run struct {
-	Shown          map[string]Shown // what a view prints, by task ID
-	Failures       []tracker.Error  // one per kind of failure in the run
-	ContentChanged bool             // whether the cache now holds content it didn't before
-	FirstAcks      []FirstAck       // acknowledged copies this run saw for the first time
-	Warnings       []string         // things the run couldn't do but the views still answered, such as a cache it couldn't write; one line each
+	Shown     map[string]Shown // what a view prints, by task ID
+	Failures  []*tracker.Error // one per kind of failure in the run; word them with FailureLines
+	FirstAcks []FirstAck       // acknowledged copies this run saw for the first time
+	Warnings  []string         // things the run couldn't do but the views still answered, such as a cache it couldn't write; one line each
+	timeout   time.Duration    // the deadline the run used, for wording NotReached
+}
+
+// FailureLines words each failure for people. A NotReached failure says the
+// deadline the run used, as the per-task notice does.
+func (r *Run) FailureLines() []string {
+	out := make([]string, len(r.Failures))
+	for i, f := range r.Failures {
+		out[i] = withTimeout(f.Error(), f.Kind, r.timeout)
+	}
+	return out
+}
+
+// withTimeout appends the deadline d to s when kind is NotReached.
+func withTimeout(s string, kind tracker.ErrorKind, d time.Duration) string {
+	if kind != tracker.NotReached {
+		return s
+	}
+	return fmt.Sprintf("%s (%s)", s, d)
 }
 
 // FirstAck is a task whose acknowledged copy was first seen by this run.
@@ -93,7 +120,7 @@ const (
 type Notice struct {
 	Kind NoticeKind
 	Age  time.Duration // how old the cached copy is: Stale, NotFound, Off (zero when never fetched)
-	Why  string        // Stale and NeverFetched: why GitHub couldn't be asked (a tracker.ErrorKind's phrase); Off: Settings.OffWhy
+	Why  string        // Stale and NeverFetched: why GitHub couldn't be asked (a tracker.ErrorKind's phrase, with the deadline for NotReached, as in "GitHub couldn't be reached in time (5s)"); Off: Settings.OffWhy
 }
 
 // String words the notice for people; it is empty for NoNotice.
@@ -119,11 +146,16 @@ func (n Notice) String() string {
 // Shown is what a view prints for a task.
 type Shown struct {
 	Title, Body string
-	State       tracker.State // "" when never fetched
+	State       tracker.State // "" when there is no fetched content: never fetched, or NotFound
 	URL         string        // where the issue is now
 	MovedFrom   string        // the graph's url, when the issue has moved; "" otherwise
 	Notice      Notice
 }
+
+// HasContent reports whether s shows fetched content of an issue that was
+// found, as opposed to a frozen title or a NotFound entry; it is true exactly
+// when State is set.
+func (s Shown) HasContent() bool { return s.State != "" }
 
 // Listed is a promoted task with what to print for its issue.
 type Listed struct {

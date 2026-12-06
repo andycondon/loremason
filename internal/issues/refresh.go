@@ -31,10 +31,10 @@ type ask struct {
 
 // outcome is what a refresh learned about one ask.
 type outcome struct {
-	issue    *tracker.Issue // set when the issue was read
-	updated  time.Time      // the tracker's updatedAt when it answered without content
-	notFound bool
-	fail     *tracker.Error
+	issue     *tracker.Issue // set when the issue was read
+	unchanged bool           // the tracker said every cached copy is current
+	notFound  bool
+	fail      *tracker.Error
 }
 
 // refresh is the state of one call to Refresh.
@@ -58,7 +58,7 @@ func (r *Refresher) Refresh(ctx context.Context, ts []index.Tracked, force bool)
 	if r.Settings.Now != nil {
 		now = r.Settings.Now()
 	}
-	f := &refresh{r: r, now: now, run: &Run{Shown: map[string]Shown{}}, seen: map[tracker.ErrorKind]bool{}}
+	f := &refresh{r: r, now: now, run: &Run{Shown: map[string]Shown{}, timeout: r.Settings.timeout()}, seen: map[tracker.ErrorKind]bool{}}
 	snap, err := issuecache.Read(r.Root)
 	if err != nil {
 		snap = &issuecache.Snapshot{}
@@ -129,11 +129,7 @@ func (r *Refresher) Refresh(ctx context.Context, ts []index.Tracked, force bool)
 		return f.run
 	}
 
-	timeout := r.Settings.Timeout
-	if timeout <= 0 {
-		timeout = Timeout
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := context.WithTimeout(ctx, r.Settings.timeout())
 	defer cancel()
 	f.resolve(ctx, asks)
 	return f.run
@@ -187,10 +183,10 @@ func (f *refresh) resolve(ctx context.Context, asks []*ask) {
 		case answered && ans.Issue != nil:
 			o.issue = ans.Issue
 		case answered:
-			o.updated = ans.Updated
-			if !f.allUnchanged(a, ans.Updated) {
+			if f.allUnchanged(a, ans.Updated) {
+				o.unchanged = true
+			} else {
 				o = f.get(ctx, a, &stop)
-				o.updated = ans.Updated
 			}
 		case missing[u]:
 			o = f.get(ctx, a, &stop)
@@ -201,7 +197,7 @@ func (f *refresh) resolve(ctx context.Context, asks []*ask) {
 		default:
 			o.fail = &tracker.Error{Kind: tracker.Unreachable, Err: errors.New("the tracker gave no answer")}
 		}
-		f.apply(a, o, answered && o.issue == nil && o.fail == nil && !o.notFound)
+		f.apply(a, o)
 	}
 }
 
@@ -241,27 +237,26 @@ func (f *refresh) get(ctx context.Context, a *ask, stop *tracker.ErrorKind) outc
 	return outcome{fail: te}
 }
 
-// apply writes or shows what o says for every member of a. unchanged is true
-// when the tracker said the cached copy is current.
-func (f *refresh) apply(a *ask, o outcome, unchanged bool) {
+// apply writes or shows what o says for every member of a.
+func (f *refresh) apply(a *ask, o outcome) {
 	for _, m := range a.members {
 		switch {
 		case o.fail != nil:
 			f.fail(m, o.fail)
 		case o.notFound:
 			f.writeNotFound(m)
-		case unchanged:
+		case o.unchanged:
 			e := m.e
 			e.CheckedAt = f.now
 			e.Result = issuecache.Found
-			f.writeFound(a, m, e)
+			f.writeFound(m, e)
 		default:
 			is := *o.issue
 			cur := is.Ref.URL
 			if cur == "" {
 				cur = a.ref.URL
 			}
-			f.writeFound(a, m, issuecache.Entry{
+			f.writeFound(m, issuecache.Entry{
 				URL: m.url, CurrentURL: cur, Result: issuecache.Found, CheckedAt: f.now,
 				UpdatedAt: is.Updated, Title: is.Title, Body: is.Body, State: is.State, FP: is.Fingerprint(),
 			})
@@ -270,10 +265,11 @@ func (f *refresh) apply(a *ask, o outcome, unchanged bool) {
 }
 
 // writeFound applies the acknowledged-copy rule to entry, writes it, and shows it.
-func (f *refresh) writeFound(a *ask, m *member, entry issuecache.Entry) {
+// The acknowledged copy is whichever of the new content, the old entry's
+// current content and the old acknowledged copy has the acknowledged FP.
+func (f *refresh) writeFound(m *member, entry issuecache.Entry) {
 	ack := m.tasks[0].Acked
-	zero := ack.IsZero()
-	if zero {
+	if ack.IsZero() {
 		ack = entry.FP
 		for _, t := range m.tasks {
 			if t.Acked.IsZero() {
@@ -281,28 +277,15 @@ func (f *refresh) writeFound(a *ask, m *member, entry issuecache.Entry) {
 			}
 		}
 	}
-	switch {
-	case entry.FP == ack:
-		entry.Acknowledged = &issuecache.Copy{FP: entry.FP, Title: entry.Title, Body: entry.Body, FetchedAt: f.now}
-	case m.have && m.e.Acknowledged != nil && m.e.Acknowledged.FP == ack:
-		c := *m.e.Acknowledged
-		entry.Acknowledged = &c
-	default:
-		entry.Acknowledged = nil
+	entry.Acknowledged = nil
+	c := entry.CopyFor(ack)
+	if c == nil && m.have {
+		c = m.e.CopyFor(ack)
 	}
-	if !m.have || m.e.Result != issuecache.Found || m.e.FP != entry.FP {
-		f.run.ContentChanged = true
-	}
+	entry.Acknowledged = c
 	f.write(entry)
 	for _, t := range m.tasks {
-		s := Shown{Title: entry.Title, Body: entry.Body, State: entry.State, URL: entry.CurrentURL}
-		if s.URL == "" {
-			s.URL = m.url
-		}
-		if s.URL != m.url {
-			s.MovedFrom = m.url
-		}
-		f.run.Shown[t.Task.ID] = s
+		f.run.Shown[t.Task.ID] = f.shownFrom(m, entry, t, Notice{})
 	}
 }
 
@@ -311,23 +294,37 @@ func (f *refresh) writeNotFound(m *member) {
 	entry := issuecache.Entry{URL: m.url}
 	if m.have {
 		entry = m.e
-		if m.e.Result == issuecache.Found {
-			f.run.ContentChanged = true
-		}
 	}
 	entry.Result = issuecache.NotFound
 	entry.CheckedAt = f.now
 	f.write(entry)
 	for _, t := range m.tasks {
-		title := entry.Title
-		if title == "" {
-			title = t.Task.Title
-		}
-		f.run.Shown[t.Task.ID] = Shown{
-			Title: title, Body: entry.Body, State: entry.State, URL: m.url,
-			Notice: Notice{Kind: NotFound},
-		}
+		f.run.Shown[t.Task.ID] = f.shownFrom(m, entry, t, Notice{Kind: NotFound})
 	}
+}
+
+// shownFrom is what a view prints for task t of m from entry e: the entry's
+// content (the frozen title when it has none), where the issue is now, and
+// notice n. A NotFound entry has no state.
+func (f *refresh) shownFrom(m *member, e issuecache.Entry, t index.Tracked, n Notice) Shown {
+	s := Shown{Title: t.Task.Title, Notice: n}
+	if e.Title != "" {
+		s.Title = e.Title
+	}
+	s.Body = e.Body
+	if e.Result == issuecache.Found {
+		s.State = e.State
+	}
+	s.URL, s.MovedFrom = e.Location(m.url, f.canonical)
+	return s
+}
+
+// canonical returns the tracker's canonical form of url, or url when it isn't an address.
+func (f *refresh) canonical(url string) string {
+	if ref, err := f.r.Tracker.Parse(url); err == nil {
+		return ref.URL
+	}
+	return url
 }
 
 // write stores entry, warning once if it can't.
@@ -340,13 +337,10 @@ func (f *refresh) write(entry issuecache.Entry) {
 
 // fail shows m from the cache with the reason GitHub couldn't be asked, and notes the failure once per kind.
 func (f *refresh) fail(m *member, te *tracker.Error) {
-	why := te.Kind.String()
-	if te.Kind == tracker.NotReached {
-		why = fmt.Sprintf("%s (%s)", why, f.r.Settings.Timeout)
-	}
+	why := withTimeout(te.Kind.String(), te.Kind, f.run.timeout)
 	if !f.seen[te.Kind] {
 		f.seen[te.Kind] = true
-		f.run.Failures = append(f.run.Failures, *te)
+		f.run.Failures = append(f.run.Failures, te)
 	}
 	switch {
 	case m.have && m.e.Result == issuecache.Found:
@@ -361,17 +355,11 @@ func (f *refresh) fail(m *member, te *tracker.Error) {
 // showCached shows every task of m from its cache entry, or from the frozen title when there is none, with notice n.
 func (f *refresh) showCached(m *member, n Notice) {
 	for _, t := range m.tasks {
-		s := Shown{Title: t.Task.Title, URL: m.url, Notice: n}
 		if m.have {
-			if m.e.Title != "" {
-				s.Title = m.e.Title
-			}
-			s.Body, s.State = m.e.Body, m.e.State
-			if m.e.Result == issuecache.Found && m.e.CurrentURL != "" && m.e.CurrentURL != m.url {
-				s.URL, s.MovedFrom = m.e.CurrentURL, m.url
-			}
+			f.run.Shown[t.Task.ID] = f.shownFrom(m, m.e, t, n)
+		} else {
+			f.run.Shown[t.Task.ID] = Shown{Title: t.Task.Title, URL: m.url, Notice: n}
 		}
-		f.run.Shown[t.Task.ID] = s
 	}
 }
 

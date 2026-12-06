@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -290,5 +291,47 @@ func TestOverlappingWritersLeaveWholeEntries(t *testing.T) {
 	}
 	if len(mustRead(t, root).entries) == 0 {
 		t.Error("no entries after the writes")
+	}
+}
+
+func TestEntryCurrentAndCopyFor(t *testing.T) {
+	a, b, c := fp(t, "fp1:"+"aaaaaaaaaaaa"), fp(t, "fp1:"+"bbbbbbbbbbbb"), fp(t, "fp1:"+"cccccccccccc")
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	e := Entry{Result: Found, CheckedAt: at, Title: "T", Body: "B", FP: b,
+		Acknowledged: &Copy{FP: a, Title: "old"}}
+	if cur := e.Current(); cur.FP != b || cur.Title != "T" || cur.Body != "B" || !cur.FetchedAt.Equal(at) {
+		t.Fatalf("current %+v", cur)
+	}
+	if got := e.CopyFor(b); got == nil || got.Title != "T" {
+		t.Fatalf("CopyFor(current) = %+v", got)
+	}
+	if got := e.CopyFor(a); got == nil || got.Title != "old" {
+		t.Fatalf("CopyFor(kept) = %+v", got)
+	}
+	if got := e.CopyFor(c); got != nil {
+		t.Fatalf("CopyFor(other) = %+v", got)
+	}
+	e.Result = NotFound
+	if got := e.CopyFor(b); got != nil {
+		t.Fatalf("a NotFound entry's content isn't a copy: %+v", got)
+	}
+}
+
+func TestEntryLocation(t *testing.T) {
+	canon := func(u string) string { return strings.TrimSuffix(strings.SplitN(u, "?", 2)[0], "/") }
+	const cur = "https://github.com/o/r/issues/1"
+	e := Entry{Result: Found, CurrentURL: cur}
+	for _, g := range []string{cur, cur + "/", cur + "?x=1", "https://github.com/O/R/issues/1"} {
+		if u, from := e.Location(g, canon); u != g || from != "" {
+			t.Errorf("%s: got %q, %q; not a move", g, u, from)
+		}
+	}
+	const old = "https://github.com/o/old/issues/9"
+	if u, from := e.Location(old, canon); u != cur || from != old {
+		t.Errorf("moved: got %q, %q", u, from)
+	}
+	e.Result = NotFound
+	if u, from := e.Location(old, canon); u != old || from != "" {
+		t.Errorf("NotFound: got %q, %q", u, from)
 	}
 }

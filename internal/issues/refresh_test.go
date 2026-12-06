@@ -147,9 +147,6 @@ func TestRefreshOnlyChangedAreFetched(t *testing.T) {
 	if run.Shown["task_a2"].Title != "T2 edited" || run.Shown["task_a1"].Title != "T1" {
 		t.Fatalf("shown %+v", run.Shown)
 	}
-	if !run.ContentChanged {
-		t.Fatal("ContentChanged false")
-	}
 }
 
 func TestRefreshAcknowledgedCopy(t *testing.T) {
@@ -170,7 +167,7 @@ func TestRefreshAcknowledgedCopy(t *testing.T) {
 	tk.Acked = first
 	g.clock = g.clock.Add(time.Hour)
 	run = g.refresh(false, tk)
-	if len(run.FirstAcks) != 0 || run.ContentChanged {
+	if len(run.FirstAcks) != 0 {
 		t.Fatalf("run %+v", run)
 	}
 	if a := g.entry(u).Acknowledged; a == nil || a.FP != first {
@@ -182,13 +179,32 @@ func TestRefreshAcknowledgedCopy(t *testing.T) {
 	edited := g.fake.Issues[u]
 	edited.Title, edited.Updated = "Second", t0.Add(time.Hour)
 	g.fake.Issues[u] = edited
-	run = g.refresh(false, tk)
+	g.refresh(false, tk)
 	e := g.entry(u)
 	if e.FP != fpIssue("Second", "b") || e.Acknowledged == nil || e.Acknowledged.Title != "First" {
 		t.Fatalf("entry %+v", e)
 	}
-	if !run.ContentChanged {
-		t.Fatal("ContentChanged false")
+
+	// recheck -m moves the acknowledged FP to B while the cache holds B as current;
+	// a later edit to C keeps B as the acknowledged copy.
+	tk.Acked = fpIssue("Second", "b")
+	g.clock = g.clock.Add(time.Hour)
+	g.refresh(false, tk)
+	if a := g.entry(u).Acknowledged; a == nil || a.Title != "Second" {
+		t.Fatalf("acknowledged after recheck %+v", a)
+	}
+	g.clock = g.clock.Add(time.Hour)
+	edited = g.fake.Issues[u]
+	edited.Title, edited.Updated = "Third", t0.Add(2*time.Hour)
+	g.fake.Issues[u] = edited
+	g.refresh(false, tk)
+	e = g.entry(u)
+	if e.Title != "Third" || e.Acknowledged == nil || e.Acknowledged.Title != "Second" {
+		t.Fatalf("entry %+v", e)
+	}
+	ack, err := Acknowledgement(g.root, u, tk.Acked)
+	if err != nil || ack == nil || ack.Acknowledged == nil || ack.Acknowledged.Title != "Second" || ack.Current.Title != "Third" {
+		t.Fatalf("ack %+v err %v", ack, err)
 	}
 
 	// A different acknowledged FP than anything held drops the copy.
@@ -214,7 +230,7 @@ func TestRefreshLabelsOrCommentsFlagNothing(t *testing.T) {
 	tk.Acked = fpIssue("T", "b")
 	run := g.refresh(false, tk)
 	wantCalls(t, g, "Updated1", "Get1")
-	if run.ContentChanged || g.entry(u).FP != fpIssue("T", "b") {
+	if g.entry(u).FP != fpIssue("T", "b") {
 		t.Fatalf("run %+v", run)
 	}
 	if !g.entry(u).UpdatedAt.Equal(t0.Add(time.Hour)) {
@@ -258,10 +274,10 @@ func TestRefreshNotFound(t *testing.T) {
 	delete(g.fake.Issues, u)
 	g.clock = g.clock.Add(time.Hour)
 	run := g.refresh(false, tk)
-	if s := run.Shown[tk.Task.ID]; s.Notice.Kind != NotFound || s.Title != "Title" {
+	if s := run.Shown[tk.Task.ID]; s.Notice.Kind != NotFound || s.Title != "Title" || s.State != "" || s.HasContent() {
 		t.Fatalf("shown %+v", s)
 	}
-	if !run.ContentChanged || g.entry(u).Result != issuecache.NotFound {
+	if g.entry(u).Result != issuecache.NotFound {
 		t.Fatalf("run %+v", run)
 	}
 	g.fake.Reset()
@@ -280,7 +296,7 @@ func TestRefreshNotFound(t *testing.T) {
 	if e := g.entry(u); e.Result != issuecache.Found || e.Title != "Title" {
 		t.Fatalf("entry %+v", e)
 	}
-	if run.Shown[tk.Task.ID].Notice.Kind != NoNotice || !run.ContentChanged {
+	if run.Shown[tk.Task.ID].Notice.Kind != NoNotice {
 		t.Fatalf("run %+v", run)
 	}
 }
@@ -515,5 +531,38 @@ func TestRefreshOverlapping(t *testing.T) {
 	}
 	if e := g.entry(issueURL("o/r", 1)); e.Title != "T1" {
 		t.Fatalf("entry %+v", e)
+	}
+}
+
+func TestRefreshGraphURLVariantsAreNotMoves(t *testing.T) {
+	g := newRig(t)
+	canon := issueURL("o/r", 1)
+	g.issue(canon, "One", "b")
+	for _, u := range []string{canon + "/", canon + "?x=1"} {
+		tk := target("task_a1a1a1", u, fingerprint.FP{})
+		g.clock = g.clock.Add(time.Hour)
+		run := g.refresh(true, tk)
+		if s := run.Shown[tk.Task.ID]; s.MovedFrom != "" || !s.HasContent() {
+			t.Fatalf("%s: shown %+v", u, s)
+		}
+	}
+}
+
+func TestRefreshTimeoutZeroUsesDefault(t *testing.T) {
+	g := newRig(t)
+	g.r.Settings.Timeout = 0
+	u := issueURL("o/r", 1)
+	g.fake.Errs["Updated"] = &tracker.Error{Kind: tracker.NotReached}
+	tk := target("task_a1a1a1", u, fingerprint.FP{})
+	run := g.refresh(false, tk)
+	if why := run.Shown[tk.Task.ID].Notice.Why; !strings.HasSuffix(why, "(5s)") {
+		t.Fatalf("why %q", why)
+	}
+	lines := run.FailureLines()
+	if len(lines) != 1 || !strings.HasSuffix(lines[0], "(5s)") {
+		t.Fatalf("lines %q", lines)
+	}
+	if got := (Settings{}).timeout(); got != Timeout {
+		t.Fatalf("timeout %v", got)
 	}
 }

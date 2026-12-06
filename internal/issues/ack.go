@@ -26,20 +26,13 @@ func Acknowledgement(root, url string, acked fingerprint.FP) (*Ack, error) {
 		return nil, nil
 	}
 	a := &Ack{
-		URL:     e.CurrentURL,
-		Current: issuecache.Copy{FP: e.FP, Title: e.Title, Body: e.Body, FetchedAt: e.CheckedAt},
-		Age:     time.Since(e.CheckedAt),
+		URL:          e.CurrentURL,
+		Current:      e.Current(),
+		Age:          time.Since(e.CheckedAt),
+		Acknowledged: e.CopyFor(acked),
 	}
 	if a.URL == "" {
 		a.URL = url
-	}
-	switch {
-	case e.Acknowledged != nil && e.Acknowledged.FP == acked:
-		c := *e.Acknowledged
-		a.Acknowledged = &c
-	case e.FP == acked:
-		c := a.Current
-		a.Acknowledged = &c
 	}
 	return a, nil
 }

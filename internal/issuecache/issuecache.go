@@ -49,6 +49,45 @@ type Entry struct {
 	Acknowledged *Copy          // the copy whose FP the graph acknowledged, when this checkout saw it
 }
 
+// Current returns the entry's current content as a Copy; its FetchedAt is
+// CheckedAt.
+func (e Entry) Current() Copy {
+	return Copy{FP: e.FP, Title: e.Title, Body: e.Body, FetchedAt: e.CheckedAt}
+}
+
+// CopyFor returns the copy whose fingerprint is fp: the current content when
+// the entry is Found and its FP is fp, else the kept Acknowledged copy when
+// its FP is fp, else nil. It is the one home of "which copy is the
+// acknowledged one".
+func (e Entry) CopyFor(fp fingerprint.FP) *Copy {
+	if e.Result == Found && e.FP == fp {
+		c := e.Current()
+		return &c
+	}
+	if e.Acknowledged != nil && e.Acknowledged.FP == fp {
+		c := *e.Acknowledged
+		return &c
+	}
+	return nil
+}
+
+// Location says where the issue is now, given the address the graph holds
+// for it, and where it moved from. An issue has moved only when the canonical
+// form of the graph's address differs from CurrentURL's (compared without
+// regard to case, as GitHub names are), so a trailing slash or a query on the
+// graph's address is not a move. canonical turns an address into its
+// canonical form, or returns it as it is when it isn't one. A NotFound entry,
+// or one with no CurrentURL, hasn't moved.
+func (e Entry) Location(graphURL string, canonical func(string) string) (url, movedFrom string) {
+	if e.Result != Found || e.CurrentURL == "" {
+		return graphURL, ""
+	}
+	if strings.EqualFold(canonical(graphURL), canonical(e.CurrentURL)) {
+		return graphURL, ""
+	}
+	return e.CurrentURL, graphURL
+}
+
 // Copy is the content of an issue as it was when the graph acknowledged it.
 type Copy struct {
 	FP          fingerprint.FP

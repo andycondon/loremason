@@ -40,7 +40,8 @@ type ExecRunner struct{}
 // Run runs gh without ever letting it prompt: it sets GH_PROMPT_DISABLED, and
 // gives gh no stdin when there is none to send, so a gh with no login exits 4
 // instead of asking. On failure the error carries gh's own message from
-// stderr, and the stdout gh printed is returned with it. When
+// stderr, named by gh and its first two arguments only (never the rest of the
+// command line), and the stdout gh printed is returned with it. When
 // gh succeeded but a child held the pipe open past waitDelay, the output is
 // returned with no error; that holds even if ctx was cancelled during the
 // delay, since gh itself had already succeeded.
@@ -59,18 +60,28 @@ func (ExecRunner) Run(ctx context.Context, stdin string, args ...string) (string
 		if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
 			return out.String(), nil
 		}
+		cmdName := ghName(args)
 		if ctx.Err() != nil {
-			return out.String(), fmt.Errorf("gh %s: %w", strings.Join(args, " "), ctx.Err())
+			return out.String(), fmt.Errorf("%s: %w", cmdName, ctx.Err())
 		}
 		if errors.Is(err, exec.ErrNotFound) {
 			return out.String(), fmt.Errorf("gh isn't installed or isn't on PATH: %w", err)
 		}
 		if msg := strings.TrimSpace(errOut.String()); msg != "" {
-			return out.String(), fmt.Errorf("gh %s: %s: %w", strings.Join(args, " "), msg, err)
+			return out.String(), fmt.Errorf("%s: %s: %w", cmdName, msg, err)
 		}
-		return out.String(), fmt.Errorf("gh %s: %w", strings.Join(args, " "), err)
+		return out.String(), fmt.Errorf("%s: %w", cmdName, err)
 	}
 	return out.String(), nil
+}
+
+// ghName names a gh call by its first two arguments, such as "gh api graphql",
+// so an error never carries the rest of the command line (a GraphQL query, an issue's text).
+func ghName(args []string) string {
+	if len(args) > 2 {
+		args = args[:2]
+	}
+	return strings.Join(append([]string{"gh"}, args...), " ")
 }
 
 // GitHub files and reads issues through gh.

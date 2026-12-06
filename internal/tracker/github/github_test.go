@@ -344,12 +344,20 @@ func fakeGh(t *testing.T, body string) {
 func TestExecRunnerStderrWrapsTheCause(t *testing.T) {
 	fakeGh(t, "echo 'no such issue' >&2; exit 3")
 	_, err := ExecRunner{}.Run(context.Background(), "", "issue", "view")
-	if err == nil || !strings.Contains(err.Error(), "no such issue") {
-		t.Fatalf("err = %v, want gh's stderr", err)
+	if err == nil || !strings.HasPrefix(err.Error(), "gh issue view: no such issue") {
+		t.Fatalf("err = %v, want gh's stderr after the first two args", err)
 	}
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 3 {
 		t.Errorf("err = %v, want it to wrap the ExitError", err)
+	}
+}
+
+func TestExecRunnerErrorOmitsTheCommandLine(t *testing.T) {
+	fakeGh(t, "echo 'error connecting to api.github.com' >&2; exit 1")
+	_, err := ExecRunner{}.Run(context.Background(), "", "api", "graphql", "-f", "query=SECRETQUERY")
+	if err == nil || err.Error() != "gh api graphql: error connecting to api.github.com: exit status 1" {
+		t.Fatalf("err = %v", err)
 	}
 }
 
