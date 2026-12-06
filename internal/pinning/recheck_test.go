@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/testws"
 )
@@ -101,5 +102,105 @@ func TestRecheckRefusesLinksFromTwoRecords(t *testing.T) {
 	}
 	if _, err := NewRecheck(edges, res.Broken(), recheckAt); err == nil || !strings.Contains(err.Error(), "one record to one target") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func driftWorkspace(t *testing.T, extraPlan bool) *testws.Workspace {
+	t.Helper()
+	task := strings.Replace(hollowedTask(), "created: 2026-11-22\n", "issue_fp: \"fp1:aaaaaaaaaaaa\"\ncreated: 2026-11-22\n", 1)
+	files := map[string]string{
+		"artifact/art_a1a1a1.md": promotedIssue,
+		"task/task_9w4hzd.md":    task,
+		"plan/plan_k2x8wd.md":    promotedPlan,
+	}
+	if extraPlan {
+		files["plan/plan_k3y9xe.md"] = strings.NewReplacer("plan_k2x8wd", "plan_k3y9xe", "status: accepted", "status: proposed").Replace(promotedPlan)
+	}
+	w := testws.New(t, files)
+	sync(t, w)
+	return w
+}
+
+func observeB(t *testing.T, w *testws.Workspace) *graph.Graph {
+	t.Helper()
+	res := checked(t, w)
+	b, err := fingerprint.Parse("fp1:bbbbbbbbbbbb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Graph.Observe(map[string]fingerprint.FP{"https://github.com/o/r/issues/1": b})
+	return res.Graph
+}
+
+func concerned(g *graph.Graph, from string) bool {
+	for _, e := range g.Node(from).LinksTo(g.Node("task_9w4hzd")) {
+		if e.Concerns() != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func TestRecheckAcknowledgesADriftedIssue(t *testing.T) {
+	w := driftWorkspace(t, false)
+	g := observeB(t, w)
+	if !concerned(g, "plan_k2x8wd") {
+		t.Fatal("the link isn't drifted")
+	}
+	edges := g.Node("plan_k2x8wd").LinksTo(g.Node("task_9w4hzd"))
+	re, err := NewRecheck(edges, checked(t, w).Broken(), recheckAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Apply(w.Root, re.Plan(graph.Ref{Name: "ev_f3f3f3"})); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.Read("task/task_9w4hzd.md"); !strings.Contains(got, `issue_fp: "fp1:bbbbbbbbbbbb"`) {
+		t.Errorf("issue_fp not moved:\n%s", got)
+	}
+	got := w.Read("plan/plan_k2x8wd.md")
+	if !strings.Contains(got, "rev: 1") || !strings.Contains(got, "via: ev_f3f3f3") {
+		t.Errorf("pin after the re-check:\n%s", got)
+	}
+	if concerned(observeB(t, w), "plan_k2x8wd") {
+		t.Error("still a concern after Observe of B")
+	}
+	if g := checked(t, w).Graph; concerned(g, "plan_k2x8wd") {
+		t.Error("a concern in a fresh checkout")
+	}
+	if concerned(observeB(t, w), "plan_k2x8wd") {
+		t.Error("a concern after observing again")
+	}
+}
+
+func TestRecheckNamesTheOtherRecordsItClears(t *testing.T) {
+	w := driftWorkspace(t, true)
+	if b := checked(t, w).Broken(); len(b) != 0 {
+		t.Fatalf("broken: %v", b)
+	}
+	g := observeB(t, w)
+	if !concerned(g, "plan_k2x8wd") || !concerned(g, "plan_k3y9xe") {
+		t.Fatal("both links should be drifted")
+	}
+	re, err := NewRecheck(g.Node("plan_k2x8wd").LinksTo(g.Node("task_9w4hzd")), checked(t, w).Broken(), recheckAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := re.Plan(graph.Ref{Name: "ev_f3f3f3"})
+	found := false
+	for _, a := range p.Actions {
+		if strings.HasSuffix(a.Path, "task_9w4hzd.md") {
+			found = strings.HasSuffix(a.What, "; this also clears the issue change for plan_k3y9xe")
+		}
+	}
+	if !found {
+		t.Errorf("actions = %v", p.Actions)
+	}
+	if err := Apply(w.Root, p); err != nil {
+		t.Fatal(err)
+	}
+	g = observeB(t, w)
+	if concerned(g, "plan_k2x8wd") || concerned(g, "plan_k3y9xe") {
+		t.Error("a link still has a concern")
 	}
 }
