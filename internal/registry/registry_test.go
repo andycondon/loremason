@@ -1,10 +1,12 @@
 package registry
 
 import (
+	"io/fs"
 	"maps"
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
@@ -757,5 +759,44 @@ func TestSessionAttachedListsTheTypesThatSaySo(t *testing.T) {
 	}
 	if got := Load().SessionAttached(); !slices.Equal(got, []string{"evidence", "finding"}) {
 		t.Errorf("shipped SessionAttached = %v", got)
+	}
+}
+
+// shippedWith returns the shipped schema files with types.yaml's text edited.
+func shippedWith(t *testing.T, old, new string) fstest.MapFS {
+	t.Helper()
+	out := fstest.MapFS{}
+	files, err := fs.Glob(schema.FS, "*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		data, err := fs.ReadFile(schema.FS, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[f] = &fstest.MapFile{Data: data}
+	}
+	text := string(out["types.yaml"].Data)
+	if !strings.Contains(text, old) {
+		t.Fatalf("types.yaml has no %q", old)
+	}
+	out["types.yaml"].Data = []byte(strings.Replace(text, old, new, 1))
+	return out
+}
+
+// TestParseRefusesWhatTheChecksRefuse feeds the load path itself, so a check
+// that is written but not called is caught.
+func TestParseRefusesWhatTheChecksRefuse(t *testing.T) {
+	if _, err := parse(shippedWith(t, "", "")); err != nil {
+		t.Fatalf("the shipped schemas: %v", err)
+	}
+	for _, c := range []struct{ name, old, new, want string }{
+		{"held_file names no such field", "held_file: {path: path, sha256: sha256}", "held_file: {path: gone, sha256: sha256}", "types.yaml: artifact has held_file path `gone`, but its schema has no such field"},
+		{"progress names no such field", "progress: {field: progress,", "progress: {field: gone,", "types.yaml: task has progress field `gone`, but its schema has no such field"},
+	} {
+		if _, err := parse(shippedWith(t, c.old, c.new)); err == nil || err.Error() != c.want {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
 	}
 }

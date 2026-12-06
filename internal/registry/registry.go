@@ -655,15 +655,16 @@ func (r *Registry) SubschemaAt(url string) *jsonschema.Schema {
 func Load() *Registry { return load() }
 
 var load = sync.OnceValue(func() *Registry {
-	r, err := parse()
+	r, err := parse(schema.FS)
 	if err != nil {
 		panic("the embedded schemas are broken: " + err.Error())
 	}
 	return r
 })
 
-func parse() (*Registry, error) {
-	data, err := schema.FS.ReadFile("types.yaml")
+// parse builds the registry from the schema files in fsys.
+func parse(fsys fs.FS) (*Registry, error) {
+	data, err := fs.ReadFile(fsys, "types.yaml")
 	if err != nil {
 		return nil, err
 	}
@@ -675,12 +676,12 @@ func parse() (*Registry, error) {
 	if err := dec.Decode(r); err != nil {
 		return nil, fmt.Errorf("types.yaml: %w", err)
 	}
-	files, err := fs.Glob(schema.FS, "*.json")
+	files, err := fs.Glob(fsys, "*.json")
 	if err != nil {
 		return nil, err
 	}
 	for _, f := range files {
-		data, err := schema.FS.ReadFile(f)
+		data, err := fs.ReadFile(fsys, f)
 		if err != nil {
 			return nil, err
 		}
