@@ -20,12 +20,15 @@ type HeldFile struct {
 }
 
 // HeldFile returns the file the node says is held. ok is false for a
-// sub-record, when the node's type declares no held file, or when its path
-// field is empty or only whitespace (it holds nothing; the schema reports the
-// blank). Being held depends only on the path field: a record with a path is
-// held, whatever else it says.
+// sub-record, a node whose file couldn't be read or is misplaced, when the
+// node's type declares no held file, or when its path field is blank: empty or
+// only the spaces the schema's line rule counts as space (space, tab, newline,
+// form feed, carriage return), which the schema reports. A path of any other
+// whitespace, such as U+00A0, is held and left to PathProblem. Being held
+// depends only on the path field: a record with a path is held, whatever else
+// it says.
 func (n *Node) HeldFile() (HeldFile, bool) {
-	if n.IsSubrecord() {
+	if n.IsSubrecord() || n.File == nil || n.File.Record == nil || n.File.Misplaced() {
 		return HeldFile{}, false
 	}
 	spec := n.Type().HeldFile
@@ -33,7 +36,7 @@ func (n *Node) HeldFile() (HeldFile, bool) {
 		return HeldFile{}, false
 	}
 	path := n.Fields.Text(spec.Path)
-	if strings.TrimSpace(path) == "" {
+	if strings.Trim(path, schemaSpace) == "" {
 		return HeldFile{}, false
 	}
 	h := HeldFile{
@@ -51,6 +54,10 @@ func (n *Node) HeldFile() (HeldFile, bool) {
 	}
 	return h, true
 }
+
+// schemaSpace is the set of characters common.json's line rule counts as
+// space (Go regexp \S). TestBlankPathAgreesWithTheSchema keeps the two in step.
+const schemaSpace = " \t\n\f\r"
 
 // PathProblem says, in words for the message, what is wrong with the path's
 // text, or "" when it is lexically a clean path from the workspace root. The
@@ -107,11 +114,11 @@ func (h HeldFile) SumWellFormed() bool {
 }
 
 // HeldFiles returns every record's held file, in file order. A file that is
-// misplaced, or has no record, holds nothing: the checks don't look at it.
+// misplaced, or has no record, holds nothing (Node.HeldFile says so).
 func (g *Graph) HeldFiles() []HeldFile {
 	var out []HeldFile
 	for _, f := range g.Files {
-		if f.Node == nil || f.Record == nil || f.Misplaced() {
+		if f.Node == nil {
 			continue
 		}
 		if h, ok := f.Node.HeldFile(); ok {

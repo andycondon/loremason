@@ -15,7 +15,7 @@ import (
 // heldFilePath checks that the file a record holds is written as a clean
 // path from the workspace root. Misplaced and unreadable files aren't checked.
 func (c *checker) heldFilePath(f *graph.File) {
-	if f.Record == nil || f.Misplaced() {
+	if f.Node == nil {
 		return
 	}
 	h, ok := f.Node.HeldFile()

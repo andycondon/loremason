@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -103,7 +104,7 @@ func TestHeldFileFieldsComeFromTheType(t *testing.T) {
 	n := g.Node("art_2b4cdf")
 	ty := *n.File.Type
 	ty.HeldFile = &registry.HeldFileSpec{Path: "url", SHA256: "commit"}
-	n.File.Type = &ty
+	n.File.Type, n.File.Folder = &ty, &ty // Misplaced compares the two
 	h, ok := n.HeldFile()
 	if !ok {
 		t.Fatal("not held")
@@ -164,6 +165,19 @@ func TestSumWellFormedAgreesWithTheSchema(t *testing.T) {
 	}
 	if !(HeldFile{SHA256: goodSum}).SumWellFormed() {
 		t.Error("a true sum isn't well formed")
+	}
+}
+
+// HeldFile's judgement of a blank path and the schema's line rule must agree,
+// or a whitespace-only path could be neither held nor reported.
+func TestBlankPathAgreesWithTheSchema(t *testing.T) {
+	lineSchema := registry.Load().SubschemaAt(schema.BaseURL + "common.json#/$defs/line")
+	for _, p := range []string{"", " ", "\t", "\u00a0", "\u2003", "\v", "\u0085", "a.pdf"} {
+		g, _ := loadFiles(t, map[string]string{"artifact/art_2b4cdf.md": file("art_2b4cdf", "kind: file", "path: "+strconv.Quote(p))})
+		_, held := g.Node("art_2b4cdf").HeldFile()
+		if blank := !held; blank != (lineSchema.Validate(p) != nil) {
+			t.Errorf("%q: HeldFile blank = %v, the schema rejects = %v", p, blank, lineSchema.Validate(p) != nil)
+		}
 	}
 }
 

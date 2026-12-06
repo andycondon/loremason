@@ -800,3 +800,23 @@ func TestParseRefusesWhatTheChecksRefuse(t *testing.T) {
 		}
 	}
 }
+
+// A markdown table in a body template needs a delimiter row with as many
+// cells as its header row, or it doesn't render as a table.
+func TestBodyTemplateTablesAreWellFormed(t *testing.T) {
+	cells := func(row string) int {
+		return len(strings.Split(strings.Trim(strings.TrimSpace(row), "|"), "|"))
+	}
+	for name, typ := range Load().Types {
+		lines := strings.Split(typ.Body, "\n")
+		for i := 0; i+1 < len(lines); i++ {
+			head, delim := strings.TrimSpace(lines[i]), strings.TrimSpace(lines[i+1])
+			if !strings.HasPrefix(head, "|") || !strings.HasPrefix(strings.ReplaceAll(delim, " ", ""), "|---") {
+				continue
+			}
+			if h, d := cells(head), cells(delim); h != d {
+				t.Errorf("%s: table %q has %d header cells but %d delimiter cells", name, head, h, d)
+			}
+		}
+	}
+}
