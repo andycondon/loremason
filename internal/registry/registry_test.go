@@ -654,3 +654,45 @@ func TestTypeReadyAndOptionalSections(t *testing.T) {
 		}
 	}
 }
+
+func TestTypeBehaviourKeys(t *testing.T) {
+	task := typ(t, "task")
+	if task.Progress == nil || task.Progress.Field != "progress" || !slices.Equal(task.Progress.Done, []string{"done"}) || task.TrackedBy != "tracked_in" {
+		t.Errorf("task progress %+v, tracked_by %q", task.Progress, task.TrackedBy)
+	}
+	if got := typ(t, "question").DropField; got != "dropped" {
+		t.Errorf("question drop_field %q", got)
+	}
+	for _, name := range []string{"finding", "evidence"} {
+		if !typ(t, name).SessionAttached {
+			t.Errorf("%s isn't session attached", name)
+		}
+	}
+	for _, name := range []string{"task", "question"} {
+		if err := typ(t, name).checkBehaviour(); err != nil {
+			t.Errorf("%s's own keys: %v", name, err)
+		}
+	}
+}
+
+func TestTypeCheckBehaviourRefusals(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		set  func(*Type)
+		want string
+	}{
+		{"progress field not in schema", func(x *Type) { x.Progress = &ProgressSpec{Field: "gone", Done: []string{"done"}} }, "types.yaml: task has progress field `gone`, but its schema has no such field"},
+		{"progress field without enum", func(x *Type) { x.Progress = &ProgressSpec{Field: "part_of", Done: []string{"done"}} }, "types.yaml: task has progress field `part_of`, but its schema lists no values for it"},
+		{"done empty", func(x *Type) { x.Progress = &ProgressSpec{Field: "progress"} }, "types.yaml: task has progress with no done values"},
+		{"done not in enum", func(x *Type) { x.Progress = &ProgressSpec{Field: "progress", Done: []string{"finished"}} }, "types.yaml: task lists `finished` as a done progress, but its schema doesn't allow it for `progress`"},
+		{"done twice", func(x *Type) { x.Progress = &ProgressSpec{Field: "progress", Done: []string{"done", "done"}} }, "types.yaml: task lists `done` twice in progress done"},
+		{"drop field not in schema", func(x *Type) { x.DropField = "gone" }, "types.yaml: task has drop_field `gone`, but its schema has no such field"},
+		{"tracked_by not an edge", func(x *Type) { x.TrackedBy = "gone" }, "types.yaml: task has tracked_by `gone`, but it isn't one of its edges"},
+	} {
+		c2 := *typ(t, "task")
+		c.set(&c2)
+		if err := c2.checkBehaviour(); err == nil || err.Error() != c.want {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
+	}
+}

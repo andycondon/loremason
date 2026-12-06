@@ -63,6 +63,15 @@
 #                   issue. `mason issue-body` refuses a record with any unwritten. Optional.
 # optional_sections Level-2 headings the template says to delete when empty. `mason issue-body`
 #                   leaves one out while it holds only the template. Optional.
+# progress          Where the type keeps how far its work has got: `field` is a header field whose
+#                   schema lists its values, and `done` lists the values (at least one, none twice)
+#                   that mean the work is finished. Optional.
+# tracked_by        An edge of the type: a record with a link by it has its content and state
+#                   somewhere else (a task tracked in an issue). Optional.
+# drop_field        A header field of the type: a record that has it was given up on (a question
+#                   with `dropped`). Optional.
+# session_attached  true: `mason new` attaches a record of this type to the session's activity.
+#                   Optional.
 
 common_edges:
   mentions: {to: [any], propagates: false}
@@ -109,6 +118,7 @@ types:
     layer: knowing
     fixed: true
     meaning: [body]
+    session_attached: true
     edges:
       from: {to: [actor, artifact, document], propagates: false, pinned: true}
       generated_by: {to: [activity], propagates: false}
@@ -150,6 +160,7 @@ types:
     revisable: true
     revisions_inline: false
     meaning: [title, body]
+    session_attached: true
     edges:
       generated_by: {to: [activity], propagates: false}
       attributed_to: {to: [actor], propagates: false}
@@ -162,6 +173,7 @@ types:
     revisions_inline: true
     meaning: [question]
     identity: [question]
+    drop_field: dropped
     edges:
       part_of: {to: [initiative], propagates: false}
       questions: {to: [any], propagates: false}
@@ -283,6 +295,8 @@ types:
     sections: [Intent, Value, Scope, Acceptance criteria]
     ready_sections: [Intent, Acceptance criteria]
     optional_sections: [Notes]
+    progress: {field: progress, done: [done]}
+    tracked_by: tracked_in
     edges:
       part_of: {to: [initiative], propagates: false}
       implements: {to: [requirement], propagates: true}

@@ -55,6 +55,12 @@ type Kind struct {
 	Document bool `yaml:"document"`
 }
 
+// ProgressSpec says where a type keeps how far its work has got.
+type ProgressSpec struct {
+	Field string   `yaml:"field"` // the header field holding the progress
+	Done  []string `yaml:"done"`  // the values of Field that mean the work is finished
+}
+
 // Placeholder is a name in braces that mason new fills in.
 type Placeholder string
 
@@ -92,6 +98,10 @@ type Type struct {
 	Sections         []string         `yaml:"sections"`          // the level-2 headings a record's body must have, such as Intent for a task
 	ReadySections    []string         `yaml:"ready_sections"`    // the level-2 headings that must hold written text before the record's content can leave the graph; each is one of Sections
 	OptionalSections []string         `yaml:"optional_sections"` // the level-2 headings the template says to delete when empty
+	Progress         *ProgressSpec    `yaml:"progress"`          // the header field holding how far the work has got, and the values meaning it is finished
+	TrackedBy        string           `yaml:"tracked_by"`        // the edge that, when a record has a link by it, means the record's content and state live elsewhere
+	DropField        string           `yaml:"drop_field"`        // the header field whose presence means the record was given up on
+	SessionAttached  bool             `yaml:"session_attached"`  // mason new attaches records of this type to the session's activity
 
 	Template []TemplateField    `yaml:"-"` // the header fields mason new writes after id and title, in order
 	Schema   *jsonschema.Schema `yaml:"-"`
@@ -230,6 +240,43 @@ func (t *Type) checkSections() error {
 		}
 		if slices.ContainsFunc(t.OptionalSections, func(o string) bool { return strings.EqualFold(o, name) }) {
 			return fmt.Errorf("types.yaml: %s lists `%s` as both ready and optional; a section is one or the other", t.Name, name)
+		}
+	}
+	return nil
+}
+
+// checkBehaviour reports a progress field or drop field the type's schema
+// lacks, a progress field with no enum, a done value outside it, an empty or
+// repeated done list, and a tracked_by that isn't one of the type's edges.
+func (t *Type) checkBehaviour() error {
+	if t.DropField != "" && t.field(t.DropField) == nil {
+		return fmt.Errorf("types.yaml: %s has drop_field `%s`, but its schema has no such field", t.Name, t.DropField)
+	}
+	if t.TrackedBy != "" {
+		if _, ok := t.Edges[t.TrackedBy]; !ok {
+			return fmt.Errorf("types.yaml: %s has tracked_by `%s`, but it isn't one of its edges", t.Name, t.TrackedBy)
+		}
+	}
+	p := t.Progress
+	if p == nil {
+		return nil
+	}
+	f := t.field(p.Field)
+	if f == nil {
+		return fmt.Errorf("types.yaml: %s has progress field `%s`, but its schema has no such field", t.Name, p.Field)
+	}
+	if f.Enum == nil {
+		return fmt.Errorf("types.yaml: %s has progress field `%s`, but its schema lists no values for it", t.Name, p.Field)
+	}
+	if len(p.Done) == 0 {
+		return fmt.Errorf("types.yaml: %s has progress with no done values", t.Name)
+	}
+	for i, v := range p.Done {
+		if slices.Contains(p.Done[:i], v) {
+			return fmt.Errorf("types.yaml: %s lists `%s` twice in progress done", t.Name, v)
+		}
+		if !slices.Contains(f.Enum.Values, any(v)) {
+			return fmt.Errorf("types.yaml: %s lists `%s` as a done progress, but its schema doesn't allow it for `%s`", t.Name, v, p.Field)
 		}
 	}
 	return nil
@@ -604,6 +651,9 @@ func parse() (*Registry, error) {
 			return nil, err
 		}
 		if err := t.checkSections(); err != nil {
+			return nil, err
+		}
+		if err := t.checkBehaviour(); err != nil {
 			return nil, err
 		}
 		if err := t.checkDocument(); err != nil {
