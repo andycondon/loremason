@@ -55,7 +55,7 @@ When a rule is also stated in a schema, a test keeps the two in agreement, as `T
 - `internal/check/promoted.go` and `internal/pinning/pinning.go`: the `artifact` kind, its `kind` field and the `issue` value; `pinning.go` also reads the artifact's `url` and `title` (~lines 356-369).
 - `internal/check/consistency.go`: the `observed_at` field (~lines 39-49).
 
-This list awaits the initiative-concept design task, which will declare these names in the types.
+This list awaits the initiative-concept design task, which will declare these names in the types. The rule covers those four packages only. `internal/session` and `cmd/mason` (the session and `mason new`) also name the initiative concept (`initiative`, `activity`, `slug`, `session`, `part_of`); they fall under the same design task and are not listed.
 
 Line numbers are hints; search for the name.
 
