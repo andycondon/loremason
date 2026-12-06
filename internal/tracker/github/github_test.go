@@ -279,3 +279,39 @@ func TestNewLeavesTheDefaultRunnerToRunner(t *testing.T) {
 		t.Errorf("runner() = %T, want ExecRunner", g.runner())
 	}
 }
+
+func TestExecRunnerLeftoverChildAfterSuccessStillSucceeds(t *testing.T) {
+	old := waitDelay
+	waitDelay = 100 * time.Millisecond
+	t.Cleanup(func() { waitDelay = old })
+	fakeGh(t, "sleep 2 &\necho "+issueURL+"\nexit 0")
+	f := &GitHub{}
+	ref, err := f.Create(context.Background(), tracker.Draft{Title: "t", Body: "b"})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if ref.URL != "https://github.com/acme/widgets/issues/12" {
+		t.Errorf("ref = %+v", ref)
+	}
+}
+
+func TestExecRunnerFailingGhWithLeftoverChildStillErrors(t *testing.T) {
+	old := waitDelay
+	waitDelay = 100 * time.Millisecond
+	t.Cleanup(func() { waitDelay = old })
+	fakeGh(t, "sleep 2 &\necho boom >&2\nexit 3")
+	if _, err := (ExecRunner{}).Run(context.Background(), "", "issue", "view"); err == nil {
+		t.Fatal("want an error from a failing gh")
+	}
+}
+
+func TestGetPassesTheCanonicalURL(t *testing.T) {
+	f := &fakeRunner{out: `{"title":"t","body":"b","state":"OPEN","url":"` + issueURL + `"}`}
+	_, err := (&GitHub{Run: f}).Get(context.Background(), tracker.Ref{URL: "https://github.com//acme/widgets/issues/12/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.args[len(f.args)-1]; got != issueURL {
+		t.Errorf("gh got %q, want %q", got, issueURL)
+	}
+}

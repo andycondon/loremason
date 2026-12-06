@@ -41,6 +41,10 @@ func (ExecRunner) Run(ctx context.Context, stdin string, args ...string) (string
 	cmd.Stderr = &errOut
 	cmd.WaitDelay = waitDelay
 	if err := cmd.Run(); err != nil {
+		// gh itself succeeded; a leftover child only held the pipe open.
+		if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
+			return out.String(), nil
+		}
 		if ctx.Err() != nil {
 			return "", fmt.Errorf("gh %s: %w", strings.Join(args, " "), ctx.Err())
 		}
@@ -108,10 +112,11 @@ func (g *GitHub) Create(ctx context.Context, d tracker.Draft) (tracker.Ref, erro
 
 // Get reads the issue at r with gh issue view.
 func (g *GitHub) Get(ctx context.Context, r tracker.Ref) (tracker.Issue, error) {
-	if _, err := ParseURL(r.URL); err != nil {
+	canon, err := ParseURL(r.URL)
+	if err != nil {
 		return tracker.Issue{}, err
 	}
-	out, err := g.runner().Run(ctx, "", "issue", "view", "--json", "title,body,state,url", "--", r.URL)
+	out, err := g.runner().Run(ctx, "", "issue", "view", "--json", "title,body,state,url", "--", canon.URL)
 	if err != nil {
 		return tracker.Issue{}, err
 	}

@@ -203,6 +203,8 @@ func (n *Node) BodyWithoutEmptyOptional() string {
 	rec := n.File.Record
 	lines := strings.SplitAfter(rec.Body, "\n")
 	headings := n.Headings()
+	type span struct{ start, end int }
+	var cuts []span
 	for i, h := range headings {
 		name := strings.TrimSpace(h.Text)
 		if h.Level != 2 || n.written(name) || !slices.ContainsFunc(n.Type().OptionalSections, func(o string) bool { return strings.EqualFold(o, name) }) {
@@ -215,8 +217,13 @@ func (n *Node) BodyWithoutEmptyOptional() string {
 				break
 			}
 		}
-		lines = append(slices.Clone(lines[:start]), lines[end:]...)
-		return strings.TrimRight(strings.Join(lines, ""), "\n") + "\n"
+		cuts = append(cuts, span{start, end})
 	}
-	return rec.Body
+	if len(cuts) == 0 {
+		return rec.Body
+	}
+	for i := len(cuts) - 1; i >= 0; i-- {
+		lines = append(slices.Clone(lines[:cuts[i].start]), lines[cuts[i].end:]...)
+	}
+	return strings.TrimRight(strings.Join(lines, ""), "\n") + "\n"
 }

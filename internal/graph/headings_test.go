@@ -234,3 +234,17 @@ func TestUnwrittenSectionsLeaveOutTheTypesOptionalOnes(t *testing.T) {
 		t.Errorf("UnwrittenSections of an unreadable file = %v", got)
 	}
 }
+
+// TestBodyWithoutEmptyOptionalDropsEveryEmptyOne gives a type two optional
+// sections, both template-only: neither remains.
+func TestBodyWithoutEmptyOptionalDropsEveryEmptyOne(t *testing.T) {
+	n := taskWithBody(t, "\n## Intent\n\nWritten.\n\n## Scope\n\n_Scope guide._\n\n## Notes\n\n_Notes guide._\n")
+	ty := *n.File.Type
+	ty.OptionalSections = []string{"Scope", "Notes"}
+	ty.Body = "## Intent\n## Scope\n_Scope guide._\n## Notes\n_Notes guide._\n"
+	n.File.Type = &ty
+	got := n.BodyWithoutEmptyOptional()
+	if strings.Contains(got, "## Scope") || strings.Contains(got, "## Notes") || !strings.Contains(got, "Written.") {
+		t.Errorf("want both optional sections gone:\n%s", got)
+	}
+}
