@@ -136,8 +136,9 @@ func BenchmarkReopened(b *testing.B) {
 }
 
 // TestScale builds the index of 3,000 records, then runs each query, and
-// wants each to take under a second. That is far above what they need, so
-// it only fails when something has gone badly wrong. -short skips it.
+// wants each to take under five seconds (ten with the race detector).
+// Locally they take a fraction of a second, so it only fails when something
+// has gone badly wrong. -short skips it.
 func TestScale(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds a 3,000-record workspace")

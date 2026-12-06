@@ -2,5 +2,6 @@
 
 package index
 
-// slowdown is how much longer the race detector makes the timed test allow.
+// slowdown is how many seconds the timed test allows each step, with the
+// race detector on.
 const slowdown = 10
