@@ -1,4 +1,4 @@
-package graph
+package tracker
 
 import (
 	"fmt"
@@ -16,7 +16,8 @@ import (
 var linkTarget = regexp.MustCompile(`\[[^\]]*\]\(\s*(?:<([^>\n]*)>|([^)\s]+))|(?m:^ {0,3}\[[^\]]+\]:[ \t]*(?:<([^>\n]*)>|(\S+)))`)
 
 // portable reports whether a link target works wherever the body is copied
-// to: an anchor, an address with a scheme, or one that starts with //.
+// to, such as an issue: an anchor, an address with a scheme, or one that
+// starts with //.
 func portable(target string) bool {
 	if strings.HasPrefix(target, "#") || strings.HasPrefix(target, "//") {
 		return true
@@ -25,17 +26,13 @@ func portable(target string) bool {
 	return err == nil && u.Scheme != ""
 }
 
-// UnportableLinks returns what in the body would not work once the body is
-// copied out of the repo, such as into a GitHub issue: the IDs of records in
-// g, and markdown links, inline or by reference, with no scheme that aren't anchors.
-// A record ID inside a link that works anywhere, such as in a web address, isn't reported. Each is described
-// once, record IDs first in the order found, then links. A sub-record and an
-// unreadable file have none.
-func (n *Node) UnportableLinks(g *Graph) []string {
-	if n.IsSubrecord() || n.File == nil || n.File.Record == nil {
-		return nil
-	}
-	body := n.File.Record.Body
+// Unportable returns what in the body would not work once the body is copied
+// out of the repo, such as into an issue: the record IDs for which isRecord
+// is true, and markdown links, inline or by reference, with no scheme that
+// aren't anchors. A record ID inside a link that works anywhere, such as in a
+// web address, isn't reported. Each is described once, record IDs first in
+// the order found, then links.
+func Unportable(body string, isRecord func(id string) bool) []string {
 	var out []string
 	seen := map[string]bool{}
 	add := func(s string) {
@@ -68,7 +65,7 @@ func (n *Node) UnportableLinks(g *Graph) []string {
 		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_')
 	})
 	for _, tok := range tokens {
-		if _, ok := id.Prefix(tok); ok && g.Node(tok) != nil {
+		if _, ok := id.Prefix(tok); ok && isRecord(tok) {
 			add("record ID " + tok)
 		}
 	}

@@ -171,18 +171,28 @@ func mustFind(t *testing.T, name string) *registry.Type {
 	return ty
 }
 
-func TestTemplateOnlyAndIssueBody(t *testing.T) {
+func TestTemplateOnlyAndBodyWithoutEmptyOptional(t *testing.T) {
 	n := taskWithBody(t, "\n## Intent\n\nWritten.\n\n## Value\n\n_Why it is worth doing: what it makes possible, or what goes wrong without it._\n\n## Scope\n\n- **In:**\n- **Out:**\n\n## Acceptance criteria\n\nGiven x\n\n## Notes\n\n_Only what the builder needs that the criteria can't say. Delete this section if there is nothing for it._\n")
 	if got, want := strings.Join(n.TemplateOnly(), ","), "Value,Scope,Notes"; got != want {
 		t.Errorf("TemplateOnly = %q, want %q", got, want)
 	}
-	got := n.IssueBody()
+	got := n.BodyWithoutEmptyOptional()
 	if strings.Contains(got, "Notes") || strings.Contains(got, "Delete this section") || !strings.HasSuffix(got, "Given x\n") || !strings.Contains(got, "## Value") {
-		t.Errorf("IssueBody:\n%s", got)
+		t.Errorf("BodyWithoutEmptyOptional:\n%s", got)
 	}
 	// A written Notes stays.
 	w := taskWithBody(t, "\n## Intent\n\nA.\n\n## Notes\n\nKeep this.\n")
-	if got := w.IssueBody(); got != w.File.Record.Body {
-		t.Errorf("IssueBody changed a written Notes:\n%s", got)
+	if got := w.BodyWithoutEmptyOptional(); got != w.File.Record.Body {
+		t.Errorf("BodyWithoutEmptyOptional changed a written Notes:\n%s", got)
+	}
+}
+
+func TestBody(t *testing.T) {
+	n := taskWithBody(t, "\n## Intent\n\nWritten.\n")
+	if got, want := n.Body(), n.File.Record.Body; got == "" || got != want {
+		t.Errorf("Body = %q, want %q", got, want)
+	}
+	if got := (&Node{}).Body(); got != "" {
+		t.Errorf("Body of an unreadable file = %q", got)
 	}
 }

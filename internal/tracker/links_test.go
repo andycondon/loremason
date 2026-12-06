@@ -1,19 +1,12 @@
-package graph
+package tracker
 
 import (
 	"reflect"
 	"testing"
 )
 
-func TestUnportableLinks(t *testing.T) {
-	g := load(t,
-		file("task_p1p1p1"),
-		file("task_p2p2p2"),
-	)
-	body := func(text string) *Node {
-		t.Helper()
-		return taskWithBody(t, text)
-	}
+func TestUnportable(t *testing.T) {
+	isRecord := func(id string) bool { return id == "task_p1p1p1" || id == "task_p2p2p2" }
 	for _, c := range []struct {
 		name string
 		body string
@@ -38,7 +31,7 @@ func TestUnportableLinks(t *testing.T) {
 		{"a reference anchor", "[r]: #intent\n", nil},
 		{"an ID and a link", "task_p2p2p2 [x](a/b.md)\n", []string{"record ID task_p2p2p2", "relative link a/b.md"}},
 	} {
-		if got := body(c.body).UnportableLinks(g); !reflect.DeepEqual(got, c.want) {
+		if got := Unportable(c.body, isRecord); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
 		}
 	}

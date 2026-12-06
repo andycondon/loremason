@@ -9,6 +9,7 @@ import (
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/pinning"
 	"github.com/andycondon/loremason/internal/registry"
+	"github.com/andycondon/loremason/internal/tracker"
 )
 
 var issueBodyCmd = &cli.Command{
@@ -32,7 +33,7 @@ var issueBodyCmd = &cli.Command{
 			if err := pinning.CheckHollow(n, res.Broken(), today()); err != nil {
 				return err
 			}
-			for _, l := range n.UnportableLinks(res.Graph) {
+			for _, l := range tracker.Unportable(n.Body(), func(id string) bool { return res.Graph.Node(id) != nil }) {
 				env.Warnf("%s: %s won't work in an issue", n.ID, l)
 			}
 			for _, name := range n.TemplateOnly() {
@@ -40,7 +41,7 @@ var issueBodyCmd = &cli.Command{
 					env.Warnf("%s: %s still holds only the template; it will be filed as is", n.ID, name)
 				}
 			}
-			fmt.Fprint(env.Stdout, n.IssueBody())
+			fmt.Fprint(env.Stdout, n.BodyWithoutEmptyOptional())
 			return nil
 		}
 	},

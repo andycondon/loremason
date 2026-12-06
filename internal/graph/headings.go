@@ -177,10 +177,19 @@ func (n *Node) TemplateOnly() []string {
 	return out
 }
 
-// IssueBody returns the body as it should be filed in an issue: the same, less
-// any optional section (Notes) that still holds only the template, since the
-// template says to delete it when empty.
-func (n *Node) IssueBody() string {
+// Body returns the record's body, or "" for a sub-record and for a file that
+// couldn't be read.
+func (n *Node) Body() string {
+	if n.IsSubrecord() || n.File == nil || n.File.Record == nil {
+		return ""
+	}
+	return n.File.Record.Body
+}
+
+// BodyWithoutEmptyOptional returns the body less any optional section (Notes)
+// that still holds only the template, since the template says to delete it
+// when empty.
+func (n *Node) BodyWithoutEmptyOptional() string {
 	if n.IsSubrecord() || n.File == nil || n.File.Record == nil {
 		return ""
 	}
