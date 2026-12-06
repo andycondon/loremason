@@ -9,6 +9,7 @@ import (
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/index"
+	"github.com/andycondon/loremason/internal/issues"
 	"github.com/andycondon/loremason/internal/mdlink"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/workspace"
@@ -21,20 +22,33 @@ var findCmd = &cli.Command{
 	Variadic: true,
 	Setup: func(fs *flag.FlagSet) cli.Action {
 		links := linksFlag(fs)
-		search := queryIn(func(ws *workspace.Workspace, x *index.Index, args []string, w io.Writer) error {
-			f := recordFormat{ws: ws, links: *links}
-			found, err := x.Find(strings.Join(args, " "))
-			for _, s := range found {
-				fmt.Fprintln(w, f.line(s))
-			}
-			return err
-		})
 		return func(env *cli.Env, args []string) error {
 			if len(index.Words(strings.Join(args, " "))) == 0 {
 				env.Warnf("no words to search for; find looks for letters and digits")
 				return nil
 			}
-			return search(env, args)
+			return queryIn(func(ws *workspace.Workspace, x *index.Index, args []string, w io.Writer) error {
+				targets, err := x.Tracked("")
+				if err != nil {
+					return err
+				}
+				run, x2, err := refreshed(env, ws, x, targets, false)
+				if x2 != x {
+					defer x2.Close()
+				}
+				if err != nil {
+					return err
+				}
+				f := recordFormat{ws: ws, links: *links}
+				found, err := x2.Find(strings.Join(args, " "))
+				for _, s := range found {
+					if sh, ok := run.Shown[s.ID]; ok {
+						s.Title = sh.Title
+					}
+					fmt.Fprintln(w, f.line(s))
+				}
+				return err
+			})(env, args)
 		}
 	},
 }
@@ -46,6 +60,7 @@ var showCmd = &cli.Command{
 	Setup: func(fs *flag.FlagSet) cli.Action {
 		links := linksFlag(fs)
 		review := fs.Bool("review", false, "print the command that opens the record for review, which the workspace config sets as review, and nothing else")
+		refresh := fs.Bool("refresh", false, "ask GitHub about the task's issue now, ignoring the expiry")
 		return func(env *cli.Env, args []string) error {
 			if *review && *links {
 				return cli.Usagef("show takes --review or --links, not both: --review prints one command line and no record")
@@ -54,6 +69,22 @@ var showCmd = &cli.Command{
 				d, err := x.Show(args[0])
 				if err != nil {
 					return err
+				}
+				var sh issues.Shown
+				has := false
+				t, ok, err := x.TrackedTask(d.ID)
+				if err != nil {
+					return err
+				}
+				if ok {
+					run, x2, err := refreshed(env, ws, x, []index.Tracked{t}, *refresh)
+					if x2 != x {
+						defer x2.Close()
+					}
+					if err != nil {
+						return err
+					}
+					sh, has = run.Shown[d.ID]
 				}
 				if *review {
 					cmd, err := ws.ReviewCommand(d.ID)
@@ -64,8 +95,22 @@ var showCmd = &cli.Command{
 					return nil
 				}
 				f := recordFormat{ws: ws, links: *links}
-				fmt.Fprintln(w, f.line(d.Summary))
-				if body := strings.TrimSpace(d.Body); body != "" {
+				summary := d.Summary
+				if has {
+					summary.Title = sh.Title
+				}
+				fmt.Fprintln(w, f.line(summary))
+				if has && sh.State != "" {
+					fmt.Fprintln(w, "state  "+string(sh.State))
+				}
+				if has && sh.Notice.Kind != issues.NoNotice {
+					fmt.Fprintln(w, sh.Notice.String())
+				}
+				body := d.Body
+				if has && sh.State != "" {
+					body = sh.Body
+				}
+				if body = strings.TrimSpace(body); body != "" {
 					fmt.Fprintf(w, "\n%s\n", body)
 				}
 				printLinks(w, f, "links out:", d.Out)
