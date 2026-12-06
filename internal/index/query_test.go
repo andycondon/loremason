@@ -11,6 +11,7 @@ import (
 	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/testws/wscache"
 )
 
 // ---- the index is a cache ----
@@ -500,12 +501,12 @@ func driftWS(t *testing.T, ack fingerprint.FP) *testws.Workspace {
 
 func TestStaleListsALinkToAnIssueThatChanged(t *testing.T) {
 	const url = "https://github.com/o/r/issues/1"
-	a, b := issueFP("T", "A"), issueFP("T", "B")
+	a := issueFP("T", "A")
 	w := driftWS(t, a)
 	if got, err := open(t, w).Stale(); err != nil || len(got) != 0 {
 		t.Fatalf("a fresh checkout with an empty cache: Stale = %+v, %v", got, err)
 	}
-	writeIssue(t, w, url, "T", "B", b)
+	wscache.Issue(t, w, url, "T", "B")
 	got, err := open(t, w).Stale()
 	if err != nil || len(got) != 1 || len(got[0].Links) != 1 {
 		t.Fatalf("after an edited issue: Stale = %+v, %v", got, err)
@@ -513,7 +514,7 @@ func TestStaleListsALinkToAnIssueThatChanged(t *testing.T) {
 	if l := got[0].Links[0]; l.Other.ID != "plan_k2x8wd" || !l.Concerns.Has(graph.Drifted) {
 		t.Errorf("link = %+v, want the plan's, drifted", l)
 	}
-	writeIssue(t, w, url, "T", "A", a)
+	wscache.Issue(t, w, url, "T", "A")
 	if got, err := open(t, w).Stale(); err != nil || len(got) != 0 {
 		t.Errorf("after the issue went back to the acknowledged content: Stale = %+v, %v", got, err)
 	}

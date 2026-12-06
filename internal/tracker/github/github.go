@@ -212,24 +212,36 @@ func (g *GitHub) Get(ctx context.Context, r tracker.Ref) (tracker.Issue, error) 
 	if got.PullRequest != nil || strings.Contains(got.HTMLURL, "/pull/") {
 		return tracker.Issue{}, &tracker.Error{Kind: tracker.NotFound, Refs: refs}
 	}
-	var state tracker.State
-	switch got.State {
-	case "open":
-		state = tracker.Open
-	case "closed":
-		state = tracker.Closed
-	default:
-		return tracker.Issue{}, &tracker.Error{Kind: tracker.Unreachable, Err: fmt.Errorf("issue %s has state %q; expected open or closed", r.URL, got.State), Refs: refs}
-	}
-	ref, err := ParseURL(got.HTMLURL)
+	issue, err := issueFrom(got.Title, got.Body, got.State, got.HTMLURL, got.UpdatedAt)
 	if err != nil {
 		return tracker.Issue{}, &tracker.Error{Kind: tracker.Unreachable, Err: err, Refs: refs}
 	}
-	body := ""
-	if got.Body != nil {
-		body = *got.Body
+	return issue, nil
+}
+
+// issueFrom builds an Issue from the fields REST and GraphQL both return. It
+// reads state without regard to case, takes a null body as empty, and parses
+// url into the Ref. It fails when the state isn't open or closed or the url
+// isn't an issue address.
+func issueFrom(title string, body *string, state, url string, updated time.Time) (tracker.Issue, error) {
+	var st tracker.State
+	switch strings.ToLower(state) {
+	case "open":
+		st = tracker.Open
+	case "closed":
+		st = tracker.Closed
+	default:
+		return tracker.Issue{}, fmt.Errorf("issue %s has state %q; expected open or closed", url, state)
 	}
-	return tracker.Issue{Ref: ref, Title: got.Title, Body: body, State: state, Updated: got.UpdatedAt}, nil
+	ref, err := ParseURL(url)
+	if err != nil {
+		return tracker.Issue{}, err
+	}
+	text := ""
+	if body != nil {
+		text = *body
+	}
+	return tracker.Issue{Ref: ref, Title: title, Body: text, State: st, Updated: updated}, nil
 }
 
 // graphqlIssue is one aliased issue in a GraphQL answer.
@@ -261,24 +273,14 @@ func (g *GitHub) Updated(ctx context.Context, asks []tracker.Ask) (map[string]tr
 	answers := map[string]tracker.Answer{}
 	var missing []string
 	var failed []error
-	groups := map[string][]tracker.Ask{}
-	for _, a := range asks {
-		ref, err := ParseURL(a.Ref.URL)
-		if err != nil {
-			failed = append(failed, &tracker.Error{Kind: tracker.Unreachable, Err: err, Refs: []string{a.Ref.URL}})
-			continue
-		}
-		a.Ref = ref
-		groups[repoOf(ref)] = append(groups[repoOf(ref)], a)
+	groups, bad := Groups(asks)
+	for _, a := range bad {
+		_, err := ParseURL(a.Ref.URL)
+		failed = append(failed, &tracker.Error{Kind: tracker.Unreachable, Err: err, Refs: []string{a.Ref.URL}})
 	}
-	repos := make([]string, 0, len(groups))
-	for repo := range groups {
-		repos = append(repos, repo)
-	}
-	sort.Strings(repos)
 	var stop *tracker.Error
-	for _, repo := range repos {
-		group := groups[repo]
+	for _, group := range groups {
+		repo := repoOf(group[0].Ref)
 		urls := make([]string, len(group))
 		for i, a := range group {
 			urls[i] = a.Ref.URL
@@ -309,6 +311,32 @@ func (g *GitHub) Updated(ctx context.Context, asks []tracker.Ask) (map[string]tr
 		}
 	}
 	return answers, missing, errors.Join(failed...)
+}
+
+// Groups splits asks by repo, one group per repo in order of repo name, each
+// in the order asked and with its Refs parsed. Asks whose address isn't an
+// issue's come back in bad. It is the one home of how Updated batches its
+// calls.
+func Groups(asks []tracker.Ask) (groups [][]tracker.Ask, bad []tracker.Ask) {
+	by := map[string][]tracker.Ask{}
+	for _, a := range asks {
+		ref, err := ParseURL(a.Ref.URL)
+		if err != nil {
+			bad = append(bad, a)
+			continue
+		}
+		a.Ref = ref
+		by[repoOf(ref)] = append(by[repoOf(ref)], a)
+	}
+	repos := make([]string, 0, len(by))
+	for repo := range by {
+		repos = append(repos, repo)
+	}
+	sort.Strings(repos)
+	for _, repo := range repos {
+		groups = append(groups, by[repo])
+	}
+	return groups, bad
 }
 
 // updatedRepo makes the one GraphQL call for a repo's asks. It returns a
@@ -371,24 +399,11 @@ func (g *GitHub) updatedRepo(ctx context.Context, repo string, group []tracker.A
 		}
 		answer := tracker.Answer{Updated: got.UpdatedAt}
 		if a.Content {
-			var state tracker.State
-			switch got.State {
-			case "OPEN":
-				state = tracker.Open
-			case "CLOSED":
-				state = tracker.Closed
-			default:
-				return nil, nil, &tracker.Error{Kind: tracker.Unreachable, Err: fmt.Errorf("issue %s has state %q; expected OPEN or CLOSED", a.Ref.URL, got.State)}
-			}
-			ref, err := ParseURL(got.URL)
+			issue, err := issueFrom(got.Title, got.Body, got.State, got.URL, got.UpdatedAt)
 			if err != nil {
 				return nil, nil, &tracker.Error{Kind: tracker.Unreachable, Err: err}
 			}
-			body := ""
-			if got.Body != nil {
-				body = *got.Body
-			}
-			answer.Issue = &tracker.Issue{Ref: ref, Title: got.Title, Body: body, State: state, Updated: got.UpdatedAt}
+			answer.Issue = &issue
 		}
 		answers[a.Ref.URL] = answer
 	}

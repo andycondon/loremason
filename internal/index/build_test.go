@@ -10,6 +10,7 @@ import (
 	"github.com/andycondon/loremason/internal/issuecache"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/testws/wscache"
 )
 
 // ---- Build ----
@@ -245,7 +246,7 @@ func TestBuildPutsAPromotedTasksIssueTextInSearch(t *testing.T) {
 // issueSnapshot writes an issue to the cache and reads the cache back.
 func issueSnapshot(t *testing.T, w *testws.Workspace, url, title, body string) *issuecache.Snapshot {
 	t.Helper()
-	writeIssue(t, w, url, title, body, issueFP(title, body))
+	wscache.Issue(t, w, url, title, body)
 	s, err := issuecache.Read(w.Root)
 	if err != nil {
 		t.Fatal(err)

@@ -73,7 +73,7 @@ A task with any `tracked_in` link is promoted (a target that isn't an issue arti
 
 How a task was shaped goes in a decision or finding it links to, not in the body. `new-task` writes a task by hand; `draft-task` drafts one from a conversation.
 
-A promoted task's `issue_fp` is the fingerprint of its issue's title and body as last acknowledged. The first fetch of the issue writes it (the `promote-task` skill does that with `mason show <task> --refresh`), and `mason recheck -m` writes it after that. Never edit it by hand. A task blocked by a promoted task isn't released when the issue closes: it stays blocked until its `blocked_by` link is removed by hand.
+A promoted task's `issue_fp` is the fingerprint of its issue's title and body as last acknowledged. The first fetch of the issue writes it (the `promote-task` skill does that with `mason show <task> --refresh`), unless the task is no longer in force, and `mason recheck -m` writes it after that. Never edit it by hand. A task blocked by a promoted task isn't released when the issue closes: it stays blocked until its `blocked_by` link is removed by hand.
 
 ## Who decides
 
@@ -123,6 +123,6 @@ A file is skipped, and `mason` doesn't mention it, only when it is a regular fil
 
 `--links` on `show`, `where` and `find` writes each record as `[title](file:///path) (id)  type  status`, so a terminal or editor can open the file. The path is absolute, and the title and path are escaped so they can't end the link.
 
-`issues.expiry` is how long a fetched issue is used before GitHub is asked again, a Go duration above zero such as `5m` (the default) or `1h`. `issues.fetch` is `on` (the default) or `off`; `off` stops `where`, `show` and `find` asking GitHub. `LOREMASON_ISSUES_FETCH=on|off` wins over `issues.fetch` for one run. With fetching off, or when GitHub can't be reached, they print the cached copy or the title the task was promoted with, with a notice.
+`issues.expiry` is how long a fetched issue is used before GitHub is asked again, a Go duration above zero such as `5m` (the default) or `1h`. `issues.fetch` is `on` (the default) or `off`; `off` stops `where`, `show` and `find` asking GitHub. `LOREMASON_ISSUES_FETCH=on|off` wins over `issues.fetch` for one run; every command refuses any other value. A cache that can't be read is treated as empty, with a warning. With fetching off, or when GitHub can't be reached, they print the cached copy or the title the task was promoted with, with a notice.
 
 An older `mason` rejects a config with the `review` key, because it reads the config strictly and refuses a key it doesn't know. Install the new `mason` before setting it.

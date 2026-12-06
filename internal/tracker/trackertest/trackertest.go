@@ -6,8 +6,6 @@ package trackertest
 import (
 	"context"
 	"errors"
-	"sort"
-	"strings"
 	"sync"
 	"testing"
 
@@ -113,23 +111,16 @@ func (f *Fake) Updated(ctx context.Context, asks []tracker.Ask) (map[string]trac
 	}
 	f.checkStrict("Updated", all)
 
-	groups := map[string][]tracker.Ask{}
-	for _, a := range asks {
-		repo := repoOf(a.Ref.URL)
-		groups[repo] = append(groups[repo], a)
+	groups, bad := github.Groups(asks)
+	if len(bad) > 0 {
+		groups = append([][]tracker.Ask{bad}, groups...)
 	}
-	repos := make([]string, 0, len(groups))
-	for repo := range groups {
-		repos = append(repos, repo)
-	}
-	sort.Strings(repos)
 
 	answers := map[string]tracker.Answer{}
 	var missing []string
 	var errs []error
 	var stop tracker.ErrorKind // the first failure that stops the run
-	for _, repo := range repos {
-		group := groups[repo]
+	for _, group := range groups {
 		urls := make([]string, len(group))
 		for i, a := range group {
 			urls[i] = a.Ref.URL
@@ -223,15 +214,4 @@ func (f *Fake) withRef(issue tracker.Issue, url string) tracker.Issue {
 	}
 	issue.Ref = ref
 	return issue
-}
-
-// repoOf returns the owner/repo part of an issue address, or "" when it
-// isn't one.
-func repoOf(url string) string {
-	ref, err := github.ParseURL(url)
-	if err != nil {
-		return ""
-	}
-	repo, _, _ := strings.Cut(ref.Name, "#")
-	return repo
 }

@@ -11,7 +11,6 @@ import (
 
 	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/graph"
-	"github.com/andycondon/loremason/internal/issuecache"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
 	"github.com/andycondon/loremason/internal/tracker"
@@ -207,14 +206,4 @@ func scaleDir() string {
 // issueFP returns the fingerprint of an issue with the title and body.
 func issueFP(title, body string) fingerprint.FP {
 	return tracker.Issue{Title: title, Body: body}.Fingerprint()
-}
-
-// writeIssue puts a fetched issue in the workspace's issue cache.
-func writeIssue(t *testing.T, w *testws.Workspace, url, title, body string, fp fingerprint.FP) {
-	t.Helper()
-	err := issuecache.Write(w.Root, issuecache.Entry{URL: url, CurrentURL: url, Result: issuecache.Found,
-		CheckedAt: time.Now(), Title: title, Body: body, State: tracker.Open, FP: fp})
-	if err != nil {
-		t.Fatal(err)
-	}
 }

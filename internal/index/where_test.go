@@ -12,6 +12,7 @@ import (
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/testws/wscache"
 )
 
 // ---- records ----
@@ -998,7 +999,7 @@ func TestOverviewKeepsTheFrozenTitlesWithAnIssueCached(t *testing.T) {
 		"artifact/art_a1a1a1.md":     issue("art_a1a1a1", url),
 		"task/task_p1p1p1.md":        promotedTask("task_p1p1p1", "Promoted", iniA, "art_a1a1a1"),
 	})
-	writeIssue(t, w, url, "Renamed on GitHub", "Body", issueFP("Renamed on GitHub", "Body"))
+	wscache.Issue(t, w, url, "Renamed on GitHub", "Body")
 	o, err := open(t, w).Overview("alpha")
 	if err != nil {
 		t.Fatal(err)

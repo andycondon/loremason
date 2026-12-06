@@ -18,6 +18,7 @@ import (
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/testws/wscache"
 	"github.com/andycondon/loremason/schema"
 )
 
@@ -274,7 +275,7 @@ func TestFromCheckObservesTheGraphEvenWhenTheIndexIsCurrent(t *testing.T) {
 		"artifact/art_a1a1a1.md":     issue("art_a1a1a1", url),
 		"task/task_p1p1p1.md":        promotedTask("task_p1p1p1", "Promoted", iniA, "art_a1a1a1"),
 	})
-	writeIssue(t, w, url, "T", "B", issueFP("T", "B"))
+	wscache.Issue(t, w, url, "T", "B")
 	sig, err := Signature(w.Root, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -685,18 +686,18 @@ func TestOpenRebuildsWhenTheIssueCacheContentChanges(t *testing.T) {
 	if !open(t, w).Rebuilt() {
 		t.Fatal("the first open didn't build")
 	}
-	writeIssue(t, w, url, "T", "B", issueFP("T", "B"))
+	wscache.Issue(t, w, url, "T", "B")
 	if !open(t, w).Rebuilt() {
 		t.Error("a new cache entry didn't rebuild the index")
 	}
 	if open(t, w).Rebuilt() {
 		t.Error("an open with no change rebuilt the index")
 	}
-	writeIssue(t, w, url, "T", "B", issueFP("T", "B")) // only CheckedAt is new
+	wscache.Issue(t, w, url, "T", "B") // only CheckedAt is new
 	if open(t, w).Rebuilt() {
 		t.Error("an entry with only a new CheckedAt rebuilt the index")
 	}
-	writeIssue(t, w, url, "T2", "B", issueFP("T2", "B"))
+	wscache.Issue(t, w, url, "T2", "B")
 	if !open(t, w).Rebuilt() {
 		t.Error("an edited issue didn't rebuild the index")
 	}

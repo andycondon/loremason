@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/andycondon/loremason/internal/issuecache"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/testws/wscache"
 	"github.com/andycondon/loremason/internal/tracker"
 )
 
@@ -440,14 +440,11 @@ func driftedIssue(t *testing.T, keepA bool) (w *testws.Workspace, fpB string) {
 		"plan/plan_p1p1p1.md": rec("plan_p1p1p1", "Plan", "status: accepted", "derived_from: [task_p1p1p1]"),
 	})
 	mustMason(t, "sync")
-	e := issuecache.Entry{URL: issueURL, CurrentURL: issueURL, Result: issuecache.Found, CheckedAt: time.Now().Add(-12 * time.Minute),
-		Title: b.Title, Body: b.Body, State: tracker.Open, FP: b.Fingerprint()}
+	opts := []wscache.Option{wscache.CheckedAt(time.Now().Add(-12 * time.Minute))}
 	if keepA {
-		e.Acknowledged = &issuecache.Copy{FP: a.Fingerprint(), Title: a.Title, Body: a.Body, FetchedAt: e.CheckedAt.Add(-time.Hour)}
+		opts = append(opts, wscache.Acknowledged(a.Title, a.Body))
 	}
-	if err := issuecache.Write(w.Root, e); err != nil {
-		t.Fatal(err)
-	}
+	wscache.Issue(t, w, issueURL, b.Title, b.Body, opts...)
 	return w, b.Fingerprint().String()
 }
 
@@ -489,11 +486,7 @@ func TestRecheckWithAReasonClearsADriftedIssue(t *testing.T) {
 	if out := mustMason(t, "stale"); out != "" {
 		t.Errorf("stale without the cache:\n%s", out)
 	}
-	e := issuecache.Entry{URL: issueURL, CurrentURL: issueURL, Result: issuecache.Found, CheckedAt: time.Now(),
-		Title: "Issue title", Body: "two\nsame\n", State: tracker.Open, FP: tracker.Issue{Title: "Issue title", Body: "two\nsame\n"}.Fingerprint()}
-	if err := issuecache.Write(w.Root, e); err != nil {
-		t.Fatal(err)
-	}
+	wscache.Issue(t, w, issueURL, "Issue title", "two\nsame\n")
 	if out := mustMason(t, "stale"); out != "" {
 		t.Errorf("stale with the cache back:\n%s", out)
 	}

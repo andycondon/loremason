@@ -172,7 +172,7 @@ In another session, `mason session smoke-test` names the initiative once. `--par
 | `LOREMASON_SESSION` | The session's name; `new` and `recheck` attach each finding and evidence to its activity. Overrides `CLAUDE_CODE_SESSION_ID`; use it outside Claude Code |
 | `CLAUDE_CODE_SESSION_ID` | The session's name inside Claude Code, which sets it. Used when `LOREMASON_SESSION` is unset or blank |
 | `LOREMASON_ACTOR` | Who ran the session |
-| `LOREMASON_ISSUES_FETCH` | `on` or `off`: whether `where`, `show` and `find` may ask GitHub about promoted tasks' issues in this run. Wins over `issues.fetch` in the config |
+| `LOREMASON_ISSUES_FETCH` | `on` or `off`: whether `where`, `show` and `find` may ask GitHub about promoted tasks' issues in this run. Wins over `issues.fetch` in the config. Every command refuses any other value |
 
 `.loremason/config.yaml` takes two keys for promoted tasks' issues:
 
