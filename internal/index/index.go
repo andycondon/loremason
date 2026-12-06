@@ -3,8 +3,12 @@
 // holds the graph, what the checks found (as a count), and a signature of
 // the files it was built from. It is rebuilt from graph/ whenever the files,
 // the loremason version, the fingerprint method, the index's own table layout
-// (SchemaVersion) or the record types (every embedded schema file) have
-// changed, so there is no incremental update to get wrong. Several processes
+// (SchemaVersion), the record types (every embedded schema file) or the
+// content of the issue cache (an issue's title or body) have changed, so
+// there is no incremental update to get wrong. The issue cache is read once
+// per open: the graph is observed against it before the index is built, so
+// what the checks say of a promoted task's issue is stored, and the issues'
+// text is searchable. Several processes
 // may open the same workspace at once: each builds into its own temporary
 // file and renames it into place, and any of the results is as good as
 // another. When .loremason can't be written to (a read-only checkout), the
@@ -37,6 +41,7 @@ import (
 	"github.com/andycondon/loremason/internal/check"
 	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/graph"
+	"github.com/andycondon/loremason/internal/issuecache"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/workspace"
 	"github.com/andycondon/loremason/schema"
@@ -45,14 +50,14 @@ import (
 const (
 	dir      = ".loremason"
 	fileName = "index.db"
-	ignore   = "index.db*\nlock\n" // the index and its temporary and journal files, and the write lock
+	ignore   = "index.db*\nlock\ncache/\n" // the index and its temporary and journal files, the write lock, and the issue cache
 )
 
 // SchemaVersion is the version of the index's own tables. Raise it whenever
 // the tables or what is stored in them change, so older indexes are rebuilt.
 // It isn't the loremason version in the workspace's config; that is
 // Meta.Version.
-const SchemaVersion = 10
+const SchemaVersion = 11
 
 // Index is an open index. Close it when done.
 type Index struct {
@@ -70,14 +75,15 @@ type Meta struct {
 	Types             string // a hash of every embedded schema file, types.yaml and the JSON schemas
 	FingerprintMethod int    // fingerprint.Method
 	Signature         string // of the files under graph/; see Signature
+	Issues            string // the issue cache's content (issuecache.Snapshot.ContentHash); "" when it holds no fetched issue
 	Problems          int    // errors found loading and checking, not warnings
 }
 
 // Open returns the index of the workspace at root, building it first when
 // there is none, it can't be read, or what it was built from differs from
 // what is there now: the files under graph/, the loremason version, the
-// fingerprint method, SchemaVersion or the record types (any embedded schema
-// file). It also writes .loremason/.gitignore when that is missing, so the
+// fingerprint method, SchemaVersion, the record types (any embedded schema
+// file) or the issue cache's content. It also writes .loremason/.gitignore when that is missing, so the
 // index isn't committed. When that file or the index can't be written in
 // .loremason, the index is built in a temporary file outside the workspace
 // instead, and Close removes it.
@@ -91,7 +97,8 @@ func Open(root string, reg *registry.Registry, allowed graph.Allowed) (*Index, e
 
 // FromCheck opens the index of the workspace at root for a command that has
 // already loaded and checked the graph, as Open does, but builds a stale
-// index from res instead of loading the graph again. sig is the Signature
+// index from res instead of loading the graph again; when it builds, it
+// observes res.Graph against the issue cache, which changes it. sig is the Signature
 // taken before the graph was loaded, so a file edited while the command runs
 // makes the next open rebuild. res is only read when the index has to be
 // built. reg is the registry res was checked with.
@@ -107,7 +114,11 @@ func openWith(root string, reg *registry.Registry, sig string, load func() (*che
 		return nil, err
 	}
 	ignoreErr := writeIgnore(root)
-	want := Meta{Version: ws.Config.Version, Schema: SchemaVersion, Types: typesHash(), FingerprintMethod: fingerprint.Method, Signature: sig}
+	snap, err := issuecache.Read(root)
+	if err != nil {
+		return nil, err
+	}
+	want := Meta{Version: ws.Config.Version, Schema: SchemaVersion, Types: typesHash(), FingerprintMethod: fingerprint.Method, Signature: sig, Issues: snap.ContentHash()}
 	path := filepath.Join(root, dir, fileName)
 
 	rebuilt, temp := false, ""
@@ -117,13 +128,14 @@ func openWith(root string, reg *registry.Registry, sig string, load func() (*che
 		if err != nil {
 			return nil, err
 		}
+		snap.Observe(res.Graph)
 		errs, _ := res.Diagnostics.Count()
 		want.Problems = errs
 		if ignoreErr == nil {
-			err = Build(path, res.Graph, want)
+			err = Build(path, res.Graph, want, snap)
 		}
 		if ignoreErr != nil || notWritable(err) {
-			path, err = buildOutside(res, want)
+			path, err = buildOutside(res, want, snap)
 			temp = path
 		}
 		if err != nil {
@@ -149,14 +161,14 @@ func notWritable(err error) bool {
 
 // buildOutside builds the index in a new temporary file outside the
 // workspace, and returns its path.
-func buildOutside(res *check.Result, m Meta) (string, error) {
+func buildOutside(res *check.Result, m Meta, issues *issuecache.Snapshot) (string, error) {
 	f, err := os.CreateTemp("", "loremason-index-*.db")
 	if err != nil {
 		return "", err
 	}
 	path := f.Name()
 	f.Close()
-	if err := Build(path, res.Graph, m); err != nil {
+	if err := Build(path, res.Graph, m, issues); err != nil {
 		os.Remove(path)
 		return "", err
 	}
@@ -298,6 +310,8 @@ func readMeta(path string) (m Meta, ok bool) {
 			m.FingerprintMethod, perr = strconv.Atoi(v)
 		case "signature":
 			m.Signature = v
+		case "issues":
+			m.Issues = v
 		case "problems":
 			m.Problems, perr = strconv.Atoi(v)
 		default:
@@ -308,7 +322,7 @@ func readMeta(path string) (m Meta, ok bool) {
 		}
 		seen++
 	}
-	return m, rows.Err() == nil && seen == 6
+	return m, rows.Err() == nil && seen == 7
 }
 
 // Signature summarises every file under root's graph/ folder: its path,
@@ -349,7 +363,7 @@ func Signature(root string, allowed graph.Allowed) (string, error) {
 }
 
 // writeIgnore makes .loremason/.gitignore cover the index, its temporary and
-// journal files, and the lock, but not config.yaml. It writes the file when
+// journal files, the lock and the issue cache, but not config.yaml. It writes the file when
 // it is missing, and otherwise appends any of those lines it lacks, keeping
 // the lines already there.
 func writeIgnore(root string) error {

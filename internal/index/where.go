@@ -2,13 +2,14 @@ package index
 
 import (
 	"cmp"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
+	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/graph"
 )
 
@@ -268,28 +269,14 @@ func (x *Index) Where(name string) (*View, error) {
 // the url of the artifact the first one leads to, by ID. With inForceOnly it
 // leaves out tasks no longer in force.
 func (x *Index) promoted(ini string, inForceOnly bool) ([]Promoted, error) {
-	// Each type's own tracking edge, so another type's edge never gives a url.
-	var tracking []string
-	var args []any
-	for _, name := range slices.Sorted(maps.Keys(x.reg.Types)) {
-		if edge := x.reg.Types[name].TrackedBy; edge != "" {
-			tracking = append(tracking, "(n.type = ? AND e.name = ?)")
-			args = append(args, name, edge)
-		}
-	}
-	cond := "0"
-	if len(tracking) > 0 {
-		cond = "(" + strings.Join(tracking, " OR ") + ")"
-	}
-	q := `SELECT ` + summaryCols + `, COALESCE((SELECT json_extract(a.header, '$.url') FROM edges e JOIN nodes a ON a.id = e.dst
-			WHERE e.src = n.id AND ` + cond + ` AND a.type = 'artifact' ORDER BY e.rowid LIMIT 1), '')
+	q := `SELECT ` + summaryCols + `, COALESCE((SELECT t.url FROM tracked t WHERE t.id = n.id), '')
 		FROM nodes n JOIN members m ON m.id = n.id
 		WHERE m.initiative = ? AND n.type = 'task'`
 	if inForceOnly {
 		q += ` AND n.in_force = 1`
 	}
 	q += ` AND n.promoted = 1 ORDER BY n.id`
-	rows, err := x.db.Query(q, append(args, ini)...)
+	rows, err := x.db.Query(q, ini)
 	if err != nil {
 		return nil, err
 	}
@@ -303,6 +290,71 @@ func (x *Index) promoted(ini string, inForceOnly bool) ([]Promoted, error) {
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+// Tracked is a promoted task and the issue it is tracked in: what a refresh of the issue needs.
+type Tracked struct {
+	Task  Summary
+	URL   string         // the url of the artifact its tracking link leads to (graph.Node.TrackedURL); "" when none
+	Acked fingerprint.FP // the issue's content as last acknowledged (graph.Node.Acknowledged); zero when none
+}
+
+// Tracked returns the promoted tasks in force that are members of the
+// initiative with ID initiative, or every promoted task in force when it is
+// "", by ID.
+func (x *Index) Tracked(initiative string) ([]Tracked, error) {
+	q := `SELECT ` + summaryCols + `, t.url, t.acked FROM tracked t JOIN nodes n ON n.id = t.id`
+	var args []any
+	if initiative != "" {
+		q += ` JOIN members m ON m.id = n.id WHERE m.initiative = ? AND n.in_force = 1`
+		args = append(args, initiative)
+	} else {
+		q += ` WHERE n.in_force = 1`
+	}
+	rows, err := x.db.Query(q+` ORDER BY n.id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Tracked
+	for rows.Next() {
+		t, err := scanTracked(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// TrackedTask returns the promoted task with ID id, in force or not; ok is
+// false when it isn't promoted.
+func (x *Index) TrackedTask(id string) (t Tracked, ok bool, err error) {
+	row := x.db.QueryRow(`SELECT `+summaryCols+`, t.url, t.acked FROM tracked t JOIN nodes n ON n.id = t.id WHERE t.id = ?`, id)
+	t, err = scanTracked(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Tracked{}, false, nil
+	}
+	if err != nil {
+		return Tracked{}, false, err
+	}
+	return t, true, nil
+}
+
+// scanTracked reads one row of the Tracked queries.
+func scanTracked(r interface{ Scan(...any) error }) (Tracked, error) {
+	var url, acked string
+	s, err := scanSummary(r, &url, &acked)
+	if err != nil {
+		return Tracked{}, err
+	}
+	var fp fingerprint.FP // zero when nothing was acknowledged
+	if acked != "" {
+		if fp, err = fingerprint.Parse(acked); err != nil {
+			return Tracked{}, err
+		}
+	}
+	return Tracked{Task: s, URL: url, Acked: fp}, nil
 }
 
 // blocked returns the initiative's blocked tasks, with what each waits on.

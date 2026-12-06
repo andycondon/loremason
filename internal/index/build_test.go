@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/andycondon/loremason/internal/issuecache"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
 )
@@ -99,7 +100,7 @@ func TestBuildKeepsAnUnreadableRecordOutOfTheBody(t *testing.T) {
 func TestBuildFailsWhereItCannotWrite(t *testing.T) {
 	w := newWS(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief})
 	g := w.Load()
-	if err := Build(filepath.Join(w.Root, "missing", "index.db"), g, Meta{}); err == nil {
+	if err := Build(filepath.Join(w.Root, "missing", "index.db"), g, Meta{}, nil); err == nil {
 		t.Error("Build into a missing folder succeeded")
 	}
 	// A folder where the index belongs can't be replaced by a file.
@@ -107,7 +108,7 @@ func TestBuildFailsWhereItCannotWrite(t *testing.T) {
 	if err := os.MkdirAll(p+"/x", 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := Build(p, g, Meta{}); err == nil {
+	if err := Build(p, g, Meta{}, nil); err == nil {
 		t.Error("Build over a folder succeeded")
 	}
 	if left := leftovers(t, w); len(left) != 0 {
@@ -120,7 +121,7 @@ func TestBuildReplacesAnIndexInOnePiece(t *testing.T) {
 	g := w.Load()
 	p := indexPath(w)
 	for i := 0; i < 2; i++ {
-		if err := Build(p, g, Meta{Version: itoa(i)}); err != nil {
+		if err := Build(p, g, Meta{Version: itoa(i)}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -220,4 +221,34 @@ func TestOpenBuildsOutsideAWorkspaceItCannotWriteTo(t *testing.T) {
 	if _, err := os.Stat(temp); err == nil {
 		t.Errorf("Close left %s behind", temp)
 	}
+}
+
+func TestBuildPutsAPromotedTasksIssueTextInSearch(t *testing.T) {
+	const url = "https://github.com/o/r/issues/1"
+	w := newWS(t, map[string]string{
+		"artifact/art_a1a1a1.md": issue("art_a1a1a1", url),
+		"task/task_p1p1p1.md":    promotedTask("task_p1p1p1", "Promoted", iniA, "art_a1a1a1"),
+	})
+	g := w.Load()
+	snap := issueSnapshot(t, w, url, "Limits", "We need rate limits on the API.")
+	for name, issues := range map[string]*issuecache.Snapshot{"snapshot": snap, "nil": nil} {
+		if err := Build(indexPath(w), g, Meta{}, issues); err != nil {
+			t.Fatal(err)
+		}
+		got := rows(t, w, `SELECT id FROM nodes_fts WHERE nodes_fts MATCH 'rate limits'`)
+		if want := name == "snapshot"; (len(got) == 1 && got[0] == "task_p1p1p1") != want {
+			t.Errorf("%s: matches for the issue's words = %v", name, got)
+		}
+	}
+}
+
+// issueSnapshot writes an issue to the cache and reads the cache back.
+func issueSnapshot(t *testing.T, w *testws.Workspace, url, title, body string) *issuecache.Snapshot {
+	t.Helper()
+	writeIssue(t, w, url, title, body, issueFP(title, body))
+	s, err := issuecache.Read(w.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
 }

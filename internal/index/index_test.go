@@ -115,7 +115,7 @@ func buildWith(t *testing.T, w *testws.Workspace, method int) error {
 	if err != nil {
 		return err
 	}
-	return Build(indexPath(w), w.Load(), Meta{Version: "other", FingerprintMethod: method, Signature: sig})
+	return Build(indexPath(w), w.Load(), Meta{Version: "other", FingerprintMethod: method, Signature: sig}, nil)
 }
 
 func TestOpenRebuildsForAnOlderIndexSchemaOrChangedTypes(t *testing.T) {
@@ -138,7 +138,7 @@ func TestOpenRebuildsForAnOlderIndexSchemaOrChangedTypes(t *testing.T) {
 	} {
 		m := current()
 		change(&m)
-		if err := Build(indexPath(w), w.Load(), m); err != nil {
+		if err := Build(indexPath(w), w.Load(), m, nil); err != nil {
 			t.Fatal(err)
 		}
 		x := open(t, w)
@@ -385,13 +385,16 @@ func TestOpenWritesGitignoreOnce(t *testing.T) {
 	if strings.Contains(string(data), "config.yaml") {
 		t.Errorf(".gitignore hides the config:\n%s", data)
 	}
+	if !ignored(string(data), "cache/") {
+		t.Errorf(".gitignore doesn't cover the issue cache:\n%s", data)
+	}
 	if err := os.WriteFile(p, []byte("mine\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	open(t, w).Close()
 	// An older file without the lock line gets it appended; the user's own
 	// lines stay, and a further open adds nothing.
-	if data, _ = os.ReadFile(p); string(data) != "mine\nindex.db*\nlock\n" {
+	if data, _ = os.ReadFile(p); string(data) != "mine\nindex.db*\nlock\ncache/\n" {
 		t.Errorf("an existing .gitignore was not extended:\n%s", data)
 	}
 	if err := os.WriteFile(p, []byte("mine\nindex.db*"), 0o644); err != nil {
@@ -399,7 +402,7 @@ func TestOpenWritesGitignoreOnce(t *testing.T) {
 	}
 	open(t, w).Close()
 	open(t, w).Close()
-	if data, _ = os.ReadFile(p); string(data) != "mine\nindex.db*\nlock\n" {
+	if data, _ = os.ReadFile(p); string(data) != "mine\nindex.db*\nlock\ncache/\n" {
 		t.Errorf("a missing line wasn't appended once:\n%s", data)
 	}
 }
@@ -620,5 +623,47 @@ func TestOpenWithAllowedFilesHasNoProblemsAndDoesNotRebuildOnTheirEdit(t *testin
 	put(t, w, "belief/bel_7k3m9q.md.comments.json", "{\"a\":1}")
 	if x = openAllowed(); x.Rebuilt() || x.Problems() != 0 {
 		t.Errorf("after editing an allowed file: rebuilt %v, Problems = %d", x.Rebuilt(), x.Problems())
+	}
+}
+
+func TestOpenRebuildsWhenTheIssueCacheContentChanges(t *testing.T) {
+	const url = "https://github.com/o/r/issues/1"
+	w := newWS(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief})
+	if !open(t, w).Rebuilt() {
+		t.Fatal("the first open didn't build")
+	}
+	writeIssue(t, w, url, "T", "B", issueFP("T", "B"))
+	if !open(t, w).Rebuilt() {
+		t.Error("a new cache entry didn't rebuild the index")
+	}
+	if open(t, w).Rebuilt() {
+		t.Error("an open with no change rebuilt the index")
+	}
+	writeIssue(t, w, url, "T", "B", issueFP("T", "B")) // only CheckedAt is new
+	if open(t, w).Rebuilt() {
+		t.Error("an entry with only a new CheckedAt rebuilt the index")
+	}
+	writeIssue(t, w, url, "T2", "B", issueFP("T2", "B"))
+	if !open(t, w).Rebuilt() {
+		t.Error("an edited issue didn't rebuild the index")
+	}
+}
+
+func TestReadMetaWithoutTheIssuesRowIsNotOK(t *testing.T) {
+	w := newWS(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief})
+	open(t, w).Close()
+	db, err := sql.Open("sqlite", indexPath(w))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`DELETE FROM meta WHERE key = 'issues'`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if _, ok := readMeta(indexPath(w)); ok {
+		t.Error("readMeta accepted an index with no issues row")
+	}
+	if !open(t, w).Rebuilt() {
+		t.Error("an index with no issues row wasn't rebuilt")
 	}
 }

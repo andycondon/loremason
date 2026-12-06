@@ -76,7 +76,7 @@ func BenchmarkBuild(b *testing.B) {
 	path := root + "/.loremason/bench.db"
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if err := Build(path, g, Meta{}); err != nil {
+		if err := Build(path, g, Meta{}, nil); err != nil {
 			b.Fatal(err)
 		}
 	}
