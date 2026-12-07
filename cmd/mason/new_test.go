@@ -693,3 +693,32 @@ func TestNewWarnsWhenTheGraphHasErrors(t *testing.T) {
 		t.Errorf("exit %d, stderr %q", code, errOut)
 	}
 }
+
+func TestNewPartBelongsToNoInitiative(t *testing.T) {
+	boundWorkspace(t)
+	code, out, errOut := mason("new", "part", "--title", "AC100 buck regulator")
+	if code != 0 || errOut != "" {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	data, err := os.ReadFile(strings.TrimSuffix(out, "\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, bad := range []string{"part_of", "generated_by"} {
+		if strings.Contains(text, bad) {
+			t.Errorf("has %s:\n%s", bad, text)
+		}
+	}
+	for _, want := range []string{"manufacturer:", "part_number:", "lifecycle: unknown\n", "datasheets: []\n",
+		"## Summary", "## Ratings", "## Package and pinout", "## Errata", "## Not read or not stated", "## Extraction"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q:\n%s", want, text)
+		}
+	}
+	mason("sync")
+	code, out, errOut = mason("validate")
+	if code != 0 || strings.Contains(out, "graph/part/") {
+		t.Errorf("validate: exit %d\n%s%s", code, out, errOut)
+	}
+}

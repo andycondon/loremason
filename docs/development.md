@@ -8,7 +8,7 @@ How the code is organised, and the principles it follows. Read this before addin
 cmd/mason/          the commands: each calls the domain and prints what it returns
 internal/cli/       commands, flags, help and exit codes; knows nothing about loremason
 internal/graph/     the model: Graph, File, Node, Edge, Ref, Pin; Load and Create
-internal/check/     rules over a loaded graph
+internal/check/     rules over a loaded graph, and the disk pass over held files that `validate` runs
 internal/index/     a SQLite index of the graph, rebuilt when the files change, and the queries over it
 internal/pinning/  sync and revise: plan the changes, then apply them
 internal/page/     the generated initiative pages: render them, check them against disk, plan what sync writes
@@ -54,7 +54,7 @@ When a rule is also stated in a schema, a test keeps the two in agreement, as `T
 **The type declares it; the model reads it.** `graph`, `index`, `check` and `pinning` don't name a record type or field (task, progress, tracked_in, Intent) in Go. When behaviour depends on the kind of record, the type declares it in `schema/types.yaml` and code reads it through `registry.Type`. A test builds a type with different names and checks the code honours it, as `TestReadyAndOptionalSectionsComeFromTheType` does. The fields every record has (`id`, `title`, `status`, `aliases`, `revisions`) are the record's envelope, not the type's, and are exempt from the rule. Exceptions: beliefs (`belief.go`, deliberately in Go), and these names, which wait for the initiative-concept design task to declare them in the type:
 - `internal/index/where.go`: the `'task'` type and the progress values (`'in_progress'`, `'todo'`, `'blocked'`) in the `where` queries; the `"initiative"` type check (~line 163); the `'blocked_by'` edge (~line 347); the `"design_doc"`, `"prd"` and `"task"` names (~line 407); the `'finding'` type (~line 443); the `'involves'` edge (~line 467).
 - `internal/index/build.go`: the `initiative` kind and its `slug`, `purpose` and `goals` fields (~lines 291-306).
-- `internal/graph/graph.go`: the `part_of` edge name (~line 742), the `activity` kind and `generated_by` edge (~lines 768-772), the `observed_at` field (~line 508), and `TrackedURL` (~line 606), which reads the tracking target's `url` field. The artifact type doesn't declare which field locates it; that waits for the same design task, with the `url` reads in `pinning.go`.
+- `internal/graph/graph.go`: the `part_of` edge name (~line 742), the `activity` kind and `generated_by` edge (~lines 768-772), the `observed_at` field (~line 508), and `TrackedURL` (~line 606), which reads the tracking target's `url` field. The artifact type doesn't declare which field locates it; that waits for the same design task, with the `url` reads in `pinning.go`. `held_file` and `url` both say where an artifact's thing is, so that design task should fold them into one declaration.
 - `internal/graph/create.go`: the `initiative` kind and the `slug` field (~lines 217 and 229), and the `generated_by` link (~line 99).
 - `internal/graph/load.go`: the `evidence` target of `ViaEdge` (~line 242); `internal/graph/belief.go` names `EdgeEvidence` and is already excepted.
 - `internal/check/promoted.go` and `internal/pinning/pinning.go`: the `artifact` kind, its `kind` field and the `issue` value; `pinning.go` also reads the artifact's `url` and `title` (~lines 356-369).

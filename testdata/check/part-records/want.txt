@@ -1,0 +1,5 @@
+graph/artifact/art_000001.md:1: error: `path` is missing
+graph/artifact/art_000002.md:6: error: `sha256` is "ABC"; it must be a SHA-256 checksum: 64 lowercase hexadecimal characters
+graph/artifact/art_000003.md:6: error: `sha256` is empty; it must be a SHA-256 checksum: 64 lowercase hexadecimal characters
+graph/part/part_000001.md:6: error: `lifecycle` is `discontinued`; it must be one of active, not_recommended, obsolete, unknown
+graph/part/part_000004.md:4: warning: same manufacturer and part_number as part_000003; if they're the same thing, use that record instead

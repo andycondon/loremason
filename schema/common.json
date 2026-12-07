@@ -133,6 +133,11 @@
       "type": "string",
       "pattern": "^[0-9a-f]{7,64}$"
     },
+    "sha256": {
+      "description": "a SHA-256 checksum: 64 lowercase hexadecimal characters",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
     "maturity": {
       "enum": [
         "proposed",

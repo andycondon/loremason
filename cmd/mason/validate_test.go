@@ -1,7 +1,10 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -100,5 +103,61 @@ func TestAllowSettingMustBeAList(t *testing.T) {
 	}
 	if code, _, errOut := mason("validate"); code != 1 || !strings.Contains(errOut, "`allow` should be a list of file name patterns") || strings.Contains(errOut, "graph.Allowed") {
 		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+}
+
+const heldPart = "---\nid: part_a1b2c3\ntitle: AC100\nmanufacturer: Acme\npart_number: AC100\nlifecycle: active\ndatasheets: [%s]\ncreated: 2026-11-22\n---\n"
+
+func fileArtifact(id, path, sum string) string {
+	return "---\nid: " + id + "\ntitle: Sheet " + id + "\nkind: file\npath: " + path + "\nsha256: \"" + sum + "\"\ncreated: 2026-11-22\n---\n"
+}
+
+func TestValidateWarnsAboutHeldFilesThroughTheRoot(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "outside.pdf")
+	if err := os.WriteFile(outside, []byte("secret"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte("secret"))
+	w := newWorkspace(t, map[string]string{
+		"part/part_a1b2c3.md":    strings.Replace(heldPart, "%s", "art_aaaaaa, art_bbbbbb", 1),
+		"artifact/art_aaaaaa.md": fileArtifact("art_aaaaaa", "datasheets/a.pdf", strings.Repeat("0", 64)),
+		"artifact/art_bbbbbb.md": fileArtifact("art_bbbbbb", "datasheets/out.pdf", hex.EncodeToString(sum[:])),
+	})
+	if err := os.MkdirAll(filepath.Join(w.Root, "datasheets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(w.Root, "datasheets", "a.pdf"), []byte("sheet"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(w.Root, "datasheets", "out.pdf")); err != nil {
+		t.Skipf("no symlinks: %v", err)
+	}
+	code, out, errOut := mason("validate")
+	for _, want := range []string{"has changed since its checksum was recorded", "part_a1b2c3", "can't read datasheets/out.pdf as a file inside the workspace"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	if code != 0 || errOut != "" {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+	if t.Failed() {
+		t.Logf("stdout:\n%s", out)
+	}
+}
+
+func TestOnlyValidateReadsHeldFiles(t *testing.T) {
+	newWorkspace(t, map[string]string{
+		"initiative/ini_a1b2c3.md": "---\nid: ini_a1b2c3\ntitle: Gadgets\nslug: gadgets\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
+		"artifact/art_aaaaaa.md":   fileArtifact("art_aaaaaa", "datasheets/gone.pdf", strings.Repeat("0", 64)),
+	})
+	for _, args := range [][]string{{"sync"}, {"find", "gadgets"}, {"where", "gadgets"}} {
+		_, out, errOut := mason(args...)
+		if all := out + errOut; strings.Contains(all, "datasheets/gone.pdf") || strings.Contains(all, "no file at") {
+			t.Errorf("%v read held files:\n%s", args, all)
+		}
+	}
+	if code, out, _ := mason("validate"); code != 0 || !strings.Contains(out, "no file at datasheets/gone.pdf") {
+		t.Errorf("validate: exit %d\n%s", code, out)
 	}
 }

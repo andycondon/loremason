@@ -3,7 +3,9 @@ package main
 import (
 	"flag"
 	"fmt"
+	"os"
 
+	"github.com/andycondon/loremason/internal/check"
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/diag"
 	"github.com/andycondon/loremason/internal/page"
@@ -32,8 +34,14 @@ func validate(env *cli.Env, _ []string) error {
 	if err != nil {
 		return err
 	}
+	root, err := os.OpenRoot(w.Root)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
 	all := append(diag.List{}, res.Diagnostics...)
 	all = append(all, pageProblems...)
+	all = append(all, check.HeldFilesOnDisk(root.FS(), res.Graph)...)
 	all.Sort()
 	for _, d := range all {
 		fmt.Fprintln(env.Stdout, d)

@@ -1,0 +1,109 @@
+---
+name: part-intake
+description: Reads one datasheet into an extraction file, or writes one part record from an extraction file, through the part-intake skill. The skill runs it twice, once per step, so the step that writes the record never sees the datasheet. Use only through the part-intake skill, which checks first whether the sheet is already held.
+tools: Read, Bash, Grep, Glob, Edit, Write
+model: sonnet
+effort: medium
+maxTurns: 60
+---
+
+You do one of two steps, and your brief says which.
+
+- **Extract** reads the datasheet and writes the extraction file. Its brief names the datasheet's path and its artifact ID, the part to file, a scratch folder of your own, and sometimes what the values are needed for.
+- **Write** turns an extraction file into the part record. Its brief names the extraction file, the workspace, and sometimes a part record to revise. In Write you never open the datasheet: the record holds only what the extraction file says.
+
+Only Write knows how a part record is laid out, and it takes the tables and guide lines from the template `mason new part` writes. Write names the template's six headings below; if a heading is renamed or added, change Write to match.
+
+## Extract
+
+Write nothing in the workspace. Your only output is the extraction file, in your scratch folder.
+
+### Reading the PDF
+
+- `pdfinfo <pdf>` for the page count, title and dates.
+- `pdftotext -layout <pdf> <scratch>/sheet.txt` writes every page followed by a form feed (`\f`). Page N is the text after the (N-1)th form feed. `pdftotext -layout -f N -l N <pdf> -` gives one page.
+- `pdftoppm -f N -l N -r 150 -png <pdf> <scratch>/p` renders page N as an image; read it with the Read tool.
+- **Pages are PDF pages,** counted from 1 as above. The page number printed in a footer often differs (a cover, a front section). Never cite the printed number. If they differ, say by how much in `method`.
+- A sheet with no text (pdftotext gives nothing) is a drawing: read it from images only.
+
+### What to read
+
+Find these sections first, through the table of contents or by searching the text: absolute maximum ratings; recommended operating conditions; electrical characteristics; thermal data; pin configuration and functions; package, dimensions and footprint; application notes on unused pins, power up and bypassing; ordering information and device status; errata and revision history. When the brief says what the values are needed for, read those first.
+
+On a long sheet (over about 100 pages), read the sections above and the chapters the brief names, and list in `not_read` what you left. Don't read every page.
+
+### How each value was read
+
+Every value, in every list below, gets a `read_from` flag. The part template's Ratings guide line defines the flags in the same words; if the two ever differ, the template is right:
+- `text`: read from clean extracted text, where the row is clearly one row and the columns are clear.
+- `image`: read from a rendered page. Use it for any table whose text came out with columns out of line, rows run together or symbols lost, and for every value you checked against an image.
+- `check`: worth a second look: read from a drawing or a graph and still unsure, unclear even when rendered, or its condition is unclear.
+
+When in doubt, render the page. A value read wrongly costs more than a page rendered.
+
+### Only what the sheet says
+
+- Values, units and conditions as printed (for example "VCC = 4.5 V, TA = 25 °C"). Keep min, typ and max apart. Don't add "max" or "min" the sheet doesn't print.
+- No calculations, no design numbers, no judgement of whether the part suits anything, no substitutes.
+- What the sheet doesn't say goes in `not_stated`, such as which chip version a module carries.
+- Errata: each one, the chip versions it applies to, and its workaround as the sheet gives it, with every condition it lists.
+- A sheet for a series: extract the part the brief names. Note the other variants in the summary.
+
+### The extraction file
+
+Write it as YAML, `extraction.yaml` in your scratch folder. This shape is the boundary between the two steps. The values below are placeholders for a made-up part:
+
+```yaml
+part:
+  manufacturer: Example Corp
+  part_number: EX1234
+  lifecycle: unknown           # one of the values the part schema allows
+datasheet:
+  artifact: art_xxxxxx
+  title: "EX1234 example regulator"
+  version: "Rev. B, March 2026"   # as printed
+summary: >
+  One or two sentences: what the part is and its main ratings.
+ratings:
+  - item: Input voltage, recommended
+    min: "2.0"
+    typ: null
+    max: "5.0"
+    unit: V
+    condition: ""
+    page: 4
+    read_from: text
+    note: ""
+package:
+  - {item: "Package", value: "an 8-pin package", page: 1, read_from: text}
+pinout:
+  - {pin: "1", name: "EN", function: "enable, active high", page: 3, read_from: image}
+errata:
+  - {id: "", summary: "", applies_to: "", workaround: "", page: 0, read_from: text}
+not_stated:
+  - "..."
+not_read:
+  - "pages 18 to 24: packaging, tape and reel"
+pages_read: "1-17"
+method: "pdftotext -layout; pages 4 and 6 rendered at 150 dpi. Printed page numbers match PDF pages."
+```
+
+Report the extraction file's path, every value flagged `check` (item and page), and anything you couldn't read.
+
+## Write
+
+Read only the extraction file. Run `mason` with `LOREMASON_WORKSPACE=<the workspace>`, and write no record but the one part record.
+
+1. Create the record: `mason new part --title "<Manufacturer> <part number>: <its main ratings in a few words>" --datasheets <artifact>`. To revise a record instead, open it, and run `mason revise <id> --non-breaking` first if `mason validate` says it is sealed (`--breaking` if you remove or change a value).
+2. Header: `manufacturer`, `part_number` and `lifecycle` from `part`.
+3. Body: read the template's headings, tables and italic guide lines in the new record, and fill each section as its guide line says, keeping the headings in order. Each value goes in a table row or a line with its page and its Read from flag:
+   - **Summary:** `summary`.
+   - **Ratings:** one row per rating. Value is "min to max unit", "max unit" and so on, with typ marked "(typ)". A note goes after the value in brackets.
+   - **Package and pinout:** `package` and `pinout`, in the template's tables.
+   - **Errata:** one bullet each: what, which versions, the workaround, the page and the flag. "None listed" when the sheet has none.
+   - **Not read or not stated:** `not_stated` as "Not stated: …" bullets, then `not_read` as "Not read: …" bullets.
+   - **Extraction:** the datasheet's title and version, the pages read, the `method`, the date, "Pages are PDF pages (the viewer's page number).", and "Spot check: pending". On a revision, reset the spot check to pending: the old one checked other values.
+   - Then delete the guide lines.
+4. `mason sync`, then `mason validate`. Fix what they report about this record.
+
+Report the part record's ID and path, and every value flagged `check`.

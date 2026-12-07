@@ -1,10 +1,12 @@
 package registry
 
 import (
+	"io/fs"
 	"maps"
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
@@ -711,6 +713,41 @@ func TestTypeTrackedFPHonoursTheDeclaredName(t *testing.T) {
 	}
 }
 
+func TestTypeHeldFile(t *testing.T) {
+	a := typ(t, "artifact")
+	if a.HeldFile == nil || *a.HeldFile != (HeldFileSpec{Path: "path", SHA256: "sha256"}) {
+		t.Fatalf("artifact HeldFile = %+v", a.HeldFile)
+	}
+	if err := a.checkHeldFile(); err != nil {
+		t.Errorf("artifact's own held_file: %v", err)
+	}
+}
+
+func TestTypeCheckHeldFileRefusals(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		spec HeldFileSpec
+		want string
+	}{
+		{"empty path", HeldFileSpec{SHA256: "sha256"}, "types.yaml: artifact has held_file with no path field"},
+		{"empty sha256", HeldFileSpec{Path: "path"}, "types.yaml: artifact has held_file with no sha256 field"},
+		{"equal names", HeldFileSpec{Path: "path", SHA256: "path"}, "types.yaml: artifact has held_file naming `path` for both path and sha256"},
+		{"path not in schema", HeldFileSpec{Path: "gone", SHA256: "sha256"}, "types.yaml: artifact has held_file path `gone`, but its schema has no such field"},
+		{"sha256 not in schema", HeldFileSpec{Path: "path", SHA256: "gone"}, "types.yaml: artifact has held_file sha256 `gone`, but its schema has no such field"},
+	} {
+		c2 := *typ(t, "artifact")
+		c2.HeldFile = &c.spec
+		if err := c2.checkHeldFile(); err == nil || err.Error() != c.want {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
+	}
+	c := *typ(t, "artifact")
+	c.HeldFile = &HeldFileSpec{Path: "url", SHA256: "commit"}
+	if err := c.checkHeldFile(); err != nil {
+		t.Errorf("other field names: %v", err)
+	}
+}
+
 func TestSessionAttachedListsTheTypesThatSaySo(t *testing.T) {
 	r := &Registry{Types: map[string]*Type{
 		"zeta":  {Name: "zeta", SessionAttached: true},
@@ -722,5 +759,64 @@ func TestSessionAttachedListsTheTypesThatSaySo(t *testing.T) {
 	}
 	if got := Load().SessionAttached(); !slices.Equal(got, []string{"evidence", "finding"}) {
 		t.Errorf("shipped SessionAttached = %v", got)
+	}
+}
+
+// shippedWith returns the shipped schema files with types.yaml's text edited.
+func shippedWith(t *testing.T, old, new string) fstest.MapFS {
+	t.Helper()
+	out := fstest.MapFS{}
+	files, err := fs.Glob(schema.FS, "*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		data, err := fs.ReadFile(schema.FS, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[f] = &fstest.MapFile{Data: data}
+	}
+	text := string(out["types.yaml"].Data)
+	if !strings.Contains(text, old) {
+		t.Fatalf("types.yaml has no %q", old)
+	}
+	out["types.yaml"].Data = []byte(strings.Replace(text, old, new, 1))
+	return out
+}
+
+// TestParseRefusesWhatTheChecksRefuse feeds the load path itself, so a check
+// that is written but not called is caught.
+func TestParseRefusesWhatTheChecksRefuse(t *testing.T) {
+	if _, err := parse(shippedWith(t, "", "")); err != nil {
+		t.Fatalf("the shipped schemas: %v", err)
+	}
+	for _, c := range []struct{ name, old, new, want string }{
+		{"held_file names no such field", "held_file: {path: path, sha256: sha256}", "held_file: {path: gone, sha256: sha256}", "types.yaml: artifact has held_file path `gone`, but its schema has no such field"},
+		{"progress names no such field", "progress: {field: progress,", "progress: {field: gone,", "types.yaml: task has progress field `gone`, but its schema has no such field"},
+	} {
+		if _, err := parse(shippedWith(t, c.old, c.new)); err == nil || err.Error() != c.want {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
+	}
+}
+
+// A markdown table in a body template needs a delimiter row with as many
+// cells as its header row, or it doesn't render as a table.
+func TestBodyTemplateTablesAreWellFormed(t *testing.T) {
+	cells := func(row string) int {
+		return len(strings.Split(strings.Trim(strings.TrimSpace(row), "|"), "|"))
+	}
+	for name, typ := range Load().Types {
+		lines := strings.Split(typ.Body, "\n")
+		for i := 0; i+1 < len(lines); i++ {
+			head, delim := strings.TrimSpace(lines[i]), strings.TrimSpace(lines[i+1])
+			if !strings.HasPrefix(head, "|") || !strings.HasPrefix(strings.ReplaceAll(delim, " ", ""), "|---") {
+				continue
+			}
+			if h, d := cells(head), cells(delim); h != d {
+				t.Errorf("%s: table %q has %d header cells but %d delimiter cells", name, head, h, d)
+			}
+		}
 	}
 }

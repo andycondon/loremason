@@ -74,6 +74,11 @@
 #                   with `dropped`). Optional.
 # session_attached  true: `mason new` attaches a record of this type to the session's activity.
 #                   Optional.
+# held_file         The type's records describe a file kept in the workspace: path names the header
+#                   field holding its workspace-relative path, sha256 the one holding its SHA-256.
+#                   Validate errors on a path outside the workspace and warns on a second record
+#                   with the same checksum; validate alone also reads the file, and warns when it is
+#                   missing, unreadable, has no checksum recorded, or has changed. Optional.
 
 common_edges:
   mentions: {to: [any], propagates: false}
@@ -94,8 +99,9 @@ types:
   artifact:
     prefix: art
     layer: knowing
-    meaning: [title, kind, url, commit]
+    meaning: [title, kind, url, commit, path, sha256]
     identity: [url]
+    held_file: {path: path, sha256: sha256}
     edges:
       attributed_to: {to: [actor], propagates: false}
     template: |
@@ -189,6 +195,54 @@ types:
       question: {title}
       part_of: []
       options: []
+
+  part:
+    prefix: part
+    layer: knowing
+    revisable: true
+    revisions_inline: false
+    meaning: [title, manufacturer, part_number, lifecycle, body]
+    identity: [manufacturer, part_number]
+    edges:
+      datasheets: {to: [artifact], propagates: false}
+    template: |
+      manufacturer: ""
+      part_number: ""
+      lifecycle: unknown
+      datasheets: []
+    body: |
+      ## Summary
+
+      _What the part is, in a sentence or two. Facts from the datasheet only: a design's role for it and its derived numbers belong to that design's records._
+
+      ## Ratings
+
+      _One row per value. Page is the PDF page (the viewer's page number, not the printed footer). Read from: `text` (read from clean extracted text), `image` (read from a rendered page) or `check` (worth a second look: read from a drawing or graph and still unsure, unclear even when rendered, or its condition is unclear)._
+
+      | Item | Value | Condition | Page | Read from |
+      | --- | --- | --- | --- | --- |
+
+      ## Package and pinout
+
+      _The package and the pinout, each value with its Page and Read from as in Ratings._
+
+      | Item | Value | Page | Read from |
+      | --- | --- | --- | --- |
+
+      | Pin | Name | Function | Page | Read from |
+      | --- | --- | --- | --- | --- |
+
+      ## Errata
+
+      _Each erratum: what it is, the chip versions it applies to, the workaround, its page and Read from._
+
+      ## Not read or not stated
+
+      _What the datasheet doesn't say, and what wasn't read._
+
+      ## Extraction
+
+      _The datasheet's title and version or release date, the pages read, how they were read, and the spot check. Pages throughout are PDF pages._
 
   # ---- scope ----
 

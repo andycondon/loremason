@@ -886,3 +886,20 @@ func (n *Node) LinksTo(t *Node) []*Edge {
 	}
 	return out
 }
+
+// LinkedFrom returns the records with any link to n, mentions included, in
+// file order, each once; a sub-record's link counts as its record's. The
+// changed-file warning names them as the records to re-read: a record that
+// mentions a sheet cites it too.
+func (n *Node) LinkedFrom() []*Node {
+	var out []*Node
+	seen := map[*Node]bool{}
+	for _, e := range n.Incoming {
+		r := e.From.Record()
+		if !seen[r] {
+			seen[r] = true
+			out = append(out, r)
+		}
+	}
+	return out
+}

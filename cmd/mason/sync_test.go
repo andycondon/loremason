@@ -1,11 +1,15 @@
 package main
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/andycondon/loremason/internal/testws"
 )
+
+// fpLine is the revision's fingerprint line.
+var fpLine = regexp.MustCompile(`fp1:.*`)
 
 func TestSync(t *testing.T) {
 	newWorkspace(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief, "task/task_9w4hzd.md": testws.Task})
@@ -80,5 +84,36 @@ func TestSyncDryRunSaysItWouldUnlist(t *testing.T) {
 	}
 	if w.Read("evidence/ev_p4n2xa.md") != one || w.Read("evidence/ev_w2q9kd.md") != none {
 		t.Error("a dry run changed a file")
+	}
+}
+
+func TestPartIsEditedInPlaceUntilPinned(t *testing.T) {
+	w := newWorkspace(t, nil)
+	code, out, errOut := mason("new", "part", "--title", "AC100 buck regulator")
+	if code != 0 || errOut != "" {
+		t.Fatalf("new: exit %d, stderr %q", code, errOut)
+	}
+	rel := strings.TrimPrefix(strings.TrimSuffix(out, "\n"), w.Path("")+"/")
+	if code, out, errOut := mason("sync"); code != 0 {
+		t.Fatalf("sync: exit %d\n%s%s", code, out, errOut)
+	}
+	text := w.Read(rel)
+	if !strings.Contains(text, "rev: 1") || !strings.Contains(text, "fp1:") {
+		t.Fatalf("no revision or fingerprint:\n%s", text)
+	}
+	fp1 := fpLine.FindString(text)
+	w.Edit(rel, "| Item | Value | Condition | Page | Read from |\n| --- | --- | --- | --- | --- |\n", "| Item | Value | Condition | Page | Read from |\n| --- | --- | --- | --- | --- |\n| Vin max | 40 V | | 3 | text |\n")
+	if code, out, errOut := mason("sync"); code != 0 {
+		t.Fatalf("second sync: exit %d\n%s%s", code, out, errOut)
+	}
+	after := w.Read(rel)
+	if strings.Contains(after, "rev: 2") {
+		t.Errorf("editing a part in place made a revision:\n%s", after)
+	}
+	if fp2 := fpLine.FindString(after); fp1 == "" || fp2 == "" || fp1 == fp2 {
+		t.Errorf("the fingerprint didn't change: %q then %q", fp1, fp2)
+	}
+	if code, out, errOut := mason("validate"); code != 0 || errOut != "" || !strings.Contains(out, "0 errors, 0 warnings") {
+		t.Errorf("validate: exit %d, stderr %q\n%s", code, errOut, out)
 	}
 }
