@@ -460,3 +460,36 @@ func TestOverrideRootIsAbsolute(t *testing.T) {
 		}
 	}
 }
+
+func TestProductsSettingIsRead(t *testing.T) {
+	root := newWorkspace(t, "version: 1\nproducts:\n  iot: ../iot\n  abs: /x/y\n")
+	w, err := Find(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := w.Products("/base")
+	if p := got["iot"]; p.ID != "iot" || p.Folder != "/iot" || p.Given != "../iot" {
+		t.Errorf("iot = %+v", p)
+	}
+	if p := got["abs"]; p.Folder != "/x/y" || p.Given != "/x/y" {
+		t.Errorf("abs = %+v", p)
+	}
+}
+
+func TestUnusableProductsSettingsAreRefused(t *testing.T) {
+	for key, config := range map[string]string{
+		"IoT": "IoT: ../iot",
+		"a_b": "a_b: ../iot",
+		"iot": "iot: \"\"",
+		"~":   "iot: ~/iot",
+	} {
+		if key == "~" {
+			key = "iot"
+		}
+		root := newWorkspace(t, "version: 1\nproducts:\n  "+config+"\n")
+		_, err := Find(root, "")
+		if err == nil || !strings.Contains(err.Error(), "config.yaml") || !strings.Contains(err.Error(), key) {
+			t.Errorf("%s: got %v", config, err)
+		}
+	}
+}
