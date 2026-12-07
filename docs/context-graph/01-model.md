@@ -186,6 +186,15 @@ classDiagram
   class step {
     exact files, pattern, one check
   }
+  class bom_line {
+    role, quantity
+    status is its supply
+  }
+  class candidate {
+    status, quantity
+    reason as title
+  }
+  class part
   commitment <|-- prd
   commitment <|-- requirement
   commitment <|-- decision
@@ -199,6 +208,9 @@ classDiagram
   task --> design_doc : derived_from
   plan --> task : derived_from
   step --> plan : part_of
+  bom_line "1" *-- "*" candidate : contains
+  candidate --> part : part
+  bom_line --> requirement : serves
 ```
 
 Walk-through:
@@ -215,6 +227,9 @@ Edges not drawn:
 | Edge | From → to | Meaning |
 |---|---|---|
 | `follows` | step → step | Step order. |
+| `part` | candidate → part | A part that might fill a bill-of-materials line's role. Stored in the line's `candidates` entry. Doesn't propagate. A link to something that isn't a part is a warning. |
+| `serves` | bom_line → requirement | The requirement the line is for. Doesn't propagate. |
+| `part_of` | bom_line → initiative | The initiative whose bill of materials it is. |
 | `supersedes` | decision → decision | Replaces the older decision. |
 | `amends` | decision → decision | Changes part of the older decision; the older one stays accepted. |
 | `revision_of` | revision → previous revision | `X@rN` is a revision of `X@r(N-1)`; both are versions of record X. Implied by the ID (section 6), so not stored. |
@@ -303,7 +318,7 @@ classDiagram
 Walk-through:
 
 - An **initiative** is one planning effort: a feature, a product's next phase, a learning effort. It records its title, purpose and goals, optionally the product it targets by default, and the actors `involved` in it, each with a role (decides, consulted, interested). An actor's interest in an initiative is `involves` with role `interested`.
-- **Work belongs to an initiative; knowledge doesn't.** Commitments, questions and activities are `part_of` one. Evidence, beliefs, sources and findings are reached through what relies on them or the activity that produced them. A part belongs to none either, and no activity reaches it: a design's records `mention` it. A finding or a piece of evidence is `generated_by` the session's activity, and that activity is `part_of` the initiative, so the trail from knowledge to initiative goes through the activity. That trail answers "what did this initiative learn", and a belief formed in one initiative can carry another without being copied. The activity is attached automatically when the record is created (part 3, section 6).
+- **Work belongs to an initiative; knowledge doesn't.** Commitments, questions and activities are `part_of` one. Evidence, beliefs, sources and findings are reached through what relies on them or the activity that produced them. A part belongs to none either, and no activity reaches it: a design's records link to it: a bill-of-materials line's candidate, or `mentions`. A finding or a piece of evidence is `generated_by` the session's activity, and that activity is `part_of` the initiative, so the trail from knowledge to initiative goes through the activity. That trail answers "what did this initiative learn", and a belief formed in one initiative can carry another without being copied. The activity is attached automatically when the record is created (part 3, section 6).
 - An initiative is a record, not just a saved search, because its goals and scope need a home. It is not folded into a PRD either: a learning effort has no product and no PRD. A product initiative usually has a PRD `part_of` it.
 - Its README is generated from the records linked to it, never edited by hand. "Where are we" is a query, `mason where`, not a page.
 
@@ -467,7 +482,7 @@ Everything is a *record*, and each record has a type, written in `snake_case`. A
 | `activity` | knowing | Something that happened over time: an AI agent's session, or one run of a step. Has a start and end (`started_at`, `ended_at`) and a `status`. `associated_with` the actor responsible; evidence is `generated_by` it. Exactly PROV's Activity: the *how*, beside actors (*who*) and records (*what*). | The main session on 2026-11-22; one run of a step |
 | `document` (source kind) | knowing and committing | Abstract type: the shared shape of prose we wrote. A title and a body, revisable with old revisions left in git, `generated_by` an activity and `attributed_to` an actor. Evidence can come `from` one, at a pinned revision. The pin doesn't propagate and doesn't seal the revision. Never stored as a type itself; the document types are `finding`, `design_doc`, `prd` and `plan`. Decisions and tasks are not documents. | |
 | `finding` | knowing | A document we wrote ourselves: a survey, an analysis, an observation. Holds prose, tables and references whole. Can be revised. `generated_by` the activity that produced it. Beliefs drawn from it rest on evidence that quotes it. The knowing layer's document: it needs no edges or status until a belief is drawn from it (nothing can rely on a finding directly). | A survey of data lineage tools |
-| `part` | knowing | One part, known from its datasheets (`datasheets` links to artifacts). Identified by manufacturer and part number, with a `lifecycle` (active, not_recommended, obsolete, unknown). Belongs to no initiative. Isn't session-attached and isn't a source: evidence quotes its datasheet artifact, and a design's records `mention` the part. | A voltage regulator, from its datasheet |
+| `part` | knowing | One part, known from its datasheets (`datasheets` links to artifacts). Identified by manufacturer and part number, with a `lifecycle` (active, not_recommended, obsolete, unknown). Belongs to no initiative. Isn't session-attached and isn't a source: evidence quotes its datasheet artifact, and a design's records link to the part: a bill-of-materials line's candidate, or `mentions`. | A voltage regulator, from its datasheet |
 | `evidence` | knowing | A dated, verbatim observation from a source: an actor, an artifact or a document we wrote. Never changes. `observed_at` records when it was observed. | The exact error text `validate` printed |
 | `belief` | knowing | A claim we currently hold. Can be revised. `asserted_by` records who made it: `person` (a person made or confirmed it) or `agent` (an AI agent made it and nobody has confirmed it). A flag, not a link to an actor. | "validate doesn't handle non-UTF-8 input" |
 | `support_link` | knowing | A sub-record inside a belief's record (its `support` list): a link to one piece of evidence, marked `supports` or `disputes`. Has its own ID. | The link from a belief to the error text, marked `supports` |
@@ -482,6 +497,8 @@ Everything is a *record*, and each record has a type, written in `snake_case`. A
 | `task` | committing | A slice of the requirements and design doc, sized to ship as one change. What gets promoted to an issue. | |
 | `plan` | committing | A document. The breakdown of one task into steps. Its content never changes once written: progress is recorded as runs, and a wrong plan gets a new revision. | |
 | `step` | committing | The unit a small model executes: exact files, a pattern to copy, one check. Part of a plan; carries no maturity status of its own. | |
+| `bom_line` | committing | One role in an initiative's bill of materials, with a `quantity` and its `candidates`. Its status is its supply (`have`, `need`, `decide`), not a maturity status. Part of the initiative; `serves` a requirement if it names one. Doesn't rely on its parts: a candidate's `part` link doesn't propagate. | An input fuse, with two candidate fuses |
+| `candidate` | committing | A sub-record inside a line's `candidates` list: a link to one `part`, a status (`candidate`, `selected`, `set_aside`), an optional `quantity` and a one-line reason as its title. At most one is `selected`. Has its own ID. | A 5 A fuse, selected: "fits the footprint" |
 
 ### Statuses
 

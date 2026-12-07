@@ -79,12 +79,25 @@ A promoted task's `issue_fp` is the fingerprint of its issue's title and body as
 
 - Parts belong to no initiative.
 - A part's title carries its manufacturer and part number, since `mason find` searches titles and bodies.
-- A design's own numbers go in its records, which mention the part.
+- A design's own numbers go in its records, which link to the part: a bill-of-materials line's candidate (see below), or `mentions`.
 - A part isn't attached to the session and isn't a source. Evidence comes `from` the datasheet's artifact, not the part. A design's belief about a rating cites that evidence, and the design's records `mention` the part.
 - Held sheets go in `datasheets/` at the workspace root, unless the workspace's CLAUDE.md names another folder. Name each `<manufacturer>-<part or series>.pdf`, lowercase, with hyphens.
 - The [`part-intake`](../skills/part-intake/SKILL.md) skill files a part and its datasheet.
 - A held file is an artifact of kind `file`. It needs `path` and `sha256`. `mason validate` warns when it goes missing or changes, naming the records to re-read.
 - A revised sheet replaces the held one. Update its `sha256` after those records are re-read.
+
+## Bills of materials
+
+A bill of materials (BOM) is a set of lines, each a record of type `bom_line`. A line is a role the design needs filled, such as "input fuse" or "gate driver". It is part of the initiative. Make one with `mason new bom_line`.
+
+- **A line's status is its supply:** `have` (the part is in hand), `need` (chosen, to be bought) or `decide` (not chosen yet). A new line starts at `decide`.
+- **A line's `quantity`** is how many the design uses. It defaults to 1.
+- **Candidates are the parts that might fill the role.** Each is an entry in the line's `candidates` list, with a `part` link, a status and an optional `quantity`. Its title is a one-line reason. The statuses are `candidate`, `selected` and `set_aside`. Keep set-aside parts, so the reason they were dropped isn't lost.
+- **At most one candidate is `selected`.** `mason validate` warns on a second. It also warns on a candidate whose `part` points at something that isn't a part. Neither is an error.
+- **Reasons that hold for any board go on the part record**, not the line. The line's body holds this design's own numbers (drops, margins, currents), and anything a one-line reason can't hold.
+- **A line may say which requirement it serves** with `serves`. The link doesn't propagate, so a changed requirement doesn't flag the line. No line needs one.
+- A part's `lifecycle` isn't copied onto the line. `mason show` on the line shows each candidate's part, and its status comes from the part record.
+- `mason where` lists the initiative's lines under "bill of materials", each with its status. `mason show` on a line prints its quantity and its candidates, each with its status, reason and part. `mason show` on a part lists the lines that name it as a candidate.
 
 ## Who decides
 
@@ -104,13 +117,13 @@ Run `go run ./cmd/mason --help` (or `mason --help` once installed) for the full 
 | `revise` | open a new revision before changing a sealed record's meaning |
 | `sync` | pin links, record fingerprints, regenerate pages |
 | `validate` | check every record |
-| `find`, `show` | look a record up by words or ID; promoted tasks are read from their issues (`show --refresh` fetches now) |
+| `find`, `show` | look a record up by words or ID; promoted tasks are read from their issues (`show --refresh` fetches now). `show` also lists a record's entries (a line's candidates), each with its own links; a link in from an entry names the record that holds it and the entry's local ID |
 | `dependents` | see what is built on a record |
 | `stale`, `reopened` | see what needs a re-check |
-| `where` | see where an initiative stands (the session's, if you name none); `--refresh` asks GitHub about its promoted tasks now |
+| `where` | see where an initiative stands (the session's, if you name none), with a section for each record type that has a heading, such as the bill of materials; `--refresh` asks GitHub about its promoted tasks now |
 | `session` | name the session's initiative, or show it |
 
-The workspace is the nearest folder, here or above, with a `.loremason/` folder; set `LOREMASON_WORKSPACE` to use another. Inside Claude Code, `mason` reads the session from `CLAUDE_CODE_SESSION_ID`; `LOREMASON_SESSION` overrides it and names the session elsewhere. So `mason new` attaches the findings and evidence that `new` and `recheck` write to the session. Name the session's initiative once with `mason session <initiative>`, or by starting one with `mason new initiative`. After that, `mason new` fills `--part-of` for questions, tasks, decisions, design docs, PRDs and plans, and `mason where` needs no argument. With no session, pass `--part-of` on records; a finding or evidence then can't be traced to an initiative, so it is written unattached. A requirement still needs `--part-of`. See the implementation part, section 6.
+The workspace is the nearest folder, here or above, with a `.loremason/` folder; set `LOREMASON_WORKSPACE` to use another. Inside Claude Code, `mason` reads the session from `CLAUDE_CODE_SESSION_ID`; `LOREMASON_SESSION` overrides it and names the session elsewhere. So `mason new` attaches the findings and evidence that `new` and `recheck` write to the session. Name the session's initiative once with `mason session <initiative>`, or by starting one with `mason new initiative`. After that, `mason new` fills `--part-of` for questions, tasks, decisions, design docs, PRDs, plans and BOM lines, and `mason where` needs no argument. With no session, pass `--part-of` on records; a finding or evidence then can't be traced to an initiative, so it is written unattached. A requirement still needs `--part-of`. See the implementation part, section 6.
 
 ## Allowing other files beside records
 
