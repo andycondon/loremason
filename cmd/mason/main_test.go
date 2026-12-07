@@ -71,6 +71,7 @@ const help = "mason creates and checks the records of a context graph, keeps the
 	"  stale        list the links that need a re-check, grouped by the record that changed: stale pins, reopened or orphaned commitments, doubted beliefs\n" +
 	"  reopened     list the commitments resting on a belief that has fallen\n" +
 	"  where        show where an initiative stands\n" +
+	"  margin       compute a chain's voltage and current margins, from the supply to each load\n" +
 	"  session      name the initiative this session works under, or show it\n" +
 	"\n" +
 	"Run `mason <command> --help` for a command's arguments and flags.\n" +

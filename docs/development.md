@@ -10,6 +10,7 @@ internal/cli/       commands, flags, help and exit codes; knows nothing about lo
 internal/graph/     the model: Graph, File, Node, Edge, Ref, Pin; Load and Create
 internal/check/     rules over a loaded graph, and the disk pass over held files that `validate` runs
 internal/index/     a SQLite index of the graph, rebuilt when the files change, and the queries over it
+internal/margin/    the chain type's code: reading a chain and computing its margins; reads only records
 internal/pinning/  sync and revise: plan the changes, then apply them
 internal/page/     the generated initiative pages: render them, check them against disk, plan what sync writes
 internal/fingerprint/ the fp1 method, pure functions

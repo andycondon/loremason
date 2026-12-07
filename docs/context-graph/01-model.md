@@ -228,8 +228,10 @@ Edges not drawn:
 |---|---|---|
 | `follows` | step → step | Step order. |
 | `part` | candidate → part | A part that might fill a bill-of-materials line's role. Stored in the line's `candidates` entry. Doesn't propagate. A link to something that isn't a part is a warning. |
+| `part` | element → part | The part an element of a chain is, whose Ratings table its values cite. Stored in the element's entry. Doesn't propagate. A link to something that isn't a part is a warning. |
 | `serves` | bom_line → requirement | The requirement the line is for. Doesn't propagate. |
 | `part_of` | bom_line → initiative | The initiative whose bill of materials it is. |
+| `part_of` | chain → initiative | The initiative whose design the chain belongs to. |
 | `supersedes` | decision → decision | Replaces the older decision. |
 | `amends` | decision → decision | Changes part of the older decision; the older one stays accepted. |
 | `revision_of` | revision → previous revision | `X@rN` is a revision of `X@r(N-1)`; both are versions of record X. Implied by the ID (section 6), so not stored. |
@@ -498,6 +500,8 @@ Everything is a *record*, and each record has a type, written in `snake_case`. A
 | `plan` | committing | A document. The breakdown of one task into steps. Its content never changes once written: progress is recorded as runs, and a wrong plan gets a new revision. | |
 | `step` | committing | The unit a small model executes: exact files, a pattern to copy, one check. Part of a plan; carries no maturity status of its own. | |
 | `bom_line` | committing | One role in an initiative's bill of materials, with a `quantity` and its `candidates`. Its status is its supply (`have`, `need`, `decide`), not a maturity status. Part of the initiative; `serves` a requirement if it names one. Doesn't rely on its parts: a candidate's `part` link doesn't propagate. | An input fuse, with two candidate fuses |
+| `chain` | committing | One current path through a design, from the supply in series to a load, with its full-load `current`, the conditions it `accepts` and its `elements`. Always in force: it has no status. `mason margin` computes its voltages and currents from the records. Part of the initiative. | The 5 V rail from the jack to the buffers |
+| `element` | committing | A sub-record inside a chain's `elements` list: a `role` (`supply`, `series` or `load`), an optional link to the `part` it is, and its values (`voltage`, `resistance`, `drop`, `current_rating`), each citing a rating row or stating a source. Has its own ID. | A DC jack contact, 30 mohm from the part's Ratings table |
 | `candidate` | committing | A sub-record inside a line's `candidates` list: a link to one `part`, a status (`candidate`, `selected`, `set_aside`), an optional `quantity` and a one-line reason as its title. At most one is `selected`. Has its own ID. | A 5 A fuse, selected: "fits the footprint" |
 
 ### Statuses
