@@ -1,6 +1,6 @@
 // Package pinning keeps links pinned to what they were built against. It
-// works in two steps: Sync, Revise and Recheck decide what would change and
-// say why, and Apply writes it. The forms of a revision entry and a pinned
+// works in two steps: Sync, Revise, Recheck and Rehash decide what would change
+// and say why, and Apply writes it. The forms of a revision entry and a pinned
 // link belong to package graph; this package only decides what they should
 // say. The design is in docs/context-graph/03-implementation.md, sections 4
 // and 5.
@@ -32,7 +32,7 @@ type Action struct {
 
 func (a Action) String() string { return a.Path + ": " + a.What }
 
-// Plan is what Sync, Revise or Recheck would change, ready for Apply.
+// Plan is what Sync, Revise, Recheck or Rehash would change, ready for Apply.
 type Plan struct {
 	Actions  []Action
 	Warnings []Action // things done that a person should know about
@@ -406,6 +406,58 @@ func Acknowledge(task *graph.Node, fp fingerprint.FP, broken Broken) (*Plan, err
 	p := newPlan()
 	p.edit(f).set = map[string]string{field: record.Render(field, record.Quoted(fp.String()))}
 	p.say(f, "set %s to %s: the issue as first fetched is acknowledged", field, fp)
+	return p, nil
+}
+
+// ErrSameSum says the file already matches its recorded checksum.
+var ErrSameSum = errors.New("already matches its recorded checksum")
+
+// BrokenError is Rehash's refusal for a record whose file has errors, so the
+// recorded checksum can't be trusted or rewritten safely.
+type BrokenError struct {
+	ID       string
+	SumField string
+}
+
+func (e *BrokenError) Error() string {
+	return fmt.Sprintf("%s has errors; fix them first (an empty or malformed `%s` can be removed), then run mason rehash again", e.ID, e.SumField)
+}
+
+// Rehash plans recording a held file's current checksum. Before reading
+// anything it refuses, in order: a node that holds no file; a file in broken
+// (*BrokenError); a fixed record, which never changes once written; and a
+// record whose current revision is sealed, since the checksum is part of its
+// meaning (revise it first). Then it calls sum, returns sum's error
+// unchanged, and returns ErrSameSum when the recorded checksum equals the
+// result. The plan's one action sets the type's checksum field, saying the
+// recorded and current checksums. Apply writes it. pinning doesn't import
+// check; sum is check.Disk's Sum.
+func Rehash(n *graph.Node, broken Broken, sum func(graph.HeldFile) (string, error)) (*Plan, error) {
+	h, ok := n.HeldFile()
+	switch {
+	case !ok:
+		return nil, fmt.Errorf("%s holds no file", n.ID)
+	case broken[n.File.Path]:
+		return nil, &BrokenError{ID: n.ID, SumField: h.SumField}
+	case n.File.Type.Fixed:
+		return nil, fmt.Errorf("%s is a fixed record, which never changes once written", n.ID)
+	case n.Revisable() && n.Sealed(n.Current().Rev):
+		return nil, fmt.Errorf("revision %d of %s is sealed; run mason revise %s first", n.Current().Rev, n.ID, n.ID)
+	}
+	now, err := sum(h)
+	if err != nil {
+		return nil, err
+	}
+	if h.SHA256 == now {
+		return nil, ErrSameSum
+	}
+	p := newPlan()
+	p.edit(n.File).set = map[string]string{h.SumField: record.Render(h.SumField, record.Quoted(now))}
+	old := h.SHA256
+	if old == "" {
+		old = "none"
+	}
+	p.say(n.File, "set %s to %s (recorded: %s)", h.SumField, now, old)
 	return p, nil
 }
 

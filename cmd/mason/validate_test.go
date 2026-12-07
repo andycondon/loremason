@@ -147,7 +147,8 @@ func TestValidateWarnsAboutHeldFilesThroughTheRoot(t *testing.T) {
 	}
 }
 
-func TestOnlyValidateReadsHeldFiles(t *testing.T) {
+// rehash reads one held file too, the one it is asked about.
+func TestOnlyValidateAndRehashReadHeldFiles(t *testing.T) {
 	newWorkspace(t, map[string]string{
 		"initiative/ini_a1b2c3.md": "---\nid: ini_a1b2c3\ntitle: Gadgets\nslug: gadgets\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
 		"artifact/art_aaaaaa.md":   fileArtifact("art_aaaaaa", "datasheets/gone.pdf", strings.Repeat("0", 64)),
