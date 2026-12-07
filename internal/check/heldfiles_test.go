@@ -62,14 +62,14 @@ func TestHeldFilesOnDisk(t *testing.T) {
 		{"a folder", map[string]string{"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/dir", good)},
 			[]string{"warning: can't read datasheets/dir as a file inside the workspace (not a regular file); a held file must be a regular file, and a link to it must be relative and stay inside the workspace"}},
 		{"no checksum", map[string]string{"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/nosum.pdf", "-")},
-			[]string{"graph/artifact/art_a1a1a1.md:5: warning: no checksum recorded for datasheets/nosum.pdf; add `sha256: <the file's SHA-256>` (sha256sum, or shasum -a 256 on macOS)"}},
+			[]string{"graph/artifact/art_a1a1a1.md:5: warning: no checksum recorded for datasheets/nosum.pdf; check the file, then run mason rehash art_a1a1a1 -m \"<why>\""}},
 		{"changed, linked twice", map[string]string{
 			"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/changed.pdf", other),
 			"evidence/ev_b2b2b2.md":  heldEvidenceFrom("ev_b2b2b2", "art_a1a1a1"),
 			"evidence/ev_c3c3c3.md":  heldEvidenceFrom("ev_c3c3c3", "art_a1a1a1"),
-		}, []string{"graph/artifact/art_a1a1a1.md:6: warning: datasheets/changed.pdf has changed since its checksum was recorded (recorded " + other[:12] + "…, now " + good[:12] + "…); re-read ev_b2b2b2, ev_c3c3c3, then update `sha256`"}},
+		}, []string{"graph/artifact/art_a1a1a1.md:6: warning: datasheets/changed.pdf has changed since its checksum was recorded (recorded " + other[:12] + "…, now " + good[:12] + "…); re-read ev_b2b2b2, ev_c3c3c3, then run mason rehash art_a1a1a1 -m \"<why>\""}},
 		{"changed, no links", map[string]string{"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/lonely.pdf", other)},
-			[]string{"re-read what cites it, then update `sha256`"}},
+			[]string{"re-read what cites it, then run mason rehash art_a1a1a1 -m \"<why>\""}},
 		{"matches", map[string]string{"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/ok.pdf", good)}, nil},
 		{"empty sum", map[string]string{"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/empty.pdf", "")}, nil},
 		{"malformed sum", map[string]string{"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/bad.pdf", "ABC")}, nil},
@@ -79,7 +79,7 @@ func TestHeldFilesOnDisk(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := lines(HeldFilesOnDisk(fsys, loadRecords(t, c.records)))
+			got := lines(HeldFilesOnDisk(Disk{Workspace: fsys}, loadRecords(t, c.records)))
 			gotLines := strings.Split(strings.TrimSpace(got), "\n")
 			if got == "" {
 				gotLines = nil
@@ -142,7 +142,7 @@ func TestHeldFilesOnDiskReportsWhatItCantRead(t *testing.T) {
 		{"read", &recordingFS{readFail: true}, "(input/output error)"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			got := lines(HeldFilesOnDisk(c.fsys, g))
+			got := lines(HeldFilesOnDisk(Disk{Workspace: c.fsys}, g))
 			if !strings.Contains(got, "warning: can't read datasheets/x.pdf as a file inside the workspace "+c.reason) || strings.Count(got, "\n") != 1 {
 				t.Errorf("got:\n%s", got)
 			}
@@ -156,7 +156,7 @@ func TestHeldFilesOnDiskNeverAsksForABadPath(t *testing.T) {
 		"artifact/art_b2b2b2.md": heldRecord("art_b2b2b2", "/abs.pdf", sumHex("y")),
 	})
 	r := &recordingFS{}
-	if got := lines(HeldFilesOnDisk(r, g)); got != "" || len(r.asked) != 0 {
+	if got := lines(HeldFilesOnDisk(Disk{Workspace: r}, g)); got != "" || len(r.asked) != 0 {
 		t.Errorf("got %q, asked %v", got, r.asked)
 	}
 }
@@ -176,8 +176,8 @@ func TestHeldFilesOnDiskUsesTheTypesFieldNames(t *testing.T) {
 		f.Type = &ty
 		f.Folder = f.Type // not misplaced
 	}
-	got := lines(HeldFilesOnDisk(fstest.MapFS{"datasheets/b.pdf": {Data: []byte("good")}}, g))
-	for _, want := range []string{"restore it, or correct `url`", "then update `commit`", "add `commit: <the file's SHA-256>`"} {
+	got := lines(HeldFilesOnDisk(Disk{Workspace: fstest.MapFS{"datasheets/b.pdf": {Data: []byte("good")}}}, g))
+	for _, want := range []string{"restore it, or correct `url`", "mason rehash art_b2b2b2", "mason rehash art_c3c3c3"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
 		}
@@ -205,7 +205,7 @@ func TestHeldFilesOnDiskThroughRootRefusesALinkOut(t *testing.T) {
 	}
 	defer root.Close()
 	g := loadRecords(t, map[string]string{"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/out.pdf", sumHex("x"))})
-	got := lines(HeldFilesOnDisk(root.FS(), g))
+	got := lines(HeldFilesOnDisk(Disk{Workspace: root.FS()}, g))
 	if !strings.Contains(got, "warning: can't read datasheets/out.pdf as a file inside the workspace (") || strings.Count(got, "\n") != 1 {
 		t.Errorf("got:\n%s", got)
 	}
@@ -215,7 +215,7 @@ func TestHeldFilesOnDiskThroughRootRefusesALinkOut(t *testing.T) {
 // the read, not a second from the checksum.
 func TestHeldFilesOnDiskOneDiagnosticForAnUnreadableFile(t *testing.T) {
 	g := loadRecords(t, map[string]string{"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/x.pdf", "ABC")})
-	got := lines(HeldFilesOnDisk(&recordingFS{statErr: fs.ErrPermission}, g))
+	got := lines(HeldFilesOnDisk(Disk{Workspace: &recordingFS{statErr: fs.ErrPermission}}, g))
 	if !strings.Contains(got, "warning: can't read datasheets/x.pdf") || strings.Count(got, "\n") != 1 {
 		t.Errorf("got:\n%s", got)
 	}
@@ -233,7 +233,7 @@ func TestHeldFilesOnDiskNeverOpensAFifoOrDevice(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := &recordingFS{mode: c.mode}
-			got := lines(HeldFilesOnDisk(r, g))
+			got := lines(HeldFilesOnDisk(Disk{Workspace: r}, g))
 			if strings.Count(got, "\n") != 1 || strings.Count(got, "not a regular file") != 1 {
 				t.Errorf("got:\n%s", got)
 			}
@@ -251,7 +251,7 @@ func TestHeldFilesOnDiskNeverOpensAFifoOrDevice(t *testing.T) {
 func TestHeldFilesOnDiskSkipsAMisplacedRecord(t *testing.T) {
 	g := loadRecords(t, map[string]string{"task/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/gone.pdf", sumHex("x"))})
 	r := &recordingFS{}
-	if got := lines(HeldFilesOnDisk(r, g)); got != "" || len(r.asked) != 0 {
+	if got := lines(HeldFilesOnDisk(Disk{Workspace: r}, g)); got != "" || len(r.asked) != 0 {
 		t.Errorf("got %q, asked %v", got, r.asked)
 	}
 }
@@ -264,7 +264,95 @@ func TestHeldFilesOnDiskNeverAsksForASpacedPath(t *testing.T) {
 		"artifact/art_b2b2b2.md": heldRecord("art_b2b2b2", "' '", sumHex("y")),
 	})
 	r := &recordingFS{}
-	if got := lines(HeldFilesOnDisk(r, g)); got != "" || len(r.asked) != 0 {
+	if got := lines(HeldFilesOnDisk(Disk{Workspace: r}, g)); got != "" || len(r.asked) != 0 {
 		t.Errorf("got %q, asked %v", got, r.asked)
 	}
+}
+
+func TestDiskSum(t *testing.T) {
+	good := sumHex("good")
+	d := Disk{
+		Workspace: fstest.MapFS{"a.txt": {Data: []byte("good")}},
+		Products: map[string]Checkout{
+			"iot": {ID: "iot", Folder: "/f", Given: "../iot", FS: fstest.MapFS{
+				"boards/ok.txt":      {Data: []byte("good")},
+				"boards/changed.txt": {Data: []byte("good")},
+				"boards/dir":         {Mode: fs.ModeDir},
+			}},
+			"gone": {ID: "gone", Folder: "/f/gone", Given: "gone", Err: fs.ErrNotExist},
+		},
+	}
+	one := func(path, sum string) (*graph.Graph, string) {
+		recs := map[string]string{
+			"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", path, sum),
+			"evidence/ev_b2b2b2.md":  heldEvidenceFrom("ev_b2b2b2", "art_a1a1a1"),
+		}
+		g := loadRecords(t, recs)
+		return g, lines(HeldFilesOnDisk(d, g))
+	}
+	t.Run("unchanged", func(t *testing.T) {
+		if _, got := one("iot:boards/ok.txt", good); got != "" {
+			t.Errorf("got:\n%s", got)
+		}
+		if _, got := one("a.txt", good); got != "" {
+			t.Errorf("got:\n%s", got)
+		}
+	})
+	t.Run("changed", func(t *testing.T) {
+		_, got := one("iot:boards/changed.txt", sumHex("old"))
+		for _, want := range []string{"iot:boards/changed.txt", "ev_b2b2b2", "has changed since its checksum was recorded", "mason rehash art_a1a1a1"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("missing %q in:\n%s", want, got)
+			}
+		}
+	})
+	t.Run("gone", func(t *testing.T) {
+		g, got := one("iot:boards/nope.txt", good)
+		if !strings.Contains(got, "no file at iot:boards/nope.txt") || strings.Contains(got, "changed") || strings.Count(got, "\n") != 1 {
+			t.Errorf("got:\n%s", got)
+		}
+		_, err := d.Sum(g.HeldFiles()[0])
+		var fe *FileError
+		if !errors.Is(err, fs.ErrNotExist) || !errors.As(err, &fe) {
+			t.Errorf("err = %v", err)
+		}
+	})
+	t.Run("not a regular file", func(t *testing.T) {
+		g, got := one("iot:boards/dir", good)
+		if !strings.Contains(got, "can't read iot:boards/dir as a file inside the iot checkout (not a regular file); a held file must be a regular file, and a link to it must be relative and stay inside the iot checkout") {
+			t.Errorf("got:\n%s", got)
+		}
+		var fe *FileError
+		if _, err := d.Sum(g.HeldFiles()[0]); !errors.As(err, &fe) || errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("err = %v", err)
+		}
+	})
+	t.Run("checkout can't be opened", func(t *testing.T) {
+		g, got := one("gone:a.txt", good)
+		for _, want := range []string{"couldn't check gone:a.txt", "the gone checkout at /f/gone", "says gone", "not known to be unchanged"} {
+			if !strings.Contains(got, want) {
+				t.Errorf("missing %q in:\n%s", want, got)
+			}
+		}
+		var ce *CheckoutError
+		if _, err := d.Sum(g.HeldFiles()[0]); !errors.As(err, &ce) || ce.Checkout.ID != "gone" {
+			t.Errorf("err = %v", err)
+		}
+	})
+	t.Run("unknown product", func(t *testing.T) {
+		g, got := one("nosuch:a.txt", good)
+		if !strings.Contains(got, "`nosuch` isn't a product") {
+			t.Errorf("got:\n%s", got)
+		}
+		var ue *UnknownProductError
+		if _, err := d.Sum(g.HeldFiles()[0]); !errors.As(err, &ue) {
+			t.Errorf("err = %v", err)
+		}
+	})
+	t.Run("no checksum", func(t *testing.T) {
+		_, got := one("iot:boards/ok.txt", "-")
+		if !strings.Contains(got, "no checksum recorded") || !strings.Contains(got, "mason rehash") {
+			t.Errorf("got:\n%s", got)
+		}
+	})
 }

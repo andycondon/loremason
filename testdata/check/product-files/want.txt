@@ -1,0 +1,4 @@
+graph/artifact/art_000001.md:5: warning: `iot` isn't a product this workspace knows; add it under `products` in .loremason/config.yaml, or correct `path`
+graph/artifact/art_000003.md:5: warning: `iot` isn't a product this workspace knows; add it under `products` in .loremason/config.yaml, or correct `path`
+graph/artifact/art_000004.md:5: warning: `iot` isn't a product this workspace knows; add it under `products` in .loremason/config.yaml, or correct `path`
+graph/artifact/art_000004.md:6: warning: same file as art_000003 (sha256 7e4fa2eb8c7a…); if it's the same document, use that record instead

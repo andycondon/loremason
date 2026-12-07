@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -159,5 +160,61 @@ func TestOnlyValidateReadsHeldFiles(t *testing.T) {
 	}
 	if code, out, _ := mason("validate"); code != 0 || !strings.Contains(out, "no file at datasheets/gone.pdf") {
 		t.Errorf("validate: exit %d\n%s", code, out)
+	}
+}
+
+func TestValidateWarnsAboutAProductCheckoutItCantOpen(t *testing.T) {
+	w := newWorkspace(t, map[string]string{
+		"artifact/art_aaaaaa.md": fileArtifact("art_aaaaaa", "iot:a.txt", strings.Repeat("0", 64)),
+	})
+	if err := os.WriteFile(filepath.Join(w.Root, ".loremason", "config.yaml"), []byte("version: "+testws.Version+"\nproducts:\n  iot: ../nosuch\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := mason("validate")
+	if code != 0 || errOut != "" || !strings.Contains(out, "couldn't check iot:a.txt") || !strings.Contains(out, "not known to be unchanged") {
+		t.Errorf("exit %d, stderr %q, stdout:\n%s", code, errOut, out)
+	}
+}
+
+func TestValidateFindsAProductCheckoutFromAWorktree(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	sum := sha256.Sum256([]byte("board"))
+	w := newWorkspace(t, map[string]string{
+		"artifact/art_aaaaaa.md": fileArtifact("art_aaaaaa", "iot:a.txt", hex.EncodeToString(sum[:])),
+	})
+	if err := os.WriteFile(filepath.Join(w.Root, ".loremason", "config.yaml"), []byte("version: "+testws.Version+"\nproducts:\n  iot: ../iot\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	product := filepath.Join(w.Root, "..", "iot")
+	if err := os.MkdirAll(product, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(product, "a.txt")
+	if err := os.WriteFile(file, []byte("board"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(t, w.Root, "init", "-q")
+	git(t, w.Root, "add", ".")
+	git(t, w.Root, "commit", "-q", "-m", "workspace")
+	wt := filepath.Join(w.Root, ".worktrees", "wt")
+	git(t, w.Root, "worktree", "add", "-q", "--detach", wt)
+	t.Setenv("LOREMASON_WORKSPACE", wt)
+
+	code, out, errOut := mason("validate")
+	if code != 0 || errOut != "" || !strings.Contains(out, "0 warnings") {
+		t.Errorf("exit %d, stderr %q, stdout:\n%s", code, errOut, out)
+	}
+	for _, bad := range []string{"couldn't check", "isn't a product", "no file at"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("stdout has %q:\n%s", bad, out)
+		}
+	}
+	if err := os.WriteFile(file, []byte("changed"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ := mason("validate"); code != 0 || !strings.Contains(out, "has changed") {
+		t.Errorf("after change: exit %d\n%s", code, out)
 	}
 }

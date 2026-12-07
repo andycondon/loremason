@@ -46,7 +46,7 @@ func TestFixtures(t *testing.T) {
 		t.Run(filepath.Base(dir), func(t *testing.T) {
 			res, _ := run(t, dir)
 			ds := append(diag.List{}, res.Diagnostics...)
-			ds = append(ds, HeldFilesOnDisk(os.DirFS(dir), res.Graph)...)
+			ds = append(ds, HeldFilesOnDisk(Disk{Workspace: os.DirFS(dir)}, res.Graph)...)
 			ds.Sort()
 			got := lines(ds)
 			path := filepath.Join(dir, "want.txt")
