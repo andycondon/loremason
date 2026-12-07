@@ -344,7 +344,7 @@ func TestDependentsOfADenseGraphAreFast(t *testing.T) {
 	}
 }
 
-func TestShowListsSubRecordLinksUnderTheRecord(t *testing.T) {
+func TestShowMovesSubRecordLinksIntoTheirItem(t *testing.T) {
 	x := open(t, newWS(t, map[string]string{
 		"belief/bel_7k3m9q.md": testws.Belief,
 		"question/q_3fz8km.md": `---
@@ -360,26 +360,213 @@ created: 2026-11-22
 	if err != nil {
 		t.Fatal(err)
 	}
-	var found bool
-	for _, l := range d.Out {
-		if l.Field == Containment {
-			t.Errorf("containment row in Out: %+v", l)
-		}
-		if l.Other.ID == "bel_7k3m9q" && l.Local == "o1" {
-			found = true
-		}
+	if len(d.Out) != 0 {
+		t.Errorf("Out = %+v, want none: the option's link moves to its item", d.Out)
 	}
-	if !found {
-		t.Errorf("Out lacks the option's link marked o1: %+v", d.Out)
+	if len(d.Entries) != 1 || d.Entries[0].List != "options" || len(d.Entries[0].Entries) != 1 {
+		t.Fatalf("Entries = %+v, want the one option", d.Entries)
+	}
+	o := d.Entries[0].Entries[0]
+	if o.Local != "o1" || o.ID != "q_3fz8km/o1" || o.Title != "One" {
+		t.Errorf("item = %+v", o.Summary)
+	}
+	if len(o.Links) != 1 || o.Links[0].Field != "for" || o.Links[0].Other.ID != "bel_7k3m9q" || o.Links[0].Local != "" {
+		t.Errorf("item links = %+v, want for -> bel_7k3m9q without Local", o.Links)
 	}
 	b, err := x.Show("bel_7k3m9q")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, l := range b.In {
-		if l.Field == Containment {
-			t.Errorf("containment row in In: %+v", l)
+	if len(b.In) != 1 || b.In[0].Other.ID != "q_3fz8km" || b.In[0].Local != "o1" || b.In[0].Field != "for" {
+		t.Errorf("In = %+v, want the question with Local o1", b.In)
+	}
+}
+
+func TestShowListsSupportEntriesWithoutATitleAndNamesTheBeliefInEvidence(t *testing.T) {
+	x := open(t, newWS(t, map[string]string{
+		"belief/bel_b1b1b1.md": record("bel_b1b1b1", "Belief", "claim: it is so", "status: held", "asserted_by: agent",
+			"support: [{id: s1, evidence: ev_e1e1e1, direction: supports}]"),
+		"evidence/ev_e1e1e1.md": record("ev_e1e1e1", "Old", "observed_at: 2026-11-22T10:00:00Z", "from: []"),
+	}))
+	b, err := x.Show("bel_b1b1b1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.Entries) != 1 || b.Entries[0].List != "support" || len(b.Entries[0].Entries) != 1 {
+		t.Fatalf("Entries = %+v", b.Entries)
+	}
+	s := b.Entries[0].Entries[0]
+	if s.Title != "" || s.Local != "s1" || !reflect.DeepEqual(s.Shown, []graph.ShownField{{Name: "direction", Value: "supports"}}) {
+		t.Errorf("support item = %+v", s)
+	}
+	if len(s.Links) != 1 || s.Links[0].Other.ID != "ev_e1e1e1" {
+		t.Errorf("support links = %+v", s.Links)
+	}
+	if len(b.Out) != 0 {
+		t.Errorf("belief Out = %+v, want none", b.Out)
+	}
+	e, err := x.Show("ev_e1e1e1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(e.In) != 1 || e.In[0].Other.ID != "bel_b1b1b1" || e.In[0].Local != "s1" || e.In[0].Field != "evidence" {
+		t.Errorf("In = %+v, want the belief with Local s1", e.In)
+	}
+}
+
+// bomLine is a level-shifter line of four with four candidates, one of each
+// kind of status, written in the folders and names the registry gives.
+func bomLine(id, title string, lines ...string) string {
+	return record(id, title, append([]string{
+		"status: need", "quantity: 4", "part_of: []", "serves: [req_r1r1r1]",
+		`candidates:
+  - {id: c1, title: Fits and in stock, part: part_a1a1a1, status: selected}
+  - {id: c2, title: Quad version, part: part_b1b1b1, status: candidate, quantity: 1}
+  - {id: c3, title: Too slow, part: part_c1c1c1, status: set_aside}
+  - {id: c4, title: Wrong voltage, part: part_a1a1a1, status: set_aside}`,
+	}, lines...)...)
+}
+
+func bomRecords() map[string]string {
+	return map[string]string{
+		"bom-line/bom_a1a1a1.md":    bomLine("bom_a1a1a1", "Level shifter"),
+		"part/part_a1a1a1.md":       record("part_a1a1a1", "Buffer", "lifecycle: active"),
+		"part/part_b1b1b1.md":       record("part_b1b1b1", "Quad buffer", "lifecycle: obsolete"),
+		"part/part_c1c1c1.md":       record("part_c1c1c1", "Slow buffer", "lifecycle: active"),
+		"requirement/req_r1r1r1.md": "---\nid: req_r1r1r1\ntitle: Shift levels\nstatement: shift 1.8 V to 3.3 V\nstatus: accepted\ncreated: 2026-11-22\n---\n",
+	}
+}
+
+func TestShowOnABomLineHasItsShownFieldsAndItsCandidates(t *testing.T) {
+	x := open(t, newWS(t, bomRecords()))
+	d, err := x.Show("bom_a1a1a1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []graph.ShownField{{Name: "quantity", Value: "4"}}; !reflect.DeepEqual(d.Shown, want) {
+		t.Errorf("Shown = %+v, want %+v", d.Shown, want)
+	}
+	if strings.Contains(d.Header, "lifecycle") {
+		t.Errorf("the line's header holds a lifecycle: %s", d.Header)
+	}
+	if d.Status != "need" {
+		t.Errorf("Status = %q, want need: the line's supply, not a lifecycle", d.Status)
+	}
+	if len(d.Entries) != 1 || d.Entries[0].List != "candidates" {
+		t.Fatalf("Entries = %+v", d.Entries)
+	}
+	type row struct{ local, status, title, shown, part, partStatus string }
+	var got []row
+	for _, it := range d.Entries[0].Entries {
+		r := row{local: it.Local, status: it.Status, title: it.Title}
+		for _, s := range it.Shown {
+			r.shown += s.Name + " " + s.Value
 		}
+		if len(it.Links) != 1 || it.Links[0].Field != "part" {
+			t.Fatalf("%s links = %+v", it.Local, it.Links)
+		}
+		r.part, r.partStatus = it.Links[0].Other.ID, it.Links[0].Other.Status
+		got = append(got, r)
+	}
+	want := []row{
+		{"c1", "selected", "Fits and in stock", "", "part_a1a1a1", "active"},
+		{"c2", "candidate", "Quad version", "quantity 1", "part_b1b1b1", "obsolete"},
+		{"c3", "set_aside", "Too slow", "", "part_c1c1c1", "active"},
+		{"c4", "set_aside", "Wrong voltage", "", "part_a1a1a1", "active"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("candidates = %+v\nwant %+v", got, want)
+	}
+	if len(d.Out) != 1 || d.Out[0].Field != "serves" || d.Out[0].Other.ID != "req_r1r1r1" {
+		t.Errorf("Out = %+v, want only serves -> req_r1r1r1", d.Out)
+	}
+}
+
+func TestShowOnARequirementHasTheLinesThatServeIt(t *testing.T) {
+	x := open(t, newWS(t, bomRecords()))
+	d, err := x.Show("req_r1r1r1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.In) != 1 || d.In[0].Field != "serves" || d.In[0].Other.ID != "bom_a1a1a1" || d.In[0].Local != "" {
+		t.Errorf("In = %+v, want the line, serves", d.In)
+	}
+}
+
+func TestShowOnAPartNamesTheLinesOfEachDesignAndKeepsTheirReasonsOff(t *testing.T) {
+	records := bomRecords()
+	records["bom-line/bom_a1a1a1.md"] = bomLine("bom_a1a1a1", "Level shifter", "part_of: ini_a1b2c3")
+	const reasonB = "its 4.5 V minimum supply is above the rail of about 4.4 V left after the series drops"
+	records["bom-line/bom_b1b1b1.md"] = record("bom_b1b1b1", "Bus driver", "status: have", "quantity: 2", "part_of: ini_d4e5f6", "serves: []",
+		"candidates:\n  - {id: c1, title: \""+reasonB+"\", part: part_a1a1a1, status: set_aside}")
+	records["initiative/ini_a1b2c3.md"] = initiative("ini_a1b2c3", "alpha")
+	records["initiative/ini_d4e5f6.md"] = initiative("ini_d4e5f6", "beta")
+	x := open(t, newWS(t, records))
+	p, err := x.Show("part_a1a1a1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type in struct{ field, record, local string }
+	var got []in
+	for _, l := range p.In {
+		got = append(got, in{l.Field, l.Other.ID, l.Local})
+	}
+	want := []in{{"part", "bom_a1a1a1", "c1"}, {"part", "bom_a1a1a1", "c4"}, {"part", "bom_b1b1b1", "c1"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("In = %+v, want %+v", got, want)
+	}
+	if p.In[0].Other.Type != "bom_line" || p.In[0].Other.Status != "need" || p.In[2].Other.Status != "have" {
+		t.Errorf("In records = %+v, want the lines with their supply", p.In)
+	}
+	for _, reason := range []string{"Fits and in stock", reasonB, "4.4 V"} {
+		if strings.Contains(p.Body, reason) || strings.Contains(p.Header, reason) {
+			t.Errorf("the part holds %q", reason)
+		}
+	}
+	for id, reason := range map[string]string{"bom_a1a1a1": "Fits and in stock", "bom_b1b1b1": reasonB} {
+		d, err := x.Show(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "selected"
+		if id == "bom_b1b1b1" {
+			want = "set_aside"
+		}
+		if got := d.Entries[0].Entries[0]; got.Title != reason || got.Status != want {
+			t.Errorf("%s c1 = %+v, want %q %s", id, got.Summary, reason, want)
+		}
+	}
+}
+
+func TestShowOnARenamedRegistryReadsTheNamesFromIt(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"shopping-row/bom_a1a1a1.md": record("bom_a1a1a1", "Level shifter", "status: need", "count: 4", "part_of: []", "serves: []",
+			`options_list:
+  - {id: c1, title: Fits, pick: part_a1a1a1, status: chosen}
+  - {id: c2, title: Quad, pick: part_a1a1a1, status: candidate, count: 1}`),
+		"widget/part_a1a1a1.md": record("part_a1a1a1", "Buffer", "supply: obsolete"),
+	})
+	x, err := Open(w.Root, testws.RenamedRegistry(t), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { x.Close() })
+	d, err := x.Show("bom_a1a1a1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []graph.ShownField{{Name: "count", Value: "4"}}; !reflect.DeepEqual(d.Shown, want) {
+		t.Errorf("Shown = %+v, want %+v", d.Shown, want)
+	}
+	if len(d.Entries) != 1 || d.Entries[0].List != "options_list" || len(d.Entries[0].Entries) != 2 {
+		t.Fatalf("Entries = %+v", d.Entries)
+	}
+	c2 := d.Entries[0].Entries[1]
+	if c2.Status != "candidate" || !reflect.DeepEqual(c2.Shown, []graph.ShownField{{Name: "count", Value: "1"}}) {
+		t.Errorf("c2 = %+v", c2)
+	}
+	if l := d.Entries[0].Entries[0].Links; len(l) != 1 || l[0].Field != "pick" || l[0].Other.Status != "obsolete" {
+		t.Errorf("c1 links = %+v, want pick to a part with supply obsolete", l)
 	}
 }
 

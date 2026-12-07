@@ -144,6 +144,15 @@ func (v Value) Text() (string, bool) {
 	return v.node.Value, true
 }
 
+// Scalar returns the value's text whatever its tag, so 4, true and active all
+// read. A YAML null, a list, a map and the zero Value have none.
+func (v Value) Scalar() (string, bool) {
+	if v.node == nil || v.node.Kind != yaml.ScalarNode || v.node.Tag == "!!null" {
+		return "", false
+	}
+	return v.node.Value, true
+}
+
 // Map returns the value when it's a set of fields.
 func (v Value) Map() (Map, bool) {
 	if v.node == nil || v.node.Kind != yaml.MappingNode {

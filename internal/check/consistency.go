@@ -1,6 +1,7 @@
 package check
 
 import (
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -15,7 +16,9 @@ var offsetAtEnd = regexp.MustCompile(`([zZ]|[+-]\d\d:\d\d)$`)
 
 // Rules about records that agree with themselves and each other: a belief's
 // status against its support, and the constraints an edge declares in
-// schema/types.yaml (within, target_status, one_in_force). All are warnings.
+// schema/types.yaml (within, target_status, one_in_force), and a list of
+// sub-records that allows at most one entry with a status (at_most_one). All
+// are warnings.
 // The design is in docs/context-graph/01-model.md, sections 3.2 and 4.
 
 // disputedBelief warns about a belief still in force that has a support
@@ -28,6 +31,36 @@ func (c *checker) disputedBelief(f *graph.File) {
 	}
 	for _, link := range n.SupportLinks(graph.Disputes) {
 		c.ds.Warnf(f.At(link.Fields.KeyLine(graph.DirectionField)), "the belief is %s, but %s disputes it; a rebut means the belief is incorrect: set its status, or remove the link", statusOf(n), link.ID)
+	}
+}
+
+// atMostOne warns about a list of sub-records that has two or more entries
+// with a status its kind allows only one of, such as two selected candidates.
+// The statuses share one count: at most one entry has any of them. Only
+// entries with an id are counted, since the graph holds no others (an entry
+// with no id is already an error). The warning is at the second entry's
+// status line.
+func (c *checker) atMostOne(f *graph.File) {
+	if f.Misplaced() {
+		return
+	}
+	for _, list := range slices.Sorted(maps.Keys(f.Type.Subrecords)) {
+		only := f.Type.Subrecords[list].AtMostOne
+		var held []*graph.Node
+		for _, e := range f.Node.Entries(list) {
+			if slices.Contains(only, e.Status()) {
+				held = append(held, e)
+			}
+		}
+		if len(held) < 2 {
+			continue
+		}
+		var locals []string
+		for _, e := range held {
+			locals = append(locals, e.Local)
+		}
+		second := held[1]
+		c.ds.Warnf(f.At(second.Fields.KeyLine(second.Kind.StatusName())), "`%s` has %d entries with status %s (%s); keep at most one", list, len(held), orList(only), strings.Join(locals, ", "))
 	}
 }
 

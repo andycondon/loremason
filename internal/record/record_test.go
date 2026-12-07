@@ -123,3 +123,25 @@ func TestParseFields(t *testing.T) {
 		t.Error("bad YAML gave no error")
 	}
 }
+
+func TestScalar(t *testing.T) {
+	r, errs := Parse([]byte("---\nid: bel_7k3m9q\ns: active\ni: 4\nb: true\nn: null\ne:\nl: [a]\nm: {a: b}\n---\n"))
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	for field, want := range map[string]string{"s": "active", "i": "4", "b": "true"} {
+		v, _ := r.Header.Get(field)
+		if got, ok := v.Scalar(); !ok || got != want {
+			t.Errorf("Scalar of %s = %q, %v, want %q", field, got, ok, want)
+		}
+	}
+	for _, field := range []string{"n", "e", "l", "m", "missing"} {
+		v, _ := r.Header.Get(field)
+		if got, ok := v.Scalar(); ok || got != "" {
+			t.Errorf("Scalar of %s = %q, %v, want none", field, got, ok)
+		}
+	}
+	if _, ok := (Value{}).Scalar(); ok {
+		t.Error("the zero Value has a scalar")
+	}
+}

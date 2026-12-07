@@ -97,7 +97,7 @@ func TestCheckPropagationRefusesANonCommittingSource(t *testing.T) {
 	}
 	sub := *typ(t, "belief")
 	sub.Edges = nil
-	sub.Subrecords = map[string]*Kind{"support": {Name: "support_link", Edges: map[string]Edge{"evidence": {Propagates: true}}}}
+	sub.Subrecords = map[string]*SubKind{"support": {Kind: Kind{Name: "support_link", Edges: map[string]Edge{"evidence": {Propagates: true}}}}}
 	if err := sub.checkPropagation(); err == nil || !strings.Contains(err.Error(), "support_link") {
 		t.Errorf("sub-record: got %v", err)
 	}

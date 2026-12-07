@@ -161,6 +161,16 @@ func TestLoadSubrecords(t *testing.T) {
 	}
 }
 
+func TestLoadSubrecordsKeepTheirIndex(t *testing.T) {
+	g := load(t, file("bel_7k3m9q", "support:", "  - {evidence: ev_p4n2xa}", "  - {id: s1}", "  - plain", "  - {id: s2}"))
+	for id, want := range map[string]int{"bel_7k3m9q/s1": 1, "bel_7k3m9q/s2": 3} {
+		n := g.Node(id)
+		if n.Seq() != want || n.ListField() != "support" {
+			t.Errorf("%s: Seq %d, List %q, want %d, support", id, n.Seq(), n.ListField(), want)
+		}
+	}
+}
+
 func TestLoadAliases(t *testing.T) {
 	g := load(t, file("bel_7k3m9q", "aliases: [B-1, 42, \"\", [x]]"))
 	// Values that aren't names are skipped: the schema check reports them.

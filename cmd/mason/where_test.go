@@ -63,6 +63,17 @@ func TestWhere(t *testing.T) {
 	}
 }
 
+func TestWherePrintsTheBillOfMaterials(t *testing.T) {
+	files := initiativeWorkspace(t)
+	files["bom-line/bom_a1a1a1.md"] = rec("bom_a1a1a1", "Level shifter", "status: need", "quantity: 4", "part_of: ["+ini+"]", "serves: []")
+	newWorkspace(t, files)
+	code, out, errOut := mason("where", "search")
+	want := "\nbill of materials\n  bom_a1a1a1  bom_line  need  Level shifter\n"
+	if code != 0 || errOut != "" || !strings.Contains(out, want) {
+		t.Errorf("exit %d, stderr %q, stdout lacks %q:\n%s", code, errOut, want, out)
+	}
+}
+
 const issueURL = "https://github.com/o/r/issues/1"
 
 var issueTime = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)

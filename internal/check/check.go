@@ -60,6 +60,7 @@ func Graph(g *graph.Graph, loaded diag.List, reg *registry.Registry) *Result {
 		c.sealed(f)
 		c.fixed(f)
 		c.disputedBelief(f)
+		c.atMostOne(f)
 		c.timeNoOffset(f)
 		c.sections(f)
 		c.promoted(f)
@@ -113,6 +114,8 @@ func (c *checker) target(e *graph.Edge) {
 	switch {
 	case n == nil:
 		c.ds.Errorf(e.At.Pos, "`%s` points at `%s`, which doesn't exist%s", e.At.Field, e.To, c.missingHint(e.To))
+	case !e.Def.Allows(n.Kind) && e.Def.WarnOtherTypes:
+		c.ds.Warnf(e.At.Pos, "`%s` points at `%s`, which is of type %s; it should point at %s", e.At.Field, e.To, n.Kind.Name, orList(e.Def.To))
 	case !e.Def.Allows(n.Kind):
 		c.ds.Errorf(e.At.Pos, "`%s` points at `%s`, which is of type %s; it must point at %s", e.At.Field, e.To, n.Kind.Name, orList(e.Def.To))
 	}

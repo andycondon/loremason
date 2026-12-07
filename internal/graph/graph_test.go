@@ -259,6 +259,60 @@ func TestNodeStatus(t *testing.T) {
 	}
 }
 
+func TestNodeStatusReadsTheTypesStatusField(t *testing.T) {
+	g := load(t, file("part_7k3m9q", "lifecycle: obsolete"), file("bel_p4n2xa", "claim: open", "status: incorrect", "support:", "  - {id: s1, direction: supports}"))
+	if got := g.Node("part_7k3m9q").Status(); got != "obsolete" {
+		t.Errorf("a part's Status = %q, want obsolete, from its lifecycle", got)
+	}
+	n := g.Node("bel_p4n2xa")
+	ty := *n.File.Type
+	ty.StatusField = "claim"
+	n.File.Type = &ty
+	n.Kind = &ty.Kind
+	if got := n.Status(); got != "open" {
+		t.Errorf("Status = %q, want open, from the type's status_field", got)
+	}
+	if got := g.Node("bel_p4n2xa/s1").Status(); got != "" {
+		t.Errorf("a sub-record's Status = %q, want its own status field, unset", got)
+	}
+}
+
+func TestNodeShownEntriesAndList(t *testing.T) {
+	g := load(t, file("bel_7k3m9q", "claim: a claim", "quantity: 4", "support:", "  - {id: s1, direction: supports, quantity: 4}", "  - {id: s2}", "  - {id: s3, direction: disputes}"))
+	bel := g.Node("bel_7k3m9q")
+	ty := *bel.File.Type
+	ty.Shown = []string{"quantity", "missing", "claim", "support"}
+	bel.File.Type = &ty
+	bel.Kind = &ty.Kind
+	if got, want := bel.Shown(), []ShownField{{"quantity", "4"}, {"claim", "a claim"}}; !slices.Equal(got, want) {
+		t.Errorf("a record's Shown = %v, want %v", got, want)
+	}
+	s1 := g.Node("bel_7k3m9q/s1")
+	kind := *s1.Kind
+	kind.Shown = []string{"quantity", "direction", "nope"}
+	for _, c := range bel.Children {
+		c.Kind = &kind
+	}
+	if got, want := s1.Shown(), []ShownField{{"quantity", "4"}, {"direction", "supports"}}; !slices.Equal(got, want) {
+		t.Errorf("a sub-record's Shown = %v, want %v", got, want)
+	}
+	if got := g.Node("bel_7k3m9q/s2").Shown(); len(got) != 0 {
+		t.Errorf("Shown of an entry with none of the fields = %v", got)
+	}
+	if got := ids(bel.Entries("support")); !slices.Equal(got, []string{"bel_7k3m9q/s1", "bel_7k3m9q/s2", "bel_7k3m9q/s3"}) {
+		t.Errorf("Entries = %v, want file order", got)
+	}
+	if got := bel.Entries("candidates"); len(got) != 0 {
+		t.Errorf("Entries of an unknown list = %v", got)
+	}
+	if got := s1.Entries("support"); len(got) != 0 {
+		t.Errorf("a sub-record's Entries = %v", got)
+	}
+	if bel.ListField() != "" || s1.ListField() != "support" {
+		t.Errorf("List = %q and %q, want \"\" and support", bel.ListField(), s1.ListField())
+	}
+}
+
 // ---- Edge: reopens ----
 
 // reopens returns whether the edge from a record through relies_on, or

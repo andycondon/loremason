@@ -2,6 +2,7 @@ package index
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -27,7 +28,7 @@ type Pin struct {
 // Link is one end of a link, seen from the record that was asked about.
 type Link struct {
 	Field string  // the field the link is written in
-	Local string  // for a link made by one of the record's sub-records, that sub-record's local name ("s1"); otherwise ""
+	Local string  // in Detail.In, the entry of the source record that holds the link ("s1"), with Other the source record; otherwise ""
 	Other Summary // the record at the other end
 	Pin   *Pin    // nil when the link isn't pinned
 }
@@ -35,10 +36,26 @@ type Link struct {
 // Detail is everything stored about one record.
 type Detail struct {
 	Summary
-	Header string // the record's header as JSON; "" for a sub-record, or when its file couldn't be read
-	Body   string // "" for a sub-record, or when its file couldn't be read
-	Out    []Link // links the record and its sub-records make, by field then target; a sub-record's carry its Local name
-	In     []Link // links to the record, by field then source
+	Header  string             // the record's header as JSON; "" for a sub-record, or when its file couldn't be read
+	Body    string             // "" for a sub-record, or when its file couldn't be read
+	Shown   []graph.ShownField // the record's shown fields, in the type's order
+	Out     []Link             // links the record makes, by field then target
+	In      []Link             // links to the record, by field then source record; one made by an entry has Local set
+	Entries []EntryList        // the record's entries by list name, each list in file order
+}
+
+// Entry is a sub-record as show lists it.
+type Entry struct {
+	Summary                    // ID is the full ID (bom_x/c1); Status its own; Title is its own, "" when it has none
+	Local   string             // c1
+	Shown   []graph.ShownField // its shown fields
+	Links   []Link             // the links the entry holds
+}
+
+// EntryList is one list field of a record and its entries, in file order.
+type EntryList struct {
+	List    string // candidates
+	Entries []Entry
 }
 
 // Dependent is a record that relies on another, directly or through others.
@@ -77,7 +94,14 @@ func (e *NotFoundError) Error() string {
 // Unwrap returns ErrNotFound.
 func (e *NotFoundError) Unwrap() error { return ErrNotFound }
 
-const summaryCols = `n.id, n.type, n.title, n.status, n.path`
+// titleExpr is the SQL for a node's title as listed: its own, or its ID when
+// it has none. nodes.title holds only the own title. %[1]s is the table alias.
+const titleExpr = `COALESCE(NULLIF(%[1]s.title, ''), %[1]s.id)`
+
+// titleCol returns titleExpr for the table aliased as a.
+func titleCol(a string) string { return fmt.Sprintf(titleExpr, a) }
+
+var summaryCols = `n.id, n.type, ` + titleCol("n") + `, n.status, n.path`
 
 func scanSummary(r interface{ Scan(...any) error }, extra ...any) (Summary, error) {
 	var s Summary
@@ -197,13 +221,28 @@ func (x *Index) Show(id string) (*Detail, error) {
 		return nil, err
 	}
 	d := &Detail{}
-	err = x.db.QueryRow(`SELECT `+summaryCols+`, n.header, n.body FROM nodes n WHERE n.id = ?`, id).Scan(
-		&d.ID, &d.Type, &d.Title, &d.Status, &d.Path, &d.Header, &d.Body)
+	var shown string
+	err = x.db.QueryRow(`SELECT `+summaryCols+`, n.header, n.body, n.shown FROM nodes n WHERE n.id = ?`, id).Scan(
+		&d.ID, &d.Type, &d.Title, &d.Status, &d.Path, &d.Header, &d.Body, &shown)
 	if err != nil {
+		return nil, err
+	}
+	if d.Shown, err = decodeShown(shown); err != nil {
+		return nil, err
+	}
+	if d.Entries, err = x.subEntries(id); err != nil {
 		return nil, err
 	}
 	if d.Out, err = x.out(id); err != nil {
 		return nil, err
+	}
+	for i := range d.Entries {
+		for j := range d.Entries[i].Entries {
+			e := &d.Entries[i].Entries[j]
+			if e.Links, err = x.out(e.ID); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if d.In, err = x.in(id); err != nil {
 		return nil, err
@@ -211,55 +250,88 @@ func (x *Index) Show(id string) (*Detail, error) {
 	return d, nil
 }
 
-// out returns the links made by the record and by its sub-records. Each of
-// a sub-record's has Local set. Containment itself isn't a link to report.
-func (x *Index) out(id string) ([]Link, error) {
-	rows, err := x.db.Query(`SELECT e.name, e.pinned_rev, e.pinned_fp, `+summaryCols+`, e.src
-		FROM edges e JOIN nodes n ON n.id = e.dst
-		WHERE e.name != ?2 AND (e.src = ?1 OR e.src IN (SELECT c.src FROM edges c WHERE c.dst = ?1 AND c.name = ?2))
-		ORDER BY e.name, n.id, e.src`, id, Containment)
+func decodeShown(s string) ([]graph.ShownField, error) {
+	var shown []graph.ShownField
+	if err := json.Unmarshal([]byte(s), &shown); err != nil {
+		return nil, err
+	}
+	return shown, nil
+}
+
+// subEntries returns the record's entries, grouped by list in name order, each
+// list by seq. An entry's Title is its own: "" when it has none.
+func (x *Index) subEntries(id string) ([]EntryList, error) {
+	rows, err := x.db.Query(`SELECT n.id, n.type, n.title, n.status, n.path, n.local, n.list, n.shown
+		FROM nodes n WHERE n.record = ?1 AND n.local != ''
+		ORDER BY n.list, n.seq`, id)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []Link
+	var out []EntryList
 	for rows.Next() {
-		var l Link
-		var rev sql.NullInt64
-		var fp, src string
-		if err := rows.Scan(&l.Field, &rev, &fp, &l.Other.ID, &l.Other.Type, &l.Other.Title, &l.Other.Status, &l.Other.Path, &src); err != nil {
+		var e Entry
+		var list, shown string
+		if err := rows.Scan(&e.ID, &e.Type, &e.Title, &e.Status, &e.Path, &e.Local, &list, &shown); err != nil {
 			return nil, err
 		}
-		if rev.Valid {
-			l.Pin = &Pin{Rev: int(rev.Int64), FP: fp}
+		if e.Shown, err = decodeShown(shown); err != nil {
+			return nil, err
 		}
-		if src != id {
-			l.Local = strings.TrimPrefix(src, id+"/")
+		if n := len(out); n == 0 || out[n-1].List != list {
+			out = append(out, EntryList{List: list})
 		}
-		out = append(out, l)
+		l := &out[len(out)-1]
+		l.Entries = append(l.Entries, e)
 	}
 	return out, rows.Err()
 }
 
-// in returns the links to the record, without containment.
-func (x *Index) in(id string) ([]Link, error) {
+// out returns the links the node with the ID makes, a record or an entry.
+func (x *Index) out(id string) ([]Link, error) {
 	rows, err := x.db.Query(`SELECT e.name, e.pinned_rev, e.pinned_fp, `+summaryCols+`
-		FROM edges e JOIN nodes n ON n.id = e.src WHERE e.dst = ? AND e.name != ? ORDER BY e.name, n.id`, id, Containment)
+		FROM edges e JOIN nodes n ON n.id = e.dst
+		WHERE e.name != ?2 AND e.src = ?1
+		ORDER BY e.name, n.id`, id, Containment)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	return scanLinks(rows)
-}
-
-// scanLinks reads rows of name, pinned_rev, pinned_fp and a summary.
-func scanLinks(rows *sql.Rows) ([]Link, error) {
 	var out []Link
 	for rows.Next() {
 		var l Link
 		var rev sql.NullInt64
 		var fp string
 		if err := rows.Scan(&l.Field, &rev, &fp, &l.Other.ID, &l.Other.Type, &l.Other.Title, &l.Other.Status, &l.Other.Path); err != nil {
+			return nil, err
+		}
+		if rev.Valid {
+			l.Pin = &Pin{Rev: int(rev.Int64), FP: fp}
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
+// in returns the links to the record, without containment. A link made by
+// an entry is reported as coming from the entry's record, with Local the
+// entry's local name.
+func (x *Index) in(id string) ([]Link, error) {
+	rows, err := x.db.Query(`SELECT e.name, e.pinned_rev, e.pinned_fp, `+summaryCols+`, s.local
+		FROM edges e
+		JOIN nodes s ON s.id = e.src
+		JOIN nodes n ON n.id = s.record
+		WHERE e.dst = ?1 AND e.name != ?2 ORDER BY e.name, n.id, e.src`, id, Containment)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Link
+	for rows.Next() {
+		var l Link
+		var rev sql.NullInt64
+		var fp string
+		if err := rows.Scan(&l.Field, &rev, &fp, &l.Other.ID, &l.Other.Type, &l.Other.Title, &l.Other.Status, &l.Other.Path, &l.Local); err != nil {
 			return nil, err
 		}
 		if rev.Valid {
@@ -355,8 +427,8 @@ func (x *Index) Stale() ([]Change, error) { return x.recheck("") }
 // recheck returns the links with a concern, grouped by their target, whose
 // source is a member of the initiative; an empty ini means every link.
 func (x *Index) recheck(ini string) ([]Change, error) {
-	rows, err := x.db.Query(`SELECT t.id, t.type, t.title, t.status, t.path, COALESCE(t.revision, 0),
-		e.name, e.pinned_rev, e.pinned_fp, e.concerns, s.id, s.type, s.title, s.status, s.path
+	rows, err := x.db.Query(`SELECT t.id, t.type, `+titleCol("t")+`, t.status, t.path, COALESCE(t.revision, 0),
+		e.name, e.pinned_rev, e.pinned_fp, e.concerns, s.id, s.type, `+titleCol("s")+`, s.status, s.path
 		FROM edges e JOIN nodes t ON t.id = e.dst JOIN nodes s ON s.id = e.src
 		WHERE e.concerns != 0 AND (? = '' OR e.src IN (SELECT id FROM members WHERE initiative = ?))
 		ORDER BY t.id, s.id, e.name`, ini, ini)
@@ -390,7 +462,7 @@ func (x *Index) recheck(ini string) ([]Change, error) {
 // Reopened returns the commitments resting on a belief that has fallen, by
 // commitment then belief.
 func (x *Index) Reopened() ([]Reopening, error) {
-	rows, err := x.db.Query(`SELECT c.id, c.type, c.title, c.status, c.path, e.name, b.id, b.type, b.title, b.status, b.path
+	rows, err := x.db.Query(`SELECT c.id, c.type, `+titleCol("c")+`, c.status, c.path, e.name, b.id, b.type, `+titleCol("b")+`, b.status, b.path
 		FROM edges e JOIN nodes c ON c.id = e.src JOIN nodes b ON b.id = e.dst
 		WHERE e.concerns & ? != 0 ORDER BY c.id, b.id, e.name`, uint8(graph.Reopens))
 	if err != nil {

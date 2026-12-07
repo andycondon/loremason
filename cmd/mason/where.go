@@ -9,6 +9,7 @@ import (
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/index"
 	"github.com/andycondon/loremason/internal/issues"
+	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/workspace"
 )
 
@@ -59,26 +60,26 @@ var whereCmd = &cli.Command{
 	},
 }
 
-// printView prints the view: the initiative, then its six sections (in
-// progress, next up, blocked, promoted, open questions, needs a re-check) and, when it
-// has any, its notes. The promoted section prints listed (see issues.Overlay)
+// printView prints the view: the initiative, then its fixed sections (see
+// registry.FixedWhereHeadings), with a section for each type that has a where heading and
+// records in the initiative, and, when it has any, its notes. The promoted section prints listed (see issues.Overlay)
 // in place of v.Promoted: each task, then its issue's link, state and notice.
 // A section with nothing in it says "none". Records print
 // as f formats them, and what belongs to a record is indented under it.
 func printView(w io.Writer, f recordFormat, v *index.View, listed []issues.Listed) {
 	fmt.Fprintln(w, f.line(v.Initiative))
 
-	section(w, "in progress", len(v.InProgress), func() {
+	section(w, registry.FixedWhereHeadings.InProgress, len(v.InProgress), func() {
 		for _, s := range v.InProgress {
 			fmt.Fprintf(w, "  %s\n", f.line(s))
 		}
 	})
-	section(w, "next up", len(v.Next), func() {
+	section(w, registry.FixedWhereHeadings.Next, len(v.Next), func() {
 		for _, s := range v.Next {
 			fmt.Fprintf(w, "  %s\n", f.line(s))
 		}
 	})
-	section(w, "blocked", len(v.Blocked), func() {
+	section(w, registry.FixedWhereHeadings.Blocked, len(v.Blocked), func() {
 		for _, b := range v.Blocked {
 			fmt.Fprintf(w, "  %s\n", f.line(b.Task))
 			for _, by := range b.By {
@@ -86,7 +87,7 @@ func printView(w io.Writer, f recordFormat, v *index.View, listed []issues.Liste
 			}
 		}
 	})
-	section(w, "promoted", len(listed), func() {
+	section(w, registry.FixedWhereHeadings.Promoted, len(listed), func() {
 		for _, l := range listed {
 			t := l.Task
 			t.Title = l.Shown.Title
@@ -108,7 +109,7 @@ func printView(w io.Writer, f recordFormat, v *index.View, listed []issues.Liste
 			}
 		}
 	})
-	section(w, "open questions", len(v.Open), func() {
+	section(w, registry.FixedWhereHeadings.Open, len(v.Open), func() {
 		for _, q := range v.Open {
 			fmt.Fprintf(w, "  %s\n", f.line(q.Summary))
 			for _, p := range q.Pending {
@@ -116,11 +117,17 @@ func printView(w io.Writer, f recordFormat, v *index.View, listed []issues.Liste
 			}
 		}
 	})
-	section(w, "needs a re-check", len(v.Recheck), func() {
+	for _, ts := range v.ByType {
+		fmt.Fprintf(w, "\n%s\n", ts.Heading)
+		for _, r := range ts.Records {
+			fmt.Fprintf(w, "  %s\n", f.line(r))
+		}
+	}
+	section(w, registry.FixedWhereHeadings.Recheck, len(v.Recheck), func() {
 		printRechecks(w, f, v.Recheck, "  ")
 	})
 	if v.Notes != "" {
-		fmt.Fprint(w, "\nnotes\n")
+		fmt.Fprintf(w, "\n%s\n", registry.FixedWhereHeadings.Notes)
 		for _, l := range strings.Split(v.Notes, "\n") {
 			if l == "" {
 				fmt.Fprintln(w)

@@ -224,6 +224,27 @@ func TestOpenBuildsOutsideAWorkspaceItCannotWriteTo(t *testing.T) {
 	}
 }
 
+func TestBuildWritesListSeqShownLocalAndRecord(t *testing.T) {
+	w := newWS(t, bomRecords())
+	w.Write("belief/bel_b1b1b1.md", record("bel_b1b1b1", "Belief", "claim: it is so", "status: held", "asserted_by: agent",
+		"support: [{id: s1, evidence: ev_e1e1e1, direction: supports}]"))
+	open(t, w).Close()
+	for id, want := range map[string]string{
+		"bom_a1a1a1":    "|0|" + `[{"Name":"quantity","Value":"4"}]` + "||bom_a1a1a1",
+		"bom_a1a1a1/c2": "candidates|1|" + `[{"Name":"quantity","Value":"1"}]` + "|c2|bom_a1a1a1",
+		"bom_a1a1a1/c4": "candidates|3|" + `null` + "|c4|bom_a1a1a1",
+		"bel_b1b1b1/s1": "support|0|" + `[{"Name":"direction","Value":"supports"}]` + "|s1|bel_b1b1b1",
+	} {
+		got := rows(t, w, `SELECT list || '|' || seq || '|' || shown || '|' || local || '|' || record FROM nodes WHERE id = ?`, id)
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("%s: list|seq|shown|local|record = %v, want %q", id, got, want)
+		}
+	}
+	if got := rows(t, w, `SELECT title FROM nodes WHERE id = 'bel_b1b1b1/s1'`); len(got) != 1 || got[0] != "" {
+		t.Errorf("an untitled entry's stored title = %q, want empty", got)
+	}
+}
+
 func TestBuildPutsAPromotedTasksIssueTextInSearch(t *testing.T) {
 	const url = "https://github.com/o/r/issues/1"
 	w := newWS(t, map[string]string{

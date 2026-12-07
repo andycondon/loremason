@@ -96,6 +96,9 @@ var showCmd = &cli.Command{
 					summary.Title = sh.Title
 				}
 				fmt.Fprintln(w, f.line(summary))
+				for _, s := range d.Shown {
+					fmt.Fprintf(w, "%s  %s\n", s.Name, s.Value)
+				}
 				if sh.State != "" {
 					fmt.Fprintln(w, "state  "+string(sh.State))
 				}
@@ -109,6 +112,7 @@ var showCmd = &cli.Command{
 				if body = strings.TrimSpace(body); body != "" {
 					fmt.Fprintf(w, "\n%s\n", body)
 				}
+				printEntries(w, f, d.Entries)
 				printLinks(w, f, "links out:", d.Out)
 				printLinks(w, f, "links in:", d.In)
 				return nil
@@ -229,15 +233,20 @@ func linksFlag(fs *flag.FlagSet) *bool {
 	return fs.Bool("links", false, "write each record as a Markdown link to its file, with its ID after the title")
 }
 
+// statusOrDash is a status as listed: "-" when the record has none.
+func statusOrDash(status string) string {
+	if status == "" {
+		return "-"
+	}
+	return status
+}
+
 // line is the one format for a record in a list. Plain, it is ID, type,
 // status and title, two spaces apart. With links, it is
 // "[title](file:///path) (ID)  type  status". A record with no status shows
 // "-". A record with no known file, or a format with no workspace, is plain.
 func (f recordFormat) line(s index.Summary) string {
-	status := s.Status
-	if status == "" {
-		status = "-"
-	}
+	status := statusOrDash(s.Status)
 	if !f.links || f.ws == nil || s.Path == "" {
 		return fmt.Sprintf("%s  %s  %s  %s", s.ID, s.Type, status, s.Title)
 	}
@@ -256,6 +265,28 @@ func (f recordFormat) linkLine(l index.Link) string {
 	return s
 }
 
+// printEntries prints each list of a record's entries: the list's name, then
+// per entry its local name, status, title when it has one and shown fields,
+// then the links it holds.
+func printEntries(w io.Writer, f recordFormat, lists []index.EntryList) {
+	for _, l := range lists {
+		fmt.Fprintf(w, "\n%s:\n", l.List)
+		for _, it := range l.Entries {
+			parts := []string{it.Local, statusOrDash(it.Status)}
+			if it.Title != "" {
+				parts = append(parts, it.Title)
+			}
+			for _, s := range it.Shown {
+				parts = append(parts, s.Name+" "+s.Value)
+			}
+			fmt.Fprintf(w, "  %s\n", strings.Join(parts, "  "))
+			for _, k := range it.Links {
+				fmt.Fprintf(w, "    %s  %s\n", k.Field, f.linkLine(k))
+			}
+		}
+	}
+}
+
 func printLinks(w io.Writer, f recordFormat, heading string, links []index.Link) {
 	if len(links) == 0 {
 		return
@@ -264,7 +295,7 @@ func printLinks(w io.Writer, f recordFormat, heading string, links []index.Link)
 	for _, l := range links {
 		field := l.Field
 		if l.Local != "" {
-			field += " [" + l.Local + "]" // made by that sub-record
+			field += " [" + l.Local + "]" // made by that entry of the record named
 		}
 		fmt.Fprintf(w, "  %s  %s\n", field, f.linkLine(l))
 	}
