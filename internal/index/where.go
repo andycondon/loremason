@@ -19,19 +19,19 @@ import (
 type View struct {
 	Initiative Summary
 	Slug       string
-	InProgress []Summary     // member tasks in force with progress in_progress
-	Next       []Summary     // member tasks in force with progress todo, by ID
-	Blocked    []Blocked     // member tasks in force with progress blocked
-	Promoted   []Tracked     // member tasks in force with a tracking link, by ID
-	Open       []Question    // member questions nothing settles
-	Recheck    []Change      // records that changed under the members' links, by record
-	Sections   []TypeSection // one per type that declares a where heading and has member records in force, in the order of Registry.WhereTypes
-	Notes      string        // the initiative's body, trimmed (see trimBody); "" when it has none
+	InProgress []Summary  // member tasks in force with progress in_progress
+	Next       []Summary  // member tasks in force with progress todo, by ID
+	Blocked    []Blocked  // member tasks in force with progress blocked
+	Promoted   []Tracked  // member tasks in force with a tracking link, by ID
+	Open       []Question // member questions nothing settles
+	Recheck    []Change   // records that changed under the members' links, by record
+	ByType     []TypeList // one per type that declares a where heading and has member records in force, in the order of Registry.WhereTypes
+	Notes      string     // the initiative's body, trimmed (see trimBody); "" when it has none
 }
 
-// TypeSection is a type that declares a where heading, and the initiative's
+// TypeList is a type that declares a where heading, and the initiative's
 // member records of it in force, by ID.
-type TypeSection struct {
+type TypeList struct {
 	Heading string
 	Records []Summary
 }
@@ -70,11 +70,11 @@ type Overview struct {
 	Body       string // the initiative's body, trimmed (see trimBody); "" when it has none
 	Goals      []string
 	People     []Person // in the order the record lists them
-	DesignDocs []Entry
-	PRDs       []Entry
-	Tasks      []Entry
-	Promoted   []Tracked // member tasks with a tracking link, by title (see sortByTitle)
-	Findings   []Entry   // findings produced in the initiative's activities; not members, and with no status
+	DesignDocs []PageEntry
+	PRDs       []PageEntry
+	Tasks      []PageEntry
+	Promoted   []Tracked   // member tasks with a tracking link, by title (see sortByTitle)
+	Findings   []PageEntry // findings produced in the initiative's activities; not members, and with no status
 }
 
 // Person is someone an initiative involves, and their role in it.
@@ -83,9 +83,9 @@ type Person struct {
 	Role string // "" when the link names none
 }
 
-// Entry is a member record listed on an initiative's page, by title (see
+// PageEntry is a member record listed on an initiative's page, by title (see
 // sortByTitle).
-type Entry struct {
+type PageEntry struct {
 	Summary
 	Progress string // a task's progress; "" for other records
 }
@@ -263,7 +263,7 @@ func (x *Index) Where(name string) (*View, error) {
 			return nil, err
 		}
 		if len(recs) > 0 {
-			v.Sections = append(v.Sections, TypeSection{Heading: t.Where, Records: recs})
+			v.ByType = append(v.ByType, TypeList{Heading: t.Where, Records: recs})
 		}
 	}
 	if v.Recheck, err = x.recheck(id); err != nil {
@@ -423,7 +423,7 @@ func (x *Index) Overview(slug string) (*Overview, error) {
 	}
 	for _, list := range []struct {
 		typ string
-		to  *[]Entry
+		to  *[]PageEntry
 	}{{"design_doc", &o.DesignDocs}, {"prd", &o.PRDs}, {"task", &o.Tasks}} {
 		if *list.to, err = x.entries(id, list.typ); err != nil {
 			return nil, err
@@ -447,8 +447,8 @@ func trimBody(body string) string {
 
 // sortByTitle sorts entries by title ignoring case, for every letter, not
 // only A to Z (strings.ToLower), then by ID.
-func sortByTitle(es []Entry) {
-	slices.SortStableFunc(es, func(a, b Entry) int { return byTitle(a.Summary, b.Summary) })
+func sortByTitle(es []PageEntry) {
+	slices.SortStableFunc(es, func(a, b PageEntry) int { return byTitle(a.Summary, b.Summary) })
 }
 
 // byTitle compares two records by title ignoring case, then by ID.
@@ -458,16 +458,16 @@ func byTitle(a, b Summary) int {
 
 // findings returns the findings produced in the initiative's activities, by
 // title (see sortByTitle).
-func (x *Index) findings(ini string) ([]Entry, error) {
+func (x *Index) findings(ini string) ([]PageEntry, error) {
 	rows, err := x.db.Query(`SELECT `+summaryCols+`, n.progress FROM nodes n JOIN produced p ON p.id = n.id
 		WHERE p.initiative = ? AND n.type = 'finding' ORDER BY n.id`, ini)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []Entry
+	var out []PageEntry
 	for rows.Next() {
-		var e Entry
+		var e PageEntry
 		if err := rows.Scan(&e.ID, &e.Type, &e.Title, &e.Status, &e.Path, &e.Progress); err != nil {
 			return nil, err
 		}
@@ -503,7 +503,7 @@ func (x *Index) people(ini string) ([]Person, error) {
 // entries returns the initiative's members of one type, by title (see
 // sortByTitle). It leaves out promoted tasks: they are promoted
 // to an issue and listed apart (see promoted).
-func (x *Index) entries(ini, typ string) ([]Entry, error) {
+func (x *Index) entries(ini, typ string) ([]PageEntry, error) {
 	rows, err := x.db.Query(`SELECT `+summaryCols+`, n.progress FROM nodes n JOIN members m ON m.id = n.id
 		WHERE m.initiative = ? AND n.type = ?
 		AND n.promoted = 0 ORDER BY n.id`, ini, typ)
@@ -511,9 +511,9 @@ func (x *Index) entries(ini, typ string) ([]Entry, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []Entry
+	var out []PageEntry
 	for rows.Next() {
-		var e Entry
+		var e PageEntry
 		if err := rows.Scan(&e.ID, &e.Type, &e.Title, &e.Status, &e.Path, &e.Progress); err != nil {
 			return nil, err
 		}

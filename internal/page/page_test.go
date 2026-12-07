@@ -128,7 +128,7 @@ func TestREADMEEscapesEachSegmentOfALinkPath(t *testing.T) {
 	o := &index.Overview{
 		Initiative: index.Summary{ID: iniA, Title: "Alpha", Path: "graph/initiative/" + iniA + ".md"},
 		Slug:       "alpha",
-		Tasks: []index.Entry{{
+		Tasks: []index.PageEntry{{
 			Summary: index.Summary{ID: "task_t1t1t1", Title: "T", Status: "accepted", Path: "graph/my tasks/50%#1 (a)?.md"},
 		}},
 	}

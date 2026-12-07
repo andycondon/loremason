@@ -117,7 +117,7 @@ func printView(w io.Writer, f recordFormat, v *index.View, listed []issues.Liste
 			}
 		}
 	})
-	for _, ts := range v.Sections {
+	for _, ts := range v.ByType {
 		fmt.Fprintf(w, "\n%s\n", ts.Heading)
 		for _, r := range ts.Records {
 			fmt.Fprintf(w, "  %s\n", f.line(r))

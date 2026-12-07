@@ -363,10 +363,10 @@ created: 2026-11-22
 	if len(d.Out) != 0 {
 		t.Errorf("Out = %+v, want none: the option's link moves to its item", d.Out)
 	}
-	if len(d.Items) != 1 || d.Items[0].Field != "options" || len(d.Items[0].Items) != 1 {
-		t.Fatalf("Items = %+v, want the one option", d.Items)
+	if len(d.Entries) != 1 || d.Entries[0].List != "options" || len(d.Entries[0].Entries) != 1 {
+		t.Fatalf("Entries = %+v, want the one option", d.Entries)
 	}
-	o := d.Items[0].Items[0]
+	o := d.Entries[0].Entries[0]
 	if o.Local != "o1" || o.ID != "q_3fz8km/o1" || o.Title != "One" {
 		t.Errorf("item = %+v", o.Summary)
 	}
@@ -392,10 +392,10 @@ func TestShowListsSupportEntriesWithoutATitleAndNamesTheBeliefInEvidence(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(b.Items) != 1 || b.Items[0].Field != "support" || len(b.Items[0].Items) != 1 {
-		t.Fatalf("Items = %+v", b.Items)
+	if len(b.Entries) != 1 || b.Entries[0].List != "support" || len(b.Entries[0].Entries) != 1 {
+		t.Fatalf("Entries = %+v", b.Entries)
 	}
-	s := b.Items[0].Items[0]
+	s := b.Entries[0].Entries[0]
 	if s.Title != "" || s.Local != "s1" || !reflect.DeepEqual(s.Shown, []graph.ShownField{{Name: "direction", Value: "supports"}}) {
 		t.Errorf("support item = %+v", s)
 	}
@@ -452,12 +452,12 @@ func TestShowOnABomLineHasItsShownFieldsAndItsCandidates(t *testing.T) {
 	if d.Status != "need" {
 		t.Errorf("Status = %q, want need: the line's supply, not a lifecycle", d.Status)
 	}
-	if len(d.Items) != 1 || d.Items[0].Field != "candidates" {
-		t.Fatalf("Items = %+v", d.Items)
+	if len(d.Entries) != 1 || d.Entries[0].List != "candidates" {
+		t.Fatalf("Entries = %+v", d.Entries)
 	}
 	type row struct{ local, status, title, shown, part, partStatus string }
 	var got []row
-	for _, it := range d.Items[0].Items {
+	for _, it := range d.Entries[0].Entries {
 		r := row{local: it.Local, status: it.Status, title: it.Title}
 		for _, s := range it.Shown {
 			r.shown += s.Name + " " + s.Value
@@ -496,8 +496,9 @@ func TestShowOnARequirementHasTheLinesThatServeIt(t *testing.T) {
 func TestShowOnAPartNamesTheLinesOfEachDesignAndKeepsTheirReasonsOff(t *testing.T) {
 	records := bomRecords()
 	records["bom-line/bom_a1a1a1.md"] = bomLine("bom_a1a1a1", "Level shifter", "part_of: ini_a1b2c3")
+	const reasonB = "its 4.5 V minimum supply is above the rail of about 4.4 V left after the series drops"
 	records["bom-line/bom_b1b1b1.md"] = record("bom_b1b1b1", "Bus driver", "status: have", "quantity: 2", "part_of: ini_d4e5f6", "serves: []",
-		"candidates:\n  - {id: c1, title: Reused from the last board, part: part_a1a1a1, status: selected}")
+		"candidates:\n  - {id: c1, title: \""+reasonB+"\", part: part_a1a1a1, status: set_aside}")
 	records["initiative/ini_a1b2c3.md"] = initiative("ini_a1b2c3", "alpha")
 	records["initiative/ini_d4e5f6.md"] = initiative("ini_d4e5f6", "beta")
 	x := open(t, newWS(t, records))
@@ -517,18 +518,22 @@ func TestShowOnAPartNamesTheLinesOfEachDesignAndKeepsTheirReasonsOff(t *testing.
 	if p.In[0].Other.Type != "bom_line" || p.In[0].Other.Status != "need" || p.In[2].Other.Status != "have" {
 		t.Errorf("In records = %+v, want the lines with their supply", p.In)
 	}
-	for _, reason := range []string{"Fits and in stock", "Reused from the last board"} {
+	for _, reason := range []string{"Fits and in stock", reasonB, "4.4 V"} {
 		if strings.Contains(p.Body, reason) || strings.Contains(p.Header, reason) {
 			t.Errorf("the part holds %q", reason)
 		}
 	}
-	for id, reason := range map[string]string{"bom_a1a1a1": "Fits and in stock", "bom_b1b1b1": "Reused from the last board"} {
+	for id, reason := range map[string]string{"bom_a1a1a1": "Fits and in stock", "bom_b1b1b1": reasonB} {
 		d, err := x.Show(id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := d.Items[0].Items[0]; got.Title != reason || got.Status != "selected" {
-			t.Errorf("%s c1 = %+v, want %q selected", id, got.Summary, reason)
+		want := "selected"
+		if id == "bom_b1b1b1" {
+			want = "set_aside"
+		}
+		if got := d.Entries[0].Entries[0]; got.Title != reason || got.Status != want {
+			t.Errorf("%s c1 = %+v, want %q %s", id, got.Summary, reason, want)
 		}
 	}
 }
@@ -553,14 +558,14 @@ func TestShowOnARenamedRegistryReadsTheNamesFromIt(t *testing.T) {
 	if want := []graph.ShownField{{Name: "count", Value: "4"}}; !reflect.DeepEqual(d.Shown, want) {
 		t.Errorf("Shown = %+v, want %+v", d.Shown, want)
 	}
-	if len(d.Items) != 1 || d.Items[0].Field != "options_list" || len(d.Items[0].Items) != 2 {
-		t.Fatalf("Items = %+v", d.Items)
+	if len(d.Entries) != 1 || d.Entries[0].List != "options_list" || len(d.Entries[0].Entries) != 2 {
+		t.Fatalf("Entries = %+v", d.Entries)
 	}
-	c2 := d.Items[0].Items[1]
+	c2 := d.Entries[0].Entries[1]
 	if c2.Status != "candidate" || !reflect.DeepEqual(c2.Shown, []graph.ShownField{{Name: "count", Value: "1"}}) {
 		t.Errorf("c2 = %+v", c2)
 	}
-	if l := d.Items[0].Items[0].Links; len(l) != 1 || l[0].Field != "pick" || l[0].Other.Status != "obsolete" {
+	if l := d.Entries[0].Entries[0].Links; len(l) != 1 || l[0].Field != "pick" || l[0].Other.Status != "obsolete" {
 		t.Errorf("c1 links = %+v, want pick to a part with supply obsolete", l)
 	}
 }

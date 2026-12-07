@@ -87,7 +87,7 @@ func README(o *index.Overview) []byte {
 
 // section writes a list of records, each linked by title with its status
 // and, for a task, its progress. It writes nothing for an empty list.
-func section(b *strings.Builder, heading, dir string, entries []index.Entry) {
+func section(b *strings.Builder, heading, dir string, entries []index.PageEntry) {
 	if len(entries) == 0 {
 		return
 	}

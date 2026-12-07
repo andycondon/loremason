@@ -344,7 +344,8 @@ erDiagram
     text list "sub-record: its list"
     int seq "sub-record: place in the list"
     json shown "fields to print"
-    bool titled "has a title of its own"
+    text local "sub-record: its local name"
+    text record "the record that holds it (its own ID for a record)"
   }
   edges {
     text src FK
@@ -383,7 +384,7 @@ erDiagram
   }
 ```
 
-- **`nodes`** has one row per record and sub-record. Sub-records such as `bel_7k3m9q/s1` get their own rows so that edges like `undercuts` can point at them. A sub-record's `list` is the field it is in and its `seq` its place there; both are empty for a record. `shown` holds the fields the type declares as `shown`, as JSON, and `titled` says whether the entry has a title of its own (the `title` column falls back to the ID).
+- **`nodes`** has one row per record and sub-record. Sub-records such as `bel_7k3m9q/s1` get their own rows so that edges like `undercuts` can point at them. A sub-record's `list` is the field it is in and its `seq` its place there; `list` is empty and `seq` 0 for a record. `shown` holds the fields the type declares as `shown`, as JSON. `local` is a sub-record's own name (`s1`; empty for a record) and `record` the ID of the record that holds it (its own ID for a record). `title` is the title the record or entry has of its own, empty when it has none; queries fall back to the ID.
 - **`edges`** has one row per link that reaches a record, including a containment link, named `subrecord_of`, from each sub-record to the record holding it. Containment doesn't propagate, and `mason show` leaves it out: it lists a record's sub-records as entries, in file order, each with its shown fields and its own links. A link in from a sub-record names the record that holds it, with the sub-record's local ID. Whether a link comes from `extra:` (an experimental link) isn't stored yet; no query needs it. Reverse links aren't stored; a query reads `edges` from the other side.
 - **`nodes_fts`** is SQLite's built-in full-text search (FTS5). It lets a person or agent find "the belief about non-UTF-8 files" from plain words.
 - **`aliases`** maps each alias a record has had to its ID, so `show` and `dependents` accept an old one.

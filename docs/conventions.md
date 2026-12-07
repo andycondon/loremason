@@ -91,7 +91,7 @@ A promoted task's `issue_fp` is the fingerprint of its issue's title and body as
 A bill of materials (BOM) is a set of lines, each a record of type `bom_line`. A line is a role the design needs filled, such as "input fuse" or "gate driver". It is part of the initiative. Make one with `mason new bom_line`.
 
 - **A line's status is its supply:** `have` (the part is in hand), `need` (chosen, to be bought) or `decide` (not chosen yet). A new line starts at `decide`.
-- **A line's `quantity`** is how many the design uses. It defaults to 1.
+- **A line's `quantity`** is how many the design uses. `mason new` writes 1; a line without one shows none.
 - **Candidates are the parts that might fill the role.** Each is an entry in the line's `candidates` list, with a `part` link, a status and an optional `quantity`. Its title is a one-line reason. The statuses are `candidate`, `selected` and `set_aside`. Keep set-aside parts, so the reason they were dropped isn't lost.
 - **At most one candidate is `selected`.** `mason validate` warns on a second. It also warns on a candidate whose `part` points at something that isn't a part. Neither is an error.
 - **Reasons that hold for any board go on the part record**, not the line. The line's body holds this design's own numbers (drops, margins, currents), and anything a one-line reason can't hold.

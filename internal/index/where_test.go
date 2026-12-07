@@ -280,7 +280,7 @@ func TestWhereNotesAndOverviewBodyHaveLFAndAreTrimmed(t *testing.T) {
 
 // ---- Where: type sections ----
 
-// bomLine is a bill-of-materials line that is part of an initiative.
+// sectionLine is a bill-of-materials line that is part of an initiative.
 func sectionLine(id, title, ini, status string) string {
 	return record(id, title, "status: "+status, "quantity: 1", "part_of: ["+ini+"]", "serves: []")
 }
@@ -297,11 +297,11 @@ func TestWhereListsBomLinesUnderTheirHeading(t *testing.T) {
 	valid(t, w)
 	x := open(t, w)
 	v := where(t, x, "alpha")
-	if len(v.Sections) != 1 || v.Sections[0].Heading != "bill of materials" {
-		t.Fatalf("sections = %+v", v.Sections)
+	if len(v.ByType) != 1 || v.ByType[0].Heading != "bill of materials" {
+		t.Fatalf("sections = %+v", v.ByType)
 	}
 	var got []string
-	for _, r := range v.Sections[0].Records {
+	for _, r := range v.ByType[0].Records {
 		got = append(got, r.ID+":"+r.Status)
 	}
 	if want := []string{"bom_a1a1a1:have", "bom_b2b2b2:need", "bom_c3c3c3:decide"}; !reflect.DeepEqual(got, want) {
@@ -314,8 +314,8 @@ func TestWhereHasNoSectionForAnInitiativeWithNoLines(t *testing.T) {
 		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
 		"task/task_t1t1t1.md":        task("task_t1t1t1", "A task", iniA),
 	})
-	if v := where(t, open(t, w), "alpha"); len(v.Sections) != 0 {
-		t.Errorf("sections = %+v, want none", v.Sections)
+	if v := where(t, open(t, w), "alpha"); len(v.ByType) != 0 {
+		t.Errorf("sections = %+v, want none", v.ByType)
 	}
 }
 
@@ -330,8 +330,8 @@ func TestWhereOnARenamedRegistryReadsTheHeadingFromIt(t *testing.T) {
 	}
 	t.Cleanup(func() { x.Close() })
 	v := where(t, x, "alpha")
-	if len(v.Sections) != 1 || v.Sections[0].Heading != "shopping" || ids(v.Sections[0].Records) != "bom_a1a1a1" {
-		t.Errorf("sections = %+v, want one headed shopping", v.Sections)
+	if len(v.ByType) != 1 || v.ByType[0].Heading != "shopping" || ids(v.ByType[0].Records) != "bom_a1a1a1" {
+		t.Errorf("sections = %+v, want one headed shopping", v.ByType)
 	}
 }
 
