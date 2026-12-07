@@ -1,8 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -328,13 +326,12 @@ func TestStaleWordsADriftedIssue(t *testing.T) {
 }
 
 func TestShowListsAPartsDatasheetsAndWhatMentionsIt(t *testing.T) {
-	sum := sha256.Sum256([]byte("sheet"))
 	w := newWorkspace(t, map[string]string{
 		"initiative/" + sessionIni + ".md": "---\nid: " + sessionIni + "\ntitle: Search\nslug: search\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
 		"activity/actv_a1b2c3.md":          "---\nid: actv_a1b2c3\ntitle: Reading sheets\nsession: s\nstarted_at: 2026-11-22\npart_of: " + sessionIni + "\ncreated: 2026-11-22\n---\n",
 		"finding/fnd_a1b2c3.md":            "---\nid: fnd_a1b2c3\ntitle: Buck needs a diode\ngenerated_by: actv_a1b2c3\nmentions: [part_a1b2c3]\ncreated: 2026-11-22\n---\n\nBody.\n",
 		"part/part_a1b2c3.md":              strings.Replace(heldPart, "%s", "art_aaaaaa", 1),
-		"artifact/art_aaaaaa.md":           fileArtifact("art_aaaaaa", "datasheets/a.pdf", hex.EncodeToString(sum[:])),
+		"artifact/art_aaaaaa.md":           fileArtifact("art_aaaaaa", "datasheets/a.pdf", testws.SumHex([]byte("sheet"))),
 	})
 	if err := os.MkdirAll(filepath.Join(w.Root, "datasheets"), 0o755); err != nil {
 		t.Fatal(err)

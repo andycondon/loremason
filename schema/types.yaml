@@ -95,9 +95,10 @@
 #                   checkout: path names the header field holding its path (workspace-relative, or
 #                   <product>:<path> inside a product's checkout), sha256 the one holding its SHA-256.
 #                   Validate errors on a path outside its root and warns on a second record
-#                   with the same checksum; validate alone also reads the file, and warns when it is
-#                   missing, unreadable, has no checksum recorded, or has changed. mason rehash
-#                   reads the file too. Optional.
+#                   with the same checksum in the same place (the workspace, or one product).
+#                   validate also reads the file, and warns when it is missing, unreadable, has no
+#                   checksum recorded, or has changed; mason rehash reads it to record its
+#                   checksum. Optional.
 
 common_edges:
   mentions: {to: [any], propagates: false}

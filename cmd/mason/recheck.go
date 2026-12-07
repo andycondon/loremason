@@ -7,7 +7,6 @@ import (
 	"io"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -21,7 +20,6 @@ import (
 	"github.com/andycondon/loremason/internal/record"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/textdiff"
-	"github.com/andycondon/loremason/internal/workspace"
 )
 
 var recheckCmd = &cli.Command{
@@ -85,12 +83,12 @@ var recheckCmd = &cli.Command{
 				return nil
 			}
 			title := fmt.Sprintf("Re-check of %s against %s@r%d", rec.ID, target.ID, target.Current().Rev)
-			path, madeActv, err := writeEvidence(env, w, title, rec.ID, *reason, now)
+			ev, madeActv, err := writeEvidence(env, w, title, rec.ID, *reason, now)
 			if err != nil {
 				return err
 			}
-			created := graph.Ref{Name: strings.TrimSuffix(filepath.Base(path), ".md")}
-			plan := r.Plan(created)
+			path := w.File(ev.Path)
+			plan := r.Plan(graph.Ref{Name: ev.ID})
 			if err := pinning.Apply(w.Root, plan); err != nil {
 				return withCleanup(err, errors.Join(os.Remove(path), removeIf(madeActv)))
 			}
@@ -101,31 +99,6 @@ var recheckCmd = &cli.Command{
 			return nil
 		}
 	},
-}
-
-// writeEvidence writes an evidence record titled title, about the record
-// about, with reason as its body, attached to the session's activity. It
-// returns the evidence's path and the activity's when it had to make one, so
-// a caller whose own write fails can remove both. When it fails, it leaves
-// nothing behind.
-func writeEvidence(env *cli.Env, w *workspace.Workspace, title, about, reason string, now time.Time) (path, madeActv string, err error) {
-	typ, err := registry.Load().Find("evidence")
-	if err != nil {
-		return "", "", err
-	}
-	sess, err := sessionFromEnv()
-	if err != nil {
-		return "", "", err
-	}
-	actv, madeActv, err := attachSession(env, w, typ, "", false, initiativeHint(sess, ""), now)
-	if err != nil {
-		return "", "", err
-	}
-	created, err := graph.Create(w.Root, typ, title, now, graph.CreateOptions{GeneratedBy: actv, Links: map[string][]string{"about": {about}}, Body: reason})
-	if err != nil {
-		return "", "", withCleanup(err, removeIf(madeActv))
-	}
-	return filepath.Join(w.Root, filepath.FromSlash(created.Path)), madeActv, nil
 }
 
 // removeIf removes the file at path, unless path is empty.

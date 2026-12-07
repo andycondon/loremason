@@ -1,10 +1,7 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -118,11 +115,10 @@ func TestValidateWarnsAboutHeldFilesThroughTheRoot(t *testing.T) {
 	if err := os.WriteFile(outside, []byte("secret"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	sum := sha256.Sum256([]byte("secret"))
 	w := newWorkspace(t, map[string]string{
 		"part/part_a1b2c3.md":    strings.Replace(heldPart, "%s", "art_aaaaaa, art_bbbbbb", 1),
 		"artifact/art_aaaaaa.md": fileArtifact("art_aaaaaa", "datasheets/a.pdf", strings.Repeat("0", 64)),
-		"artifact/art_bbbbbb.md": fileArtifact("art_bbbbbb", "datasheets/out.pdf", hex.EncodeToString(sum[:])),
+		"artifact/art_bbbbbb.md": fileArtifact("art_bbbbbb", "datasheets/out.pdf", testws.SumHex([]byte("secret"))),
 	})
 	if err := os.MkdirAll(filepath.Join(w.Root, "datasheets"), 0o755); err != nil {
 		t.Fatal(err)
@@ -147,8 +143,9 @@ func TestValidateWarnsAboutHeldFilesThroughTheRoot(t *testing.T) {
 	}
 }
 
-// rehash reads one held file too, the one it is asked about.
-func TestOnlyValidateAndRehashReadHeldFiles(t *testing.T) {
+// Only validate reads every held file; rehash reads the one it is asked about
+// (see rehash_test.go).
+func TestOnlyValidateReadsEveryHeldFile(t *testing.T) {
 	newWorkspace(t, map[string]string{
 		"initiative/ini_a1b2c3.md": "---\nid: ini_a1b2c3\ntitle: Gadgets\nslug: gadgets\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
 		"artifact/art_aaaaaa.md":   fileArtifact("art_aaaaaa", "datasheets/gone.pdf", strings.Repeat("0", 64)),
@@ -178,29 +175,12 @@ func TestValidateWarnsAboutAProductCheckoutItCantOpen(t *testing.T) {
 }
 
 func TestValidateFindsAProductCheckoutFromAWorktree(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
-	sum := sha256.Sum256([]byte("board"))
-	w := newWorkspace(t, map[string]string{
-		"artifact/art_aaaaaa.md": fileArtifact("art_aaaaaa", "iot:a.txt", hex.EncodeToString(sum[:])),
-	})
-	if err := os.WriteFile(filepath.Join(w.Root, ".loremason", "config.yaml"), []byte("version: "+testws.Version+"\nproducts:\n  iot: ../iot\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	product := filepath.Join(w.Root, "..", "iot")
-	if err := os.MkdirAll(product, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	file := filepath.Join(product, "a.txt")
-	if err := os.WriteFile(file, []byte("board"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	git(t, w.Root, "init", "-q")
-	git(t, w.Root, "add", ".")
-	git(t, w.Root, "commit", "-q", "-m", "workspace")
+	w, file := productFile(t, "board")
+	testws.Git(t, w.Root, "init", "-q")
+	testws.Git(t, w.Root, "add", ".")
+	testws.Git(t, w.Root, "commit", "-q", "-m", "workspace")
 	wt := filepath.Join(w.Root, ".worktrees", "wt")
-	git(t, w.Root, "worktree", "add", "-q", "--detach", wt)
+	testws.Git(t, w.Root, "worktree", "add", "-q", "--detach", wt)
 	t.Setenv("LOREMASON_WORKSPACE", wt)
 
 	code, out, errOut := mason("validate")

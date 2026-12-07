@@ -69,10 +69,11 @@ var rehashCmd = &cli.Command{
 			}
 			h, _ := n.HeldFile()
 			title := fmt.Sprintf("Rehash of %s: %s", n.ID, h.Path)
-			path, madeActv, err := writeEvidence(env, w, title, n.ID, *reason, time.Now().Truncate(time.Second))
+			ev, madeActv, err := writeEvidence(env, w, title, n.ID, *reason, time.Now().Truncate(time.Second))
 			if err != nil {
 				return err
 			}
+			path := w.File(ev.Path)
 			if err := pinning.Apply(w.Root, plan); err != nil {
 				return withCleanup(err, errors.Join(os.Remove(path), removeIf(madeActv)))
 			}
