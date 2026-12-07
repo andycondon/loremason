@@ -1,6 +1,7 @@
 package margin
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -75,4 +76,67 @@ func loadChain(t *testing.T, records map[string]string) (*testws.Workspace, *gra
 	t.Helper()
 	w := testws.New(t, records)
 	return w, w.Load()
+}
+
+// checkRecords loads records, finds the test chain in them and checks it.
+func checkRecords(t *testing.T, records map[string]string) Report {
+	t.Helper()
+	_, g := loadChain(t, records)
+	c, err := Find(g, testChainID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Check(c)
+}
+
+// checkElements checks a chain of the given current and elements, none of them
+// linked to a part.
+func checkElements(t *testing.T, current string, elements ...string) Report {
+	t.Helper()
+	return checkRecords(t, map[string]string{
+		"chain/" + testChainID + ".md": chainRecord(testChainID, current, []string{"variant A"}, elements...),
+	})
+}
+
+// elements the Order, Needs and Current tests build chains from.
+const (
+	testSupply = "{id: e1, title: Adapter, role: supply, voltage: {value: 5 V, source: bench}}"
+	testCable  = "{id: e2, title: Cable, role: series, drop: {value: 0.1 V, source: gauge}}"
+	testLoad   = "{id: e3, title: Buffer, role: load, voltage: {value: 4.5 V, source: datasheet}}"
+)
+
+// stepOfID returns the step of the element with the local ID id.
+func stepOfID(t *testing.T, r Report, id string) Step {
+	t.Helper()
+	for _, s := range r.Steps {
+		if s.Element.Node.Fields.Text("id") == id {
+			return s
+		}
+	}
+	t.Fatalf("no step %q", id)
+	return Step{}
+}
+
+// wantProblem fails unless problems holds exactly the message want.
+func wantProblem(t *testing.T, problems []string, want string) {
+	t.Helper()
+	if !slices.Contains(problems, want) {
+		t.Errorf("problems = %q, want one %q", problems, want)
+	}
+}
+
+// wantNoPass fails when the report's result is Pass.
+func wantNoPass(t *testing.T, r Report) {
+	t.Helper()
+	if r.Result == Pass {
+		t.Errorf("result is Pass, want it not to be; problems %q, steps %+v", r.Problems, r.Steps)
+	}
+}
+
+// str writes a quantity, "<nil>" for none.
+func str(q *Quantity) string {
+	if q == nil {
+		return "<nil>"
+	}
+	return q.String()
 }

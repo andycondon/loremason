@@ -62,10 +62,10 @@ func roleOf(s string) Role {
 	return 0
 }
 
-// FieldUnit returns the unit a chain field is written in: voltage and drop in
+// fieldUnit returns the unit a chain field is written in: voltage and drop in
 // volts, resistance in ohms, current and current_rating in amps. It is 0 for
 // any other field.
-func FieldUnit(field string) Unit {
+func fieldUnit(field string) Unit {
 	switch field {
 	case fieldVoltage, fieldDrop:
 		return Volt

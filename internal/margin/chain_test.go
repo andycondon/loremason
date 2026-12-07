@@ -193,8 +193,8 @@ func TestFieldsAgreeWithTheSchema(t *testing.T) {
 		t.Errorf("value fields in chain.go = %v, in chain.json = %v", named, valueFields)
 	}
 	for _, f := range named {
-		if FieldUnit(f) == 0 {
-			t.Errorf("FieldUnit(%q) has no unit", f)
+		if fieldUnit(f) == 0 {
+			t.Errorf("fieldUnit(%q) has no unit", f)
 		}
 	}
 
