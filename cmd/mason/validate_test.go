@@ -1,8 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -117,11 +115,10 @@ func TestValidateWarnsAboutHeldFilesThroughTheRoot(t *testing.T) {
 	if err := os.WriteFile(outside, []byte("secret"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	sum := sha256.Sum256([]byte("secret"))
 	w := newWorkspace(t, map[string]string{
 		"part/part_a1b2c3.md":    strings.Replace(heldPart, "%s", "art_aaaaaa, art_bbbbbb", 1),
 		"artifact/art_aaaaaa.md": fileArtifact("art_aaaaaa", "datasheets/a.pdf", strings.Repeat("0", 64)),
-		"artifact/art_bbbbbb.md": fileArtifact("art_bbbbbb", "datasheets/out.pdf", hex.EncodeToString(sum[:])),
+		"artifact/art_bbbbbb.md": fileArtifact("art_bbbbbb", "datasheets/out.pdf", testws.SumHex([]byte("secret"))),
 	})
 	if err := os.MkdirAll(filepath.Join(w.Root, "datasheets"), 0o755); err != nil {
 		t.Fatal(err)
@@ -146,7 +143,9 @@ func TestValidateWarnsAboutHeldFilesThroughTheRoot(t *testing.T) {
 	}
 }
 
-func TestOnlyValidateReadsHeldFiles(t *testing.T) {
+// Only validate reads every held file; rehash reads the one it is asked about
+// (see rehash_test.go).
+func TestOnlyValidateReadsEveryHeldFile(t *testing.T) {
 	newWorkspace(t, map[string]string{
 		"initiative/ini_a1b2c3.md": "---\nid: ini_a1b2c3\ntitle: Gadgets\nslug: gadgets\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
 		"artifact/art_aaaaaa.md":   fileArtifact("art_aaaaaa", "datasheets/gone.pdf", strings.Repeat("0", 64)),
@@ -159,5 +158,44 @@ func TestOnlyValidateReadsHeldFiles(t *testing.T) {
 	}
 	if code, out, _ := mason("validate"); code != 0 || !strings.Contains(out, "no file at datasheets/gone.pdf") {
 		t.Errorf("validate: exit %d\n%s", code, out)
+	}
+}
+
+func TestValidateWarnsAboutAProductCheckoutItCantOpen(t *testing.T) {
+	w := newWorkspace(t, map[string]string{
+		"artifact/art_aaaaaa.md": fileArtifact("art_aaaaaa", "iot:a.txt", strings.Repeat("0", 64)),
+	})
+	if err := os.WriteFile(filepath.Join(w.Root, ".loremason", "config.yaml"), []byte("version: "+testws.Version+"\nproducts:\n  iot: ../nosuch\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := mason("validate")
+	if code != 0 || errOut != "" || !strings.Contains(out, "couldn't check iot:a.txt") || !strings.Contains(out, "not known to be unchanged") {
+		t.Errorf("exit %d, stderr %q, stdout:\n%s", code, errOut, out)
+	}
+}
+
+func TestValidateFindsAProductCheckoutFromAWorktree(t *testing.T) {
+	w, file := productFile(t, "board")
+	testws.Git(t, w.Root, "init", "-q")
+	testws.Git(t, w.Root, "add", ".")
+	testws.Git(t, w.Root, "commit", "-q", "-m", "workspace")
+	wt := filepath.Join(w.Root, ".worktrees", "wt")
+	testws.Git(t, w.Root, "worktree", "add", "-q", "--detach", wt)
+	t.Setenv("LOREMASON_WORKSPACE", wt)
+
+	code, out, errOut := mason("validate")
+	if code != 0 || errOut != "" || !strings.Contains(out, "0 warnings") {
+		t.Errorf("exit %d, stderr %q, stdout:\n%s", code, errOut, out)
+	}
+	for _, bad := range []string{"couldn't check", "isn't a product", "no file at"} {
+		if strings.Contains(out, bad) {
+			t.Errorf("stdout has %q:\n%s", bad, out)
+		}
+	}
+	if err := os.WriteFile(file, []byte("changed"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, _ := mason("validate"); code != 0 || !strings.Contains(out, "has changed") {
+		t.Errorf("after change: exit %d\n%s", code, out)
 	}
 }

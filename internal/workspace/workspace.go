@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -46,6 +47,53 @@ type Config struct {
 	Allow   graph.Allowed `yaml:"allow,omitempty"`  // file name patterns allowed beside records; see graph.Allowed
 	Review  string        `yaml:"review,omitempty"` // the command a person runs from the workspace root, with a record ID as its argument, to review that record
 	Issues  IssuesConfig  `yaml:"issues,omitempty"` // how promoted tasks' issues are fetched; see IssuesConfig
+
+	Products map[string]string `yaml:"products,omitempty"` // each product's checkout folder, by product id; relative folders are from the workspace's main checkout
+}
+
+// Product is where a product's checkout is, as the config says.
+type Product struct {
+	Folder string // absolute
+	Given  string // as written in the config, for messages
+}
+
+// Products returns each configured product, its folder resolved from base
+// (an absolute folder as written). base is the workspace's main checkout.
+func (w *Workspace) Products(base string) map[string]Product {
+	out := make(map[string]Product, len(w.Config.Products))
+	for id, given := range w.Config.Products {
+		folder := filepath.Clean(given)
+		if !filepath.IsAbs(given) {
+			folder = filepath.Join(base, given)
+		}
+		out[id] = Product{Folder: folder, Given: given}
+	}
+	return out
+}
+
+// checkProducts returns an error for the first product, by id, that has an
+// id that isn't a graph.ProductID, an empty folder, a folder with spaces around it, or a folder starting with ~.
+func checkProducts(products map[string]string) error {
+	ids := make([]string, 0, len(products))
+	for id := range products {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		given := products[id]
+		folder := strings.TrimSpace(given)
+		switch {
+		case !graph.ProductID(id):
+			return fmt.Errorf("products: %q isn't a product id; use %s", id, graph.ProductIDForm)
+		case folder == "":
+			return fmt.Errorf("products.%s is empty; give the product's checkout folder", id)
+		case folder != given:
+			return fmt.Errorf("products.%s has spaces around it; remove them", id)
+		case strings.HasPrefix(folder, "~"):
+			return fmt.Errorf("products.%s starts with ~; write an absolute folder, or one relative to the workspace's main checkout", id)
+		}
+	}
+	return nil
 }
 
 // IssuesConfig is the issues section of .loremason/config.yaml.
@@ -352,6 +400,9 @@ func open(root string) (*Workspace, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if err := w.Config.Issues.Check(); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if err := checkProducts(w.Config.Products); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return w, nil

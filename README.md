@@ -146,6 +146,7 @@ The skills run these for you, but every record is a plain file and `mason` works
 | `mason dependents <id>` | List what relies on a record, directly or through others |
 | `mason stale` | List links that need a re-check because their target changed |
 | `mason recheck <id> <target>` | Show what changed in a link's target, or with `-m` record that it still holds |
+| `mason rehash <artifact>` | Show a held file's recorded and current checksums, or with `-m` record the current one |
 | `mason revise <id>` | Open a new revision before changing a record's meaning |
 | `mason issue-body <task>` | Print a task's body to file as an issue, warning about links that won't work there. Refuses a task that is promoted or not ready |
 | `mason hollow <task> --tracked-in <artifact>` | Promote a task: replace its content with a link to the issue artifact. The issue becomes the source of truth. `mason new task --tracked-in` is refused; use this |
@@ -173,7 +174,7 @@ In another session, `mason session smoke-test` names the initiative once. `--par
 | Variable | Means |
 |---|---|
 | `LOREMASON_WORKSPACE` | Use this workspace instead of searching up from the current folder |
-| `LOREMASON_SESSION` | The session's name; `new` and `recheck` attach each finding and evidence to its activity. Overrides `CLAUDE_CODE_SESSION_ID`; use it outside Claude Code |
+| `LOREMASON_SESSION` | The session's name; `new`, `recheck` and `rehash` attach each finding and evidence to its activity. Overrides `CLAUDE_CODE_SESSION_ID`; use it outside Claude Code |
 | `CLAUDE_CODE_SESSION_ID` | The session's name inside Claude Code, which sets it. Used when `LOREMASON_SESSION` is unset or blank |
 | `LOREMASON_ACTOR` | Who ran the session |
 | `LOREMASON_ISSUES_FETCH` | `on` or `off`: whether `where`, `show` and `find` may ask GitHub about promoted tasks' issues in this run. Wins over `issues.fetch` in the config. Every command refuses any other value |

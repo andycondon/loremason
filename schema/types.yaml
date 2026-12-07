@@ -91,11 +91,14 @@
 #                   with `dropped`). Optional.
 # session_attached  true: `mason new` attaches a record of this type to the session's activity.
 #                   Optional.
-# held_file         The type's records describe a file kept in the workspace: path names the header
-#                   field holding its workspace-relative path, sha256 the one holding its SHA-256.
-#                   Validate errors on a path outside the workspace and warns on a second record
-#                   with the same checksum; validate alone also reads the file, and warns when it is
-#                   missing, unreadable, has no checksum recorded, or has changed. Optional.
+# held_file         The type's records describe a file kept in the workspace or in a product's
+#                   checkout: path names the header field holding its path (workspace-relative, or
+#                   <product>:<path> inside a product's checkout), sha256 the one holding its SHA-256.
+#                   Validate errors on a path outside its root and warns on a second record
+#                   with the same checksum in the same place (the workspace, or one product).
+#                   validate also reads the file, and warns when it is missing, unreadable, has no
+#                   checksum recorded, or has changed; mason rehash reads it to record its
+#                   checksum. Optional.
 
 common_edges:
   mentions: {to: [any], propagates: false}

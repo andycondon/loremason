@@ -12,7 +12,8 @@
 // HeldFilesOnDisk is the one check that reads files other than records: it
 // compares each held file's checksum with the file's. It is separate from
 // Graph because it reads every held file in full; validate runs it, and the
-// commands that write don't.
+// commands that write don't. mason rehash also reads a held file, through
+// Disk.Sum, to record its checksum.
 package check
 
 import (

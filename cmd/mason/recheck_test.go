@@ -84,18 +84,6 @@ func TestRecheckShowsWhatChanged(t *testing.T) {
 	sameFiles(t, w, before)
 }
 
-// git runs git in dir, as a person with a name, and returns its output.
-func git(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	cmd := exec.Command("git", append([]string{"-c", "user.name=T", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
-	cmd.Dir = dir
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
-}
-
 func TestRecheckOfALongRecordNamesTheCommit(t *testing.T) {
 	// A task keeps old revisions in git, not inline: the plan relies on it.
 	if _, err := exec.LookPath("git"); err != nil {
@@ -106,11 +94,11 @@ func TestRecheckOfALongRecordNamesTheCommit(t *testing.T) {
 		"task/task_9w4hzd.md":  testws.Task,
 		"plan/plan_k2x8wd.md":  "---\nid: plan_k2x8wd\ntitle: Plan\nstatus: accepted\nderived_from: task_9w4hzd\ncreated: 2026-11-22\n---\n\nCatch the error.\n",
 	})
-	git(t, w.Root, "init", "-q")
+	testws.Git(t, w.Root, "init", "-q")
 	mustMason(t, "sync")
-	git(t, w.Root, "add", ".")
-	git(t, w.Root, "commit", "-q", "-m", "r1")
-	commit := git(t, w.Root, "rev-parse", "HEAD")
+	testws.Git(t, w.Root, "add", ".")
+	testws.Git(t, w.Root, "commit", "-q", "-m", "r1")
+	commit := testws.Git(t, w.Root, "rev-parse", "HEAD")
 	mustMason(t, "revise", "task_9w4hzd", "--breaking")
 	w.Edit("task/task_9w4hzd.md", "validate names any file it can't read.", "validate names any file it can't read, and why.")
 	mustMason(t, "sync")

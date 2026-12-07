@@ -115,6 +115,7 @@ func TestHeldFileFieldsComeFromTheType(t *testing.T) {
 }
 
 func TestHeldFilePathProblem(t *testing.T) {
+	const colon = "a colon before the first / names a product, and product ids are " + ProductIDForm + "; a workspace path can't have one there"
 	for _, c := range []struct{ path, want string }{
 		{"sheets/a.pdf", ""},
 		{"a.pdf", ""},
@@ -135,8 +136,21 @@ func TestHeldFilePathProblem(t *testing.T) {
 		{"a//b.pdf", "remove the extra /"},
 		{"a/", "remove the extra /"},
 		{"./../a", "it leads outside the workspace"},
+		{"iot:a/b", ""},
+		{"iot:", "name a file after the product's colon"},
+		{"iot:/x", "write it relative to the iot checkout root, without the leading /"},
+		{"iot:../x", "it leads outside the iot checkout"},
+		{"iot://x", "this is a URL, not a file path"},
+		{"https://example.com/a.pdf", "this is a URL, not a file path"},
+		{"IoT:x", colon},
+		{"C:/x.pdf", colon},
+		{"c:/x.pdf", colon},
+		{`c:\x.pdf`, colon},
+		{"iot:docs/a:b.pdf", ""},
+		{"notes:v2.pdf", ""},
 	} {
-		if got := (HeldFile{Path: c.path}).PathProblem(); got != c.want {
+		product, rel := splitProduct(c.path)
+		if got := (HeldFile{Path: c.path, Product: product, Rel: rel}).PathProblem(); got != c.want {
 			t.Errorf("PathProblem(%q) = %q, want %q", c.path, got, c.want)
 		}
 	}
@@ -225,5 +239,41 @@ func TestGraphHeldFilesSkipsAMisplacedFile(t *testing.T) {
 	}
 	if strings.Join(got, ",") != "art_2b4cdf" {
 		t.Errorf("HeldFiles = %v, want only art_2b4cdf", got)
+	}
+}
+
+func TestProductID(t *testing.T) {
+	for s, want := range map[string]bool{"iot": true, "a-1": true, "9x": true, "": false, "-a": false, "IoT": false, "a_b": false, "a.b": false} {
+		if got := ProductID(s); got != want {
+			t.Errorf("ProductID(%q) = %v, want %v", s, got, want)
+		}
+	}
+}
+
+func TestNodeHeldFileSplitsTheProduct(t *testing.T) {
+	for _, c := range []struct{ path, product, rel string }{
+		{"iot:a/b", "iot", "a/b"},
+		{"a/b", "", "a/b"},
+		{"iot:docs/a:b.pdf", "iot", "docs/a:b.pdf"},
+		{"c:/x.pdf", "", "c:/x.pdf"},
+		{`c:\x.pdf`, "", `c:\x.pdf`},
+		{"https://example.com/a.pdf", "", "https://example.com/a.pdf"},
+		{"iot://x", "", "iot://x"},
+		{"ab:/x", "ab", "/x"},
+	} {
+		g := load(t, file("art_2b4cdf", "kind: file", "path: "+c.path))
+		h, ok := g.Node("art_2b4cdf").HeldFile()
+		if !ok || h.Product != c.product || h.Rel != c.rel || h.Path != c.path {
+			t.Errorf("%q: HeldFile = %+v, %v", c.path, h, ok)
+		}
+	}
+}
+
+func TestHeldFileExample(t *testing.T) {
+	if got := (HeldFile{}).Example(); got != "datasheets/x.pdf" {
+		t.Errorf("workspace example = %q", got)
+	}
+	if got := (HeldFile{Product: "iot"}).Example(); got != "iot:docs/x.pdf" {
+		t.Errorf("product example = %q", got)
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"io"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -83,25 +82,13 @@ var recheckCmd = &cli.Command{
 				}
 				return nil
 			}
-			typ, err := registry.Load().Find("evidence")
-			if err != nil {
-				return err
-			}
 			title := fmt.Sprintf("Re-check of %s against %s@r%d", rec.ID, target.ID, target.Current().Rev)
-			sess, err := sessionFromEnv()
+			ev, madeActv, err := writeEvidence(env, w, title, rec.ID, *reason, now)
 			if err != nil {
 				return err
 			}
-			actv, madeActv, err := attachSession(env, w, typ, "", false, initiativeHint(sess, ""), now)
-			if err != nil {
-				return err
-			}
-			created, err := graph.Create(w.Root, typ, title, now, graph.CreateOptions{GeneratedBy: actv, Links: map[string][]string{"about": {rec.ID}}, Body: *reason})
-			if err != nil {
-				return withCleanup(err, removeIf(madeActv))
-			}
-			path := filepath.Join(w.Root, filepath.FromSlash(created.Path))
-			plan := r.Plan(graph.Ref{Name: created.ID})
+			path := w.File(ev.Path)
+			plan := r.Plan(graph.Ref{Name: ev.ID})
 			if err := pinning.Apply(w.Root, plan); err != nil {
 				return withCleanup(err, errors.Join(os.Remove(path), removeIf(madeActv)))
 			}

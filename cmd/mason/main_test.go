@@ -65,6 +65,7 @@ const help = "mason creates and checks the records of a context graph, keeps the
 	"  sync         pin links, record fingerprints and regenerate the pages\n" +
 	"  revise       open a new revision before changing a record's meaning\n" +
 	"  recheck      show what changed in a link's target, or with -m record that it still holds, moving every link that needs a re-check; a closed or fallen target is refused\n" +
+	"  rehash       show a held file's recorded and current checksums, or with -m record the current one, with the reason as evidence\n" +
 	"  find         list the records whose title or body has all of the words\n" +
 	"  show         print a record's text and its links in both directions\n" +
 	"  dependents   list the records that rely on a record, directly or through others\n" +
@@ -80,8 +81,8 @@ const help = "mason creates and checks the records of a context graph, keeps the
 	"Set LOREMASON_WORKSPACE to use another.\n" +
 	"\n" +
 	"To name a session, set LOREMASON_SESSION (inside Claude Code, CLAUDE_CODE_SESSION_ID names it).\n" +
-	"`new` and `recheck` attach each finding and evidence they write to the session's\n" +
-	"activity. LOREMASON_ACTOR says who ran it.\n" +
+	"`new`, `recheck` and `rehash` attach each finding and evidence they write to the\n" +
+	"session's activity. LOREMASON_ACTOR says who ran it.\n" +
 	"\n" +
 	"`mason session <initiative>` names the session's initiative once. `new` then fills in\n" +
 	"part_of from it when the type's part_of is only an initiative and --part-of is left\n" +

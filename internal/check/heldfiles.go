@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"strings"
@@ -13,7 +14,7 @@ import (
 )
 
 // heldFilePath checks that the file a record holds is written as a clean
-// path from the workspace root. Misplaced and unreadable files aren't checked.
+// path from the root of the workspace or of a product's checkout. Misplaced and unreadable files aren't checked.
 func (c *checker) heldFilePath(f *graph.File) {
 	if f.Node == nil {
 		return
@@ -23,58 +24,146 @@ func (c *checker) heldFilePath(f *graph.File) {
 		return
 	}
 	if problem := h.PathProblem(); problem != "" {
-		c.ds.Errorf(h.PathAt, "`%s` must be a path inside the workspace, relative to its root (such as datasheets/x.pdf); %s", h.PathField, problem)
+		c.ds.Errorf(h.PathAt, "`%s` must be a path inside %s, relative to its root (such as %s); %s", h.PathField, h.Within(), h.Example(), problem)
 	}
 }
 
 // sameHeldFile warns about a record whose file has the same checksum as an
 // earlier record's.
 func (c *checker) sameHeldFile() {
-	first := map[string]graph.HeldFile{}
+	type key struct{ product, sum string }
+	first := map[key]graph.HeldFile{}
 	for _, h := range c.g.HeldFiles() {
 		if !h.SumWellFormed() {
 			continue
 		}
-		if earlier, seen := first[h.SHA256]; seen {
+		k := key{h.Product, h.SHA256}
+		if earlier, seen := first[k]; seen {
 			c.ds.Warnf(h.SumAt, "same file as %s (%s %s…); if it's the same document, use that record instead", earlier.Node.ID, h.SumField, h.SHA256[:12])
 		} else {
-			first[h.SHA256] = h
+			first[k] = h
 		}
 	}
 }
 
-// HeldFilesOnDisk checks each held file (Graph.HeldFiles) against the files in
-// fsys, the workspace root (cmd/mason passes os.Root's FS, which refuses
-// links that lead out). It reads every held file in full, so it is
-// separate from Graph: validate runs it, and the commands that check before
-// they write don't. A held file whose path has a form problem is skipped;
-// Graph reports it.
-func HeldFilesOnDisk(fsys fs.FS, g *graph.Graph) diag.List {
+// Checkout is a product's checkout as the disk pass sees it.
+type Checkout struct {
+	Folder, Given string
+	FS            fs.FS // nil when Err is set
+	Err           error // os.OpenRoot's error: missing, not a folder, no permission
+}
+
+// Disk is the files the held-file pass reads: the workspace root and each
+// configured product's checkout, as cmd/mason opened them through os.Root.
+type Disk struct {
+	Workspace fs.FS
+	Products  map[string]Checkout
+}
+
+// productsSetting names the config setting that says where products are, for
+// messages.
+const productsSetting = "`products` in .loremason/config.yaml"
+
+// rehashHint is the command that records a held file's current checksum, for
+// messages.
+func rehashHint(h graph.HeldFile) string {
+	return fmt.Sprintf("run mason rehash %s -m \"<why>\"", h.Node.ID)
+}
+
+// UnknownProductError is a held file naming a product the workspace doesn't
+// configure.
+type UnknownProductError struct{ Held graph.HeldFile }
+
+func (e *UnknownProductError) Error() string {
+	return fmt.Sprintf("`%s` isn't a product this workspace knows; add it under %s, or correct `%s`", e.Held.Product, productsSetting, e.Held.PathField)
+}
+
+// CheckoutError is a held file in a product checkout that can't be opened.
+type CheckoutError struct {
+	Held     graph.HeldFile
+	Checkout Checkout
+}
+
+func (e *CheckoutError) Error() string {
+	c := e.Checkout
+	return fmt.Sprintf("couldn't check %s: %s at %s (%s says %s) can't be opened (%s); it is not known to be unchanged", e.Held.Path, e.Held.Within(), c.Folder, productsSetting, c.Given, reasonOf(c.Err))
+}
+
+// FileError is a held file that is missing, or can't be read as a regular
+// file inside its root.
+type FileError struct {
+	Held graph.HeldFile
+	Err  error
+}
+
+func (e *FileError) Error() string {
+	h := e.Held
+	if errors.Is(e.Err, fs.ErrNotExist) {
+		return fmt.Sprintf("no file at %s; restore it, or correct `%s`", h.Path, h.PathField)
+	}
+	return fmt.Sprintf("can't read %s as a file inside %s (%s); a held file must be a regular file, and a link to it must be relative and stay inside %s", h.Path, h.Within(), reasonOf(e.Err), h.Within())
+}
+
+func (e *FileError) Unwrap() error { return e.Err }
+
+// Sum returns the SHA-256 of h's file. Its errors are *UnknownProductError,
+// *CheckoutError and *FileError (no file at the path, or not readable as a
+// regular file inside h.Within()). Each Error() is the words validate prints,
+// and errors.Is(err, fs.ErrNotExist) holds for a missing file, so
+// HeldFilesOnDisk and rehash report the same text.
+func (d Disk) Sum(h graph.HeldFile) (string, error) {
+	fsys := d.Workspace
+	if h.Product != "" {
+		c, ok := d.Products[h.Product]
+		if !ok {
+			return "", &UnknownProductError{Held: h}
+		}
+		if c.Err != nil {
+			return "", &CheckoutError{Held: h, Checkout: c}
+		}
+		fsys = c.FS
+	}
+	sum, err := sumOf(fsys, h.Rel)
+	if err != nil {
+		return "", &FileError{Held: h, Err: err}
+	}
+	return sum, nil
+}
+
+// HeldFilesOnDisk checks each held file (Graph.HeldFiles) against the files
+// on d: the workspace root and each product's checkout (cmd/mason opens them
+// through os.Root, which refuses links that lead out). It reads every held
+// file in full, so it is separate from Graph: validate runs it, and the
+// commands that check before they write don't. A held file whose path has a
+// form problem is skipped; Graph reports it. A file it can't read, or whose
+// product or checkout it can't find, gets one warning from Disk.Sum.
+func HeldFilesOnDisk(d Disk, g *graph.Graph) diag.List {
 	var ds diag.List
 	for _, h := range g.HeldFiles() {
 		if h.PathProblem() != "" {
 			continue
 		}
-		now, err := sumOf(fsys, h.Path)
+		now, err := d.Sum(h)
 		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			ds.Warnf(h.PathAt, "no file at %s; restore it, or correct `%s`", h.Path, h.PathField)
 		case err != nil:
-			ds.Warnf(h.PathAt, "can't read %s as a file inside the workspace (%s); a held file must be a regular file, and a link to it must be relative and stay inside the workspace", h.Path, reasonOf(err))
+			ds.Warnf(h.PathAt, "%s", err)
 		case !h.SumSet:
-			ds.Warnf(h.SumAt, "no checksum recorded for %s; add `%s: <the file's SHA-256>` (sha256sum, or shasum -a 256 on macOS)", h.Path, h.SumField)
+			ds.Warnf(h.SumAt, "no checksum recorded for %s; check the file, then %s", h.Path, rehashHint(h))
 		case !h.SumWellFormed():
 			// The schema reports it.
 		case now != h.SHA256:
+			// A fixed record never changes, so re-reading it is pointless.
 			var ids []string
 			for _, n := range h.Node.LinkedFrom() {
-				ids = append(ids, n.ID)
+				if !n.File.Type.Fixed {
+					ids = append(ids, n.ID)
+				}
 			}
-			reread := "what cites it"
+			reread := "the records that cite it"
 			if len(ids) > 0 {
 				reread = strings.Join(ids, ", ")
 			}
-			ds.Warnf(h.SumAt, "%s has changed since its checksum was recorded (recorded %s…, now %s…); re-read %s, then update `%s`", h.Path, h.SHA256[:12], now[:12], reread, h.SumField)
+			ds.Warnf(h.SumAt, "%s has changed since its checksum was recorded (recorded %s…, now %s…); re-read %s, then %s", h.Path, h.SHA256[:12], now[:12], reread, rehashHint(h))
 		}
 	}
 	return ds
