@@ -1,5 +1,5 @@
-// Package pinning keeps links pinned to what they were built against. It
-// works in two steps: Sync, Revise, Recheck and Rehash decide what would change
+// Package pinning keeps links, and held files' checksums, pinned to what they
+// were built against. It works in two steps: Sync, Revise, Recheck and Rehash decide what would change
 // and say why, and Apply writes it. The forms of a revision entry and a pinned
 // link belong to package graph; this package only decides what they should
 // say. The design is in docs/context-graph/03-implementation.md, sections 4
@@ -412,20 +412,9 @@ func Acknowledge(task *graph.Node, fp fingerprint.FP, broken Broken) (*Plan, err
 // ErrSameSum says the file already matches its recorded checksum.
 var ErrSameSum = errors.New("already matches its recorded checksum")
 
-// BrokenError is Rehash's refusal for a record whose file has errors, so the
-// recorded checksum can't be trusted or rewritten safely.
-type BrokenError struct {
-	ID       string
-	SumField string
-}
-
-func (e *BrokenError) Error() string {
-	return fmt.Sprintf("%s has errors; fix them first (an empty or malformed `%s` can be removed), then run mason rehash again", e.ID, e.SumField)
-}
-
 // Rehash plans recording a held file's current checksum. Before reading
-// anything it refuses, in order: a node that holds no file; a file in broken
-// (*BrokenError); a fixed record, which never changes once written; and a
+// anything it refuses, in order: a node that holds no file; a file in broken;
+// a fixed record, which never changes once written; and a
 // record whose current revision is sealed, since the checksum is part of its
 // meaning (revise it first). Then it calls sum, returns sum's error
 // unchanged, and returns ErrSameSum when the recorded checksum equals the
@@ -438,7 +427,7 @@ func Rehash(n *graph.Node, broken Broken, sum func(graph.HeldFile) (string, erro
 	case !ok:
 		return nil, fmt.Errorf("%s holds no file", n.ID)
 	case broken[n.File.Path]:
-		return nil, &BrokenError{ID: n.ID, SumField: h.SumField}
+		return nil, fmt.Errorf("%s has errors; fix them first (see `mason validate`)", n.File.Path)
 	case n.File.Type.Fixed:
 		return nil, fmt.Errorf("%s is a fixed record, which never changes once written", n.ID)
 	case n.Revisable() && n.Sealed(n.Current().Rev):

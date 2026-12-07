@@ -1,8 +1,6 @@
 package check
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"io"
 	"io/fs"
@@ -16,11 +14,6 @@ import (
 	"github.com/andycondon/loremason/internal/testws"
 )
 
-func sumHex(s string) string {
-	b := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(b[:])
-}
-
 // heldRecord is an artifact record that holds the file at rel. sum is
 // written as is; "-" leaves the checksum field out.
 func heldRecord(id, rel, sum string) string {
@@ -31,8 +24,9 @@ func heldRecord(id, rel, sum string) string {
 	return text + "created: 2026-11-22\n---\n"
 }
 
-func heldEvidenceFrom(id, from string) string {
-	return "---\nid: " + id + "\ntitle: Reading\nfrom: " + from + "\ncreated: 2026-11-22\n---\n"
+// heldPartCiting is a part record (not a fixed type) with art among its datasheets.
+func heldPartCiting(id, art string) string {
+	return rec(id, "A part", "manufacturer: \"\"", "part_number: \"\"", "supply: active", "datasheets: ["+art+"]")
 }
 
 func loadRecords(t *testing.T, records map[string]string) *graph.Graph {
@@ -41,8 +35,8 @@ func loadRecords(t *testing.T, records map[string]string) *graph.Graph {
 }
 
 func TestHeldFilesOnDisk(t *testing.T) {
-	good := sumHex("good")
-	other := sumHex("other")
+	good := testws.SumHex([]byte("good"))
+	other := testws.SumHex([]byte("other"))
 	fsys := fstest.MapFS{
 		"datasheets/ok.pdf":      {Data: []byte("good")},
 		"datasheets/changed.pdf": {Data: []byte("good")},
@@ -65,11 +59,11 @@ func TestHeldFilesOnDisk(t *testing.T) {
 			[]string{"graph/artifact/art_a1a1a1.md:5: warning: no checksum recorded for datasheets/nosum.pdf; check the file, then run mason rehash art_a1a1a1 -m \"<why>\""}},
 		{"changed, linked twice", map[string]string{
 			"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/changed.pdf", other),
-			"evidence/ev_b2b2b2.md":  heldEvidenceFrom("ev_b2b2b2", "art_a1a1a1"),
-			"evidence/ev_c3c3c3.md":  heldEvidenceFrom("ev_c3c3c3", "art_a1a1a1"),
-		}, []string{"graph/artifact/art_a1a1a1.md:6: warning: datasheets/changed.pdf has changed since its checksum was recorded (recorded " + other[:12] + "…, now " + good[:12] + "…); re-read ev_b2b2b2, ev_c3c3c3, then run mason rehash art_a1a1a1 -m \"<why>\""}},
+			"part/part_b2b2b2.md":    heldPartCiting("part_b2b2b2", "art_a1a1a1"),
+			"part/part_c3c3c3.md":    heldPartCiting("part_c3c3c3", "art_a1a1a1"),
+		}, []string{"graph/artifact/art_a1a1a1.md:6: warning: datasheets/changed.pdf has changed since its checksum was recorded (recorded " + other[:12] + "…, now " + good[:12] + "…); re-read part_b2b2b2, part_c3c3c3, then run mason rehash art_a1a1a1 -m \"<why>\""}},
 		{"changed, no links", map[string]string{"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/lonely.pdf", other)},
-			[]string{"re-read what cites it, then run mason rehash art_a1a1a1 -m \"<why>\""}},
+			[]string{"re-read the records that cite it, then run mason rehash art_a1a1a1 -m \"<why>\""}},
 		{"matches", map[string]string{"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/ok.pdf", good)}, nil},
 		{"empty sum", map[string]string{"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/empty.pdf", "")}, nil},
 		{"malformed sum", map[string]string{"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/bad.pdf", "ABC")}, nil},
@@ -132,7 +126,7 @@ func (f failingFile) Read([]byte) (int, error) {
 }
 
 func TestHeldFilesOnDiskReportsWhatItCantRead(t *testing.T) {
-	g := loadRecords(t, map[string]string{"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/x.pdf", sumHex("x"))})
+	g := loadRecords(t, map[string]string{"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/x.pdf", testws.SumHex([]byte("x")))})
 	for _, c := range []struct {
 		name   string
 		fsys   *recordingFS
@@ -152,8 +146,8 @@ func TestHeldFilesOnDiskReportsWhatItCantRead(t *testing.T) {
 
 func TestHeldFilesOnDiskNeverAsksForABadPath(t *testing.T) {
 	g := loadRecords(t, map[string]string{
-		"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "../out.pdf", sumHex("x")),
-		"artifact/art_b2b2b2.md": heldRecord("art_b2b2b2", "/abs.pdf", sumHex("y")),
+		"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "../out.pdf", testws.SumHex([]byte("x"))),
+		"artifact/art_b2b2b2.md": heldRecord("art_b2b2b2", "/abs.pdf", testws.SumHex([]byte("y"))),
 	})
 	r := &recordingFS{}
 	if got := lines(HeldFilesOnDisk(Disk{Workspace: r}, g)); got != "" || len(r.asked) != 0 {
@@ -162,10 +156,10 @@ func TestHeldFilesOnDiskNeverAsksForABadPath(t *testing.T) {
 }
 
 func TestHeldFilesOnDiskUsesTheTypesFieldNames(t *testing.T) {
-	good := sumHex("good")
+	good := testws.SumHex([]byte("good"))
 	g := loadRecords(t, map[string]string{
 		"artifact/art_a1a1a1.md": "---\nid: art_a1a1a1\ntitle: A\nkind: page\nurl: datasheets/gone.pdf\ncommit: \"" + good + "\"\ncreated: 2026-11-22\n---\n",
-		"artifact/art_b2b2b2.md": "---\nid: art_b2b2b2\ntitle: B\nkind: page\nurl: datasheets/b.pdf\ncommit: \"" + sumHex("old") + "\"\ncreated: 2026-11-22\n---\n",
+		"artifact/art_b2b2b2.md": "---\nid: art_b2b2b2\ntitle: B\nkind: page\nurl: datasheets/b.pdf\ncommit: \"" + testws.SumHex([]byte("old")) + "\"\ncreated: 2026-11-22\n---\n",
 		"artifact/art_c3c3c3.md": "---\nid: art_c3c3c3\ntitle: C\nkind: page\nurl: datasheets/b.pdf\ncreated: 2026-11-22\n---\n",
 	})
 	for _, f := range g.Files {
@@ -204,7 +198,7 @@ func TestHeldFilesOnDiskThroughRootRefusesALinkOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer root.Close()
-	g := loadRecords(t, map[string]string{"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/out.pdf", sumHex("x"))})
+	g := loadRecords(t, map[string]string{"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/out.pdf", testws.SumHex([]byte("x")))})
 	got := lines(HeldFilesOnDisk(Disk{Workspace: root.FS()}, g))
 	if !strings.Contains(got, "warning: can't read datasheets/out.pdf as a file inside the workspace (") || strings.Count(got, "\n") != 1 {
 		t.Errorf("got:\n%s", got)
@@ -223,7 +217,7 @@ func TestHeldFilesOnDiskOneDiagnosticForAnUnreadableFile(t *testing.T) {
 
 // A FIFO or a device is reported and never opened: opening a FIFO can block.
 func TestHeldFilesOnDiskNeverOpensAFifoOrDevice(t *testing.T) {
-	g := loadRecords(t, map[string]string{"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/x.pdf", sumHex("x"))})
+	g := loadRecords(t, map[string]string{"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/x.pdf", testws.SumHex([]byte("x")))})
 	for _, c := range []struct {
 		name string
 		mode fs.FileMode
@@ -249,7 +243,7 @@ func TestHeldFilesOnDiskNeverOpensAFifoOrDevice(t *testing.T) {
 // A misplaced record is checked against neither type, so its file isn't
 // looked for either.
 func TestHeldFilesOnDiskSkipsAMisplacedRecord(t *testing.T) {
-	g := loadRecords(t, map[string]string{"task/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/gone.pdf", sumHex("x"))})
+	g := loadRecords(t, map[string]string{"task/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/gone.pdf", testws.SumHex([]byte("x")))})
 	r := &recordingFS{}
 	if got := lines(HeldFilesOnDisk(Disk{Workspace: r}, g)); got != "" || len(r.asked) != 0 {
 		t.Errorf("got %q, asked %v", got, r.asked)
@@ -260,8 +254,8 @@ func TestHeldFilesOnDiskSkipsAMisplacedRecord(t *testing.T) {
 // the schema's, never a disk warning too.
 func TestHeldFilesOnDiskNeverAsksForASpacedPath(t *testing.T) {
 	g := loadRecords(t, map[string]string{
-		"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "'datasheets/a.pdf '", sumHex("x")),
-		"artifact/art_b2b2b2.md": heldRecord("art_b2b2b2", "' '", sumHex("y")),
+		"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "'datasheets/a.pdf '", testws.SumHex([]byte("x"))),
+		"artifact/art_b2b2b2.md": heldRecord("art_b2b2b2", "' '", testws.SumHex([]byte("y"))),
 	})
 	r := &recordingFS{}
 	if got := lines(HeldFilesOnDisk(Disk{Workspace: r}, g)); got != "" || len(r.asked) != 0 {
@@ -270,22 +264,22 @@ func TestHeldFilesOnDiskNeverAsksForASpacedPath(t *testing.T) {
 }
 
 func TestDiskSum(t *testing.T) {
-	good := sumHex("good")
+	good := testws.SumHex([]byte("good"))
 	d := Disk{
 		Workspace: fstest.MapFS{"a.txt": {Data: []byte("good")}},
 		Products: map[string]Checkout{
-			"iot": {ID: "iot", Folder: "/f", Given: "../iot", FS: fstest.MapFS{
+			"iot": {Folder: "/f", Given: "../iot", FS: fstest.MapFS{
 				"boards/ok.txt":      {Data: []byte("good")},
 				"boards/changed.txt": {Data: []byte("good")},
 				"boards/dir":         {Mode: fs.ModeDir},
 			}},
-			"gone": {ID: "gone", Folder: "/f/gone", Given: "gone", Err: fs.ErrNotExist},
+			"gone": {Folder: "/f/gone", Given: "gone", Err: fs.ErrNotExist},
 		},
 	}
 	one := func(path, sum string) (*graph.Graph, string) {
 		recs := map[string]string{
 			"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", path, sum),
-			"evidence/ev_b2b2b2.md":  heldEvidenceFrom("ev_b2b2b2", "art_a1a1a1"),
+			"part/part_b2b2b2.md":    heldPartCiting("part_b2b2b2", "art_a1a1a1"),
 		}
 		g := loadRecords(t, recs)
 		return g, lines(HeldFilesOnDisk(d, g))
@@ -299,11 +293,24 @@ func TestDiskSum(t *testing.T) {
 		}
 	})
 	t.Run("changed", func(t *testing.T) {
-		_, got := one("iot:boards/changed.txt", sumHex("old"))
-		for _, want := range []string{"iot:boards/changed.txt", "ev_b2b2b2", "has changed since its checksum was recorded", "mason rehash art_a1a1a1"} {
+		_, got := one("iot:boards/changed.txt", testws.SumHex([]byte("old")))
+		for _, want := range []string{"iot:boards/changed.txt", "part_b2b2b2", "has changed since its checksum was recorded", "mason rehash art_a1a1a1"} {
 			if !strings.Contains(got, want) {
 				t.Errorf("missing %q in:\n%s", want, got)
 			}
+		}
+	})
+	t.Run("changed after a rehash, cited only by evidence", func(t *testing.T) {
+		g := loadRecords(t, map[string]string{
+			"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "iot:boards/changed.txt", testws.SumHex([]byte("old"))),
+			"evidence/ev_b2b2b2.md":  "---\nid: ev_b2b2b2\ntitle: Reading\nfrom: []\nabout: art_a1a1a1\ncreated: 2026-11-22\n---\n",
+		})
+		if len(g.Node("art_a1a1a1").LinkedFrom()) != 1 {
+			t.Fatal("the evidence doesn't link to the artifact")
+		}
+		got := lines(HeldFilesOnDisk(d, g))
+		if strings.Contains(got, "ev_b2b2b2") || !strings.Contains(got, "re-read the records that cite it, then run mason rehash art_a1a1a1") {
+			t.Errorf("got:\n%s", got)
 		}
 	})
 	t.Run("gone", func(t *testing.T) {
@@ -335,7 +342,7 @@ func TestDiskSum(t *testing.T) {
 			}
 		}
 		var ce *CheckoutError
-		if _, err := d.Sum(g.HeldFiles()[0]); !errors.As(err, &ce) || ce.Checkout.ID != "gone" {
+		if _, err := d.Sum(g.HeldFiles()[0]); !errors.As(err, &ce) {
 			t.Errorf("err = %v", err)
 		}
 	})

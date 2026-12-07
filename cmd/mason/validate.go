@@ -81,7 +81,7 @@ func openDisk(w *workspace.Workspace) (check.Disk, func(), error) {
 		}
 		d.Products = map[string]check.Checkout{}
 		for id, p := range w.Products(base) {
-			c := check.Checkout{ID: id, Folder: p.Folder, Given: p.Given}
+			c := check.Checkout{Folder: p.Folder, Given: p.Given}
 			if r, err := os.OpenRoot(p.Folder); err != nil {
 				c.Err = err
 			} else {

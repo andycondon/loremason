@@ -84,13 +84,34 @@ func ProductID(s string) bool {
 	return true
 }
 
+// ProductIDForm is the words for ProductID's rule, for messages.
+const ProductIDForm = "lowercase letters, digits and -, starting with a letter or digit"
+
 // splitProduct splits a held path at its first colon when the text before it
 // is a ProductID; otherwise the path is a workspace path and product is "".
+// Not a split: a URL (the text after the colon starts "//"), and a drive
+// letter (one letter, then ":/" or ":\"); PathProblem words both.
 func splitProduct(path string) (product, rel string) {
-	if before, after, ok := strings.Cut(path, ":"); ok && ProductID(before) {
-		return before, after
+	before, after, ok := strings.Cut(path, ":")
+	if !ok || !ProductID(before) || strings.HasPrefix(after, "//") || isDriveLetter(before, after) {
+		return "", path
 	}
-	return "", path
+	return before, after
+}
+
+// isDriveLetter reports whether a path split at its first colon into before
+// and after begins with a Windows drive, such as c:/ or c:\.
+func isDriveLetter(before, after string) bool {
+	return len(before) == 1 && (strings.HasPrefix(after, "/") || strings.HasPrefix(after, `\`))
+}
+
+// Example is a path of the form the file's root takes, for "such as" in
+// messages: "<product>:docs/x.pdf" for a product path, else "datasheets/x.pdf".
+func (h HeldFile) Example() string {
+	if h.Product != "" {
+		return h.Product + ":docs/x.pdf"
+	}
+	return "datasheets/x.pdf"
 }
 
 // Within names where the path is rooted, for messages: "the workspace", or
@@ -104,9 +125,11 @@ func (h HeldFile) Within() string {
 
 // PathProblem says, in words for the message, what is wrong with the path's
 // text, or "" when Rel is lexically a clean path from the root of Within().
-// For a product path, first: Rel starting "//" ("this is a URL, not a file
-// path"); an empty Rel ("name a file after the product's colon"). Then, for
-// either kind, the first found: whitespace at either end ("remove the spaces
+// First, for either kind: text before the first ":" with no "/" in it and
+// text after it starting "//" ("this is a URL, not a file path"). For a
+// product path, an empty Rel ("name a file after the product's colon"). For a
+// workspace path, a drive letter, one letter then ":/" or ":\" (the colon
+// message below). Then, for either kind, the first found: whitespace at either end ("remove the spaces
 // around the path"); absolute ("write it relative to <within> root, without
 // the leading /"); a backslash ("use / between folders"); for a workspace
 // path, a colon before the first / ("a colon before the first / names a
@@ -116,12 +139,16 @@ func (h HeldFile) Within() string {
 // concern (os.Root).
 func (h HeldFile) PathProblem() string {
 	p := h.Rel
-	if h.Product != "" {
-		switch {
-		case strings.HasPrefix(p, "//"):
-			return "this is a URL, not a file path"
-		case p == "":
-			return "name a file after the product's colon"
+	const colonProblem = "a colon before the first / names a product, and product ids are " + ProductIDForm + "; a workspace path can't have one there"
+	if before, after, ok := strings.Cut(h.Path, ":"); ok && !strings.Contains(before, "/") && strings.HasPrefix(after, "//") {
+		return "this is a URL, not a file path"
+	}
+	if h.Product != "" && p == "" {
+		return "name a file after the product's colon"
+	}
+	if h.Product == "" {
+		if before, after, ok := strings.Cut(p, ":"); ok && isDriveLetter(before, after) {
+			return colonProblem
 		}
 	}
 	switch {
@@ -133,8 +160,8 @@ func (h HeldFile) PathProblem() string {
 		return "use / between folders"
 	}
 	if h.Product == "" {
-		if before, _, ok := strings.Cut(p, "/"); strings.Contains(before, ":") || (!ok && strings.Contains(p, ":")) {
-			return "a colon before the first / names a product, and product ids are lowercase letters, digits and -; a workspace path can't have one there"
+		if before, _, _ := strings.Cut(p, "/"); strings.Contains(before, ":") {
+			return colonProblem
 		}
 	}
 	segments := strings.Split(p, "/")

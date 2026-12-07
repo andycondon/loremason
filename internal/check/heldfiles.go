@@ -24,7 +24,7 @@ func (c *checker) heldFilePath(f *graph.File) {
 		return
 	}
 	if problem := h.PathProblem(); problem != "" {
-		c.ds.Errorf(h.PathAt, "`%s` must be a path inside %s, relative to its root (such as datasheets/x.pdf); %s", h.PathField, h.Within(), problem)
+		c.ds.Errorf(h.PathAt, "`%s` must be a path inside %s, relative to its root (such as %s); %s", h.PathField, h.Within(), h.Example(), problem)
 	}
 }
 
@@ -48,9 +48,9 @@ func (c *checker) sameHeldFile() {
 
 // Checkout is a product's checkout as the disk pass sees it.
 type Checkout struct {
-	ID, Folder, Given string
-	FS                fs.FS // nil when Err is set
-	Err               error // os.OpenRoot's error: missing, not a folder, no permission
+	Folder, Given string
+	FS            fs.FS // nil when Err is set
+	Err           error // os.OpenRoot's error: missing, not a folder, no permission
 }
 
 // Disk is the files the held-file pass reads: the workspace root and each
@@ -60,12 +60,22 @@ type Disk struct {
 	Products  map[string]Checkout
 }
 
+// productsSetting names the config setting that says where products are, for
+// messages.
+const productsSetting = "`products` in .loremason/config.yaml"
+
+// rehashHint is the command that records a held file's current checksum, for
+// messages.
+func rehashHint(h graph.HeldFile) string {
+	return fmt.Sprintf("run mason rehash %s -m \"<why>\"", h.Node.ID)
+}
+
 // UnknownProductError is a held file naming a product the workspace doesn't
 // configure.
 type UnknownProductError struct{ Held graph.HeldFile }
 
 func (e *UnknownProductError) Error() string {
-	return fmt.Sprintf("`%s` isn't a product this workspace knows; add it under `products` in .loremason/config.yaml, or correct `%s`", e.Held.Product, e.Held.PathField)
+	return fmt.Sprintf("`%s` isn't a product this workspace knows; add it under %s, or correct `%s`", e.Held.Product, productsSetting, e.Held.PathField)
 }
 
 // CheckoutError is a held file in a product checkout that can't be opened.
@@ -76,7 +86,7 @@ type CheckoutError struct {
 
 func (e *CheckoutError) Error() string {
 	c := e.Checkout
-	return fmt.Sprintf("couldn't check %s: the %s checkout at %s (`products` in .loremason/config.yaml says %s) can't be opened (%s); it is not known to be unchanged", e.Held.Path, c.ID, c.Folder, c.Given, reasonOf(c.Err))
+	return fmt.Sprintf("couldn't check %s: %s at %s (%s says %s) can't be opened (%s); it is not known to be unchanged", e.Held.Path, e.Held.Within(), c.Folder, productsSetting, c.Given, reasonOf(c.Err))
 }
 
 // FileError is a held file that is missing, or can't be read as a regular
@@ -138,19 +148,22 @@ func HeldFilesOnDisk(d Disk, g *graph.Graph) diag.List {
 		case err != nil:
 			ds.Warnf(h.PathAt, "%s", err)
 		case !h.SumSet:
-			ds.Warnf(h.SumAt, "no checksum recorded for %s; check the file, then run mason rehash %s -m \"<why>\"", h.Path, h.Node.ID)
+			ds.Warnf(h.SumAt, "no checksum recorded for %s; check the file, then %s", h.Path, rehashHint(h))
 		case !h.SumWellFormed():
 			// The schema reports it.
 		case now != h.SHA256:
+			// A fixed record never changes, so re-reading it is pointless.
 			var ids []string
 			for _, n := range h.Node.LinkedFrom() {
-				ids = append(ids, n.ID)
+				if !n.File.Type.Fixed {
+					ids = append(ids, n.ID)
+				}
 			}
-			reread := "what cites it"
+			reread := "the records that cite it"
 			if len(ids) > 0 {
 				reread = strings.Join(ids, ", ")
 			}
-			ds.Warnf(h.SumAt, "%s has changed since its checksum was recorded (recorded %s…, now %s…); re-read %s, then run mason rehash %s -m \"<why>\"", h.Path, h.SHA256[:12], now[:12], reread, h.Node.ID)
+			ds.Warnf(h.SumAt, "%s has changed since its checksum was recorded (recorded %s…, now %s…); re-read %s, then %s", h.Path, h.SHA256[:12], now[:12], reread, rehashHint(h))
 		}
 	}
 	return ds

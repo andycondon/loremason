@@ -53,7 +53,6 @@ type Config struct {
 
 // Product is where a product's checkout is, as the config says.
 type Product struct {
-	ID     string
 	Folder string // absolute
 	Given  string // as written in the config, for messages
 }
@@ -67,13 +66,13 @@ func (w *Workspace) Products(base string) map[string]Product {
 		if !filepath.IsAbs(given) {
 			folder = filepath.Join(base, given)
 		}
-		out[id] = Product{ID: id, Folder: folder, Given: given}
+		out[id] = Product{Folder: folder, Given: given}
 	}
 	return out
 }
 
 // checkProducts returns an error for the first product, by id, that has an
-// id that isn't a graph.ProductID, an empty folder, or a folder starting with ~.
+// id that isn't a graph.ProductID, an empty folder, a folder with spaces around it, or a folder starting with ~.
 func checkProducts(products map[string]string) error {
 	ids := make([]string, 0, len(products))
 	for id := range products {
@@ -81,12 +80,15 @@ func checkProducts(products map[string]string) error {
 	}
 	sort.Strings(ids)
 	for _, id := range ids {
-		folder := strings.TrimSpace(products[id])
+		given := products[id]
+		folder := strings.TrimSpace(given)
 		switch {
 		case !graph.ProductID(id):
-			return fmt.Errorf("products: %q isn't a product id; use lowercase letters, digits and -, starting with a letter or digit", id)
+			return fmt.Errorf("products: %q isn't a product id; use %s", id, graph.ProductIDForm)
 		case folder == "":
 			return fmt.Errorf("products.%s is empty; give the product's checkout folder", id)
+		case folder != given:
+			return fmt.Errorf("products.%s has spaces around it; remove them", id)
 		case strings.HasPrefix(folder, "~"):
 			return fmt.Errorf("products.%s starts with ~; write an absolute folder, or one relative to the workspace's main checkout", id)
 		}

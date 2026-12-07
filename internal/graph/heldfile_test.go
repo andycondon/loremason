@@ -115,7 +115,7 @@ func TestHeldFileFieldsComeFromTheType(t *testing.T) {
 }
 
 func TestHeldFilePathProblem(t *testing.T) {
-	const colon = "a colon before the first / names a product, and product ids are lowercase letters, digits and -; a workspace path can't have one there"
+	const colon = "a colon before the first / names a product, and product ids are " + ProductIDForm + "; a workspace path can't have one there"
 	for _, c := range []struct{ path, want string }{
 		{"sheets/a.pdf", ""},
 		{"a.pdf", ""},
@@ -144,6 +144,9 @@ func TestHeldFilePathProblem(t *testing.T) {
 		{"https://example.com/a.pdf", "this is a URL, not a file path"},
 		{"IoT:x", colon},
 		{"C:/x.pdf", colon},
+		{"c:/x.pdf", colon},
+		{`c:\x.pdf`, colon},
+		{"iot:docs/a:b.pdf", ""},
 		{"notes:v2.pdf", ""},
 	} {
 		product, rel := splitProduct(c.path)
@@ -251,11 +254,26 @@ func TestNodeHeldFileSplitsTheProduct(t *testing.T) {
 	for _, c := range []struct{ path, product, rel string }{
 		{"iot:a/b", "iot", "a/b"},
 		{"a/b", "", "a/b"},
+		{"iot:docs/a:b.pdf", "iot", "docs/a:b.pdf"},
+		{"c:/x.pdf", "", "c:/x.pdf"},
+		{`c:\x.pdf`, "", `c:\x.pdf`},
+		{"https://example.com/a.pdf", "", "https://example.com/a.pdf"},
+		{"iot://x", "", "iot://x"},
+		{"ab:/x", "ab", "/x"},
 	} {
 		g := load(t, file("art_2b4cdf", "kind: file", "path: "+c.path))
 		h, ok := g.Node("art_2b4cdf").HeldFile()
 		if !ok || h.Product != c.product || h.Rel != c.rel || h.Path != c.path {
 			t.Errorf("%q: HeldFile = %+v, %v", c.path, h, ok)
 		}
+	}
+}
+
+func TestHeldFileExample(t *testing.T) {
+	if got := (HeldFile{}).Example(); got != "datasheets/x.pdf" {
+		t.Errorf("workspace example = %q", got)
+	}
+	if got := (HeldFile{Product: "iot"}).Example(); got != "iot:docs/x.pdf" {
+		t.Errorf("product example = %q", got)
 	}
 }

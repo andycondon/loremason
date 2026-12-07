@@ -1,8 +1,6 @@
 package pinning
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -14,11 +12,6 @@ import (
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
 )
-
-func sumOfText(s string) string {
-	b := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(b[:])
-}
 
 // heldWorkspace is a workspace with one file artifact for datasheets/a.pdf,
 // whose recorded checksum is sumLine (a whole header line, or "" for none).
@@ -59,7 +52,7 @@ func TestRehashReplacesOnlyTheChecksumLine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sum := sumOfText("first")
+	sum := testws.SumHex([]byte("first"))
 	if len(p.Actions) != 1 || !strings.Contains(p.Actions[0].What, "set sha256 to "+sum+" (recorded: "+strings.Repeat("0", 64)+")") {
 		t.Errorf("actions = %v", p.Actions)
 	}
@@ -84,7 +77,7 @@ func TestRehashAddsTheChecksumFieldAndTheFileChecksClean(t *testing.T) {
 	if err := Apply(w.Root, p); err != nil {
 		t.Fatal(err)
 	}
-	if got := w.Read("artifact/art_aaaaaa.md"); !strings.Contains(got, "sha256: \""+sumOfText("first")+"\"") {
+	if got := w.Read("artifact/art_aaaaaa.md"); !strings.Contains(got, "sha256: \""+testws.SumHex([]byte("first"))+"\"") {
 		t.Errorf("no checksum:\n%s", got)
 	}
 	res := checked(t, w)
@@ -119,12 +112,8 @@ func TestRehashRefusesABrokenFileWithoutReadingTheSum(t *testing.T) {
 		t.Fatal("sum was called")
 		return "", nil
 	})
-	var be *BrokenError
-	if !errors.As(err, &be) || be.ID != "art_aaaaaa" || be.SumField != "sha256" {
-		t.Fatalf("err = %v", err)
-	}
-	if want := "art_aaaaaa has errors; fix them first (an empty or malformed `sha256` can be removed), then run mason rehash again"; err.Error() != want {
-		t.Errorf("err = %q", err)
+	if want := "graph/artifact/art_aaaaaa.md has errors; fix them first (see `mason validate`)"; err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %q", err, want)
 	}
 }
 
@@ -176,7 +165,7 @@ func TestRehashRefusesASealedRevision(t *testing.T) {
 }
 
 func TestRehashOfAMatchingSumIsErrSameSum(t *testing.T) {
-	w := heldWorkspace(t, "sha256: \""+sumOfText("first")+"\"\n")
+	w := heldWorkspace(t, "sha256: \""+testws.SumHex([]byte("first"))+"\"\n")
 	p, err := rehash(t, w, "art_aaaaaa")
 	if !errors.Is(err, ErrSameSum) || p != nil {
 		t.Errorf("plan %v, err %v", p, err)

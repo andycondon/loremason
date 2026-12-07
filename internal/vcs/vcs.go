@@ -32,28 +32,38 @@ func Commit(root, rel string) string {
 // MainCheckout returns the folder in the repository's main checkout that
 // corresponds to root, from
 //
-//	git -C root rev-parse --path-format=absolute --absolute-git-dir --git-common-dir --show-prefix
+//	git -C root rev-parse --path-format=absolute --absolute-git-dir --git-common-dir --show-toplevel --show-prefix
 //
-// and, only in a linked worktree, git -C root config --bool core.bare:
-// In the main checkout (the git dir is the common dir) it is root itself.
-// In a linked worktree it is the common dir's parent joined with root's
-// prefix inside its worktree, so a workspace in a subfolder maps to the
-// same subfolder. ok is false when git isn't there, root isn't in a
-// repository, or a linked worktree's common dir isn't a folder named .git
-// in a non-bare repository (core.bare), as with a separate git dir, a
-// submodule or a bare repository: there is no main checkout to resolve from.
+// and, only in a linked worktree, git -C root config --bool core.bare.
+// The result is built from git's own paths in both cases, so a workspace
+// reached through a symlink resolves the same from the main checkout and
+// from a worktree. In the main checkout (the git dir is the common dir) it
+// is the top of the work tree joined with root's prefix inside it. In a
+// linked worktree it is the common dir's parent joined with that prefix, so
+// a workspace in a subfolder maps to the same subfolder. ok is false when
+// git isn't there, root isn't in a work tree, or a linked worktree's common
+// dir isn't a folder named .git in a non-bare repository (core.bare), as
+// with a separate git dir, a submodule or a bare repository: there is no
+// main checkout to resolve from. Git older than 2.31 has no --path-format,
+// so it gives false too: the paths it prints aren't absolute.
 func MainCheckout(root string) (dir string, ok bool) {
-	out, err := exec.Command("git", "-C", root, "rev-parse", "--path-format=absolute", "--absolute-git-dir", "--git-common-dir", "--show-prefix").Output()
+	out, err := exec.Command("git", "-C", root, "rev-parse", "--path-format=absolute", "--absolute-git-dir", "--git-common-dir", "--show-toplevel", "--show-prefix").Output()
 	if err != nil {
 		return "", false
 	}
 	lines := strings.Split(string(out), "\n")
-	if len(lines) < 3 {
+	if len(lines) < 4 {
 		return "", false
 	}
-	gitDir, commonDir, prefix := lines[0], lines[1], strings.TrimSuffix(lines[2], "/")
+	gitDir, commonDir, top := lines[0], lines[1], lines[2]
+	prefix := filepath.FromSlash(strings.TrimSuffix(lines[3], "/")) // empty at the top of the work tree
+	for _, p := range []string{gitDir, commonDir, top} {
+		if !filepath.IsAbs(p) {
+			return "", false
+		}
+	}
 	if gitDir == commonDir {
-		return root, true
+		return filepath.Join(top, prefix), true
 	}
 	if filepath.Base(commonDir) != ".git" {
 		return "", false
@@ -62,5 +72,5 @@ func MainCheckout(root string) (dir string, ok bool) {
 	if bare, err := exec.Command("git", "-C", root, "config", "--bool", "core.bare").Output(); err == nil && strings.TrimSpace(string(bare)) == "true" {
 		return "", false
 	}
-	return filepath.Join(filepath.Dir(commonDir), filepath.FromSlash(prefix)), true
+	return filepath.Join(filepath.Dir(commonDir), prefix), true
 }
