@@ -96,6 +96,9 @@ var showCmd = &cli.Command{
 					summary.Title = sh.Title
 				}
 				fmt.Fprintln(w, f.line(summary))
+				for _, s := range d.Shown {
+					fmt.Fprintf(w, "%s  %s\n", s.Name, s.Value)
+				}
 				if sh.State != "" {
 					fmt.Fprintln(w, "state  "+string(sh.State))
 				}
@@ -109,6 +112,7 @@ var showCmd = &cli.Command{
 				if body = strings.TrimSpace(body); body != "" {
 					fmt.Fprintf(w, "\n%s\n", body)
 				}
+				printItems(w, f, d.Items)
 				printLinks(w, f, "links out:", d.Out)
 				printLinks(w, f, "links in:", d.In)
 				return nil
@@ -256,6 +260,32 @@ func (f recordFormat) linkLine(l index.Link) string {
 	return s
 }
 
+// printItems prints each list of a record's sub-records: the field, then per
+// item its local name, status, title when it has one and shown fields, then
+// the links it holds.
+func printItems(w io.Writer, f recordFormat, lists []index.ItemList) {
+	for _, l := range lists {
+		fmt.Fprintf(w, "\n%s:\n", l.Field)
+		for _, it := range l.Items {
+			status := it.Status
+			if status == "" {
+				status = "-"
+			}
+			parts := []string{it.Local, status}
+			if it.Title != "" {
+				parts = append(parts, it.Title)
+			}
+			for _, s := range it.Shown {
+				parts = append(parts, s.Name+" "+s.Value)
+			}
+			fmt.Fprintf(w, "  %s\n", strings.Join(parts, "  "))
+			for _, k := range it.Links {
+				fmt.Fprintf(w, "    %s  %s\n", k.Field, f.linkLine(k))
+			}
+		}
+	}
+}
+
 func printLinks(w io.Writer, f recordFormat, heading string, links []index.Link) {
 	if len(links) == 0 {
 		return
@@ -264,7 +294,7 @@ func printLinks(w io.Writer, f recordFormat, heading string, links []index.Link)
 	for _, l := range links {
 		field := l.Field
 		if l.Local != "" {
-			field += " [" + l.Local + "]" // made by that sub-record
+			field += " [" + l.Local + "]" // made by that sub-record of the record named
 		}
 		fmt.Fprintf(w, "  %s  %s\n", field, f.linkLine(l))
 	}

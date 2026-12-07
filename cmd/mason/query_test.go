@@ -57,8 +57,35 @@ func TestShowMarksLinksOfSubRecords(t *testing.T) {
 		"question/q_3fz8km.md": "---\nid: q_3fz8km\nquestion: Which?\noptions:\n  - {id: o1, title: One, for: [bel_7k3m9q]}\ncreated: 2026-11-22\n---\n",
 	})
 	code, out, errOut := mason("show", "q_3fz8km")
-	if code != 0 || !strings.Contains(out, "for [o1]  bel_7k3m9q") || strings.Contains(out, "subrecord_of") {
-		t.Errorf("exit %d, stderr %q, stdout:\n%s", code, errOut, out)
+	want := "q_3fz8km  question  -  q_3fz8km\n" +
+		"\noptions:\n" +
+		"  o1  -  One\n" +
+		"    for  bel_7k3m9q  belief  held  validate and encodings\n"
+	if code != 0 || out != want {
+		t.Errorf("exit %d, stderr %q, stdout:\n%s\nwant:\n%s", code, errOut, out, want)
+	}
+}
+
+func TestShowOnABomLineListsQuantityAndCandidates(t *testing.T) {
+	newWorkspace(t, map[string]string{
+		"bom-line/bom_a1a1a1.md": "---\nid: bom_a1a1a1\ntitle: Level shifter\nstatus: need\nquantity: 4\npart_of: []\nserves: []\ncandidates:\n" +
+			"  - {id: c1, title: Fits and in stock, part: part_a1a1a1, status: selected}\n" +
+			"  - {id: c2, title: Quad version, part: part_b1b1b1, status: candidate, quantity: 1}\n" +
+			"created: 2026-11-22\n---\n\nThis board's margins.\n",
+		"part/part_a1a1a1.md": "---\nid: part_a1a1a1\ntitle: Buffer\nlifecycle: active\ncreated: 2026-11-22\n---\n",
+		"part/part_b1b1b1.md": "---\nid: part_b1b1b1\ntitle: Quad buffer\nlifecycle: obsolete\ncreated: 2026-11-22\n---\n",
+	})
+	code, out, errOut := mason("show", "bom_a1a1a1")
+	want := "bom_a1a1a1  bom_line  need  Level shifter\n" +
+		"quantity  4\n" +
+		"\nThis board's margins.\n" +
+		"\ncandidates:\n" +
+		"  c1  selected  Fits and in stock\n" +
+		"    part  part_a1a1a1  part  active  Buffer\n" +
+		"  c2  candidate  Quad version  quantity 1\n" +
+		"    part  part_b1b1b1  part  obsolete  Quad buffer\n"
+	if code != 0 || errOut != "" || out != want {
+		t.Errorf("exit %d, stderr %q, stdout:\n%s\nwant:\n%s", code, errOut, out, want)
 	}
 }
 

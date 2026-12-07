@@ -27,7 +27,11 @@ CREATE TABLE nodes (
 	fingerprint TEXT NOT NULL,
 	path TEXT NOT NULL,
 	header TEXT NOT NULL,
-	body TEXT NOT NULL
+	body TEXT NOT NULL,
+	list TEXT NOT NULL,
+	seq INTEGER NOT NULL,
+	shown TEXT NOT NULL,
+	titled INTEGER NOT NULL
 );
 CREATE TABLE aliases (alias TEXT PRIMARY KEY, id TEXT NOT NULL);
 CREATE TABLE edges (
@@ -77,7 +81,10 @@ const Containment = "subrecord_of"
 // reader never sees half an index. Builds running at once each have their
 // own file; the last to finish is the one left. Each record and sub-record
 // gets a row in nodes, with the progress, whether it is open and whether it
-// is in force as the graph works them out, and each record in nodes_fts for text search. Each
+// is in force as the graph works them out. It also holds the list a
+// sub-record is in and its place there (list, seq), the shown fields as JSON
+// (shown) and whether it has a title of its own (titled; title falls back to
+// the ID). Each record in nodes_fts for text search. Each
 // alias gets a row in aliases. Each link that reaches a record, and each
 // sub-record's containment in its record, gets a row in edges, with whether
 // its concerns (graph.Concern: why it needs a re-check, if it does),
@@ -173,7 +180,7 @@ type writer struct {
 func (w *writer) canonical(n *graph.Node) bool { return w.g.Node(n.ID) == n }
 
 func (w *writer) nodes() error {
-	node, err := w.tx.Prepare(`INSERT INTO nodes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	node, err := w.tx.Prepare(`INSERT INTO nodes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
@@ -189,6 +196,7 @@ func (w *writer) nodes() error {
 				continue
 			}
 			title, body, header := n.Fields.Text("title"), "", ""
+			titled := title != ""
 			if title == "" {
 				title = n.ID
 			}
@@ -208,7 +216,12 @@ func (w *writer) nodes() error {
 			if v := n.Fingerprint(); !v.IsZero() {
 				fp = v.String()
 			}
-			if _, err := node.Exec(n.ID, n.Kind.Name, title, n.Status(), n.Progress(), n.Open(), n.InForce(), n.Promoted(), rev, fp, n.File.Path, header, body); err != nil {
+			shown, err := json.Marshal(n.Shown())
+			if err != nil {
+				return fmt.Errorf("%s: %w", n.File.Path, err)
+			}
+			if _, err := node.Exec(n.ID, n.Kind.Name, title, n.Status(), n.Progress(), n.Open(), n.InForce(), n.Promoted(), rev, fp, n.File.Path, header, body,
+				n.List(), n.Seq(), string(shown), titled); err != nil {
 				return err
 			}
 			if !n.IsSubrecord() {
