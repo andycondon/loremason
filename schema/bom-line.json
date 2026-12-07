@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/andycondon/loremason/schema/bom-line.json",
+  "title": "bom_line",
+  "description": "One line of a design's bill of materials: a role the design needs filled, with the candidate parts considered for it. The line's status is its supply: have (in hand), need (to buy) or decide (not yet chosen). A candidate's status says where it stands, and its title is the one-line reason for that status. At most one candidate is selected.",
+  "type": "object",
+  "required": [
+    "id",
+    "title",
+    "created",
+    "status"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.json#/$defs/id"
+    },
+    "title": {
+      "$ref": "common.json#/$defs/line"
+    },
+    "status": {
+      "enum": [
+        "have",
+        "need",
+        "decide"
+      ]
+    },
+    "quantity": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "part_of": {
+      "$ref": "common.json#/$defs/links"
+    },
+    "serves": {
+      "$ref": "common.json#/$defs/links"
+    },
+    "candidates": {
+      "description": "a list of candidate parts for the line",
+      "type": "array",
+      "items": {
+        "description": "a map with id, title, part, status. The title is the one-line reason for the candidate's status.",
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "part",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "common.json#/$defs/local_id"
+          },
+          "title": {
+            "$ref": "common.json#/$defs/line"
+          },
+          "part": {
+            "$ref": "common.json#/$defs/ref"
+          },
+          "status": {
+            "enum": [
+              "candidate",
+              "selected",
+              "set_aside"
+            ]
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "mentions": {
+      "$ref": "common.json#/$defs/links"
+    },
+    "created": {
+      "$ref": "common.json#/$defs/date"
+    },
+    "aliases": {
+      "$ref": "common.json#/$defs/aliases"
+    },
+    "revisions": {
+      "description": "a list of revisions",
+      "type": "array",
+      "items": {
+        "description": "a map with rev",
+        "type": "object",
+        "required": [
+          "rev"
+        ],
+        "properties": {
+          "rev": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "date": {
+            "$ref": "common.json#/$defs/date"
+          },
+          "fp": {
+            "$ref": "common.json#/$defs/fingerprint"
+          },
+          "change": {
+            "$ref": "common.json#/$defs/change"
+          },
+          "commit": {
+            "$ref": "common.json#/$defs/commit"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "extra": {
+      "$ref": "common.json#/$defs/extra"
+    }
+  },
+  "additionalProperties": false
+}

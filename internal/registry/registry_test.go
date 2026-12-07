@@ -762,6 +762,170 @@ func TestSessionAttachedListsTheTypesThatSaySo(t *testing.T) {
 	}
 }
 
+func TestTypeStatusName(t *testing.T) {
+	if got := typ(t, "task").StatusName(); got != "status" {
+		t.Errorf("task StatusName = %q, want status", got)
+	}
+	part := typ(t, "part")
+	if got := part.StatusName(); got != "lifecycle" {
+		t.Errorf("part StatusName = %q, want lifecycle", got)
+	}
+	if got := part.statuses(); !slices.Equal(got, []string{"active", "not_recommended", "obsolete", "unknown"}) {
+		t.Errorf("part statuses = %v", got)
+	}
+}
+
+func TestTypeEntryField(t *testing.T) {
+	line := typ(t, "bom_line")
+	if f := line.entryField("candidates", "status"); f == nil || f.Enum == nil {
+		t.Errorf("candidates' status = %+v, want an enum", f)
+	}
+	if f := line.entryField("candidates", "quantity"); f == nil {
+		t.Error("candidates have no quantity")
+	}
+	if f := line.entryField("candidates", "gone"); f != nil {
+		t.Errorf("candidates' gone = %+v", f)
+	}
+	if f := line.entryField("gone", "status"); f != nil {
+		t.Errorf("gone list's status = %+v", f)
+	}
+	if f := line.entryField("title", "status"); f != nil {
+		t.Errorf("a non-list's status = %+v", f)
+	}
+}
+
+func TestTypeCheckStatusFieldRefusals(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		typ   string
+		field string
+		want  string
+	}{
+		{"status itself", "task", "status", "types.yaml: task has status_field `status`; leave it out, since status is the default"},
+		{"not in schema", "part", "gone", "types.yaml: part has status_field `gone`, but its schema has no such field"},
+		{"no enum", "part", "manufacturer", "types.yaml: part has status_field `manufacturer`, but its schema lists no values for it"},
+		{"schema also has status", "task", "progress", "types.yaml: task has status_field `progress`, but its schema also has a status field; a type keeps its status in one field"},
+	} {
+		c2 := *typ(t, c.typ)
+		c2.StatusField = c.field
+		if err := c2.checkStatusField(); err == nil || err.Error() != c.want {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
+	}
+	if err := typ(t, "part").checkStatusField(); err != nil {
+		t.Errorf("part's own status_field: %v", err)
+	}
+}
+
+func TestTypeCheckSubrecordsRefusals(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		set  func(*Type)
+		want string
+	}{
+		{"at_most_one on a type", func(x *Type) { x.AtMostOne = []string{"selected"} }, "types.yaml: bom_line has at_most_one, but only a sub-record list can declare it"},
+		{"at_most_one status not in the entries' schema", func(x *Type) { x.Subrecords["candidates"].AtMostOne = []string{"gone"} }, "types.yaml: the candidates list of bom_line has at_most_one `gone`, but its entries' schema has no such status"},
+		{"shown field not in the entries' schema", func(x *Type) { x.Subrecords["candidates"].Shown = []string{"gone"} }, "types.yaml: the candidates list of bom_line shows `gone`, but its entries' schema has no such field"},
+		{"shown field is a link", func(x *Type) { x.Subrecords["candidates"].Shown = []string{"part"} }, "types.yaml: the candidates list of bom_line shows `part`, but it is a link or a sub-record list"},
+	} {
+		c2 := *typ(t, "bom_line")
+		c2.Subrecords = map[string]*Kind{"candidates": new(Kind)}
+		*c2.Subrecords["candidates"] = *typ(t, "bom_line").Subrecords["candidates"]
+		c.set(&c2)
+		if err := c2.checkSubrecords(); err == nil || err.Error() != c.want {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
+	}
+	if err := typ(t, "bom_line").checkSubrecords(); err != nil {
+		t.Errorf("bom_line's own keys: %v", err)
+	}
+}
+
+// The kind form of "isn't a single value" needs an entry field that is an
+// array, so it is fed through Parse with a schema that has one.
+func TestParseRefusesAKindShowingAListField(t *testing.T) {
+	files := shippedWith(t, "        shown: [quantity]\n", "        shown: [tags]\n")
+	data := string(files["bom-line.json"].Data)
+	old := `"quantity": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false`
+	if !strings.Contains(data, old) {
+		t.Fatal("bom-line.json changed shape")
+	}
+	files["bom-line.json"].Data = []byte(strings.Replace(data, old, `"quantity": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "tags": {"type": "array"}
+        },
+        "additionalProperties": false`, 1))
+	want := "types.yaml: the candidates list of bom_line shows `tags`, but it isn't a single value"
+	if _, err := Parse(files); err == nil || err.Error() != want {
+		t.Errorf("%v, want %q", err, want)
+	}
+}
+
+func TestTypeCheckShownRefusals(t *testing.T) {
+	for _, c := range []struct {
+		shown string
+		want  string
+	}{
+		{"gone", "types.yaml: bom_line shows `gone`, but its schema has no such field"},
+		{"serves", "types.yaml: bom_line shows `serves`, but it is a link or a sub-record list"},
+		{"candidates", "types.yaml: bom_line shows `candidates`, but it is a link or a sub-record list"},
+		{"revisions", "types.yaml: bom_line shows `revisions`, but it isn't a single value"},
+		{"extra", "types.yaml: bom_line shows `extra`, but it isn't a single value"},
+	} {
+		c2 := *typ(t, "bom_line")
+		c2.Shown = []string{c.shown}
+		if err := c2.checkShown(); err == nil || err.Error() != c.want {
+			t.Errorf("%s: %v, want %q", c.shown, err, c.want)
+		}
+	}
+	if err := typ(t, "bom_line").checkShown(); err != nil {
+		t.Errorf("bom_line's own shown: %v", err)
+	}
+}
+
+func TestShippedKeys(t *testing.T) {
+	line := typ(t, "bom_line")
+	k := line.Subrecords["candidates"]
+	if !slices.Equal(k.AtMostOne, []string{"selected"}) || !slices.Equal(k.Shown, []string{"quantity"}) || !k.Edges["part"].WarnOtherTypes {
+		t.Errorf("candidates kind %+v", k)
+	}
+	if line.Where != "bill of materials" || !slices.Equal(line.Shown, []string{"quantity"}) {
+		t.Errorf("bom_line where %q, shown %v", line.Where, line.Shown)
+	}
+	if got := typ(t, "belief").Subrecords["support"].Shown; !slices.Equal(got, []string{"direction"}) {
+		t.Errorf("support shown %v", got)
+	}
+}
+
+func TestRegistryWhereTypes(t *testing.T) {
+	r := &Registry{Types: map[string]*Type{
+		"zeta":  {Name: "zeta", Where: "zetas"},
+		"mid":   {Name: "mid"},
+		"alpha": {Name: "alpha", Where: "alphas"},
+	}}
+	var names []string
+	for _, wt := range r.WhereTypes() {
+		names = append(names, wt.Name)
+	}
+	if !slices.Equal(names, []string{"alpha", "zeta"}) {
+		t.Errorf("WhereTypes = %v", names)
+	}
+	names = nil
+	for _, wt := range Load().WhereTypes() {
+		names = append(names, wt.Name)
+	}
+	if !slices.Equal(names, []string{"bom_line"}) {
+		t.Errorf("shipped WhereTypes = %v", names)
+	}
+}
+
 // shippedWith returns the shipped schema files with types.yaml's text edited.
 func shippedWith(t *testing.T, old, new string) fstest.MapFS {
 	t.Helper()
@@ -788,14 +952,26 @@ func shippedWith(t *testing.T, old, new string) fstest.MapFS {
 // TestParseRefusesWhatTheChecksRefuse feeds the load path itself, so a check
 // that is written but not called is caught.
 func TestParseRefusesWhatTheChecksRefuse(t *testing.T) {
-	if _, err := parse(shippedWith(t, "", "")); err != nil {
+	if _, err := Parse(shippedWith(t, "", "")); err != nil {
 		t.Fatalf("the shipped schemas: %v", err)
 	}
 	for _, c := range []struct{ name, old, new, want string }{
 		{"held_file names no such field", "held_file: {path: path, sha256: sha256}", "held_file: {path: gone, sha256: sha256}", "types.yaml: artifact has held_file path `gone`, but its schema has no such field"},
+		{"status_field is status", "    status_field: lifecycle\n", "    status_field: status\n", "types.yaml: part has status_field `status`; leave it out, since status is the default"},
+		{"status_field names no such field", "    status_field: lifecycle\n", "    status_field: gone\n", "types.yaml: part has status_field `gone`, but its schema has no such field"},
+		{"status_field has no enum", "    status_field: lifecycle\n", "    status_field: manufacturer\n", "types.yaml: part has status_field `manufacturer`, but its schema lists no values for it"},
+		{"status_field beside status", "    progress: {field: progress,", "    status_field: progress\n    progress: {field: progress,", "types.yaml: task has status_field `progress`, but its schema also has a status field; a type keeps its status in one field"},
+		{"at_most_one on a type", "    where: bill of materials\n", "    where: bill of materials\n    at_most_one: [selected]\n", "types.yaml: bom_line has at_most_one, but only a sub-record list can declare it"},
+		{"at_most_one status unknown", "at_most_one: [selected]", "at_most_one: [gone]", "types.yaml: the candidates list of bom_line has at_most_one `gone`, but its entries' schema has no such status"},
+		{"type shows no such field", "    shown: [quantity]\n    edges:", "    shown: [gone]\n    edges:", "types.yaml: bom_line shows `gone`, but its schema has no such field"},
+		{"type shows a link", "    shown: [quantity]\n    edges:", "    shown: [serves]\n    edges:", "types.yaml: bom_line shows `serves`, but it is a link or a sub-record list"},
+		{"type shows a list", "    shown: [quantity]\n    edges:", "    shown: [revisions]\n    edges:", "types.yaml: bom_line shows `revisions`, but it isn't a single value"},
+		{"kind shows no such field", "        shown: [quantity]\n", "        shown: [gone]\n", "types.yaml: the candidates list of bom_line shows `gone`, but its entries' schema has no such field"},
+		{"kind shows a link", "        shown: [quantity]\n", "        shown: [part]\n", "types.yaml: the candidates list of bom_line shows `part`, but it is a link or a sub-record list"},
+		{"two types share a where heading", "    status_field: lifecycle\n", "    status_field: lifecycle\n    where: bill of materials\n", "types.yaml: bom_line and part both use the where heading `bill of materials`"},
 		{"progress names no such field", "progress: {field: progress,", "progress: {field: gone,", "types.yaml: task has progress field `gone`, but its schema has no such field"},
 	} {
-		if _, err := parse(shippedWith(t, c.old, c.new)); err == nil || err.Error() != c.want {
+		if _, err := Parse(shippedWith(t, c.old, c.new)); err == nil || err.Error() != c.want {
 			t.Errorf("%s: %v, want %q", c.name, err, c.want)
 		}
 	}

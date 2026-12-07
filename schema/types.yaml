@@ -52,6 +52,18 @@
 #                   source is in force and sealed by its status (for a decision, accepted). Optional.
 # one_in_force      On an edge: at most one source in force (neither closed nor fallen; for an edge
 #                   that settles, one that settles) per target. Validate warns on a second. Optional.
+# status_field      A type's header field that holds its status, when it isn't `status` (a part's
+#                   `lifecycle`). It needs an enum in the schema, and the schema must not also have a
+#                   `status` field. Closed, fallen, sealed and the edges' status lists read it. Optional.
+# at_most_one       On a sub-record kind: statuses (from the entries' schema) that at most one entry of a
+#                   record may have (a bill-of-materials line's `selected` candidate). Validate warns on
+#                   a second. Optional.
+# warn_other_types  On an edge: a link to a type outside `to` is a warning, not an error. Optional.
+# where             A heading under which `mason where` lists the initiative's records of this type, each
+#                   with its status. No two types share one. Optional.
+# shown             On a type: header fields; on a sub-record kind: entry fields. `mason show` prints each
+#                   as a name and value, in this order. Each must be a single value in the schema, not a
+#                   link or a list of sub-records. Optional.
 # subrecords        Header field holding a list of sub-records, each with its own short id.
 # template          Header lines `mason new` writes after id and title. `id`, `title` and `created` can't be template fields; `mason new` writes them itself. {title}, {slug}, {today} and {now} (the local time with its offset) are replaced. A placeholder is the whole value, unquoted; any other `{name}`, or a placeholder inside text, is refused.
 # body              Body `mason new` writes.
@@ -153,6 +165,7 @@ types:
     subrecords:
       support:
         type: support_link
+        shown: [direction]
         edges:
           evidence: {to: [evidence], propagates: false}
     template: |
@@ -202,6 +215,7 @@ types:
     revisable: true
     revisions_inline: false
     meaning: [title, manufacturer, part_number, lifecycle, body]
+    status_field: lifecycle
     identity: [manufacturer, part_number]
     edges:
       datasheets: {to: [artifact], propagates: false}
@@ -399,6 +413,33 @@ types:
       ## Notes
 
       _Only what the builder needs that the criteria can't say. Delete this section if there is nothing for it._
+
+  bom_line:
+    prefix: bom
+    layer: committing
+    revisable: true
+    revisions_inline: false
+    meaning: [title, quantity, candidates, body]
+    where: bill of materials
+    shown: [quantity]
+    edges:
+      part_of: {to: [initiative], propagates: false}
+      serves: {to: [requirement], propagates: false}
+    subrecords:
+      candidates:
+        type: candidate
+        at_most_one: [selected]
+        shown: [quantity]
+        edges:
+          part: {to: [part], propagates: false, warn_other_types: true}
+    template: |
+      status: decide
+      quantity: 1
+      part_of: []
+      serves: []
+      candidates: []
+    body: |
+      _This design's own numbers for the line (drops, margins, currents), and anything a candidate's one-line reason can't hold. Facts that hold for any board go on the part record._
 
   plan:
     prefix: plan

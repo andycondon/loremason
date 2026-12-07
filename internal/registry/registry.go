@@ -53,6 +53,12 @@ type Kind struct {
 	// Document marks a type whose records are prose we wrote, so evidence can
 	// quote them. An edge's To may name `document` for all such types at once.
 	Document bool `yaml:"document"`
+	// AtMostOne lists statuses at most one entry of a record may have, such as
+	// selected. Only a sub-record kind declares it.
+	AtMostOne []string `yaml:"at_most_one"`
+	// Shown lists the header fields (of a record type), or the entry fields (of
+	// a sub-record kind), that show prints as name and value, in this order.
+	Shown []string `yaml:"shown"`
 }
 
 // ProgressSpec says where a type keeps how far its work has got.
@@ -112,6 +118,8 @@ type Type struct {
 	DropField        string           `yaml:"drop_field"`        // the header field whose presence means the record was given up on
 	SessionAttached  bool             `yaml:"session_attached"`  // mason new attaches records of this type to the session's activity
 	HeldFile         *HeldFileSpec    `yaml:"held_file"`         // the header fields holding the workspace-relative path and SHA-256 of the file the record describes
+	StatusField      string           `yaml:"status_field"`      // the header field holding the type's status; "" means status
+	Where            string           `yaml:"where"`             // the heading mason where lists the type's records under, with their status; "" for none
 
 	Template []TemplateField    `yaml:"-"` // the header fields mason new writes after id and title, in order
 	Schema   *jsonschema.Schema `yaml:"-"`
@@ -140,6 +148,8 @@ type Edge struct {
 	Within       string   `yaml:"within"`        // another edge of the same type: the target's parent record must be a target of the source's link by that edge
 	TargetStatus []string `yaml:"target_status"` // the statuses the target should be in; each is one of every target type's statuses
 	OneInForce   bool     `yaml:"one_in_force"`  // at most one source in force (and, for an edge that settles, settling) per target
+	// WarnOtherTypes makes a link to a type outside To a warning, not an error.
+	WarnOtherTypes bool `yaml:"warn_other_types"`
 }
 
 // ShouldPin reports whether a link of this edge to a node of kind target
@@ -195,6 +205,37 @@ func (t *Type) field(name string) *jsonschema.Schema {
 	return s
 }
 
+// StatusName is the header field that holds the type's status: StatusField,
+// or status.
+func (t *Type) StatusName() string {
+	if t.StatusField != "" {
+		return t.StatusField
+	}
+	return "status"
+}
+
+// entryField returns the schema of a field of the entries in the sub-record
+// list `list`, following references, or nil when the type has no such list or
+// its entries no such field.
+func (t *Type) entryField(list, name string) *jsonschema.Schema {
+	s := t.Schema.Properties[list]
+	for s != nil && s.Items2020 == nil && s.Ref != nil {
+		s = s.Ref
+	}
+	if s == nil {
+		return nil
+	}
+	items := s.Items2020
+	if items == nil {
+		return nil
+	}
+	f := items.Properties[name]
+	for f != nil && f.Enum == nil && f.Default == nil && f.Ref != nil {
+		f = f.Ref
+	}
+	return f
+}
+
 // SingleLink reports whether name is an edge of the type whose field takes one
 // link, not a list of them, such as generated_by.
 func (t *Type) SingleLink(name string) bool {
@@ -217,7 +258,7 @@ func (t *Type) Default(field string) string {
 // statuses lists the values the type's schema allows for status, or nil when
 // it has no status or doesn't list them.
 func (t *Type) statuses() []string {
-	s := t.field("status")
+	s := t.field(t.StatusName())
 	if s == nil || s.Enum == nil {
 		return nil
 	}
@@ -228,6 +269,90 @@ func (t *Type) statuses() []string {
 		}
 	}
 	return out
+}
+
+// checkStatusField reports a status_field that is status itself, isn't a
+// field of the type's schema, has no enum there, or sits beside a status field.
+func (t *Type) checkStatusField() error {
+	f := t.StatusField
+	if f == "" {
+		return nil
+	}
+	if f == "status" {
+		return fmt.Errorf("types.yaml: %s has status_field `status`; leave it out, since status is the default", t.Name)
+	}
+	s := t.field(f)
+	if s == nil {
+		return fmt.Errorf("types.yaml: %s has status_field `%s`, but its schema has no such field", t.Name, f)
+	}
+	if s.Enum == nil {
+		return fmt.Errorf("types.yaml: %s has status_field `%s`, but its schema lists no values for it", t.Name, f)
+	}
+	if t.Schema.Properties["status"] != nil {
+		return fmt.Errorf("types.yaml: %s has status_field `%s`, but its schema also has a status field; a type keeps its status in one field", t.Name, f)
+	}
+	return nil
+}
+
+// checkShown reports a shown field of the type that its schema lacks, that is
+// a link or a sub-record list, or that isn't a single value.
+func (t *Type) checkShown() error {
+	for _, name := range t.Shown {
+		s := t.field(name)
+		if s == nil {
+			return fmt.Errorf("types.yaml: %s shows `%s`, but its schema has no such field", t.Name, name)
+		}
+		_, isEdge := t.Edges[name]
+		if _, isList := t.Subrecords[name]; isEdge || isList {
+			return fmt.Errorf("types.yaml: %s shows `%s`, but it is a link or a sub-record list", t.Name, name)
+		}
+		if !singleValue(s) {
+			return fmt.Errorf("types.yaml: %s shows `%s`, but it isn't a single value", t.Name, name)
+		}
+	}
+	return nil
+}
+
+// singleValue reports whether a schema is neither an array nor an object.
+func singleValue(s *jsonschema.Schema) bool {
+	if s.Types == nil {
+		return true
+	}
+	types := s.Types.ToStrings()
+	return !slices.Contains(types, "array") && !slices.Contains(types, "object")
+}
+
+// checkSubrecords reports an at_most_one on the type itself, and, for each
+// sub-record list, an at_most_one status or a shown field that the entries'
+// schema lacks, or a shown field that is a link or isn't a single value.
+func (t *Type) checkSubrecords() error {
+	if len(t.AtMostOne) > 0 {
+		return fmt.Errorf("types.yaml: %s has at_most_one, but only a sub-record list can declare it", t.Name)
+	}
+	for _, list := range slices.Sorted(maps.Keys(t.Subrecords)) {
+		k := t.Subrecords[list]
+		if len(k.AtMostOne) > 0 {
+			st := t.entryField(list, "status")
+			for _, v := range k.AtMostOne {
+				if st == nil || st.Enum == nil || !slices.Contains(st.Enum.Values, any(v)) {
+					return fmt.Errorf("types.yaml: the %s list of %s has at_most_one `%s`, but its entries' schema has no such status", list, t.Name, v)
+				}
+			}
+		}
+		for _, name := range k.Shown {
+			s := t.entryField(list, name)
+			if s == nil {
+				return fmt.Errorf("types.yaml: the %s list of %s shows `%s`, but its entries' schema has no such field", list, t.Name, name)
+			}
+			if _, isEdge := k.Edges[name]; isEdge {
+				return fmt.Errorf("types.yaml: the %s list of %s shows `%s`, but it is a link or a sub-record list", list, t.Name, name)
+			}
+			if !singleValue(s) {
+				return fmt.Errorf("types.yaml: the %s list of %s shows `%s`, but it isn't a single value", list, t.Name, name)
+			}
+		}
+	}
+	return nil
 }
 
 // checkSections reports a ready section the type's Sections lacks, a name
@@ -601,6 +726,17 @@ func (r *Registry) TypeOfID(s string) *Type {
 	return r.byPrefix[prefix]
 }
 
+// WhereTypes lists the types that declare a where heading, by name.
+func (r *Registry) WhereTypes() []*Type {
+	var out []*Type
+	for _, n := range r.Names() {
+		if t := r.Types[n]; t.Where != "" {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
 // ByPrefix returns the type with an ID prefix, or nil.
 func (r *Registry) ByPrefix(p string) *Type { return r.byPrefix[p] }
 
@@ -655,15 +791,15 @@ func (r *Registry) SubschemaAt(url string) *jsonschema.Schema {
 func Load() *Registry { return load() }
 
 var load = sync.OnceValue(func() *Registry {
-	r, err := parse(schema.FS)
+	r, err := Parse(schema.FS)
 	if err != nil {
 		panic("the embedded schemas are broken: " + err.Error())
 	}
 	return r
 })
 
-// parse builds the registry from the schema files in fsys.
-func parse(fsys fs.FS) (*Registry, error) {
+// Parse builds the registry from the schema files in fsys.
+func Parse(fsys fs.FS) (*Registry, error) {
 	data, err := fs.ReadFile(fsys, "types.yaml")
 	if err != nil {
 		return nil, err
@@ -708,6 +844,9 @@ func parse(fsys fs.FS) (*Registry, error) {
 		if t.Schema, err = r.compiler.Compile(schema.BaseURL + t.Folder() + ".json"); err != nil {
 			return nil, err
 		}
+		if err := t.checkStatusField(); err != nil {
+			return nil, err
+		}
 		if err := t.checkStatuses(); err != nil {
 			return nil, err
 		}
@@ -715,6 +854,12 @@ func parse(fsys fs.FS) (*Registry, error) {
 			return nil, err
 		}
 		if err := t.checkBehaviour(); err != nil {
+			return nil, err
+		}
+		if err := t.checkShown(); err != nil {
+			return nil, err
+		}
+		if err := t.checkSubrecords(); err != nil {
 			return nil, err
 		}
 		if err := t.checkHeldFile(); err != nil {
@@ -741,6 +886,13 @@ func parse(fsys fs.FS) (*Registry, error) {
 				}
 			}
 		}
+	}
+	headings := map[string]string{}
+	for _, t := range r.WhereTypes() {
+		if other, ok := headings[t.Where]; ok {
+			return nil, fmt.Errorf("types.yaml: %s and %s both use the where heading `%s`", other, t.Name, t.Where)
+		}
+		headings[t.Where] = t.Name
 	}
 	for _, name := range r.Names() {
 		if err := r.checkSealed(r.Types[name]); err != nil {
