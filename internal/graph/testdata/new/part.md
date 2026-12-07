@@ -14,7 +14,7 @@ _What the part is, in a sentence or two. Facts from the datasheet only: a design
 
 ## Ratings
 
-_One row per value. Page is the PDF page (the viewer's page number, not the printed footer). Read from: `text` (read from clean extracted text), `image` (read from a rendered page) or `check` (worth a second look: read from a drawing or graph and still unsure, unclear even when rendered, or its condition is unclear)._
+_One row per value. Page is the PDF page (the viewer's page number, not the printed footer). Read from: `text` (read from clean extracted text), `image` (read from a rendered page) or `check` (worth a second look: read from a drawing or graph and still unsure, unclear even when rendered, or its condition is unclear). `mason margin` reads this table: keep the Item, Value and Condition headings, and cite an Item as written._
 
 | Item | Value | Condition | Page | Read from |
 | --- | --- | --- | --- | --- |

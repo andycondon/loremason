@@ -19,26 +19,15 @@ func (n *Node) Headings() []Heading {
 		return nil
 	}
 	var out []Heading
-	var fenceChar byte
-	var fenceLen int
+	var f fence
 	for i, line := range strings.Split(n.File.Record.Body, "\n") {
 		line = strings.TrimSuffix(line, "\r")
+		if f.skips(line) {
+			continue
+		}
 		rest, ok := indented(line)
 		if !ok {
 			continue
-		}
-		if fenceLen > 0 {
-			run := leadingRun(rest, fenceChar)
-			if run >= fenceLen && strings.Trim(rest[run:], " ") == "" {
-				fenceLen = 0
-			}
-			continue
-		}
-		if c := rest[:min(1, len(rest))]; c == "`" || c == "~" {
-			if run := leadingRun(rest, c[0]); run >= 3 {
-				fenceChar, fenceLen = c[0], run
-				continue
-			}
 		}
 		level := leadingRun(rest, '#')
 		if level < 1 || level > 6 {
@@ -90,6 +79,38 @@ func (n *Node) MissingSections() []string {
 		}
 	}
 	return missing
+}
+
+// fence tracks fenced code (``` or ~~~, three or more) line by line. It is the
+// one home for fence syntax.
+type fence struct {
+	char byte // the fence's character; meaningful while open
+	size int  // the opening run's length; 0 when no fence is open
+}
+
+// skips reports whether the next line is part of fenced code: the opening
+// fence, a line inside, or the closing fence. Call it on every line in order.
+func (f *fence) skips(line string) bool {
+	rest, ok := indented(line)
+	if f.size > 0 {
+		if ok {
+			run := leadingRun(rest, f.char)
+			if run >= f.size && strings.Trim(rest[run:], " ") == "" {
+				f.size = 0
+			}
+		}
+		return true
+	}
+	if !ok {
+		return false
+	}
+	if c := rest[:min(1, len(rest))]; c == "`" || c == "~" {
+		if run := leadingRun(rest, c[0]); run >= 3 {
+			f.char, f.size = c[0], run
+			return true
+		}
+	}
+	return false
 }
 
 // indented drops up to 3 leading spaces; ok is false when there are more.

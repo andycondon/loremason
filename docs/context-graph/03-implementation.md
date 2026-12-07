@@ -56,6 +56,7 @@ An ID is a short type prefix, an underscore, and six random characters. The char
 | `finding` | `fnd_` | `task` | `task_` |
 | `question` | `q_` | `plan` / `step` | `plan_` / `step_` |
 | `part` | `part_` | `bom_line` | `bom_` |
+| `chain` | `chain_` | | |
 
 Sub-records add a slash and a local part: `bel_7k3m9q/s1` is a support link and `q_3fz8km/o1` an option. A revision adds `@`, as in `plan_k2x8wd@r2`.
 
@@ -139,6 +140,7 @@ Some types put their main content in the body:
 | `belief`, `decision`, `question` | Optional reasoning. The claim, choice and wording are header fields. |
 | `initiative` | Purpose and goals. |
 | `part` | The datasheet facts: ratings with pages, package and pinout, errata, what wasn't read. |
+| `chain` | What the chain is for and anything the elements can't say: what is left out, and why the full-load current is what it is. |
 | `bom_line` | This design's own numbers for the line (drops, margins, currents), and what a candidate's one-line reason can't hold. |
 
 ## 3. Schemas
@@ -413,6 +415,7 @@ Following links is done in Go, not in SQL. `mason dependents` loads the links th
 |---|---|
 | `mason find <words>` | Which records match these words? Takes one or more words, unquoted if you like. Shows each record's ID, type, status and title. With `--links`, each record is a Markdown link to its file: `[title](file:///path) (id)  type  status`. |
 | `mason show <id>` | One record's text, with its shown fields, its entries (sub-records, each with its shown fields and its own links), its links out and the links pointing at it, each showing the record at the other end by ID, type, status and title. A link from an entry names the record holding it and the entry's local ID. `--links` writes each record as a Markdown link to its file. `--review` prints the command, set by `review` in the config, that opens the record for review, and nothing else. A promoted task is shown from its issue. `--refresh` asks GitHub about its issue now, ignoring the expiry. |
+| `mason margin <chain>` | Compute a chain's voltage and current margins, from the supply to each load, and print each step and the result. It opens the workspace and runs the checks, then reads the chain and the part records its elements link to: no index, no tracker, no datasheet files. It exits 0 only when the result is `pass`; a short or unchecked chain exits 1, and so does a name that isn't a chain, or a chain with errors. |
 | `mason dependents <id>` | What is built on this, directly and further down? Follows links that propagate, with each record's depth; a record that only mentions this one isn't listed. |
 | `mason stale` | Which links need a re-check (stale pin, reopened, orphaned, doubted or drifted), and why, grouped by the record that changed? `mason reopened` lists only the reopened ones. |
 | `mason reopened` | Which commitments rely on a belief that has fallen? |
@@ -447,7 +450,7 @@ A link to an existing record has no command yet: add the bare ID under the field
 **The session's initiative.** It isn't stored anywhere new. It is the `part_of` of the session's activity; without one, the session has none. A flag that names another initiative for a finding or evidence is refused. mason reads the activity at its derived path and then the initiative record, without the index, so the hook can ask quickly.
 - **Naming it.** `mason session <initiative>` takes a slug, ID or alias and makes the session's activity `part_of` that initiative. It prints the slug. If the activity already names the same one, nothing changes; if it names another, that's a usage error. `mason session` with no argument prints just the slug, or nothing and exit 0 when there is none. Both forms need a named session (`LOREMASON_SESSION` or `CLAUDE_CODE_SESSION_ID`); without it each is a usage error saying the session isn't named. An empty name is a usage error.
 - **Starting an initiative.** `mason new initiative` in a named session whose activity has no initiative makes the new one the session's, in the same locked write, and notes that on stderr. In a session whose activity already has an initiative, it changes nothing and notes which one the session keeps. With no named session, nothing is bound.
-- **Records default to it.** With no `--part-of`, `mason new` fills `part_of` with the session's initiative and says so on stderr. This happens only for types whose `part_of` targets only `initiative`: question, task, decision, design_doc, prd, plan and bom_line. A type whose `part_of` allows an initiative and other targets, such as a requirement (also a PRD), with no `--part-of` is a usage error: "needs --part-of". A type whose `part_of` can't be an initiative, such as a step, is unchanged. An explicit `--part-of` wins, and it doesn't change the session's initiative; only `mason session`, `new initiative` and a finding's `--initiative` bind the session. With no session initiative, such a type with no `--part-of` is a usage error: "name one with --part-of, or run mason session <slug>".
+- **Records default to it.** With no `--part-of`, `mason new` fills `part_of` with the session's initiative and says so on stderr. This happens only for types whose `part_of` targets only `initiative`: question, task, decision, design_doc, prd, plan, bom_line and chain. A type whose `part_of` allows an initiative and other targets, such as a requirement (also a PRD), with no `--part-of` is a usage error: "needs --part-of". A type whose `part_of` can't be an initiative, such as a step, is unchanged. An explicit `--part-of` wins, and it doesn't change the session's initiative; only `mason session`, `new initiative` and a finding's `--initiative` bind the session. With no session initiative, such a type with no `--part-of` is a usage error: "name one with --part-of, or run mason session <slug>".
 - **The hook names it.** At session start the hook runs `mason session` with the new session ID and prints "loremason: this session's initiative is <slug>." That covers a resumed or compacted session. With no usable ID it doesn't run mason, and prints "loremason: no session ID, so pass --part-of <slug> to mason new." With an ID but no initiative, it prints "loremason: no initiative for this session yet; name one with mason session <slug>." If mason is missing, it prints the install hint; if it fails, the name-one hint above. Either way it exits 0.
 
 A `LOREMASON_ACTOR` that isn't a reference, or a session name (from either variable) that spans lines, is a usage error, since either would break the activity's header.

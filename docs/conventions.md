@@ -99,6 +99,21 @@ A bill of materials (BOM) is a set of lines, each a record of type `bom_line`. A
 - A part's `lifecycle` isn't copied onto the line. `mason show` on the line shows each candidate's part, and its status comes from the part record.
 - `mason where` lists the initiative's lines under "bill of materials", each with its status. `mason show` on a line prints its quantity and its candidates, each with its status, reason and part. `mason show` on a part lists the lines that name it as a candidate.
 
+## Margin checks
+
+A chain is a record of type `chain`: one path in series from the supply to a load, with the numbers the design relies on. `mason margin <chain>` computes the voltage at each step and the current through it, and compares them with the ratings. Make one with `mason new chain`.
+
+- **A chain is one path.** Its `elements` run in order: a `supply` first, then `series` elements (a contact, a cable, a fuse), then a `load` last. A branch is a separate chain. The chain's `current` is the current at full load, such as `4 A`.
+- **Use worst-case values**: the maximum resistance, the minimum supply voltage, the lowest rated current. A pass then holds for every part within its ratings.
+- **Each value cites a rating row or states a source**, never both and never neither. `{value: 30 mohm, rating: Contact resistance}` cites the row of that item in the Ratings table of the element's `part`. `{value: 0.11 V, source: 16 AWG at 13 mohm/m}` states a number with where it came from, and is used as written, never compared with a part.
+- **A cited row has a condition when the part gives one.** Cite it with `condition`. The design accepts it by listing it in the chain's `accepts`; a condition the chain doesn't accept is not checked.
+- **Units are V, A and ohm (or Ω)**, with the prefixes m, u, µ or k. They are case-sensitive: `mV` is millivolts and `MV` isn't read.
+- **Cells are read as a number then a unit, with prefixes.** `ohm`, `Ω`, `Ohms` and `mOhm` are ohms; `V`, `Vdc` and `VAC` are volts; `A`, `Adc` and `Amps` are amps. A range such as `4.5 to 5.5 V` is read, and so are `1,000` and `.5`. A cell with no value in the cited unit fails the citation, and its step is not checked.
+- **The Ratings table keeps its Item, Value and Condition headings.** Cite an Item as written.
+- **A drop cited from a row at another current is used as written, not scaled.** That is conservative only when the row's current is at least the chain's.
+- **The result never passes by accident.** It is `pass` only when every step passes. A value that is missing, doesn't parse or doesn't match its citation makes its step not checked, and the result `not checked`. A short step makes the result `short`.
+- `mason margin <chain>` prints each step's figures and the result (a load's line shows its margin), and exits 0 only on `pass`. It reads records only: it needs no datasheet files, and no network.
+
 ## Who decides
 
 - **Only the person who decides accepts a decision or answers a question.** An agent records its proposal with status `proposed`, lays out the options, and waits. Only that person sets `leaning` or `accepted`.
@@ -121,9 +136,10 @@ Run `go run ./cmd/mason --help` (or `mason --help` once installed) for the full 
 | `dependents` | see what is built on a record |
 | `stale`, `reopened` | see what needs a re-check |
 | `where` | see where an initiative stands (the session's, if you name none), with a section for each record type that has a heading, such as the bill of materials; `--refresh` asks GitHub about its promoted tasks now |
+| `margin` | compute a chain's voltage and current margins, from the supply to each load; exits 0 only when every step passes |
 | `session` | name the session's initiative, or show it |
 
-The workspace is the nearest folder, here or above, with a `.loremason/` folder; set `LOREMASON_WORKSPACE` to use another. Inside Claude Code, `mason` reads the session from `CLAUDE_CODE_SESSION_ID`; `LOREMASON_SESSION` overrides it and names the session elsewhere. So `mason new` attaches the findings and evidence that `new` and `recheck` write to the session. Name the session's initiative once with `mason session <initiative>`, or by starting one with `mason new initiative`. After that, `mason new` fills `--part-of` for questions, tasks, decisions, design docs, PRDs, plans and BOM lines, and `mason where` needs no argument. With no session, pass `--part-of` on records; a finding or evidence then can't be traced to an initiative, so it is written unattached. A requirement still needs `--part-of`. See the implementation part, section 6.
+The workspace is the nearest folder, here or above, with a `.loremason/` folder; set `LOREMASON_WORKSPACE` to use another. Inside Claude Code, `mason` reads the session from `CLAUDE_CODE_SESSION_ID`; `LOREMASON_SESSION` overrides it and names the session elsewhere. So `mason new` attaches the findings and evidence that `new` and `recheck` write to the session. Name the session's initiative once with `mason session <initiative>`, or by starting one with `mason new initiative`. After that, `mason new` fills `--part-of` for questions, tasks, decisions, design docs, PRDs, plans, BOM lines and chains, and `mason where` needs no argument. With no session, pass `--part-of` on records; a finding or evidence then can't be traced to an initiative, so it is written unattached. A requirement still needs `--part-of`. See the implementation part, section 6.
 
 ## Allowing other files beside records
 

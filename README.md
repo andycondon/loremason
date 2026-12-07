@@ -142,6 +142,7 @@ The skills run these for you, but every record is a plain file and `mason` works
 | `mason find <words>` | List the records whose title or body has all the words. `--links` writes each record as a Markdown link to its file |
 | `mason session [initiative]` | Name this session's initiative, or with no argument show it |
 | `mason where [initiative]` | Show what's in progress, next, blocked and open in an initiative, a section for each type with a heading (such as a bill of materials), and its notes. With no argument, it uses the session's initiative. `--links` writes each record as a Markdown link to its file. Promoted tasks are listed from their issues; `--refresh` asks GitHub about all of them now, ignoring the expiry |
+| `mason margin <chain>` | Compute a chain's voltage and current margins from the supply to each load, from its elements and the part records they cite, and print each step and the result. Exits 0 only when every step passes |
 | `mason dependents <id>` | List what relies on a record, directly or through others |
 | `mason stale` | List links that need a re-check because their target changed |
 | `mason recheck <id> <target>` | Show what changed in a link's target, or with `-m` record that it still holds |

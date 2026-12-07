@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/andycondon/loremason/schema/chain.json",
+  "title": "chain",
+  "description": "A current path through a design: the supply, the parts in series and the load, each with its numbers, so the margin check can compare them with the ratings on the part records. A chain is always in force; it has no status.",
+  "type": "object",
+  "required": [
+    "id",
+    "title",
+    "created"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.json#/$defs/id"
+    },
+    "title": {
+      "$ref": "common.json#/$defs/line"
+    },
+    "current": {
+      "type": "string",
+      "description": "the current at full load, with its unit, such as 4 A"
+    },
+    "accepts": {
+      "description": "the rating conditions the design accepts as met",
+      "type": "array",
+      "items": {
+        "$ref": "common.json#/$defs/line"
+      }
+    },
+    "part_of": {
+      "$ref": "common.json#/$defs/links"
+    },
+    "elements": {
+      "description": "a list of the chain's elements",
+      "type": "array",
+      "items": {
+        "description": "a map with id, title, role, and optionally part, voltage, resistance, drop, current_rating",
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "role"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "common.json#/$defs/local_id"
+          },
+          "title": {
+            "$ref": "common.json#/$defs/line"
+          },
+          "role": {
+            "enum": [
+              "supply",
+              "series",
+              "load"
+            ]
+          },
+          "part": {
+            "$ref": "common.json#/$defs/ref"
+          },
+          "voltage": {
+            "$ref": "#/$defs/value"
+          },
+          "resistance": {
+            "$ref": "#/$defs/value"
+          },
+          "drop": {
+            "$ref": "#/$defs/value"
+          },
+          "current_rating": {
+            "$ref": "#/$defs/value"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "mentions": {
+      "$ref": "common.json#/$defs/links"
+    },
+    "created": {
+      "$ref": "common.json#/$defs/date"
+    },
+    "aliases": {
+      "$ref": "common.json#/$defs/aliases"
+    },
+    "revisions": {
+      "description": "a list of revisions",
+      "type": "array",
+      "items": {
+        "description": "a map with rev",
+        "type": "object",
+        "required": [
+          "rev"
+        ],
+        "properties": {
+          "rev": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "date": {
+            "$ref": "common.json#/$defs/date"
+          },
+          "fp": {
+            "$ref": "common.json#/$defs/fingerprint"
+          },
+          "change": {
+            "$ref": "common.json#/$defs/change"
+          },
+          "commit": {
+            "$ref": "common.json#/$defs/commit"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "extra": {
+      "$ref": "common.json#/$defs/extra"
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "value": {
+      "description": "a value with its unit and where it comes from: {value: 30 mohm, rating: <the Item of a row in the part's Ratings>, condition: <that row's Condition>} or {value: 0.11 V, source: <where it comes from>}",
+      "type": "object",
+      "required": [
+        "value"
+      ],
+      "properties": {
+        "value": {
+          "$ref": "common.json#/$defs/line",
+          "description": "the number and its unit, such as 30 mohm"
+        },
+        "rating": {
+          "$ref": "common.json#/$defs/line",
+          "description": "the Item of the row in the part's Ratings table this value is copied from"
+        },
+        "condition": {
+          "$ref": "common.json#/$defs/line",
+          "description": "that row's Condition, as written; leave out when it is empty"
+        },
+        "source": {
+          "$ref": "common.json#/$defs/line",
+          "description": "where a value no part record holds comes from"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

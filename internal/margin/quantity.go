@@ -1,0 +1,213 @@
+package margin
+
+import (
+	"fmt"
+	"math"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// Unit is what a quantity measures.
+type Unit int
+
+const (
+	Volt Unit = iota + 1
+	Amp
+	Ohm
+)
+
+// symbol is how a unit is written in a quantity.
+func (u Unit) symbol() string {
+	switch u {
+	case Volt:
+		return "V"
+	case Amp:
+		return "A"
+	case Ohm:
+		return "ohm"
+	}
+	return "?"
+}
+
+// Quantity is a value in a base unit (volts, amps or ohms), and the prefix it
+// was written with.
+type Quantity struct {
+	Value  float64 // in the base unit
+	Unit   Unit
+	Prefix string  // "", "m", "u" or "k", as written (µ is read as u); a part's cell may also have "M"
+	Number float64 // the number as written, before the prefix
+}
+
+// tolerance is the difference, in the base unit, that Below counts as equal.
+const tolerance = 1e-9
+
+// scale converts a number written with a chain value's prefix to the base
+// unit. Division by a power of ten keeps 25 uA equal to 25e-6.
+func scale(number float64, prefix string) float64 {
+	switch prefix {
+	case "m":
+		return number / 1e3
+	case "u":
+		return number / 1e6
+	case "k":
+		return number * 1e3
+	case "M":
+		return number * 1e6
+	}
+	return number
+}
+
+// quantityPattern is a number, then an optional prefix and a unit. The micro
+// sign comes in two code points (U+00B5 and U+03BC), the ohm sign in two
+// (U+03A9 and U+2126).
+var quantityPattern = regexp.MustCompile(`^\s*(-?\d+(?:\.\d+)?)\s*([muk\x{b5}\x{3bc}]?)(V|A|ohm|\x{03a9}|\x{2126})\s*$`)
+
+const errExpected = "write a number and V, A or ohm, such as 4.5 V or 30 mohm"
+
+// ParseQuantity reads a number and a unit: V, A, ohm or Ω, with an optional
+// prefix m, u, µ or k, and an optional leading - (a negative is a rule of the
+// check, not of the parser). It is case-sensitive: M isn't milli. Spaces are
+// allowed between the parts ("30 mohm", "4.5V", "0.11 V"). Anything else is an
+// error that says what was expected.
+func ParseQuantity(s string) (Quantity, error) {
+	m := quantityPattern.FindStringSubmatch(s)
+	if m == nil {
+		return Quantity{}, fmt.Errorf("can't read %q as a quantity: %s", s, errExpected)
+	}
+	number, err := strconv.ParseFloat(m[1], 64)
+	if err != nil {
+		return Quantity{}, fmt.Errorf("can't read %q as a quantity: %s", s, errExpected)
+	}
+	prefix := m[2]
+	if prefix == "\u00b5" || prefix == "\u03bc" {
+		prefix = "u"
+	}
+	unit := Volt
+	switch m[3] {
+	case "A":
+		unit = Amp
+	case "ohm", "\u03a9", "\u2126":
+		unit = Ohm
+	}
+	return Quantity{Value: scale(number, prefix), Unit: unit, Prefix: prefix, Number: number}, nil
+}
+
+// Below reports whether a is below b, counting a difference within 1e-9 of the
+// base unit as equal, so a margin that is zero on paper passes.
+func Below(a, b Quantity) bool { return b.Value-a.Value > tolerance }
+
+// String writes the quantity with the prefix that puts its number between 1
+// and 1000 where a prefix allows, to four significant figures with trailing zeros dropped: 14.8 mohm,
+// 59.2 mV, 4.361 V, 4 A. Zero is "0 V", "0 A" or "0 ohm".
+func (q Quantity) String() string {
+	if q.Value == 0 {
+		return "0 " + q.Unit.symbol()
+	}
+	steps := []struct {
+		prefix string
+		scale  float64
+	}{{"u", 1e-6}, {"m", 1e-3}, {"", 1}, {"k", 1e3}}
+	i := 0 // the smallest prefix, unless the number is big enough for a larger one
+	for i+1 < len(steps) && math.Abs(q.Value) >= steps[i+1].scale {
+		i++
+	}
+	round := func(i int) float64 {
+		f, _ := strconv.ParseFloat(strconv.FormatFloat(q.Value/steps[i].scale, 'g', 4, 64), 64)
+		return f
+	}
+	n := round(i)
+	if math.Abs(n) >= 1000 && i+1 < len(steps) { // 999.96 mV rounds to 1000
+		i++
+		n = round(i)
+	}
+	return strconv.FormatFloat(n, 'f', -1, 64) + " " + steps[i].prefix + q.Unit.symbol()
+}
+
+// The cell tokeniser's patterns. A number may carry thousands separators or
+// start at its point; a unit may follow it after spaces, with a prefix.
+var (
+	numberPattern = regexp.MustCompile(`\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+`)
+	// After a number: a prefix (a word, or one letter where m is milli and M is
+	// mega) and one unit, as a word or a symbol. V and A may carry DC or AC.
+	cellUnitPattern = regexp.MustCompile(`^\s*(?:(?i:(milli|micro|kilo|kil|mega|meg))|([mMuUkK\x{b5}\x{3bc}]))?\s*(?:((?i:ohms?)|[\x{3a9}\x{2126}])|((?i:volts?)|V(?:DC|AC|dc|ac)?)|((?i:amperes?|amps?)|A(?:DC|AC|dc|ac)?))`)
+	// Between two numbers of one range.
+	rangePattern = regexp.MustCompile(`^\s*(?:-|\x{2013}|\x{2014}|(?i:to)|\.\.\.?)\s*$`)
+)
+
+// prefixNames maps what a cell writes before a unit to a prefix as
+// ParseQuantity writes it, with M for mega.
+var prefixNames = map[string]string{
+	"milli": "m", "m": "m", "micro": "u", "u": "u", "\u00b5": "u", "\u03bc": "u",
+	"kilo": "k", "kil": "k", "k": "k", "K": "k", "U": "u", "mega": "M", "meg": "M", "M": "M",
+}
+
+// cellQuantities reads every number with a unit in a part's Value cell, in
+// order: 30 milliohm max, +-25 mA, 4.5 to 5.5 V, 1,000 ohm, 250 VAC. A unit is
+// a word (ohm, volt, amp, ampere) in any case or a symbol (V, A, Ω), with a
+// prefix (milli, m, micro, u, µ, kilo, k, mega, M) that may be spaced from it;
+// m and M differ, the rest don't. A number's sign is dropped: Number is as
+// written without it, and a chain value is never negative. A number in a range
+// ("4.5 to 5.5 V", "4.5-5.5 V") that has no unit takes its partner's. Any
+// other number with no unit gives nothing, nor does a unit with a letter
+// after it (25 C, 5 mAh). Value is in the base unit; Prefix may be M, which a
+// chain value never has.
+func cellQuantities(cell string) []Quantity {
+	type token struct {
+		q       Quantity
+		skip    bool
+		hasUnit bool
+	}
+	locs := numberPattern.FindAllStringIndex(cell, -1)
+	toks := make([]token, len(locs))
+	for i, loc := range locs {
+		n, err := strconv.ParseFloat(strings.ReplaceAll(cell[loc[0]:loc[1]], ",", ""), 64)
+		if err != nil {
+			toks[i].skip = true
+			continue
+		}
+		toks[i].q.Number = n
+		m := cellUnitPattern.FindStringSubmatchIndex(cell[loc[1]:])
+		if m == nil {
+			continue
+		}
+		if r, _ := utf8.DecodeRuneInString(cell[loc[1]+m[1]:]); unicode.IsLetter(r) {
+			continue
+		}
+		group := func(g int) string {
+			if m[2*g] < 0 {
+				return ""
+			}
+			return cell[loc[1]+m[2*g] : loc[1]+m[2*g+1]]
+		}
+		if w := group(1); w != "" {
+			toks[i].q.Prefix = prefixNames[strings.ToLower(w)]
+		} else {
+			toks[i].q.Prefix = prefixNames[group(2)]
+		}
+		switch {
+		case m[2*3] >= 0:
+			toks[i].q.Unit = Ohm
+		case m[2*4] >= 0:
+			toks[i].q.Unit = Volt
+		default:
+			toks[i].q.Unit = Amp
+		}
+		toks[i].hasUnit = true
+	}
+	for i := len(toks) - 2; i >= 0; i-- { // a range's number with no unit takes the next one's
+		if !toks[i].hasUnit && !toks[i].skip && toks[i+1].hasUnit && rangePattern.MatchString(cell[locs[i][1]:locs[i+1][0]]) {
+			toks[i].q.Unit, toks[i].q.Prefix, toks[i].hasUnit = toks[i+1].q.Unit, toks[i+1].q.Prefix, true
+		}
+	}
+	var out []Quantity
+	for _, t := range toks {
+		if t.hasUnit {
+			t.q.Value = scale(t.q.Number, t.q.Prefix)
+			out = append(out, t.q)
+		}
+	}
+	return out
+}

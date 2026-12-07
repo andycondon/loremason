@@ -10,6 +10,7 @@ internal/cli/       commands, flags, help and exit codes; knows nothing about lo
 internal/graph/     the model: Graph, File, Node, Edge, Ref, Pin; Load and Create
 internal/check/     rules over a loaded graph, and the disk pass over held files that `validate` runs
 internal/index/     a SQLite index of the graph, rebuilt when the files change, and the queries over it
+internal/margin/    the chain type's code: reading a chain and computing its margins; reads only records
 internal/pinning/  sync and revise: plan the changes, then apply them
 internal/page/     the generated initiative pages: render them, check them against disk, plan what sync writes
 internal/fingerprint/ the fp1 method, pure functions
@@ -47,6 +48,8 @@ Start reading at `internal/graph/graph.go`, then `load.go`, then `internal/check
 - The file layout (`graph/<folder>/<id>.md`) lives only in `graph/layout.go`.
 - Field paths (`support[0].direction`) are written only by `record.Path`.
 - A revision entry is read and written only in `graph/revision.go`, and a pinned link (`{to, rev, fp, via}`) only in `graph/pin.go`. Tools decide what they say; those files decide how it's written.
+- A markdown table in a body section is read only in graph/table.go (Node.Table).
+- A quantity with its unit (30 mohm), and the quantities a rating cell holds, are read only in margin/quantity.go.
 - Whether a file is safe to write is decided once, by `check` (`Result.Broken`), and every writing tool takes that set.
 
 When a rule is also stated in a schema, a test keeps the two in agreement, as `TestParseRefAgreesWithTheSchema` does.
