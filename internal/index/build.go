@@ -221,7 +221,7 @@ func (w *writer) nodes() error {
 				return fmt.Errorf("%s: %w", n.File.Path, err)
 			}
 			if _, err := node.Exec(n.ID, n.Kind.Name, title, n.Status(), n.Progress(), n.Open(), n.InForce(), n.Promoted(), rev, fp, n.File.Path, header, body,
-				n.List(), n.Seq(), string(shown), titled); err != nil {
+				n.ListField(), n.Seq(), string(shown), titled); err != nil {
 				return err
 			}
 			if !n.IsSubrecord() {

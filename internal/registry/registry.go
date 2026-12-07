@@ -53,12 +53,28 @@ type Kind struct {
 	// Document marks a type whose records are prose we wrote, so evidence can
 	// quote them. An edge's To may name `document` for all such types at once.
 	Document bool `yaml:"document"`
-	// AtMostOne lists statuses at most one entry of a record may have, such as
-	// selected. Only a sub-record kind declares it.
-	AtMostOne []string `yaml:"at_most_one"`
+	// StatusField is the field that holds the kind's status, when it isn't
+	// status (a part's lifecycle); "" means status.
+	StatusField string `yaml:"status_field"`
 	// Shown lists the header fields (of a record type), or the entry fields (of
 	// a sub-record kind), that show prints as name and value, in this order.
 	Shown []string `yaml:"shown"`
+
+	// schema is the JSON Schema of the object the kind's fields are in: the
+	// record's schema for a type, the list's items schema for a sub-record
+	// kind. Parse sets it; it is nil for a kind built by hand.
+	schema *jsonschema.Schema
+}
+
+// SubKind is a kind of sub-record, which a record type lists in one of its
+// header fields.
+type SubKind struct {
+	Kind `yaml:",inline"`
+	// AtMostOne lists statuses of which at most one entry of a record's list
+	// has any, as one shared count: at most one entry has any of these
+	// statuses. A bill-of-materials line allows one selected candidate. Only
+	// a sub-record kind declares it.
+	AtMostOne []string `yaml:"at_most_one"`
 }
 
 // ProgressSpec says where a type keeps how far its work has got.
@@ -97,29 +113,28 @@ type TemplateField struct {
 // Type is one record type.
 type Type struct {
 	Kind             `yaml:",inline"`
-	Prefix           string           `yaml:"prefix"`            // the ID prefix: bel for bel_7k3m9q
-	Layer            string           `yaml:"layer"`             // Knowing, Committing or Scope
-	RevisionsInline  bool             `yaml:"revisions_inline"`  // old wording is kept in the file, not left to git
-	Meaning          []string         `yaml:"meaning"`           // fields a fingerprint covers; "body" for the body
-	Fixed            bool             `yaml:"fixed"`             // the record never changes once written; it keeps its own fp (evidence)
-	StatusFrom       string           `yaml:"status_from"`       // an edge of the type: a record with no status of its own takes its status from that edge's target (a step from its plan)
-	Sealed           Sealed           `yaml:"sealed"`            // when the current revision is sealed by state, not only by a pin
-	Closed           []string         `yaml:"closed"`            // statuses meaning the record is no longer in force; each is one of the schema's statuses
-	Fallen           []string         `yaml:"fallen"`            // statuses meaning the record no longer holds; each is one of the schema's statuses
-	Subrecords       map[string]*Kind `yaml:"subrecords"`        // by the field that lists them
-	TemplateText     string           `yaml:"template"`          // the template as types.yaml writes it; Load parses it into Template, and nothing else reads it
-	Body             string           `yaml:"body"`              // the body `mason new` writes
-	Sections         []string         `yaml:"sections"`          // the level-2 headings a record's body must have, such as Intent for a task
-	ReadySections    []string         `yaml:"ready_sections"`    // the level-2 headings that must hold written text before the record's content can leave the graph; each is one of Sections
-	OptionalSections []string         `yaml:"optional_sections"` // the level-2 headings the template says to delete when empty
-	Progress         *ProgressSpec    `yaml:"progress"`          // the header field holding how far the work has got, and the values meaning it is finished
-	TrackedBy        string           `yaml:"tracked_by"`        // the edge that, when a record has a link by it, means the record's content and state live elsewhere
-	TrackedFP        string           `yaml:"tracked_fp"`        // the header field holding the fingerprint of the tracked issue's content as last acknowledged; outside the meaning, so writing it opens no revision
-	DropField        string           `yaml:"drop_field"`        // the header field whose presence means the record was given up on
-	SessionAttached  bool             `yaml:"session_attached"`  // mason new attaches records of this type to the session's activity
-	HeldFile         *HeldFileSpec    `yaml:"held_file"`         // the header fields holding the workspace-relative path and SHA-256 of the file the record describes
-	StatusField      string           `yaml:"status_field"`      // the header field holding the type's status; "" means status
-	Where            string           `yaml:"where"`             // the heading mason where lists the type's records under, with their status; "" for none
+	Prefix           string              `yaml:"prefix"`            // the ID prefix: bel for bel_7k3m9q
+	Layer            string              `yaml:"layer"`             // Knowing, Committing or Scope
+	RevisionsInline  bool                `yaml:"revisions_inline"`  // old wording is kept in the file, not left to git
+	Meaning          []string            `yaml:"meaning"`           // fields a fingerprint covers; "body" for the body
+	Fixed            bool                `yaml:"fixed"`             // the record never changes once written; it keeps its own fp (evidence)
+	StatusFrom       string              `yaml:"status_from"`       // an edge of the type: a record with no status of its own takes its status from that edge's target (a step from its plan)
+	Sealed           Sealed              `yaml:"sealed"`            // when the current revision is sealed by state, not only by a pin
+	Closed           []string            `yaml:"closed"`            // statuses meaning the record is no longer in force; each is one of the schema's statuses
+	Fallen           []string            `yaml:"fallen"`            // statuses meaning the record no longer holds; each is one of the schema's statuses
+	Subrecords       map[string]*SubKind `yaml:"subrecords"`        // by the field that lists them
+	TemplateText     string              `yaml:"template"`          // the template as types.yaml writes it; Load parses it into Template, and nothing else reads it
+	Body             string              `yaml:"body"`              // the body `mason new` writes
+	Sections         []string            `yaml:"sections"`          // the level-2 headings a record's body must have, such as Intent for a task
+	ReadySections    []string            `yaml:"ready_sections"`    // the level-2 headings that must hold written text before the record's content can leave the graph; each is one of Sections
+	OptionalSections []string            `yaml:"optional_sections"` // the level-2 headings the template says to delete when empty
+	Progress         *ProgressSpec       `yaml:"progress"`          // the header field holding how far the work has got, and the values meaning it is finished
+	TrackedBy        string              `yaml:"tracked_by"`        // the edge that, when a record has a link by it, means the record's content and state live elsewhere
+	TrackedFP        string              `yaml:"tracked_fp"`        // the header field holding the fingerprint of the tracked issue's content as last acknowledged; outside the meaning, so writing it opens no revision
+	DropField        string              `yaml:"drop_field"`        // the header field whose presence means the record was given up on
+	SessionAttached  bool                `yaml:"session_attached"`  // mason new attaches records of this type to the session's activity
+	HeldFile         *HeldFileSpec       `yaml:"held_file"`         // the header fields holding the workspace-relative path and SHA-256 of the file the record describes
+	Where            string              `yaml:"where"`             // the heading mason where lists the type's records under, with their status; "" for none
 
 	Template []TemplateField    `yaml:"-"` // the header fields mason new writes after id and title, in order
 	Schema   *jsonschema.Schema `yaml:"-"`
@@ -195,30 +210,23 @@ func (t *Type) IsFallen(status string) bool { return slices.Contains(t.Fallen, s
 // record in it is no longer in force and a fallen target doesn't reopen it.
 func (t *Type) IsClosed(status string) bool { return slices.Contains(t.Closed, status) }
 
-// field returns the type's schema for a header field, following references,
-// or nil when the type has no such field.
-func (t *Type) field(name string) *jsonschema.Schema {
-	s := t.Schema.Properties[name]
+// field returns the kind's schema for one of its fields, following
+// references, or nil when the kind has no such field.
+func (k *Kind) field(name string) *jsonschema.Schema {
+	if k.schema == nil {
+		return nil
+	}
+	s := k.schema.Properties[name]
 	for s != nil && s.Enum == nil && s.Default == nil && s.Ref != nil {
 		s = s.Ref
 	}
 	return s
 }
 
-// StatusName is the header field that holds the type's status: StatusField,
-// or status.
-func (t *Type) StatusName() string {
-	if t.StatusField != "" {
-		return t.StatusField
-	}
-	return "status"
-}
-
-// entryField returns the schema of a field of the entries in the sub-record
-// list `list`, following references, or nil when the type has no such list or
-// its entries no such field.
-func (t *Type) entryField(list, name string) *jsonschema.Schema {
-	s := t.Schema.Properties[list]
+// itemsSchema returns the schema of the entries of the list field of a record
+// schema, following references, or nil when it has none.
+func itemsSchema(record *jsonschema.Schema, list string) *jsonschema.Schema {
+	s := record.Properties[list]
 	for s != nil && s.Items2020 == nil && s.Ref != nil {
 		s = s.Ref
 	}
@@ -226,20 +234,25 @@ func (t *Type) entryField(list, name string) *jsonschema.Schema {
 		return nil
 	}
 	items := s.Items2020
-	if items == nil {
-		return nil
+	for items != nil && items.Properties == nil && items.Ref != nil {
+		items = items.Ref
 	}
-	f := items.Properties[name]
-	for f != nil && f.Enum == nil && f.Default == nil && f.Ref != nil {
-		f = f.Ref
+	return items
+}
+
+// StatusName is the field that holds the kind's status: StatusField, or
+// status.
+func (k *Kind) StatusName() string {
+	if k.StatusField != "" {
+		return k.StatusField
 	}
-	return f
+	return "status"
 }
 
 // SingleLink reports whether name is an edge of the type whose field takes one
 // link, not a list of them, such as generated_by.
 func (t *Type) SingleLink(name string) bool {
-	s := t.field(name)
+	s := t.Kind.field(name)
 	_, isEdge := t.Edges[name]
 	return isEdge && s != nil && s.Types != nil && !slices.Contains(s.Types.ToStrings(), "array")
 }
@@ -247,7 +260,7 @@ func (t *Type) SingleLink(name string) bool {
 // Default returns the default the schema declares for a header field, such
 // as todo for a task's progress, or "" when it declares none.
 func (t *Type) Default(field string) string {
-	s := t.field(field)
+	s := t.Kind.field(field)
 	if s == nil || s.Default == nil {
 		return ""
 	}
@@ -255,10 +268,10 @@ func (t *Type) Default(field string) string {
 	return str
 }
 
-// statuses lists the values the type's schema allows for status, or nil when
-// it has no status or doesn't list them.
-func (t *Type) statuses() []string {
-	s := t.field(t.StatusName())
+// statuses lists the values the kind's schema allows for its status field, or
+// nil when it has no status or doesn't list them.
+func (k *Kind) statuses() []string {
+	s := k.field(k.StatusName())
 	if s == nil || s.Enum == nil {
 		return nil
 	}
@@ -272,42 +285,47 @@ func (t *Type) statuses() []string {
 }
 
 // checkStatusField reports a status_field that is status itself, isn't a
-// field of the type's schema, has no enum there, or sits beside a status field.
-func (t *Type) checkStatusField() error {
-	f := t.StatusField
+// field of the kind's schema, has no enum there, or sits beside a status
+// field. label names the kind in the message.
+func (k *Kind) checkStatusField(label string) error {
+	f := k.StatusField
 	if f == "" {
 		return nil
 	}
 	if f == "status" {
-		return fmt.Errorf("types.yaml: %s has status_field `status`; leave it out, since status is the default", t.Name)
+		return fmt.Errorf("types.yaml: %s has status_field `status`; leave it out, since status is the default", label)
 	}
-	s := t.field(f)
+	s := k.field(f)
 	if s == nil {
-		return fmt.Errorf("types.yaml: %s has status_field `%s`, but its schema has no such field", t.Name, f)
+		return fmt.Errorf("types.yaml: %s has status_field `%s`, but its schema has no such field", label, f)
 	}
 	if s.Enum == nil {
-		return fmt.Errorf("types.yaml: %s has status_field `%s`, but its schema lists no values for it", t.Name, f)
+		return fmt.Errorf("types.yaml: %s has status_field `%s`, but its schema lists no values for it", label, f)
 	}
-	if t.Schema.Properties["status"] != nil {
-		return fmt.Errorf("types.yaml: %s has status_field `%s`, but its schema also has a status field; a type keeps its status in one field", t.Name, f)
+	if k.schema.Properties["status"] != nil {
+		return fmt.Errorf("types.yaml: %s has status_field `%s`, but its schema also has a status field; a kind keeps its status in one field", label, f)
 	}
 	return nil
 }
 
-// checkShown reports a shown field of the type that its schema lacks, that is
-// a link or a sub-record list, or that isn't a single value.
-func (t *Type) checkShown() error {
-	for _, name := range t.Shown {
-		s := t.field(name)
-		if s == nil {
-			return fmt.Errorf("types.yaml: %s shows `%s`, but its schema has no such field", t.Name, name)
+// checkShown reports a shown field of the kind that show prints already (the
+// id, title and status), that its schema lacks, that is a link, or that isn't
+// a single value (a sub-record list is an array). label names the kind in the
+// message.
+func (k *Kind) checkShown(label string) error {
+	for _, name := range k.Shown {
+		if name == "id" || name == "title" || name == "status" || name == k.StatusName() {
+			return fmt.Errorf("types.yaml: %s shows `%s`, but show prints it already", label, name)
 		}
-		_, isEdge := t.Edges[name]
-		if _, isList := t.Subrecords[name]; isEdge || isList {
-			return fmt.Errorf("types.yaml: %s shows `%s`, but it is a link or a sub-record list", t.Name, name)
+		s := k.field(name)
+		if s == nil {
+			return fmt.Errorf("types.yaml: %s shows `%s`, but its schema has no such field", label, name)
+		}
+		if _, isEdge := k.Edges[name]; isEdge {
+			return fmt.Errorf("types.yaml: %s shows `%s`, but it is a link", label, name)
 		}
 		if !singleValue(s) {
-			return fmt.Errorf("types.yaml: %s shows `%s`, but it isn't a single value", t.Name, name)
+			return fmt.Errorf("types.yaml: %s shows `%s`, but it isn't a single value", label, name)
 		}
 	}
 	return nil
@@ -322,34 +340,31 @@ func singleValue(s *jsonschema.Schema) bool {
 	return !slices.Contains(types, "array") && !slices.Contains(types, "object")
 }
 
-// checkSubrecords reports an at_most_one on the type itself, and, for each
-// sub-record list, an at_most_one status or a shown field that the entries'
-// schema lacks, or a shown field that is a link or isn't a single value.
-func (t *Type) checkSubrecords() error {
-	if len(t.AtMostOne) > 0 {
-		return fmt.Errorf("types.yaml: %s has at_most_one, but only a sub-record list can declare it", t.Name)
+// checkAtMostOne reports an at_most_one status the entries' schema doesn't
+// list for the kind's status field.
+func (k *SubKind) checkAtMostOne(label string) error {
+	for _, v := range k.AtMostOne {
+		if !slices.Contains(k.statuses(), v) {
+			return fmt.Errorf("types.yaml: %s has at_most_one `%s`, but its schema has no such status", label, v)
+		}
 	}
+	return nil
+}
+
+// checkSubrecords applies the kind rules to each of the type's sub-record
+// kinds against its list's entries schema.
+func (t *Type) checkSubrecords() error {
 	for _, list := range slices.Sorted(maps.Keys(t.Subrecords)) {
 		k := t.Subrecords[list]
-		if len(k.AtMostOne) > 0 {
-			st := t.entryField(list, "status")
-			for _, v := range k.AtMostOne {
-				if st == nil || st.Enum == nil || !slices.Contains(st.Enum.Values, any(v)) {
-					return fmt.Errorf("types.yaml: the %s list of %s has at_most_one `%s`, but its entries' schema has no such status", list, t.Name, v)
-				}
-			}
+		label := fmt.Sprintf("the %s list of %s", list, t.Name)
+		if err := k.checkStatusField(label); err != nil {
+			return err
 		}
-		for _, name := range k.Shown {
-			s := t.entryField(list, name)
-			if s == nil {
-				return fmt.Errorf("types.yaml: the %s list of %s shows `%s`, but its entries' schema has no such field", list, t.Name, name)
-			}
-			if _, isEdge := k.Edges[name]; isEdge {
-				return fmt.Errorf("types.yaml: the %s list of %s shows `%s`, but it is a link or a sub-record list", list, t.Name, name)
-			}
-			if !singleValue(s) {
-				return fmt.Errorf("types.yaml: the %s list of %s shows `%s`, but it isn't a single value", list, t.Name, name)
-			}
+		if err := k.checkShown(label); err != nil {
+			return err
+		}
+		if err := k.checkAtMostOne(label); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -385,7 +400,7 @@ func (t *Type) checkSections() error {
 // repeated done list, a tracked_by that isn't one of the type's edges, and a
 // tracked_fp with no tracked_by, no schema field, or a place in the meaning.
 func (t *Type) checkBehaviour() error {
-	if t.DropField != "" && t.field(t.DropField) == nil {
+	if t.DropField != "" && t.Kind.field(t.DropField) == nil {
 		return fmt.Errorf("types.yaml: %s has drop_field `%s`, but its schema has no such field", t.Name, t.DropField)
 	}
 	if t.TrackedBy != "" {
@@ -397,7 +412,7 @@ func (t *Type) checkBehaviour() error {
 		if t.TrackedBy == "" {
 			return fmt.Errorf("types.yaml: %s has tracked_fp `%s`, but no tracked_by", t.Name, t.TrackedFP)
 		}
-		if t.field(t.TrackedFP) == nil {
+		if t.Kind.field(t.TrackedFP) == nil {
 			return fmt.Errorf("types.yaml: %s has tracked_fp `%s`, but its schema has no such field", t.Name, t.TrackedFP)
 		}
 		if slices.Contains(t.Meaning, t.TrackedFP) {
@@ -408,7 +423,7 @@ func (t *Type) checkBehaviour() error {
 	if p == nil {
 		return nil
 	}
-	f := t.field(p.Field)
+	f := t.Kind.field(p.Field)
 	if f == nil {
 		return fmt.Errorf("types.yaml: %s has progress field `%s`, but its schema has no such field", t.Name, p.Field)
 	}
@@ -445,10 +460,10 @@ func (t *Type) checkHeldFile() error {
 	if h.Path == h.SHA256 {
 		return fmt.Errorf("types.yaml: %s has held_file naming `%s` for both path and sha256", t.Name, h.Path)
 	}
-	if t.field(h.Path) == nil {
+	if t.Kind.field(h.Path) == nil {
 		return fmt.Errorf("types.yaml: %s has held_file path `%s`, but its schema has no such field", t.Name, h.Path)
 	}
-	if t.field(h.SHA256) == nil {
+	if t.Kind.field(h.SHA256) == nil {
 		return fmt.Errorf("types.yaml: %s has held_file sha256 `%s`, but its schema has no such field", t.Name, h.SHA256)
 	}
 	return nil
@@ -556,7 +571,7 @@ func (t *Type) checkPropagation() error {
 	}
 	kinds := []*Kind{&t.Kind}
 	for _, field := range slices.Sorted(maps.Keys(t.Subrecords)) {
-		kinds = append(kinds, t.Subrecords[field])
+		kinds = append(kinds, &t.Subrecords[field].Kind)
 	}
 	for _, k := range kinds {
 		for _, name := range slices.Sorted(maps.Keys(k.Edges)) {
@@ -726,6 +741,20 @@ func (r *Registry) TypeOfID(s string) *Type {
 	return r.byPrefix[prefix]
 }
 
+// WhereHeadings are the headings of the fixed sections of mason where. A
+// type's where heading may not be one of them.
+type WhereHeadings struct {
+	InProgress, Next, Blocked, Promoted, Open, Recheck, Notes string
+}
+
+// All lists the headings.
+func (h WhereHeadings) All() []string {
+	return []string{h.InProgress, h.Next, h.Blocked, h.Promoted, h.Open, h.Recheck, h.Notes}
+}
+
+// FixedWhereHeadings are the headings mason where prints for its own sections.
+var FixedWhereHeadings = WhereHeadings{"in progress", "next up", "blocked", "promoted", "open questions", "needs a re-check", "notes"}
+
 // WhereTypes lists the types that declare a where heading, by name.
 func (r *Registry) WhereTypes() []*Type {
 	var out []*Type
@@ -798,7 +827,9 @@ var load = sync.OnceValue(func() *Registry {
 	return r
 })
 
-// Parse builds the registry from the schema files in fsys.
+// Parse builds the registry from the schema files in fsys. It is exported for
+// tests that load an edited schema (see testws.SchemaWith); the program reads
+// the shipped one through Load.
 func Parse(fsys fs.FS) (*Registry, error) {
 	data, err := fs.ReadFile(fsys, "types.yaml")
 	if err != nil {
@@ -844,7 +875,11 @@ func Parse(fsys fs.FS) (*Registry, error) {
 		if t.Schema, err = r.compiler.Compile(schema.BaseURL + t.Folder() + ".json"); err != nil {
 			return nil, err
 		}
-		if err := t.checkStatusField(); err != nil {
+		t.Kind.schema = t.Schema
+		for list, sub := range t.Subrecords {
+			sub.schema = itemsSchema(t.Schema, list)
+		}
+		if err := t.Kind.checkStatusField(t.Name); err != nil {
 			return nil, err
 		}
 		if err := t.checkStatuses(); err != nil {
@@ -856,7 +891,7 @@ func Parse(fsys fs.FS) (*Registry, error) {
 		if err := t.checkBehaviour(); err != nil {
 			return nil, err
 		}
-		if err := t.checkShown(); err != nil {
+		if err := t.Kind.checkShown(t.Name); err != nil {
 			return nil, err
 		}
 		if err := t.checkSubrecords(); err != nil {
@@ -889,6 +924,9 @@ func Parse(fsys fs.FS) (*Registry, error) {
 	}
 	headings := map[string]string{}
 	for _, t := range r.WhereTypes() {
+		if slices.Contains(FixedWhereHeadings.All(), t.Where) {
+			return nil, fmt.Errorf("types.yaml: %s has the where heading `%s`, which is one of mason where's fixed headings (%s)", t.Name, t.Where, strings.Join(FixedWhereHeadings.All(), ", "))
+		}
 		if other, ok := headings[t.Where]; ok {
 			return nil, fmt.Errorf("types.yaml: %s and %s both use the where heading `%s`", other, t.Name, t.Where)
 		}

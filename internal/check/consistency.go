@@ -36,7 +36,10 @@ func (c *checker) disputedBelief(f *graph.File) {
 
 // atMostOne warns about a list of sub-records that has two or more entries
 // with a status its kind allows only one of, such as two selected candidates.
-// The warning is at the second entry's status line.
+// The statuses share one count: at most one entry has any of them. Only
+// entries with an id are counted, since the graph holds no others (an entry
+// with no id is already an error). The warning is at the second entry's
+// status line.
 func (c *checker) atMostOne(f *graph.File) {
 	if f.Misplaced() {
 		return
@@ -57,7 +60,7 @@ func (c *checker) atMostOne(f *graph.File) {
 			locals = append(locals, e.Local)
 		}
 		second := held[1]
-		c.ds.Warnf(f.At(second.Fields.KeyLine("status")), "`%s` has %d entries with status %s (%s); keep at most one", list, len(held), orList(only), strings.Join(locals, ", "))
+		c.ds.Warnf(f.At(second.Fields.KeyLine(second.Kind.StatusName())), "`%s` has %d entries with status %s (%s); keep at most one", list, len(held), orList(only), strings.Join(locals, ", "))
 	}
 }
 

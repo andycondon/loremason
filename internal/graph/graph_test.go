@@ -268,6 +268,7 @@ func TestNodeStatusReadsTheTypesStatusField(t *testing.T) {
 	ty := *n.File.Type
 	ty.StatusField = "claim"
 	n.File.Type = &ty
+	n.Kind = &ty.Kind
 	if got := n.Status(); got != "open" {
 		t.Errorf("Status = %q, want open, from the type's status_field", got)
 	}
@@ -282,7 +283,8 @@ func TestNodeShownEntriesAndList(t *testing.T) {
 	ty := *bel.File.Type
 	ty.Shown = []string{"quantity", "missing", "claim", "support"}
 	bel.File.Type = &ty
-	if got, want := bel.Shown(), []Shown{{"quantity", "4"}, {"claim", "a claim"}}; !slices.Equal(got, want) {
+	bel.Kind = &ty.Kind
+	if got, want := bel.Shown(), []ShownField{{"quantity", "4"}, {"claim", "a claim"}}; !slices.Equal(got, want) {
 		t.Errorf("a record's Shown = %v, want %v", got, want)
 	}
 	s1 := g.Node("bel_7k3m9q/s1")
@@ -291,7 +293,7 @@ func TestNodeShownEntriesAndList(t *testing.T) {
 	for _, c := range bel.Children {
 		c.Kind = &kind
 	}
-	if got, want := s1.Shown(), []Shown{{"quantity", "4"}, {"direction", "supports"}}; !slices.Equal(got, want) {
+	if got, want := s1.Shown(), []ShownField{{"quantity", "4"}, {"direction", "supports"}}; !slices.Equal(got, want) {
 		t.Errorf("a sub-record's Shown = %v, want %v", got, want)
 	}
 	if got := g.Node("bel_7k3m9q/s2").Shown(); len(got) != 0 {
@@ -306,8 +308,8 @@ func TestNodeShownEntriesAndList(t *testing.T) {
 	if got := s1.Entries("support"); len(got) != 0 {
 		t.Errorf("a sub-record's Entries = %v", got)
 	}
-	if bel.List() != "" || s1.List() != "support" {
-		t.Errorf("List = %q and %q, want \"\" and support", bel.List(), s1.List())
+	if bel.ListField() != "" || s1.ListField() != "support" {
+		t.Errorf("List = %q and %q, want \"\" and support", bel.ListField(), s1.ListField())
 	}
 }
 

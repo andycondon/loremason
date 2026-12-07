@@ -396,7 +396,7 @@ func TestShowListsSupportEntriesWithoutATitleAndNamesTheBeliefInEvidence(t *test
 		t.Fatalf("Items = %+v", b.Items)
 	}
 	s := b.Items[0].Items[0]
-	if s.Title != "" || s.Local != "s1" || !reflect.DeepEqual(s.Shown, []graph.Shown{{Name: "direction", Value: "supports"}}) {
+	if s.Title != "" || s.Local != "s1" || !reflect.DeepEqual(s.Shown, []graph.ShownField{{Name: "direction", Value: "supports"}}) {
 		t.Errorf("support item = %+v", s)
 	}
 	if len(s.Links) != 1 || s.Links[0].Other.ID != "ev_e1e1e1" {
@@ -443,7 +443,7 @@ func TestShowOnABomLineHasItsShownFieldsAndItsCandidates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []graph.Shown{{Name: "quantity", Value: "4"}}; !reflect.DeepEqual(d.Shown, want) {
+	if want := []graph.ShownField{{Name: "quantity", Value: "4"}}; !reflect.DeepEqual(d.Shown, want) {
 		t.Errorf("Shown = %+v, want %+v", d.Shown, want)
 	}
 	if strings.Contains(d.Header, "lifecycle") {
@@ -550,14 +550,14 @@ func TestShowOnARenamedRegistryReadsTheNamesFromIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []graph.Shown{{Name: "count", Value: "4"}}; !reflect.DeepEqual(d.Shown, want) {
+	if want := []graph.ShownField{{Name: "count", Value: "4"}}; !reflect.DeepEqual(d.Shown, want) {
 		t.Errorf("Shown = %+v, want %+v", d.Shown, want)
 	}
 	if len(d.Items) != 1 || d.Items[0].Field != "options_list" || len(d.Items[0].Items) != 2 {
 		t.Fatalf("Items = %+v", d.Items)
 	}
 	c2 := d.Items[0].Items[1]
-	if c2.Status != "candidate" || !reflect.DeepEqual(c2.Shown, []graph.Shown{{Name: "count", Value: "1"}}) {
+	if c2.Status != "candidate" || !reflect.DeepEqual(c2.Shown, []graph.ShownField{{Name: "count", Value: "1"}}) {
 		t.Errorf("c2 = %+v", c2)
 	}
 	if l := d.Items[0].Items[0].Links; len(l) != 1 || l[0].Field != "pick" || l[0].Other.Status != "obsolete" {

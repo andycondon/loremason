@@ -36,20 +36,20 @@ type Link struct {
 // Detail is everything stored about one record.
 type Detail struct {
 	Summary
-	Header string        // the record's header as JSON; "" for a sub-record, or when its file couldn't be read
-	Body   string        // "" for a sub-record, or when its file couldn't be read
-	Shown  []graph.Shown // the record's shown fields, in the type's order
-	Out    []Link        // links the record makes, by field then target
-	In     []Link        // links to the record, by field then source record; one made by a sub-record has Local set
-	Items  []ItemList    // the record's sub-records by list name, each list in file order
+	Header string             // the record's header as JSON; "" for a sub-record, or when its file couldn't be read
+	Body   string             // "" for a sub-record, or when its file couldn't be read
+	Shown  []graph.ShownField // the record's shown fields, in the type's order
+	Out    []Link             // links the record makes, by field then target
+	In     []Link             // links to the record, by field then source record; one made by a sub-record has Local set
+	Items  []ItemList         // the record's sub-records by list name, each list in file order
 }
 
 // Item is a sub-record as show lists it.
 type Item struct {
-	Summary               // ID is the full ID (bom_x/c1); Status its own; Title "" when the entry has none
-	Local   string        // c1
-	Shown   []graph.Shown // its shown fields
-	Links   []Link        // the links the sub-record holds
+	Summary                    // ID is the full ID (bom_x/c1); Status its own; Title "" when the entry has none
+	Local   string             // c1
+	Shown   []graph.ShownField // its shown fields
+	Links   []Link             // the links the sub-record holds
 }
 
 // ItemList is one list field of a record and its sub-records, in file order.
@@ -253,8 +253,8 @@ func (x *Index) Show(id string) (*Detail, error) {
 	return d, nil
 }
 
-func decodeShown(s string) ([]graph.Shown, error) {
-	var shown []graph.Shown
+func decodeShown(s string) ([]graph.ShownField, error) {
+	var shown []graph.ShownField
 	if err := json.Unmarshal([]byte(s), &shown); err != nil {
 		return nil, err
 	}

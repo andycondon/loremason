@@ -355,15 +355,9 @@ func (n *Node) Type() *registry.Type { return n.Record().File.Type }
 // Layer returns the layer of the node's record: knowing, committing or scope.
 func (n *Node) Layer() string { return n.Type().Layer }
 
-// Status returns the node's status, or "" when there isn't one. A record's
-// is the header field its type names as status_field, status by default; a
-// sub-record's is its status field.
-func (n *Node) Status() string {
-	if n.Parent != nil {
-		return n.Fields.Text("status")
-	}
-	return n.Fields.Text(n.Type().StatusName())
-}
+// Status returns the node's status, or "" when there isn't one: its field
+// named by the kind's status_field, status by default.
+func (n *Node) Status() string { return n.Fields.Text(n.Kind.StatusName()) }
 
 // Entries returns the sub-records held in the list field named list, in
 // file order. A record whose type has no such list has none.
@@ -377,29 +371,25 @@ func (n *Node) Entries(list string) []*Node {
 	return out
 }
 
-// List returns the name of the field that holds a sub-record (candidates,
-// options, support), or "" for a record.
-func (n *Node) List() string { return n.list }
+// ListField returns the name of the field that holds a sub-record
+// (candidates, options, support), or "" for a record.
+func (n *Node) ListField() string { return n.list }
 
 // Seq returns a sub-record's index in its list as written, so a skipped
 // entry leaves a gap. It is 0 for a record.
 func (n *Node) Seq() int { return n.seq }
 
-// Shown is a header or entry field show prints, with its value as text.
-type Shown struct{ Name, Value string }
+// ShownField is a header or entry field show prints, with its value as text.
+type ShownField struct{ Name, Value string }
 
 // Shown returns the node's fields its kind lists in shown, that it has, in
 // that order. A field it lacks, or that isn't a scalar, is left out.
-func (n *Node) Shown() []Shown {
-	names := n.Kind.Shown
-	if n.Parent == nil {
-		names = n.Type().Shown
-	}
-	var out []Shown
-	for _, name := range names {
+func (n *Node) Shown() []ShownField {
+	var out []ShownField
+	for _, name := range n.Kind.Shown {
 		v, _ := n.Fields.Get(name)
 		if s, ok := v.Scalar(); ok {
-			out = append(out, Shown{name, s})
+			out = append(out, ShownField{name, s})
 		}
 	}
 	return out
