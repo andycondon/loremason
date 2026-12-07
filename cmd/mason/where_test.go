@@ -4,10 +4,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/tracker"
 	"github.com/andycondon/loremason/internal/tracker/trackertest"
 )
@@ -60,6 +62,27 @@ func TestWhere(t *testing.T) {
 		"\nnotes\n  Body.\n"
 	if code != 0 || errOut != "" || out != want {
 		t.Errorf("exit %d, stderr %q, stdout:\n%s\nwant:\n%s", code, errOut, out, want)
+	}
+}
+
+func TestWhereHeadingsDontCollide(t *testing.T) {
+	fixed := []string{whereHeadings.InProgress, whereHeadings.Next, whereHeadings.Blocked, whereHeadings.Promoted,
+		whereHeadings.Open, whereHeadings.Recheck, whereHeadings.Notes}
+	for _, ty := range registry.Load().WhereTypes() {
+		if slices.Contains(fixed, ty.Where) {
+			t.Errorf("type %s has the where heading %q, which mason where already uses", ty.Name, ty.Where)
+		}
+	}
+}
+
+func TestWherePrintsTheBillOfMaterials(t *testing.T) {
+	files := initiativeWorkspace(t)
+	files["bom-line/bom_a1a1a1.md"] = rec("bom_a1a1a1", "Level shifter", "status: need", "quantity: 4", "part_of: ["+ini+"]", "serves: []")
+	newWorkspace(t, files)
+	code, out, errOut := mason("where", "search")
+	want := "\nbill of materials\n  bom_a1a1a1  bom_line  need  Level shifter\n"
+	if code != 0 || errOut != "" || !strings.Contains(out, want) {
+		t.Errorf("exit %d, stderr %q, stdout lacks %q:\n%s", code, errOut, want, out)
 	}
 }
 

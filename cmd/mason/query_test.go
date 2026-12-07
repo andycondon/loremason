@@ -54,14 +54,14 @@ func TestFindWithNothingToSearchFor(t *testing.T) {
 func TestShowMarksLinksOfSubRecords(t *testing.T) {
 	newWorkspace(t, map[string]string{
 		"belief/bel_7k3m9q.md": testws.Belief,
-		"question/q_3fz8km.md": "---\nid: q_3fz8km\nquestion: Which?\noptions:\n  - {id: o1, title: One, for: [bel_7k3m9q]}\ncreated: 2026-11-22\n---\n",
+		"question/q_3fz8km.md": "---\nid: q_3fz8km\ntitle: Which?\nquestion: Which?\noptions:\n  - {id: o1, title: One, for: [bel_7k3m9q]}\ncreated: 2026-11-22\n---\n",
 	})
 	code, out, errOut := mason("show", "q_3fz8km")
-	want := "q_3fz8km  question  -  q_3fz8km\n" +
+	want := "q_3fz8km  question  -  Which?\n" +
 		"\noptions:\n" +
 		"  o1  -  One\n" +
 		"    for  bel_7k3m9q  belief  held  validate and encodings\n"
-	if code != 0 || out != want {
+	if code != 0 || errOut != "" || out != want {
 		t.Errorf("exit %d, stderr %q, stdout:\n%s\nwant:\n%s", code, errOut, out, want)
 	}
 }

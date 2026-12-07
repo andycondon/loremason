@@ -19,13 +19,21 @@ import (
 type View struct {
 	Initiative Summary
 	Slug       string
-	InProgress []Summary  // member tasks in force with progress in_progress
-	Next       []Summary  // member tasks in force with progress todo, by ID
-	Blocked    []Blocked  // member tasks in force with progress blocked
-	Promoted   []Tracked  // member tasks in force with a tracking link, by ID
-	Open       []Question // member questions nothing settles
-	Recheck    []Change   // records that changed under the members' links, by record
-	Notes      string     // the initiative's body, trimmed (see trimBody); "" when it has none
+	InProgress []Summary     // member tasks in force with progress in_progress
+	Next       []Summary     // member tasks in force with progress todo, by ID
+	Blocked    []Blocked     // member tasks in force with progress blocked
+	Promoted   []Tracked     // member tasks in force with a tracking link, by ID
+	Open       []Question    // member questions nothing settles
+	Recheck    []Change      // records that changed under the members' links, by record
+	Sections   []TypeSection // one per type that declares a where heading and has member records in force, in the order of Registry.WhereTypes
+	Notes      string        // the initiative's body, trimmed (see trimBody); "" when it has none
+}
+
+// TypeSection is a type that declares a where heading, and the initiative's
+// member records of it in force, by ID.
+type TypeSection struct {
+	Heading string
+	Records []Summary
 }
 
 // Blocked is a task that can't go on, and what it says it waits on.
@@ -247,6 +255,16 @@ func (x *Index) Where(name string) (*View, error) {
 	}
 	if v.Open, err = x.openQuestions(id); err != nil {
 		return nil, err
+	}
+	for _, t := range x.reg.WhereTypes() {
+		recs, err := x.summaries(`SELECT `+summaryCols+` FROM nodes n JOIN members m ON m.id = n.id
+			WHERE m.initiative = ? AND n.type = ? AND n.in_force = 1 ORDER BY n.id`, id, t.Name)
+		if err != nil {
+			return nil, err
+		}
+		if len(recs) > 0 {
+			v.Sections = append(v.Sections, TypeSection{Heading: t.Where, Records: recs})
+		}
 	}
 	if v.Recheck, err = x.recheck(id); err != nil {
 		return nil, err

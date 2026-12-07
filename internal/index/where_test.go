@@ -278,6 +278,63 @@ func TestWhereNotesAndOverviewBodyHaveLFAndAreTrimmed(t *testing.T) {
 	}
 }
 
+// ---- Where: type sections ----
+
+// bomLine is a bill-of-materials line that is part of an initiative.
+func sectionLine(id, title, ini, status string) string {
+	return record(id, title, "status: "+status, "quantity: 1", "part_of: ["+ini+"]", "serves: []")
+}
+
+func TestWhereListsBomLinesUnderTheirHeading(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"initiative/" + iniB + ".md": initiative(iniB, "beta"),
+		"bom-line/bom_c3c3c3.md":     sectionLine("bom_c3c3c3", "Regulator", iniA, "decide"),
+		"bom-line/bom_a1a1a1.md":     sectionLine("bom_a1a1a1", "Level shifter", iniA, "have"),
+		"bom-line/bom_b2b2b2.md":     sectionLine("bom_b2b2b2", "Capacitor", iniA, "need"),
+		"bom-line/bom_d4d4d4.md":     sectionLine("bom_d4d4d4", "Elsewhere", iniB, "need"),
+	})
+	valid(t, w)
+	x := open(t, w)
+	v := where(t, x, "alpha")
+	if len(v.Sections) != 1 || v.Sections[0].Heading != "bill of materials" {
+		t.Fatalf("sections = %+v", v.Sections)
+	}
+	var got []string
+	for _, r := range v.Sections[0].Records {
+		got = append(got, r.ID+":"+r.Status)
+	}
+	if want := []string{"bom_a1a1a1:have", "bom_b2b2b2:need", "bom_c3c3c3:decide"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("records = %v, want %v", got, want)
+	}
+}
+
+func TestWhereHasNoSectionForAnInitiativeWithNoLines(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"task/task_t1t1t1.md":        task("task_t1t1t1", "A task", iniA),
+	})
+	if v := where(t, open(t, w), "alpha"); len(v.Sections) != 0 {
+		t.Errorf("sections = %+v, want none", v.Sections)
+	}
+}
+
+func TestWhereOnARenamedRegistryReadsTheHeadingFromIt(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"shopping-row/bom_a1a1a1.md": record("bom_a1a1a1", "Level shifter", "status: need", "count: 1", "part_of: ["+iniA+"]", "serves: []"),
+	})
+	x, err := Open(w.Root, testws.RenamedRegistry(t), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { x.Close() })
+	v := where(t, x, "alpha")
+	if len(v.Sections) != 1 || v.Sections[0].Heading != "shopping" || ids(v.Sections[0].Records) != "bom_a1a1a1" {
+		t.Errorf("sections = %+v, want one headed shopping", v.Sections)
+	}
+}
+
 // ---- Where: open questions ----
 
 // questionsWS has the five cases of open questions, in initiative alpha:

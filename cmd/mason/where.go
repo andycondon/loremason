@@ -59,26 +59,32 @@ var whereCmd = &cli.Command{
 	},
 }
 
-// printView prints the view: the initiative, then its six sections (in
-// progress, next up, blocked, promoted, open questions, needs a re-check) and, when it
-// has any, its notes. The promoted section prints listed (see issues.Overlay)
+// whereHeadings are the headings of the fixed sections of mason where. A
+// type's where heading (registry Type.Where) must not be one of them.
+var whereHeadings = struct {
+	InProgress, Next, Blocked, Promoted, Open, Recheck, Notes string
+}{"in progress", "next up", "blocked", "promoted", "open questions", "needs a re-check", "notes"}
+
+// printView prints the view: the initiative, then its fixed sections (see
+// whereHeadings), with a section for each type that has a where heading and
+// records in the initiative, and, when it has any, its notes. The promoted section prints listed (see issues.Overlay)
 // in place of v.Promoted: each task, then its issue's link, state and notice.
 // A section with nothing in it says "none". Records print
 // as f formats them, and what belongs to a record is indented under it.
 func printView(w io.Writer, f recordFormat, v *index.View, listed []issues.Listed) {
 	fmt.Fprintln(w, f.line(v.Initiative))
 
-	section(w, "in progress", len(v.InProgress), func() {
+	section(w, whereHeadings.InProgress, len(v.InProgress), func() {
 		for _, s := range v.InProgress {
 			fmt.Fprintf(w, "  %s\n", f.line(s))
 		}
 	})
-	section(w, "next up", len(v.Next), func() {
+	section(w, whereHeadings.Next, len(v.Next), func() {
 		for _, s := range v.Next {
 			fmt.Fprintf(w, "  %s\n", f.line(s))
 		}
 	})
-	section(w, "blocked", len(v.Blocked), func() {
+	section(w, whereHeadings.Blocked, len(v.Blocked), func() {
 		for _, b := range v.Blocked {
 			fmt.Fprintf(w, "  %s\n", f.line(b.Task))
 			for _, by := range b.By {
@@ -86,7 +92,7 @@ func printView(w io.Writer, f recordFormat, v *index.View, listed []issues.Liste
 			}
 		}
 	})
-	section(w, "promoted", len(listed), func() {
+	section(w, whereHeadings.Promoted, len(listed), func() {
 		for _, l := range listed {
 			t := l.Task
 			t.Title = l.Shown.Title
@@ -108,7 +114,7 @@ func printView(w io.Writer, f recordFormat, v *index.View, listed []issues.Liste
 			}
 		}
 	})
-	section(w, "open questions", len(v.Open), func() {
+	section(w, whereHeadings.Open, len(v.Open), func() {
 		for _, q := range v.Open {
 			fmt.Fprintf(w, "  %s\n", f.line(q.Summary))
 			for _, p := range q.Pending {
@@ -116,11 +122,17 @@ func printView(w io.Writer, f recordFormat, v *index.View, listed []issues.Liste
 			}
 		}
 	})
-	section(w, "needs a re-check", len(v.Recheck), func() {
+	for _, ts := range v.Sections {
+		fmt.Fprintf(w, "\n%s\n", ts.Heading)
+		for _, r := range ts.Records {
+			fmt.Fprintf(w, "  %s\n", f.line(r))
+		}
+	}
+	section(w, whereHeadings.Recheck, len(v.Recheck), func() {
 		printRechecks(w, f, v.Recheck, "  ")
 	})
 	if v.Notes != "" {
-		fmt.Fprint(w, "\nnotes\n")
+		fmt.Fprintf(w, "\n%s\n", whereHeadings.Notes)
 		for _, l := range strings.Split(v.Notes, "\n") {
 			if l == "" {
 				fmt.Fprintln(w)
