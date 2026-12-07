@@ -140,3 +140,44 @@ func str(q *Quantity) string {
 	}
 	return q.String()
 }
+
+// citedChain checks a chain of a stated 5 V supply, the element e2, a stated
+// 0.1 V series element e4 and a stated 4.5 V load e3, at the given current and
+// accepted conditions. e2 links the part testJackID, whose Ratings table has
+// rows; values are the YAML fields it gives, such as
+// `resistance: {value: 30 mohm, rating: Contact resistance}`. e2 is a series
+// element; when values holds no resistance or drop it gets a stated 0.1 V drop.
+func citedChain(t *testing.T, current string, accepts []string, rows [][3]string, values string) Report {
+	t.Helper()
+	if !strings.Contains(values, "resistance:") && !strings.Contains(values, "drop:") {
+		values += ", drop: {value: 0.1 V, source: x}"
+	}
+	return checkRecords(t, map[string]string{
+		"part/" + testJackID + ".md": partRecord(testJackID, "DC jack", rows...),
+		"chain/" + testChainID + ".md": chainRecord(testChainID, current, accepts,
+			testSupply,
+			"{id: e2, title: Jack, role: series, part: "+testJackID+", "+strings.TrimPrefix(values, ", ")+"}",
+			"{id: e4, title: Fuse, role: series, drop: {value: 0.1 V, source: x}}",
+			testLoad),
+	})
+}
+
+// wantNotChecked fails unless e2's step is NotChecked with first problem want,
+// the result isn't Pass, and the voltages after it still show.
+func wantNotChecked(t *testing.T, r Report, want string) {
+	t.Helper()
+	s := stepOfID(t, r, "e2")
+	if s.Status != NotChecked || len(s.Problems) == 0 || s.Problems[0] != want {
+		t.Errorf("e2: status %v, problems %q, want first %q", s.Status, s.Problems, want)
+	}
+	wantNoPass(t, r)
+	if s.Out == nil {
+		t.Errorf("e2 has no Out")
+	}
+	if e4 := stepOfID(t, r, "e4"); e4.In == nil {
+		t.Errorf("e4 has no In")
+	}
+	if e3 := stepOfID(t, r, "e3"); e3.In == nil {
+		t.Errorf("e3 has no In")
+	}
+}

@@ -2,7 +2,9 @@ package margin
 
 import (
 	"fmt"
+	"math"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -15,6 +17,17 @@ const (
 	Short
 	Pass
 )
+
+// String writes the status as the report prints it.
+func (s Status) String() string {
+	switch s {
+	case Pass:
+		return "pass"
+	case Short:
+		return "short"
+	}
+	return "not checked"
+}
 
 // Step is one element's result.
 type Step struct {
@@ -157,6 +170,113 @@ func usable(e Element, c *Cited) *Quantity {
 	return &q
 }
 
+// ---- Citations ----
+
+// collapse evens out a cell's or name's spaces; case is kept.
+func collapse(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// conditionName writes a condition for a message: "no condition" when empty.
+func conditionName(s string) string {
+	if s == "" {
+		return "no condition"
+	}
+	return s
+}
+
+// citations says what is wrong with how the element's values cite a part's
+// ratings or a source: for each value, the first failure only. A value is not
+// compared with a part unless it cites a rating, so a stated value never is.
+// It is the one home of "exactly one of rating or source".
+func citations(c Chain, e Element) []string {
+	var out []string
+	for _, v := range e.Given() {
+		if p := citation(c, e, v); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// citation checks one value, in the order the design gives, and returns the
+// first problem, or "" when the value is fine.
+func citation(c Chain, e Element, v *Cited) string {
+	el := elementName(e)
+	subject := fmt.Sprintf("`%s` of %s", v.Field, el)
+	switch {
+	case (v.Rating == "") == (v.Source == ""):
+		return subject + " needs exactly one of `rating` or `source`"
+	case v.Condition != "" && v.Rating == "":
+		return fmt.Sprintf("`%s` of %s goes with a rating, not a stated value", keyCondition, el)
+	case v.Rating == "":
+		return ""
+	case e.Part == nil:
+		return subject + " cites a rating, but has no part record"
+	}
+	x := e.Part.ID
+	rows, ok := ratingsOf(e.Part)
+	if !ok {
+		return fmt.Sprintf("%s cites a rating, but links to %s, which has no Ratings table", subject, x)
+	}
+	item, condition := collapse(v.Rating), collapse(v.Condition)
+	var named, matching []Rating // rows of the item; those also at the condition
+	for _, r := range rows {
+		if collapse(r.Item) != item {
+			continue
+		}
+		named = append(named, r)
+		if collapse(r.Condition) == condition {
+			matching = append(matching, r)
+		}
+	}
+	if len(named) == 0 {
+		return fmt.Sprintf("%s states no rating `%s`", x, v.Rating)
+	}
+	if len(matching) == 0 {
+		var conds []string
+		for _, r := range named {
+			conds = append(conds, conditionName(collapse(r.Condition)))
+		}
+		return fmt.Sprintf("%s gives `%s` only at %s, not at %s", x, v.Rating, strings.Join(conds, ", "), conditionName(condition))
+	}
+	if condition != "" && !slices.Contains(c.Accepts, condition) {
+		accepts := "it accepts none"
+		if len(c.Accepts) > 0 {
+			accepts = "it accepts: " + strings.Join(c.Accepts, ", ")
+		}
+		return fmt.Sprintf("%s is rated at %s, which the chain doesn't accept (%s)", subject, condition, accepts)
+	}
+	if v.Err != nil {
+		return "" // the value doesn't parse: the Needs check says so
+	}
+	var holding []Rating // matching rows that hold the number
+	for _, r := range matching {
+		for _, n := range CellNumbers(r.Value) {
+			if math.Abs(n) == math.Abs(v.Quantity.Number) {
+				holding = append(holding, r)
+				break
+			}
+		}
+	}
+	if len(holding) == 0 {
+		return fmt.Sprintf("%s's value for `%s` is `%s`, which doesn't hold %s", x, v.Rating, matching[0].Value, strconv.FormatFloat(v.Quantity.Number, 'f', -1, 64))
+	}
+	var written []string // the prefixes the first holding row writes
+	for _, r := range holding {
+		prefixes := CellPrefixes(r.Value, v.Quantity.Unit)
+		if prefixes == nil || slices.Contains(prefixes, v.Quantity.Prefix) {
+			return ""
+		}
+		if written == nil {
+			written = prefixes
+		}
+	}
+	unit := v.Quantity.Unit.symbol()
+	for i, p := range written {
+		written[i] = p + unit
+	}
+	return fmt.Sprintf("%s's value for `%s` is `%s`, in %s, not %s", x, v.Rating, holding[0].Value, strings.Join(written, ", "), v.Quantity.Prefix+unit)
+}
+
 // ---- Current ----
 
 // currentOf reads the chain's current: nil, with what is wrong, unless it
@@ -189,10 +309,13 @@ func stepOf(c Chain, i int, in, cur *Quantity) (Step, *Quantity) {
 	name := elementName(e)
 	s := Step{Element: e, Current: cur, Problems: needs(e)}
 	failed := len(s.Problems) > 0 // a Needs failure
-	notChecked := failed || e.Role == 0
+	s.Problems = append(s.Problems, citations(c, e)...)
+	notChecked := len(s.Problems) > 0 || e.Role == 0
 	short := false
 	next := in
-	if failed || e.Role == 0 {
+	// A load changes no voltage after it, so only a supply or series Needs
+	// failure leaves the later voltages unknown.
+	if (failed && e.Role != Load) || e.Role == 0 {
 		next = nil
 	}
 	if e.CurrentRating != nil && e.CurrentRating.Err == nil {
