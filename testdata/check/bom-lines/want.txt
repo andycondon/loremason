@@ -1,0 +1,2 @@
+graph/bom-line/bom_a1a1a1.md:20: warning: `candidates` has 2 entries with status selected (c1, c3); keep at most one
+graph/bom-line/bom_b1b1b1.md:11: warning: `candidates[0].part` points at `fnd_f1f1f1`, which is of type finding; it should point at part

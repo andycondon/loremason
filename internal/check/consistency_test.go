@@ -179,3 +179,28 @@ func TestPromotedRuleReadsTheTypesOwnProgressFieldAndTrackingEdge(t *testing.T) 
 		t.Errorf("names the shipped type's field or edge:\n%s", got)
 	}
 }
+
+// The bill-of-materials rules read their names from the registry: with every
+// key renamed, two chosen entries still warn, and so does a pick of the wrong type.
+func TestShoppingRowWarningsUseTheRegistrysNames(t *testing.T) {
+	reg := testws.RenamedRegistry(t)
+	w := testws.New(t, map[string]string{
+		"widget/part_a1a1a1.md": rec("part_a1a1a1", "Octal buffer", "manufacturer: \"\"", "part_number: \"\"", "supply: active", "datasheets: []"),
+		"finding/fnd_f1f1f1.md": rec("fnd_f1f1f1", "A note about fuses"),
+		"shopping-row/bom_a1a1a1.md": rec("bom_a1a1a1", "Level shifter", "status: need", "count: 2", "part_of: []", "serves: []",
+			"options_list:",
+			"  - {id: c1, title: Fits, pick: part_a1a1a1, status: chosen}",
+			"  - {id: c2, title: Also fits, pick: part_a1a1a1, status: candidate}",
+			"  - {id: c3, title: Fits too, pick: fnd_f1f1f1, status: chosen}"),
+	})
+	res, err := Run(w.Root, reg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if errs, _ := res.Diagnostics.Count(); errs != 0 {
+		t.Fatalf("errors:\n%s", lines(res.Diagnostics))
+	}
+	got := lines(res.Diagnostics)
+	wantWarning(t, "two chosen", got, "`options_list` has 2 entries with status chosen (c1, c3); keep at most one")
+	wantWarning(t, "wrong pick", got, "`options_list[2].pick` points at `fnd_f1f1f1`, which is of type finding; it should point at widget")
+}
