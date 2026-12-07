@@ -4,3 +4,8 @@ graph/artifact/art_000003.md:5: error: `path` must be a path inside the workspac
 graph/artifact/art_000004.md:5: error: `path` must be a path inside the workspace, relative to its root (such as datasheets/x.pdf); write it without ./
 graph/artifact/art_000005.md:5: error: `path` must be a path inside the workspace, relative to its root (such as datasheets/x.pdf); remove the extra /
 graph/artifact/art_000007.md:7: warning: same file as art_000006 (sha256 abb7f0ae43ba…); if it's the same document, use that record instead
+graph/artifact/art_000008.md:5: error: `path` must be a path inside the iot checkout, relative to its root (such as datasheets/x.pdf); it leads outside the iot checkout
+graph/artifact/art_000009.md:5: error: `path` must be a path inside the iot checkout, relative to its root (such as datasheets/x.pdf); write it relative to the iot checkout root, without the leading /
+graph/artifact/art_000010.md:5: error: `path` must be a path inside the iot checkout, relative to its root (such as datasheets/x.pdf); name a file after the product's colon
+graph/artifact/art_000011.md:5: error: `path` must be a path inside the https checkout, relative to its root (such as datasheets/x.pdf); this is a URL, not a file path
+graph/artifact/art_000012.md:5: error: `path` must be a path inside the workspace, relative to its root (such as datasheets/x.pdf); a colon before the first / names a product, and product ids are lowercase letters, digits and -; a workspace path can't have one there
