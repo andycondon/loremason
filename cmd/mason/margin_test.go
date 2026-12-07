@@ -41,7 +41,7 @@ func TestMarginPasses(t *testing.T) {
 		"  e1  supply  Wall adapter  5.5 V  stated: bench measurement  current 4 A of 5 A\n" +
 		"  e2  series  Jack          drop 120 mV (30 mohm × 4 A; Contact resistance, part_a1b2c3)  leaves 5.38 V  current 4 A\n" +
 		"  e3  series  Cable         drop 110 mV (stated: 16 AWG)  leaves 5.27 V  current 4 A\n" +
-		"  e4  load    Buffer        5.27 V reaches it  needs 4.5 V (stated: datasheet)  current 4 A\n" +
+		"  e4  load    Buffer        5.27 V reaches it  needs 4.5 V (stated: datasheet)  margin 770 mV  current 4 A\n" +
 		"\nresult: pass\n"
 	if code != 0 || out != want || errOut != "" {
 		t.Errorf("exit %d, stdout:\n%s\nwant:\n%s\nstderr %q", code, out, want, errOut)
@@ -52,7 +52,7 @@ func TestMarginShort(t *testing.T) {
 	newWorkspace(t, marginRecords("4.7 V"))
 	code, out, _ := mason("margin", chainID)
 	for _, want := range []string{
-		"  e4  load    Buffer        4.47 V reaches it  needs 4.5 V (stated: datasheet)  current 4 A\n",
+		"  e4  load    Buffer        4.47 V reaches it  needs 4.5 V (stated: datasheet)  margin -30 mV  current 4 A\n",
 		"      SHORT: 4.47 V reaches it, below its 4.5 V minimum, short by 30 mV\n",
 		"\nresult: short at e4 (Buffer)\n",
 	} {
@@ -70,5 +70,37 @@ func TestMarginUnknownName(t *testing.T) {
 	code, out, errOut := mason("margin", "chain_zzzzzz")
 	if code != 1 || out != "" || !strings.Contains(errOut, "chain_zzzzzz") {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+}
+
+func TestMarginNotChecked(t *testing.T) {
+	recs := marginRecords("5.5 V")
+	recs["chain/"+chainID+".md"] = strings.Replace(recs["chain/"+chainID+".md"], "current: 4 A", "current: ''", 1)
+	newWorkspace(t, recs)
+	code, out, _ := mason("margin", chainID)
+	if code != 1 {
+		t.Errorf("exit %d", code)
+	}
+	for _, want := range []string{"\ncurrent  ?\n", "\nNOT CHECKED: ", "\n      NOT CHECKED: ", "\nresult: not checked: "} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stdout lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestMarginShortAndNotChecked(t *testing.T) {
+	recs := marginRecords("5.5 V")
+	// e1's voltage cites a row but e1 has no part, and its rating is under the chain's current.
+	c := strings.Replace(recs["chain/"+chainID+".md"], "voltage: {value: 5.5 V, source: bench measurement}, current_rating: {value: 5 A,", "voltage: {value: 5.5 V, rating: Output}, current_rating: {value: 3 A,", 1)
+	recs["chain/"+chainID+".md"] = c
+	newWorkspace(t, recs)
+	code, out, _ := mason("margin", chainID)
+	if code != 1 {
+		t.Errorf("exit %d", code)
+	}
+	for _, want := range []string{"      SHORT: ", "      NOT CHECKED: ", "\nresult: not checked: e1 (Wall adapter)\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stdout lacks %q:\n%s", want, out)
+		}
 	}
 }

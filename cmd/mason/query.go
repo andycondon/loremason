@@ -241,6 +241,12 @@ func statusOrDash(status string) string {
 	return status
 }
 
+// recordLine is a record as listed plain: ID, type, status ("-" when it has
+// none) and title, two spaces apart.
+func recordLine(id, typ, status, title string) string {
+	return fmt.Sprintf("%s  %s  %s  %s", id, typ, statusOrDash(status), title)
+}
+
 // line is the one format for a record in a list. Plain, it is ID, type,
 // status and title, two spaces apart. With links, it is
 // "[title](file:///path) (ID)  type  status". A record with no status shows
@@ -248,7 +254,7 @@ func statusOrDash(status string) string {
 func (f recordFormat) line(s index.Summary) string {
 	status := statusOrDash(s.Status)
 	if !f.links || f.ws == nil || s.Path == "" {
-		return fmt.Sprintf("%s  %s  %s  %s", s.ID, s.Type, status, s.Title)
+		return recordLine(s.ID, s.Type, s.Status, s.Title)
 	}
 	return fmt.Sprintf("[%s](%s) (%s)  %s  %s", mdlink.Text(s.Title), mdlink.FileURL(f.ws.File(s.Path)), s.ID, s.Type, status)
 }

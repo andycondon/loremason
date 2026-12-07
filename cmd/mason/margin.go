@@ -44,33 +44,39 @@ var marginCmd = &cli.Command{
 // problems under it, the chain's own problems, and the result.
 func printMargin(out io.Writer, r margin.Report) {
 	n := r.Chain.Node
-	fmt.Fprintf(out, "%s  chain  -  %s\ncurrent  %s\n\n", n.ID, n.Fields.Text("title"), r.Chain.Current.Raw)
+	fmt.Fprintf(out, "%s\ncurrent  %s\n\n", recordLine(n.ID, n.Kind.Name, n.Status(), n.Fields.Text("title")), orUnknown(r.Chain.Current.Raw))
 	var wl, wr, wt int
 	for _, s := range r.Steps {
-		wl = max(wl, len(localID(s)))
-		wr = max(wr, len(s.Element.Role.String()))
-		wt = max(wt, len(stepTitle(s)))
+		e := s.Element
+		wl = max(wl, len(e.Node.Local))
+		wr = max(wr, len(e.Role.String()))
+		wt = max(wt, len(e.Title()))
 	}
 	for _, s := range r.Steps {
-		fmt.Fprintf(out, "  %-*s  %-*s  %-*s  %s\n", wl, localID(s), wr, s.Element.Role, wt, stepTitle(s), stepFigures(s))
-		word := "NOT CHECKED: "
-		if s.Status == margin.Short {
-			word = "SHORT: "
-		}
-		if s.Status != margin.Pass {
-			for _, p := range s.Problems {
-				fmt.Fprintf(out, "      %s%s\n", word, p.Text)
-			}
+		e := s.Element
+		fmt.Fprintf(out, "  %-*s  %-*s  %-*s  %s\n", wl, e.Node.Local, wr, e.Role, wt, e.Title(), stepFigures(s))
+		for _, p := range s.Problems {
+			fmt.Fprintf(out, "      %s\n", problemLine(p))
 		}
 	}
 	for _, p := range r.Problems {
-		fmt.Fprintf(out, "NOT CHECKED: %s\n", p.Text)
+		fmt.Fprintf(out, "%s\n", problemLine(p))
 	}
 	fmt.Fprintf(out, "\nresult: %s\n", resultLine(r))
 }
 
-func localID(s margin.Step) string   { return s.Element.Node.Fields.Text("id") }
-func stepTitle(s margin.Step) string { return s.Element.Node.Fields.Text("title") }
+// problemLine writes a problem under its own status, such as "SHORT: …".
+func problemLine(p margin.Problem) string {
+	return strings.ToUpper(p.Status.String()) + ": " + p.Text
+}
+
+// orUnknown writes a value as written, or ? when it is empty.
+func orUnknown(s string) string {
+	if s == "" {
+		return "?"
+	}
+	return s
+}
 
 // quantity writes a quantity, or ? when it isn't known.
 func quantity(q *margin.Quantity) string {
@@ -102,7 +108,7 @@ func stepFigures(s margin.Step) string {
 		if e.Voltage != nil {
 			needs = e.Voltage.Raw
 		}
-		return fmt.Sprintf("%s reaches it  needs %s (%s)  %s", quantity(s.In), needs, s.How, current(s))
+		return fmt.Sprintf("%s reaches it  needs %s (%s)  margin %s  %s", quantity(s.In), needs, s.How, quantity(s.Margin), current(s))
 	}
 	return current(s)
 }
@@ -111,7 +117,7 @@ func stepFigures(s margin.Step) string {
 func resultLine(r margin.Report) string {
 	var short, unchecked []string
 	for _, s := range r.Steps {
-		name := fmt.Sprintf("%s (%s)", localID(s), stepTitle(s))
+		name := s.Element.Name()
 		switch s.Status {
 		case margin.Short:
 			short = append(short, name)
@@ -121,15 +127,15 @@ func resultLine(r margin.Report) string {
 	}
 	switch r.Result {
 	case margin.Pass:
-		return "pass"
+		return r.Result.String()
 	case margin.Short:
-		out := "short at " + strings.Join(short, ", ")
+		out := r.Result.String() + " at " + strings.Join(short, ", ")
 		if len(unchecked) > 0 {
 			out += "; not checked: " + strings.Join(unchecked, ", ")
 		}
 		return out
 	}
-	out := "not checked"
+	out := r.Result.String()
 	if len(unchecked) > 0 {
 		out += ": " + strings.Join(unchecked, ", ")
 	}

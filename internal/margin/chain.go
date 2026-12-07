@@ -97,8 +97,11 @@ type Element struct {
 // Name is how a message names the element: its local ID and title, such as
 // "e4 (Buffer)".
 func (e Element) Name() string {
-	return fmt.Sprintf("%s (%s)", e.Node.Local, e.Node.Fields.Text("title"))
+	return fmt.Sprintf("%s (%s)", e.Node.Local, e.Title())
 }
+
+// Title is the entry's title.
+func (e Element) Title() string { return e.Node.Fields.Text("title") }
 
 // Given returns the values the entry has, in field order (voltage, resistance,
 // drop, current_rating), for the Needs check.
