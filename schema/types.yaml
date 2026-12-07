@@ -446,6 +446,29 @@ types:
     body: |
       _This design's own numbers for the line (drops, margins, currents), and anything a candidate's one-line reason can't hold. Facts that hold for any board go on the part record._
 
+  chain:
+    prefix: chain
+    layer: committing
+    revisable: true
+    revisions_inline: false
+    meaning: [title, current, accepts, elements, body]
+    shown: [current]
+    edges:
+      part_of: {to: [initiative], propagates: false}
+    subrecords:
+      elements:
+        type: element
+        shown: [role]
+        edges:
+          part: {to: [part], propagates: false, warn_other_types: true}
+    template: |
+      current: ""
+      accepts: []
+      part_of: []
+      elements: []
+    body: |
+      _What the chain is for and anything about it the elements can't say: what is left out (board traces, connectors not listed), and why the full-load current is what it is._
+
   plan:
     prefix: plan
     layer: committing
