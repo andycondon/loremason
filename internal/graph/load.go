@@ -169,7 +169,12 @@ func (l *loader) addNodes(f *File) {
 	}
 	readRevisions(n)
 	for _, field := range slices.Sorted(maps.Keys(f.Type.Subrecords)) {
-		for _, entry := range n.Fields.Entries(field) {
+		items, _ := n.Fields.Get(field)
+		for i, item := range items.Items() {
+			entry, ok := item.Map()
+			if !ok {
+				continue
+			}
 			local := entry.Text("id")
 			switch {
 			case local == "":
@@ -177,7 +182,7 @@ func (l *loader) addNodes(f *File) {
 			case n.child(local) != nil:
 				l.ds.Errorf(f.At(entry.KeyLine("id")), "two entries have the id `%s`", local)
 			default:
-				c := &Node{ID: subrecordID(n.ID, local), Kind: f.Type.Subrecords[field], File: f, Fields: entry, Parent: n, Local: local}
+				c := &Node{ID: subrecordID(n.ID, local), Kind: f.Type.Subrecords[field], File: f, Fields: entry, Parent: n, Local: local, list: field, seq: i}
 				n.Children = append(n.Children, c)
 				if l.g.nodes[c.ID] == nil { // a duplicate record's sub-records still resolve
 					l.g.nodes[c.ID] = c
