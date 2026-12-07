@@ -94,6 +94,12 @@ type Element struct {
 	Voltage, Resistance, Drop, CurrentRating *Cited // nil when the entry has none
 }
 
+// Name is how a message names the element: its local ID and title, such as
+// "e4 (Buffer)".
+func (e Element) Name() string {
+	return fmt.Sprintf("%s (%s)", e.Node.Local, e.Node.Fields.Text("title"))
+}
+
 // Given returns the values the entry has, in field order (voltage, resistance,
 // drop, current_rating), for the Needs check.
 func (e Element) Given() []*Cited {
@@ -124,6 +130,9 @@ func cited(field, raw string) *Cited {
 	return c
 }
 
+// collapse evens out a cell's or name's spaces; case is kept.
+func collapse(s string) string { return strings.Join(strings.Fields(s), " ") }
+
 // citedField reads the value a map holds under field, nil when it has none.
 func citedField(m record.Map, field string) *Cited {
 	v, ok := m.Get(field)
@@ -147,7 +156,9 @@ func citedField(m record.Map, field string) *Cited {
 // refuses, saying which and what to run: an unknown name, a record that isn't a
 // chain (an element's ID names its chain), and a chain whose file is in broken
 // (the files check.Result.Broken names). A part with errors doesn't block the
-// run: its rows are read as they are.
+// run: its rows are read as they are. Refusing a broken chain file is what
+// guarantees the schema held: every role is a known word or missing, and every
+// value is a map.
 func Find(g *graph.Graph, name string, broken map[string]bool) (Chain, error) {
 	n, err := g.Lookup(name)
 	if err != nil {
@@ -169,7 +180,7 @@ func Find(g *graph.Graph, name string, broken map[string]bool) (Chain, error) {
 	if v, ok := n.Fields.Get(fieldAccepts); ok {
 		for _, item := range v.Items() {
 			if s, ok := item.Scalar(); ok {
-				c.Accepts = append(c.Accepts, strings.Join(strings.Fields(s), " "))
+				c.Accepts = append(c.Accepts, collapse(s))
 			}
 		}
 	}

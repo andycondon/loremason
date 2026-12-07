@@ -40,3 +40,14 @@ func TestTable(t *testing.T) {
 		t.Error("a section that isn't there has a table")
 	}
 }
+
+func TestTableSkipsFencedCode(t *testing.T) {
+	const body = "\n## Ratings\n\n```\n| Example | Table |\n| --- | --- |\n| a | b |\n```\n\n~~~md\n| Tilde | Table |\n| --- | --- |\n~~~\n\n| Item | Value |\n| --- | --- |\n| real | 1 A |\n"
+	tab, ok := taskWithBody(t, body).Table("Ratings")
+	if !ok || !reflect.DeepEqual(tab.Columns, []string{"Item", "Value"}) || !reflect.DeepEqual(tab.Rows, [][]string{{"real", "1 A"}}) {
+		t.Errorf("got %v, %v; want the table after the fences", tab, ok)
+	}
+	if _, ok := taskWithBody(t, "\n## Ratings\n\n```\n| a | b |\n| - | - |\n```\n").Table("Ratings"); ok {
+		t.Error("a table inside a fence was read")
+	}
+}

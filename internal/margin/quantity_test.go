@@ -1,6 +1,7 @@
 package margin
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -115,53 +116,54 @@ func TestStringPicksThePrefix(t *testing.T) {
 
 // ---- Reading a rating cell ----
 
-func TestCellNumbers(t *testing.T) {
+func TestCellQuantities(t *testing.T) {
 	tests := []struct {
 		cell string
-		want []float64
+		want []string // unit, prefix and number of each token, as "ohm m 30"
 	}{
-		{"+-25 mA", []float64{25}},
-		{"±25 mA", []float64{25}},
-		{"4.5-5.5 V", []float64{4.5, 5.5}},
-		{"-0.5 to 7 V", []float64{-0.5, 7}},
-		{"30 milliohm max", []float64{30}},
-		{"4.5 to 5.5 V", []float64{4.5, 5.5}},
+		{"30 milliohm max", []string{"ohm m 30"}},
+		{"30 mOhm", []string{"ohm m 30"}},
+		{"30 m ohm", []string{"ohm m 30"}},
+		{"30 MΩ", []string{"ohm M 30"}},
+		{"30 megohm min", []string{"ohm M 30"}},
+		{"2 kilohm", []string{"ohm k 2"}},
+		{"2 kΩ", []string{"ohm k 2"}},
+		{"max +-25 mA", []string{"A m 25"}},
+		{"±25 µA", []string{"A u 25"}},
+		{"25 microamp", []string{"A u 25"}},
+		{"5 Adc", []string{"A  5"}},
+		{"5 Aac", []string{"A  5"}},
+		{"250 VAC", []string{"V  250"}},
+		{"250 Vdc", []string{"V  250"}},
+		{"5 volts", []string{"V  5"}},
+		{"1,000 ohm", []string{"ohm  1000"}},
+		{".5 V", []string{"V  0.5"}},
+		{"-0.5 to 7 V", []string{"V  0.5", "V  7"}},
+		{"4.5 to 5.5 V", []string{"V  4.5", "V  5.5"}},
+		{"4.5-5.5 V", []string{"V  4.5", "V  5.5"}},
+		{"10 mV or 2 V", []string{"V m 10", "V  2"}},
+		{"3 A at 5 V", []string{"A  3", "V  5"}},
+		{"1 to 10 mA", []string{"A m 1", "A m 10"}},
+		{"TA = 25 C", nil},
+		{"4.5 to 5.5", nil},
+		{"Supply voltage", nil},
+		{"25 mAh", nil},
 		{"none", nil},
 	}
 	for _, tc := range tests {
-		if got := CellNumbers(tc.cell); !slices.Equal(got, tc.want) {
-			t.Errorf("%q: got %v, want %v", tc.cell, got, tc.want)
+		var got []string
+		for _, q := range cellQuantities(tc.cell) {
+			got = append(got, fmt.Sprintf("%s %s %g", q.Unit.symbol(), q.Prefix, q.Number))
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%q: got %q, want %q", tc.cell, got, tc.want)
 		}
 	}
 }
 
-func TestCellPrefixes(t *testing.T) {
-	tests := []struct {
-		cell string
-		unit Unit
-		want []string
-	}{
-		{"30 milliohm max", Ohm, []string{"m"}},
-		{"max +-25 mA", Amp, []string{"m"}},
-		{"4.5 to 5.5 V", Volt, []string{""}},
-		{"30 megohm min", Ohm, []string{"M"}},
-		{"2 kΩ", Ohm, []string{"k"}},
-		{"25 uA", Amp, []string{"u"}},
-		{"25 µA", Amp, []string{"u"}},
-		{"25 microamp", Amp, []string{"u"}},
-		{"5 volt", Volt, []string{""}},
-		{"30 mohm", Ohm, []string{"m"}},
-		{"3 A at 5 V", Amp, []string{""}},
-		{"3 A at 5 V", Volt, []string{""}},
-		{"10 mV or 2 V", Volt, []string{"m", ""}},
-		{"Supply voltage", Volt, nil},
-		{"30 milliohm max", Amp, nil},
-		{"4.5 to 5.5", Volt, nil},
-		{"25 mAh", Amp, nil},
-	}
-	for _, tc := range tests {
-		if got := CellPrefixes(tc.cell, tc.unit); !slices.Equal(got, tc.want) {
-			t.Errorf("%q (%v): got %q, want %q", tc.cell, tc.unit, got, tc.want)
-		}
+func TestCellQuantityValues(t *testing.T) {
+	got := cellQuantities("30 MΩ")
+	if len(got) != 1 || got[0].Value != 30e6 {
+		t.Errorf("30 MΩ: %+v", got)
 	}
 }

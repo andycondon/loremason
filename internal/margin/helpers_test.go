@@ -109,7 +109,7 @@ const (
 func stepOfID(t *testing.T, r Report, id string) Step {
 	t.Helper()
 	for _, s := range r.Steps {
-		if s.Element.Node.Fields.Text("id") == id {
+		if s.Element.Node.Local == id {
 			return s
 		}
 	}
@@ -118,11 +118,20 @@ func stepOfID(t *testing.T, r Report, id string) Step {
 }
 
 // wantProblem fails unless problems holds exactly the message want.
-func wantProblem(t *testing.T, problems []string, want string) {
+func wantProblem(t *testing.T, problems []Problem, want string) {
 	t.Helper()
-	if !slices.Contains(problems, want) {
+	if !slices.Contains(problemTexts(problems), want) {
 		t.Errorf("problems = %q, want one %q", problems, want)
 	}
+}
+
+// problemTexts returns the text of each problem.
+func problemTexts(problems []Problem) []string {
+	var out []string
+	for _, p := range problems {
+		out = append(out, p.Text)
+	}
+	return out
 }
 
 // wantNoPass fails when the report's result is Pass.
@@ -167,7 +176,7 @@ func citedChain(t *testing.T, current string, accepts []string, rows [][3]string
 func wantNotChecked(t *testing.T, r Report, want string) {
 	t.Helper()
 	s := stepOfID(t, r, "e2")
-	if s.Status != NotChecked || len(s.Problems) == 0 || s.Problems[0] != want {
+	if s.Status != NotChecked || len(s.Problems) == 0 || s.Problems[0].Text != want {
 		t.Errorf("e2: status %v, problems %q, want first %q", s.Status, s.Problems, want)
 	}
 	wantNoPass(t, r)

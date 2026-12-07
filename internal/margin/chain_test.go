@@ -2,7 +2,7 @@ package margin
 
 import (
 	"encoding/json"
-	"os"
+	"io/fs"
 	"reflect"
 	"slices"
 	"strings"
@@ -10,6 +10,7 @@ import (
 
 	"github.com/andycondon/loremason/internal/check"
 	"github.com/andycondon/loremason/internal/registry"
+	"github.com/andycondon/loremason/schema"
 )
 
 func TestFindReadsAWholeChain(t *testing.T) {
@@ -143,11 +144,11 @@ func TestFindRefusesAChainWithErrors(t *testing.T) {
 // has: the roles, the fields of an element that hold a value, and the keys of
 // a value.
 func TestFieldsAgreeWithTheSchema(t *testing.T) {
-	raw, err := os.ReadFile("../../schema/chain.json")
+	raw, err := fs.ReadFile(schema.FS, "chain.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var schema struct {
+	var chainSchema struct {
 		Properties struct {
 			Elements struct {
 				Items struct {
@@ -164,10 +165,28 @@ func TestFieldsAgreeWithTheSchema(t *testing.T) {
 			} `json:"value"`
 		} `json:"$defs"`
 	}
-	if err := json.Unmarshal(raw, &schema); err != nil {
+	if err := json.Unmarshal(raw, &chainSchema); err != nil {
 		t.Fatal(err)
 	}
-	props := schema.Properties.Elements.Items.Properties
+	var top struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	if err := json.Unmarshal(raw, &top); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{fieldCurrent, fieldAccepts, fieldElements} {
+		if _, ok := top.Properties[name]; !ok {
+			t.Errorf("chain.json has no top-level property %q", name)
+		}
+	}
+	sub := registry.Load().Types["chain"].Subrecords[fieldElements]
+	if sub == nil {
+		t.Fatal("the chain type has no `elements` sub-record kind")
+	}
+	if _, ok := sub.Edges[fieldPart]; !ok {
+		t.Errorf("the elements sub-record kind has no `part` edge")
+	}
+	props := chainSchema.Properties.Elements.Items.Properties
 
 	var roles []string
 	for r := range roleNames {
@@ -199,7 +218,7 @@ func TestFieldsAgreeWithTheSchema(t *testing.T) {
 	}
 
 	var keys []string
-	for k := range schema.Defs.Value.Properties {
+	for k := range chainSchema.Defs.Value.Properties {
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)

@@ -24,7 +24,7 @@ func (t Table) Cell(row []string, name string) string {
 }
 
 // Table returns the first table in the section called name, and false when
-// there is no such section or it holds no table. A table is a line starting
+// there is no such section or it holds no table. Fenced code isn't searched. A table is a line starting
 // with |, then a delimiter row (| --- |), then rows up to the first line not
 // starting with |. It is the one home for markdown table syntax.
 func (n *Node) Table(section string) (Table, bool) {
@@ -33,9 +33,14 @@ func (n *Node) Table(section string) (Table, bool) {
 		return Table{}, false
 	}
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	var f fence
+	fenced := make([]bool, len(lines))
+	for i, line := range lines {
+		fenced[i] = f.skips(line)
+	}
 	for i := 0; i+1 < len(lines); i++ {
 		head := strings.TrimSpace(lines[i])
-		if !strings.HasPrefix(head, "|") || !isDelimiterRow(strings.TrimSpace(lines[i+1])) {
+		if fenced[i] || fenced[i+1] || !strings.HasPrefix(head, "|") || !isDelimiterRow(strings.TrimSpace(lines[i+1])) {
 			continue
 		}
 		t := Table{Columns: splitRow(head)}

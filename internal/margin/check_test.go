@@ -61,7 +61,7 @@ func TestCurrentProblems(t *testing.T) {
 		{"parse", "lots", "the chain's `current`: " + parseErr.Error()},
 		{"unit", "4 V", "the chain's `current` is 4 V, not in A"},
 		{"zero", "0 A", "the chain's `current` is 0 A; it must be above zero"},
-		{"negative", "-1 A", "the chain's `current` is -1 A; it must be above zero"},
+		{"negative", "-1 A", "the chain's `current` is -1 A, below zero"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -69,7 +69,7 @@ func TestCurrentProblems(t *testing.T) {
 			wantProblem(t, r.Problems, tc.want)
 			wantNoPass(t, r)
 			sw := stepOfID(t, r, "e2")
-			if sw.Status != NotChecked || !strings.Contains(strings.Join(sw.Problems, "|"), "the chain's current isn't known") {
+			if sw.Status != NotChecked || !strings.Contains(strings.Join(problemTexts(sw.Problems), "|"), "the chain's current isn't known") {
 				t.Errorf("series resistance: status %v, problems %q", sw.Status, sw.Problems)
 			}
 			if sw.Current != nil {
@@ -302,21 +302,6 @@ func TestNoRecordAndNoStatedValueIsNotChecked(t *testing.T) {
 	wantNoPass(t, r)
 }
 
-func TestSeriesDropFromResistanceAndCurrent(t *testing.T) {
-	w := map[string]string{
-		"part/" + testJackID + ".md": partRecord(testJackID, "DC jack", [3]string{"Contact resistance", "20 milliohm max", ""}),
-		"chain/" + testChainID + ".md": chainRecord(testChainID, "4 A", nil,
-			testSupply,
-			"{id: e2, title: Jack, role: series, part: "+testJackID+", resistance: {value: 20 mohm, rating: Contact resistance}}",
-			testLoad),
-	}
-	r := checkRecords(t, w)
-	s := stepOfID(t, r, "e2")
-	if str(s.Drop) != "80 mV" || str(s.Out) != "4.92 V" {
-		t.Errorf("drop %s, out %s", str(s.Drop), str(s.Out))
-	}
-}
-
 // ---- Never pass by accident ----
 
 func TestNothingPassesByAccident(t *testing.T) {
@@ -406,7 +391,7 @@ func TestCitationMessages(t *testing.T) {
 		{"no rating", res(", rating: Wiper noise"), jack, "part_j1j1j1 states no rating `Wiper noise`"},
 		{"only at", res(", rating: Cold resistance"), jack, "part_j1j1j1 gives `Cold resistance` only at cold, not at no condition"},
 		{"only at, cited condition", res(", rating: Contact resistance, condition: hot"), jack, "part_j1j1j1 gives `Contact resistance` only at no condition, not at hot"},
-		{"number", "resistance: {value: 0.03 ohm, rating: Contact resistance}", jack, "part_j1j1j1's value for `Contact resistance` is `30 milliohm max`, which doesn't hold 0.03"},
+		{"number", "resistance: {value: 0.03 ohm, rating: Contact resistance}", jack, "part_j1j1j1's value for `Contact resistance` is `30 milliohm max`, which doesn't hold 0.03 ohm"},
 		{"prefix", "resistance: {value: 30 uohm, rating: Contact resistance}", jack, "part_j1j1j1's value for `Contact resistance` is `30 milliohm max`, in mohm, not uohm"},
 	}
 	for _, tc := range cases {
@@ -452,7 +437,7 @@ func TestACitationFailureComesBeforeAShortfall(t *testing.T) {
 	rows := [][3]string{{"Max current", "3 A", ""}}
 	r := citedChain(t, "4 A", nil, rows, "drop: {value: 0.1 V, source: x}, current_rating: {value: 3 A, rating: Wrong}")
 	s := stepOfID(t, r, "e2")
-	if s.Status != NotChecked || len(s.Problems) != 2 || !strings.Contains(s.Problems[0], "states no rating") || !strings.Contains(s.Problems[1], "above its 3 A rating") {
+	if s.Status != NotChecked || len(s.Problems) != 2 || !strings.Contains(s.Problems[0].Text, "states no rating") || !strings.Contains(s.Problems[1].Text, "above its 3 A rating") {
 		t.Errorf("status %v, problems %q", s.Status, s.Problems)
 	}
 	wantNoPass(t, r)
@@ -462,8 +447,8 @@ func TestAStatedValueIsNeverComparedWithThePart(t *testing.T) {
 	r := citedChain(t, "4 A", nil, [][3]string{{"Contact resistance", "30 milliohm max", ""}}, "resistance: {value: 99 ohm, source: bench}")
 	s := stepOfID(t, r, "e2")
 	for _, p := range s.Problems {
-		if strings.Contains(p, "part_j1j1j1") {
-			t.Errorf("problem %q compares a stated value with the part", p)
+		if strings.Contains(p.Text, "part_j1j1j1") {
+			t.Errorf("problem %q compares a stated value with the part", p.Text)
 		}
 	}
 	if s.How != "99 ohm × 4 A; stated: bench" {
@@ -477,10 +462,24 @@ func TestCellReading(t *testing.T) {
 	}{
 		{"milliohm max", "30 milliohm max", "resistance", "30 mohm", "4 A", ""},
 		{"milliohm, micro", "30 milliohm max", "resistance", "30 uohm", "4 A", "part_j1j1j1's value for `Item` is `30 milliohm max`, in mohm, not uohm"},
-		{"milliohm, ohm", "30 milliohm max", "resistance", "0.03 ohm", "4 A", "part_j1j1j1's value for `Item` is `30 milliohm max`, which doesn't hold 0.03"},
+		{"milliohm, ohm", "30 milliohm max", "resistance", "0.03 ohm", "4 A", "part_j1j1j1's value for `Item` is `30 milliohm max`, which doesn't hold 0.03 ohm"},
 		{"max +-25 mA", "max +-25 mA", "current_rating", "25 mA", "20 mA", ""},
 		{"megohm min", "30 megohm min", "resistance", "30 ohm", "4 A", "part_j1j1j1's value for `Item` is `30 megohm min`, in Mohm, not ohm"},
 		{"range low end", "4.5 to 5.5 V", "voltage", "4.5 V", "4 A", ""},
+		{"range high end", "4.5 to 5.5 V", "voltage", "5.5 V", "4 A", ""},
+		{"5 A", "5 A", "current_rating", "5 A", "4 A", ""},
+		{"4.0 A", "4.0 A", "current_rating", "4 A", "3 A", ""},
+		{"mOhm", "30 mOhm", "resistance", "30 mohm", "4 A", ""},
+		{"250 VAC", "250 VAC", "voltage", "250 V", "4 A", ""},
+		{"1,000 ohm", "1,000 ohm", "resistance", "1000 ohm", "1 A", ""},
+		{"mOhm, micro", "30 mOhm max", "resistance", "30 uohm", "4 A", "part_j1j1j1's value for `Item` is `30 mOhm max`, in mohm, not uohm"},
+		{"Adc, kA", "5 Adc", "current_rating", "5 kA", "4 A", "part_j1j1j1's value for `Item` is `5 Adc`, in A, not kA"},
+		{"milliohm, as current", "30 milliohm max", "current_rating", "30 A", "4 A", "part_j1j1j1's value for `Item` is `30 milliohm max`, which gives no value in A"},
+		{"temperature, not current", "max +-1 uA (TA = 25 C: max +-0.1)", "current_rating", "25 uA", "1 uA", "part_j1j1j1's value for `Item` is `max +-1 uA (TA = 25 C: max +-0.1)`, which doesn't hold 25 uA"},
+		{"thousands", "1,000 ohm", "resistance", "1 ohm", "1 A", "part_j1j1j1's value for `Item` is `1,000 ohm`, which doesn't hold 1 ohm"},
+		{"leading point", ".5 V", "voltage", "5 V", "4 A", "part_b1b1b1's value for `Item` is `.5 V`, which doesn't hold 5 V"},
+		{"VAC, mV", "250 VAC", "voltage", "250 mV", "4 A", "part_b1b1b1's value for `Item` is `250 VAC`, in V, not mV"},
+		{"MΩ, mohm", "30 MΩ", "resistance", "30 mohm", "4 A", "part_j1j1j1's value for `Item` is `30 MΩ`, in Mohm, not mohm"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -498,7 +497,8 @@ func TestCellReading(t *testing.T) {
 			}
 			s := stepOfID(t, r, "e2")
 			if tc.want == "" {
-				if len(s.Problems) != 0 || s.Status != Pass {
+				// a load citing its minimum may still be short of it; the cell is read
+				if s.Status == NotChecked || (tc.field != "voltage" && (len(s.Problems) != 0 || s.Status != Pass)) {
 					t.Errorf("status %v, problems %q", s.Status, s.Problems)
 				}
 				return
@@ -527,8 +527,8 @@ func TestSeriesDropFromRating(t *testing.T) {
 }
 
 func TestACitedConditionTheChainAccepts(t *testing.T) {
-	rows := [][3]string{{"Supply  voltage", "4.5 to 5.5 V", "variant   A"}}
-	r := citedChain(t, "4 A", []string{"variant A"}, rows, "resistance: {value: 4.5 mohm, rating: Supply voltage, condition: variant A}")
+	rows := [][3]string{{"Contact  resistance", "4.5 mohm", "variant   A"}}
+	r := citedChain(t, "4 A", []string{"variant A"}, rows, "resistance: {value: 4.5 mohm, rating: Contact resistance, condition: variant A}")
 	if s := stepOfID(t, r, "e2"); len(s.Problems) != 0 {
 		t.Errorf("problems %q", s.Problems)
 	}
@@ -568,5 +568,27 @@ func TestStatusStrings(t *testing.T) {
 		if s.String() != want {
 			t.Errorf("%d = %q, want %q", int(s), s.String(), want)
 		}
+	}
+}
+
+func TestAShortfallOfOneMicrovoltIsShort(t *testing.T) {
+	r := checkElements(t, "4 A", "{id: e1, title: Supply, role: supply, voltage: {value: 4.499999 V, source: x}}", testLoad)
+	s := stepOfID(t, r, "e3")
+	if s.Status != Short {
+		t.Errorf("status = %v, problems %q", s.Status, s.Problems)
+	}
+	if r.Result != Short {
+		t.Errorf("result = %v", r.Result)
+	}
+}
+
+func TestABadCurrentRatingDoesNotHideALaterShortfall(t *testing.T) {
+	r := checkElements(t, "4 A", "{id: e1, title: Supply, role: supply, voltage: {value: 4 V, source: x}, current_rating: {value: 3 V, source: x}}", testLoad)
+	if s := stepOfID(t, r, "e1"); s.Status != NotChecked {
+		t.Errorf("supply = %v", s.Status)
+	}
+	s := stepOfID(t, r, "e3")
+	if s.In == nil || s.Status != Short {
+		t.Errorf("load: in %s, status %v, problems %q", str(s.In), s.Status, s.Problems)
 	}
 }

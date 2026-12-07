@@ -59,12 +59,12 @@ func printMargin(out io.Writer, r margin.Report) {
 		}
 		if s.Status != margin.Pass {
 			for _, p := range s.Problems {
-				fmt.Fprintf(out, "      %s%s\n", word, p)
+				fmt.Fprintf(out, "      %s%s\n", word, p.Text)
 			}
 		}
 	}
 	for _, p := range r.Problems {
-		fmt.Fprintf(out, "NOT CHECKED: %s\n", p)
+		fmt.Fprintf(out, "NOT CHECKED: %s\n", p.Text)
 	}
 	fmt.Fprintf(out, "\nresult: %s\n", resultLine(r))
 }
