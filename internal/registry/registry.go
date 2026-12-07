@@ -84,8 +84,9 @@ type ProgressSpec struct {
 }
 
 // HeldFileSpec names the fields of a type whose records describe a file kept
-// in the workspace: the field holding its workspace-relative path, and the one
-// holding its SHA-256.
+// in the workspace or in a product's checkout: the field holding its path
+// (workspace-relative, or "<product>:<path>" inside a product's checkout), and
+// the one holding its SHA-256. mason validate and mason rehash read the file.
 type HeldFileSpec struct {
 	Path   string `yaml:"path"`
 	SHA256 string `yaml:"sha256"`
@@ -133,7 +134,7 @@ type Type struct {
 	TrackedFP        string              `yaml:"tracked_fp"`        // the header field holding the fingerprint of the tracked issue's content as last acknowledged; outside the meaning, so writing it opens no revision
 	DropField        string              `yaml:"drop_field"`        // the header field whose presence means the record was given up on
 	SessionAttached  bool                `yaml:"session_attached"`  // mason new attaches records of this type to the session's activity
-	HeldFile         *HeldFileSpec       `yaml:"held_file"`         // the header fields holding the workspace-relative path and SHA-256 of the file the record describes
+	HeldFile         *HeldFileSpec       `yaml:"held_file"`         // the header fields holding the path (workspace-relative or <product>:<path>) and SHA-256 of the file the record describes
 	Where            string              `yaml:"where"`             // the heading mason where lists the type's records under, with their status; "" for none
 
 	Template []TemplateField    `yaml:"-"` // the header fields mason new writes after id and title, in order

@@ -84,7 +84,11 @@ A promoted task's `issue_fp` is the fingerprint of its issue's title and body as
 - Held sheets go in `datasheets/` at the workspace root, unless the workspace's CLAUDE.md names another folder. Name each `<manufacturer>-<part or series>.pdf`, lowercase, with hyphens.
 - The [`part-intake`](../skills/part-intake/SKILL.md) skill files a part and its datasheet.
 - A held file is an artifact of kind `file`. It needs `path` and `sha256`. `mason validate` warns when it goes missing or changes, naming the records to re-read.
-- A revised sheet replaces the held one. Update its `sha256` after those records are re-read.
+- A held file may be in a product's checkout instead of the workspace: write its `path` as `<product>:<path inside the checkout>`, such as `firmware:docs/pinout.pdf`. The product id is configured under `products` (see "Config keys and command flags"). A workspace path can't have a colon before its first `/`, since that would read as a product; `mason validate` reports it as an error.
+- A product file's artifact keeps `url: ""`. Artifacts with the same `url` draw the "same url" warning, and files in one repository would share its address.
+- `mason validate` also warns when a path names a product the workspace doesn't configure, and when a product's checkout can't be opened (missing, not a folder, no permission). A file it couldn't check is never reported as unchanged. Two records with one checksum are warned about only when they are in the same place: the same file in two products isn't.
+- Record a new file, or a revised one, with `mason rehash <artifact> -m "<why>"`, after the records that cite it are re-read. It writes evidence saying why and sets the artifact's `sha256` to the file's current checksum. Without `-m` it shows the recorded and current checksums and changes nothing. Don't compute the sum by hand.
+- A revised sheet replaces the held one. Run `mason rehash` after those records are re-read.
 
 ## Bills of materials
 
@@ -129,6 +133,7 @@ Run `go run ./cmd/mason --help` (or `mason --help` once installed) for the full 
 |---|---|
 | `new` | create a record with a fresh ID |
 | `recheck` | see what changed in a link's target, or record that the link still holds |
+| `rehash` | see a held file's recorded and current checksums, or with `-m` record the current one, with the reason as evidence |
 | `revise` | open a new revision before changing a sealed record's meaning |
 | `sync` | pin links, record fingerprints, regenerate pages |
 | `validate` | check every record |
@@ -139,7 +144,7 @@ Run `go run ./cmd/mason --help` (or `mason --help` once installed) for the full 
 | `margin` | compute a chain's voltage and current margins, from the supply to each load; exits 0 only when every step passes |
 | `session` | name the session's initiative, or show it |
 
-The workspace is the nearest folder, here or above, with a `.loremason/` folder; set `LOREMASON_WORKSPACE` to use another. Inside Claude Code, `mason` reads the session from `CLAUDE_CODE_SESSION_ID`; `LOREMASON_SESSION` overrides it and names the session elsewhere. So `mason new` attaches the findings and evidence that `new` and `recheck` write to the session. Name the session's initiative once with `mason session <initiative>`, or by starting one with `mason new initiative`. After that, `mason new` fills `--part-of` for questions, tasks, decisions, design docs, PRDs, plans, BOM lines and chains, and `mason where` needs no argument. With no session, pass `--part-of` on records; a finding or evidence then can't be traced to an initiative, so it is written unattached. A requirement still needs `--part-of`. See the implementation part, section 6.
+The workspace is the nearest folder, here or above, with a `.loremason/` folder; set `LOREMASON_WORKSPACE` to use another. Inside Claude Code, `mason` reads the session from `CLAUDE_CODE_SESSION_ID`; `LOREMASON_SESSION` overrides it and names the session elsewhere. So `mason new` attaches the findings and evidence that `new`, `recheck` and `rehash` write to the session. Name the session's initiative once with `mason session <initiative>`, or by starting one with `mason new initiative`. After that, `mason new` fills `--part-of` for questions, tasks, decisions, design docs, PRDs, plans, BOM lines and chains, and `mason where` needs no argument. With no session, pass `--part-of` on records; a finding or evidence then can't be traced to an initiative, so it is written unattached. A requirement still needs `--part-of`. See the implementation part, section 6.
 
 ## Allowing other files beside records
 
@@ -159,10 +164,10 @@ A file is skipped, and `mason` doesn't mention it, only when it is a regular fil
 
 ## Config keys and command flags
 
-`.loremason/config.yaml` holds `version`, `allow` (see above) and `review`. `review: <command>` names the tool that opens a record for review. `mason show <id> --review` then prints `cd <workspace root> && <command> <id>`, ready to run in a terminal. Without the setting it says so and fails. `--review` can't be combined with `--links`.
+`.loremason/config.yaml` holds `version`, `allow` (see above), `products` and `review`. `products` maps a product id to the folder of its checkout, such as `firmware: ../firmware`. A relative folder is read from the workspace's main checkout, so a worktree finds the same folders as the main checkout does; an absolute folder is used as written. A folder can't start with `~`. A product id is lowercase letters, digits and `-`. `review: <command>` names the tool that opens a record for review. `mason show <id> --review` then prints `cd <workspace root> && <command> <id>`, ready to run in a terminal. Without the setting it says so and fails. `--review` can't be combined with `--links`.
 
 `--links` on `show`, `where` and `find` writes each record as `[title](file:///path) (id)  type  status`, so a terminal or editor can open the file. The path is absolute, and the title and path are escaped so they can't end the link.
 
 `issues.expiry` is how long a fetched issue is used before GitHub is asked again, a Go duration above zero such as `5m` (the default) or `1h`. `issues.fetch` is `on` (the default) or `off`; `off` stops `where`, `show` and `find` asking GitHub. `LOREMASON_ISSUES_FETCH=on|off` wins over `issues.fetch` for one run; every command refuses any other value. A cache that can't be read is treated as empty, with a warning. With fetching off, or when GitHub can't be reached, they print the cached copy or the title the task was promoted with, with a notice.
 
-An older `mason` rejects a config with the `review` key, because it reads the config strictly and refuses a key it doesn't know. Install the new `mason` before setting it.
+An older `mason` rejects a config with the `review` or `products` key, because it reads the config strictly and refuses a key it doesn't know. Install the new `mason` before setting either.
