@@ -5,6 +5,7 @@ import (
 
 	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/record"
+	"github.com/andycondon/loremason/internal/registry"
 )
 
 // ---- Reading and writing a revisions list ----
@@ -169,5 +170,55 @@ func TestWithoutRevisions(t *testing.T) {
 	}
 	if in[0] != "bel_7k3m9q@r2" {
 		t.Error("the input was changed")
+	}
+}
+
+// bomLine is a bill-of-materials line with the header `mason new` writes,
+// but for what the arguments change, and the type's template body.
+func bomLine(t *testing.T, quantity, candidates, body string) *Node {
+	t.Helper()
+	ty := registry.Load().ByPrefix("bom")
+	if body == "" {
+		body = ty.Body
+	}
+	text := "---\nid: bom_4d9snc\ntitle: Buck\nstatus: decide\nquantity: " + quantity + "\npart_of: []\nserves: []\ncandidates: " + candidates + "\ncreated: 2026-11-22\n---\n\n" + body
+	g, ds := loadFiles(t, map[string]string{ty.Folder() + "/bom_4d9snc.md": text})
+	if len(ds) > 0 {
+		t.Fatalf("diagnostics loading:\n%s", lines(ds))
+	}
+	return g.Node("bom_4d9snc")
+}
+
+// TestUnwrittenIsTheBareTemplate: a record is unwritten only while its body
+// and every meaning field in its header still hold the template's values.
+func TestUnwrittenIsTheBareTemplate(t *testing.T) {
+	const filled = "\n  - {id: c1, part: part_h4n7kq}\n"
+	for _, c := range []struct {
+		name                       string
+		quantity, candidates, body string
+		want                       bool
+	}{
+		{"the bare template", "1", "[]", "", true},
+		{"the template body in other whitespace", "1", "[]", "\n\n" + registry.Load().ByPrefix("bom").Body + "\n\n", true},
+		{"a written body", "1", "[]", "Drops are 2 A.\n", false},
+		{"a filled quantity", "3", "[]", "", false},
+		{"a filled candidates list", "1", filled, "", false},
+	} {
+		if got := bomLine(t, c.quantity, c.candidates, c.body).Unwritten(); got != c.want {
+			t.Errorf("%s: Unwritten = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// TestUnwrittenNeedsATemplateBody: a type whose template has no body, or a
+// file that couldn't be read, is never unwritten.
+func TestUnwrittenNeedsATemplateBody(t *testing.T) {
+	if bel := load(t, file("bel_7k3m9q", "claim: a claim")).Node("bel_7k3m9q"); bel.Unwritten() {
+		t.Error("a belief has no template body, so it is never unwritten")
+	}
+	n := bomLine(t, "1", "[]", "")
+	n.File.Record = nil
+	if n.Unwritten() {
+		t.Error("an unreadable file is not unwritten")
 	}
 }

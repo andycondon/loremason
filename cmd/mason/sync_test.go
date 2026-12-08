@@ -1,10 +1,15 @@
 package main
 
 import (
+	"bytes"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/andycondon/loremason/internal/cli"
+	"github.com/andycondon/loremason/internal/page"
 	"github.com/andycondon/loremason/internal/testws"
 )
 
@@ -19,6 +24,42 @@ func TestSync(t *testing.T) {
 	}
 	if code, out, _ := mason("sync"); code != 0 || out != "nothing to sync\n" {
 		t.Errorf("second sync: exit %d\n%s", code, out)
+	}
+}
+
+// A file that changes between sync's preparing its edits and committing them
+// leaves every record and page untouched, says to run it again, and fails.
+func TestSyncWritesNothingWhenAFileChangesWhileItRuns(t *testing.T) {
+	w := newWorkspace(t, map[string]string{
+		"belief/bel_7k3m9q.md":     testws.Belief,
+		"task/task_9w4hzd.md":      testws.Task,
+		"initiative/ini_a1b2c3.md": "---\nid: ini_a1b2c3\ntitle: Gadgets\nslug: gadgets\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
+	})
+	edited := testws.Task + "\nEdited while sync ran.\n"
+	app := &cli.App{Name: "mason", Commands: []*cli.Command{newSyncCmd(func() { w.Write("task/task_9w4hzd.md", edited) })}}
+	var out, errb bytes.Buffer
+	code := app.Run([]string{"sync"}, &out, &errb)
+	want := "graph/task/task_9w4hzd.md: changed while the command ran; nothing written, run it again\n"
+	if code != 1 || !strings.HasSuffix(out.String(), want) {
+		t.Errorf("exit %d, stderr %q, stdout:\n%s", code, errb.String(), out.String())
+	}
+	if got := w.Read("task/task_9w4hzd.md"); got != edited {
+		t.Errorf("the task was written over:\n%s", got)
+	}
+	if got := w.Read("belief/bel_7k3m9q.md"); got != testws.Belief {
+		t.Errorf("the belief was written:\n%s", got)
+	}
+	pagePath := filepath.Join(w.Root, filepath.FromSlash(page.Path("gadgets")))
+	if _, err := os.Stat(pagePath); !os.IsNotExist(err) {
+		t.Errorf("a page was written: %v", err)
+	}
+	// Control: without the interruption the same workspace gets its page.
+	w.Write("task/task_9w4hzd.md", testws.Task)
+	if code, _, errOut := mason("sync"); code != 0 {
+		t.Fatalf("a plain sync: exit %d, %s", code, errOut)
+	}
+	if _, err := os.Stat(pagePath); err != nil {
+		t.Errorf("a plain sync wrote no page, so the test proves nothing: %v", err)
 	}
 }
 
@@ -94,6 +135,9 @@ func TestPartIsEditedInPlaceUntilPinned(t *testing.T) {
 		t.Fatalf("new: exit %d, stderr %q", code, errOut)
 	}
 	rel := strings.TrimPrefix(strings.TrimSuffix(out, "\n"), w.Path("")+"/")
+	// Sync leaves a part whose body is still the template alone, so the
+	// first row is written before the first sync.
+	w.Edit(rel, "| Item | Value | Condition | Page | Read from |\n| --- | --- | --- | --- | --- |\n", "| Item | Value | Condition | Page | Read from |\n| --- | --- | --- | --- | --- |\n| Vin min | 4 V | | 3 | text |\n")
 	if code, out, errOut := mason("sync"); code != 0 {
 		t.Fatalf("sync: exit %d\n%s%s", code, out, errOut)
 	}

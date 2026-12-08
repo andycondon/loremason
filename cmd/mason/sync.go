@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"time"
@@ -14,37 +15,47 @@ import (
 	"github.com/andycondon/loremason/internal/workspace"
 )
 
-var syncCmd = &cli.Command{
-	Name:    "sync",
-	Summary: "pin links, record fingerprints and regenerate the pages",
-	Setup: func(fs *flag.FlagSet) cli.Action {
-		dryRun := fs.Bool("dry-run", false, "say what would change, and change nothing")
-		return func(env *cli.Env, _ []string) error {
-			w, err := open(env)
-			if err != nil {
-				return err
-			}
-			if !*dryRun {
-				unlock, err := w.Lock()
+var syncCmd = newSyncCmd(nil)
+
+// newSyncCmd makes the sync command. between, when not nil, is called after
+// the plan's edits are prepared and before they are committed: the moment a
+// file can change under sync. The registered command passes nil; a test
+// passes a function that edits a file there.
+func newSyncCmd(between func()) *cli.Command {
+	return &cli.Command{
+		Name:    "sync",
+		Summary: "pin links, record fingerprints and regenerate the pages",
+		Setup: func(fs *flag.FlagSet) cli.Action {
+			dryRun := fs.Bool("dry-run", false, "say what would change, and change nothing")
+			return func(env *cli.Env, _ []string) error {
+				w, err := open(env)
 				if err != nil {
 					return err
 				}
-				defer unlock()
+				if !*dryRun {
+					unlock, err := w.Lock()
+					if err != nil {
+						return err
+					}
+					defer unlock()
+				}
+				nothing, err := syncWorkspace(env, w, *dryRun, between)
+				if nothing {
+					fmt.Fprintln(env.Stdout, "nothing to sync")
+				}
+				return err
 			}
-			nothing, err := syncWorkspace(env, w, *dryRun)
-			if nothing {
-				fmt.Fprintln(env.Stdout, "nothing to sync")
-			}
-			return err
-		}
-	},
+		},
+	}
 }
 
 // syncWorkspace pins links, records fingerprints and regenerates the pages,
 // saying what it did (or would do, for a dry run). The caller holds the lock
 // when it isn't a dry run. nothing is true when there was nothing to do and
-// nothing was skipped. It returns cli.ErrFailed when a file was skipped.
-func syncWorkspace(env *cli.Env, w *workspace.Workspace, dryRun bool) (nothing bool, err error) {
+// nothing was skipped. It returns cli.ErrFailed when a file was skipped, or
+// changed while the command ran. between, when not nil, is called after the
+// edits are prepared and before they are committed.
+func syncWorkspace(env *cli.Env, w *workspace.Workspace, dryRun bool, between func()) (nothing bool, err error) {
 	res, x, err := load(w.Root, w.Config.Allow)
 	if err != nil {
 		return false, err
@@ -63,6 +74,7 @@ func syncWorkspace(env *cli.Env, w *workspace.Workspace, dryRun bool) (nothing b
 	for _, s := range pages.Skipped {
 		fmt.Fprintln(env.Stdout, s)
 	}
+	skipped := false
 	verb := ""
 	if dryRun {
 		verb = "would "
@@ -74,18 +86,37 @@ func syncWorkspace(env *cli.Env, w *workspace.Workspace, dryRun bool) (nothing b
 		fmt.Fprintf(env.Stdout, "%s: %s%s\n", a.Path, verb, a.What)
 	}
 	if !dryRun {
-		if err := pinning.Apply(w.Root, plan); err != nil {
+		var changed *pinning.ChangedError
+		err := commit(w.Root, plan, between)
+		if errors.As(err, &changed) {
+			// The pages follow the records, so they aren't written either.
+			fmt.Fprintln(env.Stdout, changed)
+			return false, cli.ErrFailed
+		} else if err != nil {
 			return false, err
 		}
 		if err := pages.Apply(w.Root); err != nil {
 			return false, err
 		}
 	}
-	skipped := len(plan.Skipped) > 0 || len(pages.Skipped) > 0
+	skipped = skipped || len(plan.Skipped) > 0 || len(pages.Skipped) > 0
 	if skipped {
 		return false, cli.ErrFailed
 	}
 	return plan.Empty() && pages.Empty(), nil
+}
+
+// commit prepares the plan's edits, calls between if it isn't nil, then
+// commits them: pinning.Apply with a place to stand between its two steps.
+func commit(root string, plan *pinning.Plan, between func()) error {
+	pr, err := pinning.Prepare(root, plan)
+	if err != nil {
+		return err
+	}
+	if between != nil {
+		between()
+	}
+	return pr.Commit()
 }
 
 var reviseCmd = &cli.Command{

@@ -23,7 +23,7 @@ A commitment names only its load-bearing beliefs, the ones that would change it 
 
 ## Revising a record
 
-A revision can be edited freely until it is sealed, which happens when something relies on it through a pinned link that propagates, or when its status says it is in force (see the sealing table in the implementation part, section 5). Until then, edit and run `mason sync`.
+A revision can be edited freely until it is sealed, which happens when something relies on it through a pinned link that propagates, or when its status says it is in force (see the sealing table in the implementation part, section 5). Until then, edit and run `mason sync`. Evidence is fixed from the start, so a new evidence record is told to be written first (it is still the template `mason new` wrote) before `mason sync`.
 
 Once sealed, a change of substance (a claim, a criterion, wording that changes meaning) needs a new revision, and the revision comes first:
 
@@ -38,9 +38,9 @@ Once sealed, a change of substance (a claim, a criterion, wording that changes m
 
 ## Syncing
 
-Run `mason sync` after writing or editing records; `mason sync --dry-run` shows what it would do. The pages under `initiatives/` are generated; never edit them by hand.
+Run `mason sync` after writing or editing records; `mason sync --dry-run` shows what it would do. Sync doesn't touch a file that is still the bare template `mason new` wrote (the template body and the template's values in its meaning fields) until it is first written: it warns, writes no revision, no fingerprint and no pins in it, and leaves links to it bare. After that, sync may add lines to the record's header at any time. If a file changed while sync ran, sync writes nothing (pages included), says which file and exits failing; run it again. The check is made just before the renames, so the window is narrowed, not closed. The pages under `initiatives/` are generated; never edit them by hand.
 
-Run `mason validate` before committing. It only reads, and exits 1 on any error.
+Run `mason validate` before committing. It only reads, and exits 1 on any error. `mason validate <record>` (an ID or alias) checks only that record's file, skips the page checks and exits 1 only if that file has errors. It also checks the held files the record touches (its own, if its type holds one, and those of records it links to), and reads no others; use it when several writers share a workspace, so each reports on its own record.
 
 ## Re-checking stale work
 
@@ -137,8 +137,8 @@ Run `go run ./cmd/mason --help` (or `mason --help` once installed) for the full 
 | `recheck` | see what changed in a link's target, or record that the link still holds |
 | `rehash` | see a held file's recorded and current checksums, or with `-m` record the current one, with the reason as evidence |
 | `revise` | open a new revision before changing a sealed record's meaning |
-| `sync` | pin links, record fingerprints, regenerate pages |
-| `validate` | check every record |
+| `sync` | pin links, record fingerprints, regenerate pages; a file still the bare template `mason new` wrote is left alone until first written |
+| `validate` | check every record, or only the one named (`validate <record>`) |
 | `find`, `show` | look a record up by words or ID; promoted tasks are read from their issues (`show --refresh` fetches now). `show` also lists a record's entries (a line's candidates), each with its own links; a link in from an entry names the record that holds it and the entry's local ID |
 | `dependents` | see what is built on a record |
 | `stale`, `reopened` | see what needs a re-check |

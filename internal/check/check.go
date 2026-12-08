@@ -152,3 +152,56 @@ func (c *checker) duplicates() {
 		}
 	}
 }
+
+// uniqueNodes returns nodes without repeats, in order.
+func uniqueNodes(nodes []*graph.Node) []*graph.Node {
+	seen := map[*graph.Node]bool{}
+	var out []*graph.Node
+	for _, n := range nodes {
+		if !seen[n] {
+			seen[n] = true
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// About returns the file that holds the record a name (an ID or alias, or
+// parent/local for a sub-record) refers to, and that record's diagnostics,
+// sorted: Graph's at its file, and the held-file diagnostics, as the files
+// are on d, of its own held file (if its type holds one) and of the files
+// held by the records it links to, such as a part's datasheets; those are
+// at the linked records' files, and are the only held files read. A link
+// that names no record is skipped here; Graph reports it. A record whose
+// header is broken is still found by its ID, since the graph keeps it under
+// its file's name. A name that carries a revision, as in bel_7k3m9q@r2, is
+// an error, since a record's file has no revisions of its own. An unknown
+// name gives the error Lookup gives, with its suggestion.
+func (r *Result) About(d Disk, name string) (path string, ds diag.List, err error) {
+	ref, err := graph.ParseRef(name)
+	if err != nil {
+		return "", nil, err
+	}
+	if ref.Rev != 0 {
+		return "", nil, fmt.Errorf("`%s` names a revision; name the record, `%s`", name, ref.Name)
+	}
+	n, err := r.Graph.Lookup(name)
+	if err != nil {
+		return "", nil, err
+	}
+	path = n.File.Path
+	for _, x := range r.Diagnostics {
+		if x.Path == path {
+			ds = append(ds, x)
+		}
+	}
+	nodes := []*graph.Node{n.Record()}
+	for _, e := range n.Record().Outgoing {
+		if e.Target != nil { // a link that names no record holds no file; Graph reports it
+			nodes = append(nodes, e.Target.Record())
+		}
+	}
+	ds = append(ds, HeldFilesOf(d, uniqueNodes(nodes)...)...)
+	ds.Sort()
+	return path, ds, nil
+}
