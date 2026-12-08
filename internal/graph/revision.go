@@ -211,12 +211,7 @@ func (n *Node) Unwritten() bool {
 			continue
 		}
 		v, ok := n.Fields.Get(field)
-		var tf *registry.TemplateField
-		for i := range t.Template {
-			if t.Template[i].Name == field {
-				tf = &t.Template[i]
-			}
-		}
+		tf := t.TemplateValue(field)
 		switch {
 		case tf == nil && !ok:
 			continue

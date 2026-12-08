@@ -94,7 +94,8 @@ func TestApplyRefusesAFileThatChangedAndWritesNothing(t *testing.T) {
 	w := testws.New(t, files)
 	p := Sync(w.Load(), nil, today) // writes to both files
 	w.Write("task/task_9w4hzd.md", task+"\nEdited meanwhile.\n")
-	if err := Apply(w.Root, p); err == nil || !strings.Contains(err.Error(), "changed after it was read") {
+	var changed *ChangedError
+	if err := Apply(w.Root, p); !errors.As(err, &changed) || len(changed.Paths) != 1 {
 		t.Fatalf("got %v", err)
 	}
 	if w.Read("requirement/req_5txk3a.md") != files["requirement/req_5txk3a.md"] {
@@ -102,38 +103,41 @@ func TestApplyRefusesAFileThatChangedAndWritesNothing(t *testing.T) {
 	}
 }
 
-// A file changed after the writes were prepared, just before its rename, is
-// not overwritten; the others are written and the file is named.
-func TestApplyKeepsAFileThatChangedJustBeforeItsRename(t *testing.T) {
-	files := map[string]string{"requirement/req_5txk3a.md": requirement("non_breaking"), "task/task_9w4hzd.md": task}
+// A file changed between Prepare and Commit makes Commit write nothing, and a
+// following sync finishes cleanly.
+func TestCommitWritesNothingWhenAFileChangedAfterPrepare(t *testing.T) {
+	files := map[string]string{"belief/bel_7k3m9q.md": testws.Belief, "task/task_9w4hzd.md": testws.Task}
 	w := testws.New(t, files)
-	p := Sync(w.Load(), nil, today) // writes to both files
-	edited := task + "\nEdited meanwhile.\n"
-	beforeRename = func(path string) {
-		if strings.HasSuffix(path, "task_9w4hzd.md") {
-			w.Write("task/task_9w4hzd.md", edited)
-		}
+	p := Sync(w.Load(), nil, today) // revision for the belief, a pin in the task
+	pr, err := Prepare(w.Root, p)
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Cleanup(func() { beforeRename = func(string) {} })
-	err := Apply(w.Root, p)
+	edited := testws.Task + "\nEdited meanwhile.\n"
+	w.Write("task/task_9w4hzd.md", edited)
+	err = pr.Commit()
 	var changed *ChangedError
 	if !errors.As(err, &changed) || len(changed.Paths) != 1 || changed.Paths[0] != "graph/task/task_9w4hzd.md" {
 		t.Fatalf("got %v", err)
 	}
-	if !strings.Contains(err.Error(), "changed while the command ran; skipped, run it again") {
+	if !strings.Contains(err.Error(), "changed while the command ran; nothing written, run it again") {
 		t.Errorf("message: %v", err)
 	}
 	if got := w.Read("task/task_9w4hzd.md"); got != edited {
 		t.Errorf("the edited file was overwritten:\n%s", got)
 	}
-	if !strings.Contains(w.Read("requirement/req_5txk3a.md"), "rev: 1") {
-		t.Error("the other file wasn't written")
+	if got := w.Read("belief/bel_7k3m9q.md"); got != files["belief/bel_7k3m9q.md"] {
+		t.Errorf("the other file was written:\n%s", got)
 	}
 	entries, _ := os.ReadDir(filepath.Dir(filepath.Join(w.Root, "task/task_9w4hzd.md")))
 	for _, e := range entries {
 		if strings.HasSuffix(e.Name(), ".tmp") {
 			t.Errorf("stray temp file %s", e.Name())
 		}
+	}
+	sync(t, w)
+	if p := problems(t, w); p != "" {
+		t.Errorf("validate after the second sync:\n%s", p)
 	}
 }
 

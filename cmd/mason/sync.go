@@ -78,14 +78,15 @@ func syncWorkspace(env *cli.Env, w *workspace.Workspace, dryRun bool) (nothing b
 	if !dryRun {
 		var changed *pinning.ChangedError
 		if err := pinning.Apply(w.Root, plan); errors.As(err, &changed) {
+			// The pages follow the records, so they aren't written either.
 			fmt.Fprintln(env.Stdout, changed)
+			return false, cli.ErrFailed
 		} else if err != nil {
 			return false, err
 		}
 		if err := pages.Apply(w.Root); err != nil {
 			return false, err
 		}
-		skipped = skipped || changed != nil
 	}
 	skipped = skipped || len(plan.Skipped) > 0 || len(pages.Skipped) > 0
 	if skipped {

@@ -187,6 +187,17 @@ func (e Edge) Allows(k *Kind) bool {
 // Folder is the folder under graph/ that holds the type's records.
 func (t *Type) Folder() string { return strings.ReplaceAll(t.Name, "_", "-") }
 
+// TemplateValue is what the type's template gives a header field, or nil when
+// the template leaves it out.
+func (t *Type) TemplateValue(field string) *TemplateField {
+	for i := range t.Template {
+		if t.Template[i].Name == field {
+			return &t.Template[i]
+		}
+	}
+	return nil
+}
+
 // MeaningFields are the header fields a fingerprint covers. Whether the body
 // counts too is BodyIsMeaning.
 func (t *Type) MeaningFields() []string {

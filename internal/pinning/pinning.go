@@ -101,9 +101,9 @@ func (p *Plan) warn(f *graph.File, format string, args ...any) {
 //     none.
 //
 // Sync also rewrites a single-link field written as a list to the link (see
-// unlist). Files with errors are skipped, and so are links to them. A write
-// that overlaps a change made since the plan read the file is not lost: Apply
-// skips that file and reports it (ChangedError), and a second sync finishes it.
+// unlist). Files with errors are skipped, and so are links to them. A file
+// changed since the plan read it, while sync ran,
+// makes Apply write nothing and name it (ChangedError); run sync again.
 func Sync(g *graph.Graph, broken Broken, today string) *Plan {
 	p := newPlan()
 	revs := map[*graph.Node][]graph.Revision{} // each record's revisions after steps 1 and 2
@@ -597,54 +597,107 @@ func (r *Recheck) Plan(via graph.Ref) *Plan {
 	return p
 }
 
-// ChangedError lists files Apply left alone because they changed after the
-// plan read them, between preparing the writes and replacing the file. Every
-// other file was written; running the command again picks these up.
+// ChangedError lists files that changed after the plan read them. Nothing was
+// written: a plan's pins name revision entries in other files, so a part of
+// it written alone could pin a fingerprint that never matches. Run the
+// command again.
 type ChangedError struct{ Paths []string }
 
 func (e *ChangedError) Error() string {
 	var lines []string
 	for _, p := range e.Paths {
-		lines = append(lines, p+": changed while the command ran; skipped, run it again")
+		lines = append(lines, p+": changed while the command ran; nothing written, run it again")
 	}
 	return strings.Join(lines, "\n")
 }
 
-// beforeRename is called right before each file is checked and replaced. It
-// does nothing, and is here so a test can change a file at that moment.
-var beforeRename = func(path string) {}
+type output struct {
+	file *graph.File
+	path string // under the root, as given
+	data []byte
+}
 
-// Apply writes a plan's changes under root. It prepares every file first
-// and writes none if any can't be prepared, for instance because it changed
-// since the plan was made. A file that changes after that, just before it is
-// replaced, is never overwritten: Apply writes the rest and returns a
-// *ChangedError naming it.
+// Prepared is a plan's files, edited in memory and not yet written.
+type Prepared struct{ outs []output }
+
+// Apply writes a plan's changes under root, all or none: Prepare, then
+// Commit. A file that changed since the plan read it, at either step, makes
+// it write nothing and return a *ChangedError naming the file. The window
+// between the last check and the renames is narrowed, not closed.
 func Apply(root string, p *Plan) error {
-	type output struct {
-		file *graph.File
-		path string
-		data []byte
+	pr, err := Prepare(root, p)
+	if err != nil {
+		return err
 	}
-	var outs []output
+	return pr.Commit()
+}
+
+// Prepare makes every edit in memory, and returns a *ChangedError naming the
+// files that no longer have the checksum the plan read.
+func Prepare(root string, p *Plan) (*Prepared, error) {
+	pr := &Prepared{}
+	var changed ChangedError
 	for _, f := range slices.SortedFunc(maps.Keys(p.edits), func(a, b *graph.File) int { return strings.Compare(a.Path, b.Path) }) {
 		path := filepath.Join(root, filepath.FromSlash(f.Path))
 		data, err := p.edits[f].apply(path)
-		if err != nil {
-			return fmt.Errorf("%s: %w", f.Path, err)
+		if errors.Is(err, errChanged) {
+			changed.Paths = append(changed.Paths, f.Path)
+			continue
 		}
-		outs = append(outs, output{f, path, data})
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", f.Path, err)
+		}
+		pr.outs = append(pr.outs, output{f, path, data})
+	}
+	if len(changed.Paths) > 0 {
+		return nil, &changed
+	}
+	return pr, nil
+}
+
+// Commit writes every prepared file, each through a temporary file. It reads
+// every file again first, and if any has changed since the plan read it
+// removes the temporary files and returns a *ChangedError, leaving every
+// file as it was.
+func (pr *Prepared) Commit() (err error) {
+	type staged struct {
+		output
+		real, tmp string
+	}
+	var st []staged
+	defer func() {
+		if err != nil {
+			for _, s := range st {
+				os.Remove(s.tmp)
+			}
+		}
+	}()
+	for _, o := range pr.outs {
+		real, tmp, err := stage(o.path, o.data)
+		if tmp != "" {
+			st = append(st, staged{o, real, tmp})
+		}
+		if err != nil {
+			return err
+		}
 	}
 	var changed ChangedError
-	for _, o := range outs {
-		err := writeFile(o.path, o.data, o.file.Sum)
-		if errors.Is(err, errChanged) {
-			changed.Paths = append(changed.Paths, o.file.Path)
-		} else if err != nil {
+	for _, s := range st {
+		now, err := os.ReadFile(s.real)
+		if err != nil {
 			return err
+		}
+		if sha256.Sum256(now) != s.file.Sum {
+			changed.Paths = append(changed.Paths, s.file.Path)
 		}
 	}
 	if len(changed.Paths) > 0 {
 		return &changed
+	}
+	for _, s := range st {
+		if err := os.Rename(s.tmp, s.real); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -737,27 +790,24 @@ func (e *fileEdit) links(name string, field record.Value) record.Out {
 	return record.List(items...)
 }
 
-// writeFile replaces a file in one step, so a failure can't leave half of
-// it. A symlink is followed, so the file it points at is the one changed,
-// and the file keeps its permissions. Right before the rename it reads the
-// file again, and returns errChanged without replacing it when it no longer
-// has the checksum the edit was made from.
-func writeFile(path string, data []byte, was [sha256.Size]byte) error {
-	real, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return err
+// stage writes data to a temporary file beside the file at path, with its
+// permissions, and returns the real path (a symlink is followed, so the file
+// it points at is the one changed) and the temporary file's name. The name is
+// returned with an error too, so the caller can remove it.
+func stage(path string, data []byte) (real, tmp string, err error) {
+	if real, err = filepath.EvalSymlinks(path); err != nil {
+		return "", "", err
 	}
 	info, err := os.Stat(real)
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	// A hidden name, so a crash can't leave a stray record, and a unique one,
 	// so two processes never rename each other's file.
 	f, err := os.CreateTemp(filepath.Dir(real), "."+filepath.Base(real)+".*.tmp")
 	if err != nil {
-		return err
+		return "", "", err
 	}
-	tmp := f.Name()
 	_, err = f.Write(data)
 	if err == nil {
 		err = f.Sync()
@@ -765,18 +815,5 @@ func writeFile(path string, data []byte, was [sha256.Size]byte) error {
 	if err == nil {
 		err = f.Chmod(info.Mode().Perm())
 	}
-	if err = errors.Join(err, f.Close()); err == nil {
-		beforeRename(path)
-		var now []byte
-		if now, err = os.ReadFile(real); err == nil && sha256.Sum256(now) != was {
-			err = errChanged
-		}
-		if err == nil {
-			err = os.Rename(tmp, real)
-		}
-	}
-	if err != nil {
-		os.Remove(tmp)
-	}
-	return err
+	return real, f.Name(), errors.Join(err, f.Close())
 }
