@@ -26,7 +26,7 @@ func heldRecord(id, rel, sum string) string {
 
 // heldPartCiting is a part record (not a fixed type) with art among its datasheets.
 func heldPartCiting(id, art string) string {
-	return rec(id, "A part", "manufacturer: \"\"", "part_number: \"\"", "supply: active", "datasheets: ["+art+"]")
+	return rec(id, "A part", "manufacturer: \"\"", "part_number: \"\"", "lifecycle: active", "datasheets: ["+art+"]")
 }
 
 func loadRecords(t *testing.T, records map[string]string) *graph.Graph {

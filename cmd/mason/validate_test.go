@@ -234,13 +234,13 @@ func TestValidateUnknownRecord(t *testing.T) {
 	}
 }
 
-const danglingPart = "---\nid: part_d4d4d4\ntitle: A part\nmanufacturer: \"\"\npart_number: \"\"\nsupply: active\ndatasheets: [art_zzzzzz]\ncreated: 2026-11-22\n---\n\nBody.\n"
+const danglingPart = "---\nid: part_d4d4d4\ntitle: A part\nmanufacturer: \"\"\npart_number: \"\"\nlifecycle: active\ndatasheets: [art_zzzzzz]\ncreated: 2026-11-22\n---\n\nBody.\n"
 
 // A link to a record that doesn't exist is reported, not a crash.
 func TestValidateRecordWithADanglingLink(t *testing.T) {
 	newWorkspace(t, map[string]string{"part/part_d4d4d4.md": danglingPart})
 	code, out, errOut := mason("validate", "part_d4d4d4")
-	if code != 1 || errOut != "" || !strings.Contains(out, "art_zzzzzz") {
+	if code != 1 || errOut != "" || !strings.Contains(out, "points at `art_zzzzzz`, which doesn't exist") || !strings.HasSuffix(out, "graph/part/part_d4d4d4.md and the held files it touches: 1 error, 0 warnings\n") {
 		t.Errorf("exit %d, stderr %q, stdout:\n%s", code, errOut, out)
 	}
 }
