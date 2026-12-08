@@ -144,7 +144,64 @@ var prefixNames = map[string]string{
 	"kilo": "k", "kil": "k", "k": "k", "K": "k", "U": "u", "mega": "M", "meg": "M", "M": "M",
 }
 
-// cellQuantities reads every number with a unit in a part's Value cell, in
+// Label says which bound or kind of value a rating cell gives a number: the
+// word written beside it (min, typ, nom, max), or a sign such as < or >.
+// Unlabelled, the zero value, is a number with none.
+type Label int
+
+const (
+	Unlabelled Label = iota
+	Min
+	Typ
+	Nom
+	Max
+)
+
+// String writes the label as a message says it: "maximum".
+func (l Label) String() string {
+	switch l {
+	case Min:
+		return "minimum"
+	case Typ:
+		return "typical"
+	case Nom:
+		return "nominal"
+	case Max:
+		return "maximum"
+	}
+	return "no label"
+}
+
+// CellValue is a quantity a rating cell holds, with the label the cell gives it.
+type CellValue struct {
+	Quantity
+	Label Label
+}
+
+// The patterns that read a label. labelWords is every word that labels a
+// number, longest first so that "minimum" isn't read as "min".
+const labelWords = `minimum|min|typical|typ|nominal|nom|maximum|max|unlabelled`
+
+var (
+	// A label word, then only spaces and a sign, at the end of the text before a number.
+	labelBefore = regexp.MustCompile(`(?i)\b(` + labelWords + `)\b\s*[-+\x{2212}\x{b1}]{0,2}\s*$`)
+	// A comparison sign, then only spaces and a sign, at the end of the text before a number.
+	signBefore = regexp.MustCompile(`(<=|>=|<|>|\x{2264}|\x{2265})\s*[-+\x{2212}\x{b1}]{0,2}\s*$`)
+	// A label word alone in brackets, at the start of the text after a unit.
+	labelBracketed = regexp.MustCompile(`(?i)^\s*\(\s*(` + labelWords + `)\s*\)`)
+	// A label word at the start of the text after a unit.
+	labelAfter = regexp.MustCompile(`(?i)^\s*(` + labelWords + `)\b`)
+	// Another number at the start of the text.
+	numberAhead = regexp.MustCompile(`^\s*[-+\x{2212}\x{b1}]{0,2}\s*\.?\d`)
+)
+
+// labelNames maps a label word, in lower case, to its label.
+var labelNames = map[string]Label{
+	"min": Min, "minimum": Min, "typ": Typ, "typical": Typ, "nom": Nom, "nominal": Nom,
+	"max": Max, "maximum": Max, "unlabelled": Unlabelled,
+}
+
+// cellValues reads every number with a unit in a part's Value cell, in
 // order: 30 milliohm max, +-25 mA, 4.5 to 5.5 V, 1,000 ohm, 250 VAC. A unit is
 // a word (ohm, volt, amp, ampere) in any case or a symbol (V, A, Ω), with a
 // prefix (milli, m, micro, u, µ, kilo, k, mega, M) that may be spaced from it;
@@ -154,15 +211,30 @@ var prefixNames = map[string]string{
 // other number with no unit gives nothing, nor does a unit with a letter
 // after it (25 C, 5 mAh). Value is in the base unit; Prefix may be M, which a
 // chain value never has.
-func cellQuantities(cell string) []Quantity {
+//
+// Each number also gets a Label, by the first rule that applies:
+//  1. a label word just before it, with only spaces and a sign between
+//     (min 4.5 V, max -3 V, unlabelled 250 V);
+//  2. a comparison sign just before it: < and <= give Max, > and >= give Min;
+//  3. a label word just after its unit, bare or alone in brackets
+//     (30 milliohm max, 11.8 mΩ (typ)), unless another number follows the bare
+//     word, which then belongs to that number by rule 1;
+//  4. the two numbers of a range, when neither has a label: Min, then Max;
+//  5. otherwise Unlabelled.
+func cellValues(cell string) []CellValue {
 	type token struct {
 		q       Quantity
+		label   Label
+		labeled bool
 		skip    bool
 		hasUnit bool
+		joined  bool // took its unit from the next number, as a range does
+		unitEnd int  // where the text after its unit starts in cell; -1 when it has no unit of its own
 	}
 	locs := numberPattern.FindAllStringIndex(cell, -1)
 	toks := make([]token, len(locs))
 	for i, loc := range locs {
+		toks[i].unitEnd = -1
 		n, err := strconv.ParseFloat(strings.ReplaceAll(cell[loc[0]:loc[1]], ",", ""), 64)
 		if err != nil {
 			toks[i].skip = true
@@ -196,17 +268,53 @@ func cellQuantities(cell string) []Quantity {
 			toks[i].q.Unit = Amp
 		}
 		toks[i].hasUnit = true
+		toks[i].unitEnd = loc[1] + m[1]
 	}
 	for i := len(toks) - 2; i >= 0; i-- { // a range's number with no unit takes the next one's
 		if !toks[i].hasUnit && !toks[i].skip && toks[i+1].hasUnit && rangePattern.MatchString(cell[locs[i][1]:locs[i+1][0]]) {
 			toks[i].q.Unit, toks[i].q.Prefix, toks[i].hasUnit = toks[i+1].q.Unit, toks[i+1].q.Prefix, true
+			toks[i].joined = true
 		}
 	}
-	var out []Quantity
+	for i, t := range toks { // rules 1 to 3
+		if !t.hasUnit {
+			continue
+		}
+		set := func(l Label) { toks[i].label, toks[i].labeled = l, true }
+		before := cell[:locs[i][0]]
+		if m := labelBefore.FindStringSubmatch(before); m != nil {
+			set(labelNames[strings.ToLower(m[1])])
+			continue
+		}
+		if m := signBefore.FindStringSubmatch(before); m != nil {
+			switch m[1] {
+			case "<", "<=", "\u2264":
+				set(Max)
+			default:
+				set(Min)
+			}
+			continue
+		}
+		if t.unitEnd < 0 {
+			continue
+		}
+		after := cell[t.unitEnd:]
+		if m := labelBracketed.FindStringSubmatch(after); m != nil {
+			set(labelNames[strings.ToLower(m[1])])
+		} else if m := labelAfter.FindStringSubmatchIndex(after); m != nil && !numberAhead.MatchString(after[m[1]:]) {
+			set(labelNames[strings.ToLower(after[m[2]:m[3]])])
+		}
+	}
+	for i := 0; i+1 < len(toks); i++ { // rule 4
+		if toks[i].joined && toks[i+1].hasUnit && !toks[i].labeled && !toks[i+1].labeled {
+			toks[i].label, toks[i+1].label = Min, Max
+		}
+	}
+	var out []CellValue
 	for _, t := range toks {
 		if t.hasUnit {
 			t.q.Value = scale(t.q.Number, t.q.Prefix)
-			out = append(out, t.q)
+			out = append(out, CellValue{t.q, t.label})
 		}
 	}
 	return out

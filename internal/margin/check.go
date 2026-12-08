@@ -57,6 +57,7 @@ type Step struct {
 	Margin   *Quantity // a load's In less its lowest voltage
 	Status   Status    // NotChecked when any problem is, or the role is unknown; else Short when any is; else Pass
 	Problems []Problem // why it is short or not checked
+	Warnings []string  // what to check by hand; a warning never changes the status
 }
 
 // Report is the chain's result.
@@ -65,6 +66,15 @@ type Report struct {
 	Steps    []Step
 	Problems []Problem // about the chain as a whole: its order, its current
 	Result   Status
+}
+
+// Warnings counts the warnings of every step.
+func (r Report) Warnings() int {
+	n := 0
+	for _, s := range r.Steps {
+		n += len(s.Warnings)
+	}
+	return n
 }
 
 // Check computes the chain. It reads only records: the chain and the part
@@ -176,9 +186,10 @@ func valueProblem(subject string, c *Cited) string {
 func valueSubject(name string, c *Cited) string { return fmt.Sprintf("`%s` of %s", c.Field, name) }
 
 // usable returns the value's quantity when the element's role takes the field
-// and the value has no problem; nil otherwise.
-func usable(e Element, c *Cited) *Quantity {
-	if c == nil || !slices.Contains(takes[e.Role], c.Field) || valueProblem("", c) != "" {
+// and the value has no problem and wasn't refused for its label; nil
+// otherwise.
+func usable(e Element, c *Cited, cites citeSet) *Quantity {
+	if c == nil || !slices.Contains(takes[e.Role], c.Field) || valueProblem("", c) != "" || cites[c].Refused {
 		return nil
 	}
 	q := c.Quantity
@@ -195,15 +206,36 @@ func conditionName(s string) string {
 	return s
 }
 
+// citeResult is what checking one value's citation found: a Problem that
+// leaves the element not checked, or a Warning that doesn't. Refused says the
+// value's label is not the worst case for its use, so the value is not used.
+type citeResult struct {
+	Problem, Warning string
+	Refused          bool
+}
+
+// citeSet is the result for each of an element's values that has one.
+type citeSet map[*Cited]citeResult
+
+// worst is the label a cited value must have to be the worst case for its
+// field: the highest resistance, drop or current rating, and the lowest
+// voltage (a supply's lowest, a load's lowest supply).
+func worst(field string) Label {
+	if field == fieldVoltage {
+		return Min
+	}
+	return Max
+}
+
 // citations says what is wrong with how the element's values cite a part's
 // ratings or a source: for each value, the first failure only. A value is not
 // compared with a part unless it cites a rating, so a stated value never is.
 // It is the one home of "exactly one of rating or source".
-func citations(c Chain, e Element) []string {
-	var out []string
+func citations(c Chain, e Element) citeSet {
+	out := citeSet{}
 	for _, v := range e.Given() {
-		if p := citation(c, e, v); p != "" {
-			out = append(out, p)
+		if r := citation(c, e, v); r != (citeResult{}) {
+			out[v] = r
 		}
 	}
 	return out
@@ -212,26 +244,26 @@ func citations(c Chain, e Element) []string {
 // citation checks one value: rating or source, then the part's row, condition,
 // accepts and value, and returns the first problem, or "" when the value is
 // fine.
-func citation(c Chain, e Element, v *Cited) string {
+func citation(c Chain, e Element, v *Cited) citeResult {
 	el := e.Name()
 	subject := valueSubject(el, v)
 	switch {
 	case (v.Rating == "") == (v.Source == ""):
-		return subject + " needs exactly one of `rating` or `source`"
+		return citeResult{Problem: subject + " needs exactly one of `rating` or `source`"}
 	case v.Condition != "" && v.Rating == "":
-		return fmt.Sprintf("`%s` of %s goes with a rating, not a stated value", keyCondition, el)
+		return citeResult{Problem: fmt.Sprintf("`%s` of %s goes with a rating, not a stated value", keyCondition, el)}
 	case v.Rating == "":
-		return ""
+		return citeResult{}
 	case e.Part == nil:
-		return subject + " cites a rating, but has no part record"
+		return citeResult{Problem: subject + " cites a rating, but has no part record"}
 	}
 	x := e.Part.ID
 	rows, ok, err := ratingsOf(e.Part)
 	if !ok {
-		return fmt.Sprintf("%s cites a rating, but links to %s, which has no Ratings table", subject, x)
+		return citeResult{Problem: fmt.Sprintf("%s cites a rating, but links to %s, which has no Ratings table", subject, x)}
 	}
 	if err != nil {
-		return err.Error()
+		return citeResult{Problem: err.Error()}
 	}
 	item, condition := collapse(v.Rating), collapse(v.Condition)
 	var named, matching []Rating // rows of the item; those also at the condition
@@ -245,41 +277,68 @@ func citation(c Chain, e Element, v *Cited) string {
 		}
 	}
 	if len(named) == 0 {
-		return fmt.Sprintf("%s states no rating `%s`", x, v.Rating)
+		return citeResult{Problem: fmt.Sprintf("%s states no rating `%s`", x, v.Rating)}
 	}
 	if len(matching) == 0 {
 		var conds []string
 		for _, r := range named {
 			conds = append(conds, conditionName(collapse(r.Condition)))
 		}
-		return fmt.Sprintf("%s gives `%s` only at %s, not at %s", x, v.Rating, strings.Join(conds, ", "), conditionName(condition))
+		return citeResult{Problem: fmt.Sprintf("%s gives `%s` only at %s, not at %s", x, v.Rating, strings.Join(conds, ", "), conditionName(condition))}
 	}
 	if condition != "" && !slices.Contains(c.Accepts, condition) {
 		accepts := "it accepts none"
 		if len(c.Accepts) > 0 {
 			accepts = "it accepts: " + strings.Join(c.Accepts, ", ")
 		}
-		return fmt.Sprintf("%s is rated at %s, which the chain doesn't accept (%s)", subject, condition, accepts)
+		return citeResult{Problem: fmt.Sprintf("%s is rated at %s, which the chain doesn't accept (%s)", subject, condition, accepts)}
 	}
 	if v.Err != nil {
-		return "" // the value doesn't parse: the Needs check says so
+		return citeResult{} // the value doesn't parse: the Needs check says so
 	}
-	return holds(x, v, matching)
+	problem, labels := holds(x, v, matching)
+	if problem != "" {
+		return citeResult{Problem: problem}
+	}
+	return labelResult(x, subject, v, labels)
+}
+
+// labelResult judges the labels a part's cells give a cited number. A number
+// that is also labelled with the worst case for its field is fine. If every
+// label is missing the number is used, with a warning to check it by hand;
+// otherwise it is refused.
+func labelResult(x, subject string, v *Cited, labels []Label) citeResult {
+	need := worst(v.Field)
+	if slices.Contains(labels, need) {
+		return citeResult{}
+	}
+	var found []string
+	for _, l := range labels {
+		if l != Unlabelled && !slices.Contains(found, l.String()) {
+			found = append(found, l.String())
+		}
+	}
+	if len(found) == 0 {
+		return citeResult{Warning: fmt.Sprintf("%s is %s, which %s gives in `%s` with no min, typ or max; the chain needs its %s, so check %s is one", subject, v.Raw, x, v.Rating, need, v.Raw)}
+	}
+	return citeResult{Refused: true, Problem: fmt.Sprintf("%s is %s, which %s labels %s in `%s`; the chain needs its %s", subject, v.Raw, x, strings.Join(found, " and "), v.Rating, need)}
 }
 
 // holds checks the cited value against the cells of the rows that match: it
-// passes when some cell has a number with the value's unit, prefix and size.
-// Otherwise it says which is wrong, the most telling first: no value in the
-// unit, the same number in another prefix, or no such number.
-func holds(x string, v *Cited, matching []Rating) string {
+// passes when some cell has a number with the value's unit, prefix and size,
+// and then returns the labels those cells give it. Otherwise it says which is
+// wrong, the most telling first: no value in the unit, the same number in
+// another prefix, or no such number.
+func holds(x string, v *Cited, matching []Rating) (string, []Label) {
 	q := v.Quantity
 	unit := q.Unit.symbol()
 	var inUnit bool      // some cell has a value in the unit
 	var written []string // the prefixes the first cell with the number writes it in
 	var writtenIn string // that cell
+	var labels []Label   // the labels of the number, as the cited value has it
 	for _, r := range matching {
 		var prefixes []string
-		for _, t := range cellQuantities(r.Value) {
+		for _, t := range cellValues(r.Value) {
 			if t.Unit != q.Unit {
 				continue
 			}
@@ -288,7 +347,8 @@ func holds(x string, v *Cited, matching []Rating) string {
 				continue
 			}
 			if t.Prefix == q.Prefix {
-				return ""
+				labels = append(labels, t.Label)
+				continue
 			}
 			if !slices.Contains(prefixes, t.Prefix) {
 				prefixes = append(prefixes, t.Prefix)
@@ -299,15 +359,17 @@ func holds(x string, v *Cited, matching []Rating) string {
 		}
 	}
 	switch {
+	case labels != nil:
+		return "", labels
 	case !inUnit:
-		return fmt.Sprintf("%s's value for `%s` is `%s`, which gives no value in %s", x, v.Rating, matching[0].Value, unit)
+		return fmt.Sprintf("%s's value for `%s` is `%s`, which gives no value in %s", x, v.Rating, matching[0].Value, unit), nil
 	case written != nil:
 		for i, p := range written {
 			written[i] = p + unit
 		}
-		return fmt.Sprintf("%s's value for `%s` is `%s`, in %s, not %s", x, v.Rating, writtenIn, strings.Join(written, ", "), q.Prefix+unit)
+		return fmt.Sprintf("%s's value for `%s` is `%s`, in %s, not %s", x, v.Rating, writtenIn, strings.Join(written, ", "), q.Prefix+unit), nil
 	}
-	return fmt.Sprintf("%s's value for `%s` is `%s`, which doesn't hold %s %s", x, v.Rating, matching[0].Value, strconv.FormatFloat(q.Number, 'f', -1, 64), q.Prefix+unit)
+	return fmt.Sprintf("%s's value for `%s` is `%s`, which doesn't hold %s %s", x, v.Rating, matching[0].Value, strconv.FormatFloat(q.Number, 'f', -1, 64), q.Prefix+unit), nil
 }
 
 // ---- Current ----
@@ -332,10 +394,10 @@ const currentUnknown = "the chain's current isn't known"
 
 // blocksVoltage reports whether the element's own values leave the voltage
 // after it unknown: a supply's `voltage`, or a series element's `resistance` or
-// `drop`, is missing, given twice or unusable. Nothing else does: not a
-// `current_rating` problem, and not a load's.
-func blocksVoltage(e Element) bool {
-	bad := func(c *Cited) bool { return c != nil && valueProblem("", c) != "" }
+// `drop`, is missing, given twice, unusable or refused for its label. Nothing
+// else does: not a `current_rating` problem, and not a load's.
+func blocksVoltage(e Element, cites citeSet) bool {
+	bad := func(c *Cited) bool { return c != nil && (valueProblem("", c) != "" || cites[c].Refused) }
 	switch e.Role {
 	case Supply:
 		return e.Voltage == nil || bad(e.Voltage)
@@ -351,9 +413,16 @@ func blocksVoltage(e Element) bool {
 func stepOf(c Chain, i int, in, cur *Quantity) (Step, *Quantity) {
 	e := c.Elements[i]
 	name := e.Name()
-	s := Step{Element: e, Current: cur, Problems: notChecked(needs(e)), Rating: usable(e, e.CurrentRating)}
-	s.Problems = append(s.Problems, notChecked(citations(c, e))...)
-	blocked := blocksVoltage(e)
+	cites := citations(c, e)
+	s := Step{Element: e, Current: cur, Problems: notChecked(needs(e)), Rating: usable(e, e.CurrentRating, cites)}
+	for _, v := range e.Given() {
+		if r := cites[v]; r.Problem != "" {
+			s.Problems = append(s.Problems, Problem{NotChecked, r.Problem})
+		} else if r.Warning != "" {
+			s.Warnings = append(s.Warnings, r.Warning)
+		}
+	}
+	blocked := blocksVoltage(e, cites)
 	next := in
 	if blocked {
 		next = nil
@@ -373,7 +442,7 @@ func stepOf(c Chain, i int, in, cur *Quantity) (Step, *Quantity) {
 
 	switch e.Role {
 	case Supply:
-		s.In = usable(e, e.Voltage)
+		s.In = usable(e, e.Voltage, cites)
 		s.How = how(e, e.Voltage, "")
 		if s.In != nil && i == 0 && !blocked {
 			next = s.In
@@ -390,7 +459,7 @@ func stepOf(c Chain, i int, in, cur *Quantity) (Step, *Quantity) {
 			var drop *Quantity
 			switch {
 			case e.Drop != nil:
-				drop = usable(e, e.Drop)
+				drop = usable(e, e.Drop, cites)
 			case cur == nil:
 				needCurrent()
 			default:
@@ -412,7 +481,7 @@ func stepOf(c Chain, i int, in, cur *Quantity) (Step, *Quantity) {
 		s.How = how(e, e.Voltage, "")
 		if in == nil {
 			addProblem(NotChecked, fmt.Sprintf("%s can't be checked because the voltage reaching it isn't known", name))
-		} else if floor := usable(e, e.Voltage); floor != nil {
+		} else if floor := usable(e, e.Voltage, cites); floor != nil {
 			m := volts(in.Value - floor.Value)
 			s.Margin = &m
 			if Below(m, volts(0)) {

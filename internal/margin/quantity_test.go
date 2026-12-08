@@ -116,7 +116,7 @@ func TestStringPicksThePrefix(t *testing.T) {
 
 // ---- Reading a rating cell ----
 
-func TestCellQuantities(t *testing.T) {
+func TestCellValuesQuantities(t *testing.T) {
 	tests := []struct {
 		cell string
 		want []string // unit, prefix and number of each token, as "ohm m 30"
@@ -152,7 +152,7 @@ func TestCellQuantities(t *testing.T) {
 	}
 	for _, tc := range tests {
 		var got []string
-		for _, q := range cellQuantities(tc.cell) {
+		for _, q := range cellValues(tc.cell) {
 			got = append(got, fmt.Sprintf("%s %s %g", q.Unit.symbol(), q.Prefix, q.Number))
 		}
 		if !slices.Equal(got, tc.want) {
@@ -161,9 +161,59 @@ func TestCellQuantities(t *testing.T) {
 	}
 }
 
-func TestCellQuantityValues(t *testing.T) {
-	got := cellQuantities("30 MΩ")
+func TestCellValuesInTheBaseUnit(t *testing.T) {
+	got := cellValues("30 MΩ")
 	if len(got) != 1 || got[0].Value != 30e6 {
 		t.Errorf("30 MΩ: %+v", got)
+	}
+}
+
+func TestCellValuesLabels(t *testing.T) {
+	tests := []struct {
+		cell string
+		want []string // number and label of each value, as "4.5 minimum"
+	}{
+		{"min 4.5 V, typ 5 V, max 5.5 V", []string{"4.5 minimum", "5 typical", "5.5 maximum"}},
+		{"MINIMUM 4.5 V, Typical 5 V, Nominal 5.1 V, MAX 5.5 V", []string{"4.5 minimum", "5 typical", "5.1 nominal", "5.5 maximum"}},
+		{"max 9.2 V (heading says at Ipp)", []string{"9.2 maximum"}},
+		{"unlabelled 250 V", []string{"250 no label"}},
+		{"nom 30 mΩ", []string{"30 nominal"}},
+		{"max +-25 mA", []string{"25 maximum"}},
+		{"11.8 mΩ (typ), max 14.8 mΩ", []string{"11.8 typical", "14.8 maximum"}},
+		{"30 milliohm max", []string{"30 maximum"}},
+		{"100 mV max", []string{"100 maximum"}},
+		{"30 megohm min", []string{"30 minimum"}},
+		{"4.5 V max 5.5 V", []string{"4.5 no label", "5.5 maximum"}},
+		{"4.5 to 5.5 V", []string{"4.5 minimum", "5.5 maximum"}},
+		{"4.5-5.5 V", []string{"4.5 minimum", "5.5 maximum"}},
+		{"typ 4.5 to 5.5 V", []string{"4.5 typical", "5.5 no label"}},
+		{"<5 mΩ (no test current given)", []string{"5 maximum"}},
+		{"≤ 5 mΩ", []string{"5 maximum"}},
+		{"<= 5 mΩ", []string{"5 maximum"}},
+		{">2 V", []string{"2 minimum"}},
+		{"≥ 2 V", []string{"2 minimum"}},
+		{">= 2 V", []string{"2 minimum"}},
+		{"min -1 V, -1.9 V (typ), max -3 V", []string{"1 minimum", "1.9 typical", "3 maximum"}},
+		{"5 A", []string{"5 no label"}},
+		{"3 A at 5 V", []string{"3 no label", "5 no label"}},
+		{"maximum 5 A (note)", []string{"5 maximum"}},
+		{"5 A (see note)", []string{"5 no label"}},
+	}
+	for _, tc := range tests {
+		var got []string
+		for _, v := range cellValues(tc.cell) {
+			got = append(got, fmt.Sprintf("%g %s", v.Number, v.Label))
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%q: got %q, want %q", tc.cell, got, tc.want)
+		}
+	}
+}
+
+func TestLabelStrings(t *testing.T) {
+	for l, want := range map[Label]string{Unlabelled: "no label", Min: "minimum", Typ: "typical", Nom: "nominal", Max: "maximum"} {
+		if got := l.String(); got != want {
+			t.Errorf("%d: got %q, want %q", l, got, want)
+		}
 	}
 }

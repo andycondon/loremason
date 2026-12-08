@@ -2,6 +2,7 @@ package margin
 
 import (
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -466,7 +467,6 @@ func TestCellReading(t *testing.T) {
 		{"max +-25 mA", "max +-25 mA", "current_rating", "25 mA", "20 mA", ""},
 		{"megohm min", "30 megohm min", "resistance", "30 ohm", "4 A", "part_j1j1j1's value for `Item` is `30 megohm min`, in Mohm, not ohm"},
 		{"range low end", "4.5 to 5.5 V", "voltage", "4.5 V", "4 A", ""},
-		{"range high end", "4.5 to 5.5 V", "voltage", "5.5 V", "4 A", ""},
 		{"5 A", "5 A", "current_rating", "5 A", "4 A", ""},
 		{"4.0 A", "4.0 A", "current_rating", "4 A", "3 A", ""},
 		{"mOhm", "30 mOhm", "resistance", "30 mohm", "4 A", ""},
@@ -590,5 +590,147 @@ func TestABadCurrentRatingDoesNotHideALaterShortfall(t *testing.T) {
 	s := stepOfID(t, r, "e3")
 	if s.In == nil || s.Status != Short {
 		t.Errorf("load: in %s, status %v, problems %q", str(s.In), s.Status, s.Problems)
+	}
+}
+
+// ---- Labels ----
+
+// onResistance is the row the label tests cite, at a condition the chain accepts.
+func onResistance(cell string) [][3]string { return [][3]string{{"On-resistance", cell, "variant A"}} }
+
+// citeResistance checks a chain whose jack e2 cites its On-resistance, as
+// resistance, with the value given.
+func citeResistance(t *testing.T, cell, value string) Report {
+	t.Helper()
+	return citedChain(t, "4 A", []string{"variant A"}, onResistance(cell),
+		"resistance: {value: "+value+", rating: On-resistance, condition: variant A}")
+}
+
+func TestATypicalResistanceIsRefused(t *testing.T) {
+	r := citeResistance(t, "11.8 mΩ (typ), max 14.8 mΩ", "11.8 mohm")
+	s := stepOfID(t, r, "e2")
+	wantProblem(t, s.Problems, "`resistance` of e2 (Jack) is 11.8 mohm, which part_j1j1j1 labels typical in `On-resistance`; the chain needs its maximum")
+	if s.Status != NotChecked || s.Drop != nil || s.Out != nil {
+		t.Errorf("status %v, drop %s, out %s", s.Status, str(s.Drop), str(s.Out))
+	}
+	if e4 := stepOfID(t, r, "e4"); e4.In != nil {
+		t.Errorf("the step after a refused value has In %s", str(e4.In))
+	}
+	wantNoPass(t, r)
+}
+
+func TestAMaximumResistanceIsAccepted(t *testing.T) {
+	r := citeResistance(t, "11.8 mΩ (typ), max 14.8 mΩ", "14.8 mohm")
+	s := stepOfID(t, r, "e2")
+	if len(s.Problems) != 0 || len(s.Warnings) != 0 || str(s.Drop) != "59.2 mV" {
+		t.Errorf("problems %q, warnings %q, drop %s", s.Problems, s.Warnings, str(s.Drop))
+	}
+}
+
+func TestTheSameNumberLabelledTwiceIsAccepted(t *testing.T) {
+	r := citeResistance(t, "typ 14.8 mΩ, max 14.8 mΩ", "14.8 mohm")
+	s := stepOfID(t, r, "e2")
+	if len(s.Problems) != 0 || len(s.Warnings) != 0 || str(s.Drop) != "59.2 mV" {
+		t.Errorf("problems %q, warnings %q, drop %s", s.Problems, s.Warnings, str(s.Drop))
+	}
+}
+
+func TestSeveralWrongLabelsAreAllNamed(t *testing.T) {
+	r := citeResistance(t, "typ 14.8 mΩ, nom 14.8 mΩ", "14.8 mohm")
+	wantProblem(t, stepOfID(t, r, "e2").Problems, "`resistance` of e2 (Jack) is 14.8 mohm, which part_j1j1j1 labels typical and nominal in `On-resistance`; the chain needs its maximum")
+}
+
+func TestASuppliesTypicalVoltageIsRefused(t *testing.T) {
+	records := func(value string) map[string]string {
+		return map[string]string{
+			"part/" + testJackID + ".md": partRecord(testJackID, "Regulator", [3]string{"Output", "min 4.75 V, typ 5 V, max 5.25 V", ""}),
+			"chain/" + testChainID + ".md": chainRecord(testChainID, "4 A", nil,
+				"{id: e1, title: Regulator, role: supply, part: "+testJackID+", voltage: {value: "+value+", rating: Output}}",
+				testCable, testLoad),
+		}
+	}
+	r := checkRecords(t, records("5 V"))
+	s := stepOfID(t, r, "e1")
+	wantProblem(t, s.Problems, "`voltage` of e1 (Regulator) is 5 V, which part_j1j1j1 labels typical in `Output`; the chain needs its minimum")
+	if s.Status != NotChecked || s.In != nil {
+		t.Errorf("status %v, in %s", s.Status, str(s.In))
+	}
+	if c := stepOfID(t, r, "e2"); c.In != nil || c.Out != nil {
+		t.Errorf("the cable after a refused supply has In %s, Out %s", str(c.In), str(c.Out))
+	}
+	wantNoPass(t, r)
+
+	r = checkRecords(t, records("4.75 V"))
+	s = stepOfID(t, r, "e1")
+	if len(s.Problems) != 0 || len(s.Warnings) != 0 || str(s.In) != "4.75 V" {
+		t.Errorf("minimum: problems %q, warnings %q, in %s", s.Problems, s.Warnings, str(s.In))
+	}
+}
+
+func TestALoadCitesItsMinimumVoltage(t *testing.T) {
+	for _, cell := range []string{"min 4.5 V, max 5.5 V", "4.5 to 5.5 V"} {
+		r := checkRecords(t, map[string]string{
+			"part/" + testBufID + ".md": partRecord(testBufID, "Buffer", [3]string{"Supply voltage", cell, ""}),
+			"chain/" + testChainID + ".md": chainRecord(testChainID, "4 A", nil, testSupply, testCable,
+				"{id: e3, title: Buffer, role: load, part: "+testBufID+", voltage: {value: 4.5 V, rating: Supply voltage}}"),
+		})
+		s := stepOfID(t, r, "e3")
+		if len(s.Problems) != 0 || len(s.Warnings) != 0 || str(s.Margin) != "400 mV" || r.Result != Pass {
+			t.Errorf("%q: problems %q, warnings %q, margin %s, result %v", cell, s.Problems, s.Warnings, str(s.Margin), r.Result)
+		}
+	}
+	// the highest voltage of the cell is not its minimum
+	r := checkRecords(t, map[string]string{
+		"part/" + testBufID + ".md": partRecord(testBufID, "Buffer", [3]string{"Supply voltage", "min 4.5 V, max 5.5 V", ""}),
+		"chain/" + testChainID + ".md": chainRecord(testChainID, "4 A", nil, testSupply, testCable,
+			"{id: e3, title: Buffer, role: load, part: "+testBufID+", voltage: {value: 5.5 V, rating: Supply voltage}}"),
+	})
+	s := stepOfID(t, r, "e3")
+	wantProblem(t, s.Problems, "`voltage` of e3 (Buffer) is 5.5 V, which part_b1b1b1 labels maximum in `Supply voltage`; the chain needs its minimum")
+	if s.Margin != nil {
+		t.Errorf("margin %s from a refused value", str(s.Margin))
+	}
+}
+
+func TestATypicalCurrentRatingIsRefused(t *testing.T) {
+	r := citedChain(t, "4 A", nil, [][3]string{{"Max current", "typ 5 A", ""}}, "current_rating: {value: 5 A, rating: Max current}")
+	s := stepOfID(t, r, "e2")
+	wantProblem(t, s.Problems, "`current_rating` of e2 (Jack) is 5 A, which part_j1j1j1 labels typical in `Max current`; the chain needs its maximum")
+	if s.Status != NotChecked || s.Rating != nil {
+		t.Errorf("status %v, rating %s", s.Status, str(s.Rating))
+	}
+	if str(s.Out) != "4.9 V" { // a current rating doesn't block the voltage
+		t.Errorf("out = %s", str(s.Out))
+	}
+	wantNoPass(t, r)
+}
+
+func TestAnUnlabelledNumberIsUsedWithAWarning(t *testing.T) {
+	cite := func(current string) Report {
+		return citedChain(t, current, nil, [][3]string{{"Max current", "5 A", ""}}, "current_rating: {value: 5 A, rating: Max current}")
+	}
+	r := cite("4 A")
+	s := stepOfID(t, r, "e2")
+	want := "`current_rating` of e2 (Jack) is 5 A, which part_j1j1j1 gives in `Max current` with no min, typ or max; the chain needs its maximum, so check 5 A is one"
+	if !slices.Equal(s.Warnings, []string{want}) || len(s.Problems) != 0 || s.Status != Pass || str(s.Rating) != "5 A" {
+		t.Errorf("warnings %q, problems %q, status %v, rating %s", s.Warnings, s.Problems, s.Status, str(s.Rating))
+	}
+	if r.Result != Pass || r.Warnings() != 1 {
+		t.Errorf("result %v, warnings %d", r.Result, r.Warnings())
+	}
+	// the number is still used: an over-current is found
+	r = cite("6 A")
+	s = stepOfID(t, r, "e2")
+	wantProblem(t, s.Problems, "6 A runs through it, above its 5 A rating")
+	if s.Status != Short || len(s.Warnings) != 1 {
+		t.Errorf("status %v, warnings %q", s.Status, s.Warnings)
+	}
+}
+
+func TestALabelIsNotReadForAStatedValue(t *testing.T) {
+	r := citedChain(t, "4 A", nil, [][3]string{{"On-resistance", "typ 14.8 mΩ", ""}}, "resistance: {value: 14.8 mohm, source: bench}")
+	s := stepOfID(t, r, "e2")
+	if len(s.Problems) != 0 || len(s.Warnings) != 0 || s.How != "14.8 mohm × 4 A; stated: bench" || r.Warnings() != 0 {
+		t.Errorf("problems %q, warnings %q, how %q", s.Problems, s.Warnings, s.How)
 	}
 }
