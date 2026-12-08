@@ -787,3 +787,37 @@ func TestALabelIsNotReadForAStatedValue(t *testing.T) {
 		t.Errorf("problems %q, warnings %q, how %q", s.Problems, s.Warnings, s.How)
 	}
 }
+
+// A bare label word between two numbers labels the second, so 4.5 V has no
+// label and 5.5 V is the maximum.
+func TestACitationReadsABareWordBetweenNumbers(t *testing.T) {
+	load := func(cited string) Step {
+		rows := [][3]string{{"Supply voltage", "4.5 V max 5.5 V", ""}}
+		r := checkRecords(t, map[string]string{
+			"part/" + testBufID + ".md": partRecord(testBufID, "Buffer", rows...),
+			"chain/" + testChainID + ".md": chainRecord(testChainID, "4 A", nil, testSupply,
+				"{id: e2, title: Jack, role: load, part: "+testBufID+", voltage: {value: "+cited+", rating: Supply voltage}}"),
+		})
+		return stepOfID(t, r, "e2")
+	}
+	s := load("5.5 V") // a load needs the minimum, and 5.5 V is the maximum
+	if s.Status != NotChecked {
+		t.Errorf("5.5 V as a supply voltage: status %v, problems %q", s.Status, s.Problems)
+	}
+	wantProblem(t, s.Problems, "`voltage` of e2 (Jack) is 5.5 V, which part_b1b1b1 labels maximum in `Supply voltage`; the chain needs its minimum: cite the cell's minimum, or state the value with `source:` saying why")
+	s = load("4.5 V") // 4.5 V has no label
+	if len(s.Warnings) == 0 {
+		t.Errorf("4.5 V: no warning, problems %q", s.Problems)
+	}
+
+	series := func(cited string) Step {
+		rows := [][3]string{{"Resistance", "11.8 mΩ max 14.8 mΩ", ""}}
+		return stepOfID(t, citedChain(t, "4 A", nil, rows, "resistance: {value: "+cited+", rating: Resistance}"), "e2")
+	}
+	if s := series("14.8 mohm"); s.Status == NotChecked || len(s.Problems) != 0 || len(s.Warnings) != 0 {
+		t.Errorf("14.8 mohm: status %v, problems %q, warnings %q", s.Status, s.Problems, s.Warnings)
+	}
+	if s := series("11.8 mohm"); len(s.Warnings) == 0 {
+		t.Errorf("11.8 mohm: no warning, status %v, problems %q", s.Status, s.Problems)
+	}
+}

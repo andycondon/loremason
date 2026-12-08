@@ -242,13 +242,20 @@ var labelNames = map[string]label{
 //  3. a label word just after its unit, bare or alone in round or square
 //     brackets, with an optional . (30 milliohm max, 11.8 mΩ (typ.), 5 mΩ [max]).
 //     A bare word with only spaces between it and the unit belongs to that
-//     number unless the number got a label by rule 1 or 2, or a number in a
-//     different unit follows the word directly, and then to that number by rule 1; a word
-//     after a comma or semicolon belongs to the number after it. A number with
-//     no unit after the word doesn't change that, so "5 V typ 1 % accuracy" is
-//     5 V typical, "11.8 mΩ typ 14.8 mΩ max" is typical then maximum, "4.5 V
-//     max 5.5 V" is 4.5 maximum and 5.5 with no label, and "at 4 A typ 11.8 mΩ
-//     max 14.8 mΩ" gives 4 A none, 11.8 typical and 14.8 maximum;
+//     number unless the number got a label by rule 1 or 2, or a number with a
+//     unit follows the word directly (only spaces, an optional . or :, and a
+//     sign between), and then it belongs to that number by rule 1, unless that
+//     number has a label word of its own after its unit, and then to the first.
+//     A word counts as that number's own when no number follows it directly,
+//     or the number that does has its own word in turn, so "4.5 V min 5 V typ
+//     5.5 V max" is minimum, typical, maximum. A word after a comma or
+//     semicolon belongs to the number after it. A number with no unit after
+//     the word doesn't change that, so "5 V typ 1 % accuracy" is 5 V typical.
+//     Examples: "4.5 V max 5.5 V" is 4.5 with no label and 5.5 maximum; "4.5 V
+//     min 5.5 V max" is minimum then maximum; "4.5 V max 5.5 V typ" is maximum
+//     then typical; "11.8 mΩ typ 14.8 mΩ max" is typical then maximum; "at 4 A
+//     typ 11.8 mΩ max 14.8 mΩ" gives 4 A none, 11.8 typical and 14.8 maximum;
+//     "30 mΩ max 2 A" is 30 none and 2 maximum;
 //  4. the two numbers of a range with units on both ends or one (4.5 to 5.5 V,
 //     4.5 V - 5.5 V, 4.5 V...5.5 V), in the same unit and the same sign, when
 //     neither has a label: min to the smaller magnitude, max to the other
@@ -315,6 +322,33 @@ func cellValues(cell string) []cellValue {
 			toks[i].q.Unit, toks[i].q.Prefix, toks[i].hasUnit = toks[i+1].q.Unit, toks[i+1].q.Prefix, true
 		}
 	}
+	// wordBeforeNumber finds the number with a unit that follows directly after
+	// a bare word ending at wordEnd, after token i, with only what rule 1 allows between.
+	wordBeforeNumber := func(i, wordEnd int) (int, bool) {
+		if i+1 < len(toks) && toks[i+1].hasUnit && wordThenNumber.MatchString(cell[wordEnd:locs[i+1][0]]) {
+			return i + 1, true
+		}
+		return 0, false
+	}
+	// ownsTrailing reports whether token i has a label word after its unit that
+	// is its own: a bracketed word always is, and a bare word is unless a number
+	// follows it directly and that number has no word of its own after its unit.
+	var ownsTrailing func(i int) bool
+	ownsTrailing = func(i int) bool {
+		if toks[i].unitEnd < 0 {
+			return false
+		}
+		after := cell[toks[i].unitEnd:]
+		if labelBracketed.MatchString(after) {
+			return true
+		}
+		m := labelAfter.FindStringIndex(after)
+		if m == nil {
+			return false
+		}
+		next, ok := wordBeforeNumber(i, toks[i].unitEnd+m[1])
+		return !ok || ownsTrailing(next)
+	}
 	claimed := -1            // where in cell the label word that rule 3 gave the number before starts
 	for i, t := range toks { // rules 1 to 3
 		if !t.hasUnit {
@@ -347,9 +381,8 @@ func cellValues(cell string) []cellValue {
 			set(labelNames[strings.ToLower(after[m[2]:m[3]])])
 			claimed = t.unitEnd + m[2]
 		} else if m := labelAfter.FindStringSubmatchIndex(after); m != nil {
-			wordEnd := t.unitEnd + m[1]
-			if i+1 < len(toks) && toks[i+1].hasUnit && toks[i+1].q.Unit != t.q.Unit && wordThenNumber.MatchString(cell[wordEnd:locs[i+1][0]]) {
-				continue // a word just before a number of another unit labels that number, by rule 1
+			if next, ok := wordBeforeNumber(i, t.unitEnd+m[1]); ok && !ownsTrailing(next) {
+				continue // a word just before a number labels that number, by rule 1
 			}
 			set(labelNames[strings.ToLower(after[m[2]:m[3]])])
 			claimed = t.unitEnd + m[2]
