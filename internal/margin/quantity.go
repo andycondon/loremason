@@ -200,7 +200,10 @@ const labelWords = `minimum|min|typical|typ|nominal|nom|maximum|max|unlabelled`
 var (
 	// A label word, with an optional . or : after it, then only spaces and a
 	// sign, at the end of the text before a number.
-	labelBefore = regexp.MustCompile(`(?i)\b(` + labelWords + `)\b[.:]?\s*[-+\x{2212}\x{b1}]{0,2}\s*$`)
+	labelBefore = regexp.MustCompile(`(?i)\b(` + labelWords + `)\b\.?:?\s*[-+\x{2212}\x{b1}]{0,2}\s*$`)
+	// A label word, with an optional ., alone in round or square brackets, then
+	// only spaces and a sign, at the end of the text before a number.
+	labelBracketedBefore = regexp.MustCompile(`(?i)[(\[]\s*(` + labelWords + `)\.?\s*[)\]]\s*[-+\x{2212}\x{b1}]{0,2}\s*$`)
 	// A comparison sign, then only spaces and a sign, at the end of the text before a number.
 	signBefore = regexp.MustCompile(`(<=|>=|<|>|\x{2264}|\x{2265})\s*[-+\x{2212}\x{b1}]{0,2}\s*$`)
 	// A label word, with an optional ., alone in round or square brackets, at
@@ -229,23 +232,32 @@ var labelNames = map[string]label{
 //
 // Each number also gets a label, by the first rule that applies, reading the
 // cell left to right:
-//  1. a label word just before it, with only spaces, an optional . or :, and a
-//     sign between (min 4.5 V, Max. 5 A, typ: 11.8 mΩ, max -3 V). A word that
+//  1. a label word just before it, with only spaces, an optional . and :, and
+//     a sign between, or the word alone in round or square brackets (min 4.5 V,
+//     Max. 5 A, Typ.: 5 V, typ: 11.8 mΩ, (max) 5 A, max -3 V). A word that
 //     rule 3 gave to the number before it isn't read again;
 //  2. a comparison sign just before it: < and <= give max, > and >= give min;
 //  3. a label word just after its unit, bare or alone in round or square
 //     brackets, with an optional . (30 milliohm max, 11.8 mΩ (typ.), 5 mΩ [max]).
 //     A bare word with only spaces between it and the unit belongs to that
-//     number unless the number got a label by rule 1 or 2, and then to the
-//     next number by rule 1; a word after a comma or semicolon belongs to the
-//     number after it. Another number after the word doesn't change that, so
-//     "5 V typ 1 % accuracy" is 5 V typical, and "4.5 V max 5.5 V" is 4.5
-//     maximum and 5.5 with no label;
+//     number unless the number got a label by rule 1 or 2, or the next number
+//     has a different unit, and then to the next number by rule 1; a word
+//     after a comma or semicolon belongs to the number after it. A number with
+//     no unit after the word doesn't change that, so "5 V typ 1 % accuracy" is
+//     5 V typical, "11.8 mΩ typ 14.8 mΩ max" is typical then maximum, "4.5 V
+//     max 5.5 V" is 4.5 maximum and 5.5 with no label, and "at 4 A typ 11.8 mΩ
+//     max 14.8 mΩ" gives 4 A none, 11.8 typical and 14.8 maximum;
 //  4. the two numbers of a range with units on both ends or one (4.5 to 5.5 V,
-//     4.5 V - 5.5 V), in the same unit, when neither has a label: min, then
-//     max. A range with a label on one end only gives that end its label and
-//     the other none (typ 4.5 to 5.5 V, 4.5 to 5.5 V max);
+//     4.5 V - 5.5 V, 4.5 V...5.5 V), in the same unit and the same sign, when
+//     neither has a label: min to the smaller magnitude, max to the other
+//     (5.5 V - 4.5 V is 4.5 min, 5.5 max). A range whose ends have different
+//     signs (-5 V to 5 V) gets no labels. A range with a label on one end only
+//     gives that end its label and the other none (typ 4.5 to 5.5 V, 4.5 to
+//     5.5 V max);
 //  5. otherwise no label.
+//
+// A number that starts at its point (.5) doesn't follow a letter, a digit or a
+// point, so "typ.5 V" is 5 V.
 func cellValues(cell string) []cellValue {
 	type token struct {
 		q       Quantity
@@ -253,9 +265,10 @@ func cellValues(cell string) []cellValue {
 		labeled bool
 		skip    bool
 		hasUnit bool
-		unitEnd int // where the text after its unit starts in cell; -1 when it has no unit of its own
+		neg     bool // written with a - or − just before it, not as a range's dash
+		unitEnd int  // where the text after its unit starts in cell; -1 when it has no unit of its own
 	}
-	locs := numberPattern.FindAllStringIndex(cell, -1)
+	locs := numberLocations(cell)
 	toks := make([]token, len(locs))
 	for i, loc := range locs {
 		toks[i].unitEnd = -1
@@ -265,6 +278,7 @@ func cellValues(cell string) []cellValue {
 			continue
 		}
 		toks[i].q.Number = n
+		toks[i].neg = negativeBefore(cell[:loc[0]])
 		m := cellUnitPattern.FindStringSubmatchIndex(cell[loc[1]:])
 		if m == nil {
 			continue
@@ -306,7 +320,11 @@ func cellValues(cell string) []cellValue {
 		}
 		set := func(l label) { toks[i].label, toks[i].labeled = l, true }
 		before := cell[:locs[i][0]]
-		if m := labelBefore.FindStringSubmatchIndex(before); m != nil && m[2] != claimed {
+		m := labelBefore.FindStringSubmatchIndex(before)
+		if m == nil {
+			m = labelBracketedBefore.FindStringSubmatchIndex(before)
+		}
+		if m != nil && m[2] != claimed {
 			set(labelNames[strings.ToLower(before[m[2]:m[3]])])
 			continue
 		}
@@ -323,24 +341,37 @@ func cellValues(cell string) []cellValue {
 			continue
 		}
 		after := cell[t.unitEnd:]
-		if m := labelBracketed.FindStringSubmatch(after); m != nil {
-			set(labelNames[strings.ToLower(m[1])])
+		if m := labelBracketed.FindStringSubmatchIndex(after); m != nil {
+			set(labelNames[strings.ToLower(after[m[2]:m[3]])])
+			claimed = t.unitEnd + m[2]
 		} else if m := labelAfter.FindStringSubmatchIndex(after); m != nil {
+			if i+1 < len(toks) && toks[i+1].hasUnit && toks[i+1].q.Unit != t.q.Unit {
+				continue // a word between numbers of different units labels the one after
+			}
 			set(labelNames[strings.ToLower(after[m[2]:m[3]])])
 			claimed = t.unitEnd + m[2]
 		}
 	}
 	for i := 0; i+1 < len(toks); i++ { // rule 4
 		a, b := toks[i], toks[i+1]
-		if !a.hasUnit || !b.hasUnit || a.labeled || b.labeled || a.q.Unit != b.q.Unit {
+		if !a.hasUnit || !b.hasUnit || a.labeled || b.labeled || a.q.Unit != b.q.Unit || a.neg != b.neg {
 			continue
 		}
 		from := locs[i][1]
 		if a.unitEnd >= 0 {
 			from = a.unitEnd
 		}
-		if rangePattern.MatchString(cell[from:locs[i+1][0]]) {
-			toks[i].label, toks[i+1].label = labelMin, labelMax
+		between := cell[from:locs[i+1][0]]
+		if b.neg { // the dash before a negative number is its sign, not the range's
+			_, size := utf8.DecodeLastRuneInString(between)
+			between = between[:len(between)-size]
+		}
+		if rangePattern.MatchString(between) {
+			lo, hi := i, i+1
+			if scale(b.q.Number, b.q.Prefix) < scale(a.q.Number, a.q.Prefix) {
+				lo, hi = hi, lo
+			}
+			toks[lo].label, toks[hi].label = labelMin, labelMax
 		}
 	}
 	var out []cellValue
@@ -351,4 +382,39 @@ func cellValues(cell string) []cellValue {
 		}
 	}
 	return out
+}
+
+// numberLocations finds where each number starts and ends in cell. A number
+// that starts at its point (.5) doesn't follow a letter, a digit or another
+// point, so 4.5 V...5.5 V has 5.5 where "typ.5 V" has 5.
+func numberLocations(cell string) [][]int {
+	var locs [][]int
+	for pos := 0; pos < len(cell); {
+		loc := numberPattern.FindStringIndex(cell[pos:])
+		if loc == nil {
+			break
+		}
+		start, end := pos+loc[0], pos+loc[1]
+		if cell[start] == '.' && start > 0 {
+			if r, _ := utf8.DecodeLastRuneInString(cell[:start]); r == '.' || unicode.IsLetter(r) || unicode.IsDigit(r) {
+				pos = start + 1
+				continue
+			}
+		}
+		locs = append(locs, []int{start, end})
+		pos = end
+	}
+	return locs
+}
+
+// negativeBefore reports whether the text before a number ends in a minus
+// sign that belongs to the number: next to it, and not after a digit, letter
+// or point, where it would be a range's dash.
+func negativeBefore(before string) bool {
+	r, size := utf8.DecodeLastRuneInString(before)
+	if r != '-' && r != '\u2212' {
+		return false
+	}
+	p, _ := utf8.DecodeLastRuneInString(before[:len(before)-size])
+	return !(unicode.IsLetter(p) || unicode.IsDigit(p) || p == '.')
 }

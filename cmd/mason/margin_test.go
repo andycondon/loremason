@@ -112,7 +112,7 @@ func TestMarginWarnsOfAnUnlabelledNumber(t *testing.T) {
 	code, out, _ := mason("margin", chainID)
 	for _, want := range []string{
 		"  e2  series  Jack          drop 120 mV (30 mohm × 4 A; Contact resistance, part_a1b2c3)  leaves 5.38 V  current 4 A\n" +
-			"      WARNING: `resistance` of e2 (Jack) is 30 mohm, which part_a1b2c3 gives in `Contact resistance` with no min, typ or max; the chain needs its maximum: if 30 mohm is one, label it `max` in the part record\n",
+			"      WARNING: `resistance` of e2 (Jack) is 30 mohm, which part_a1b2c3 gives in `Contact resistance` with no min, typ or max; the chain needs its maximum: if the datasheet labels it max, add `max` to the cell (with `mason revise` if the part is sealed); otherwise state the value with `source:`\n",
 		"\nresult: pass, with 1 warning\n",
 	} {
 		if !strings.Contains(out, want) {

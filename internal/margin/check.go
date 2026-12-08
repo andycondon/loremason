@@ -332,7 +332,7 @@ func labelResult(x, subject string, v *Cited, labels []label) citeResult {
 		}
 	}
 	if len(found) == 0 {
-		return citeResult{Warning: fmt.Sprintf("%s is %s, which %s gives in `%s` with no min, typ or max; the chain needs its %s: if %s is one, label it `%s` in the part record", subject, v.Raw, x, v.Rating, need, v.Raw, need.word())}
+		return citeResult{Warning: fmt.Sprintf("%s is %s, which %s gives in `%s` with no min, typ or max; the chain needs its %s: if the datasheet labels it %s, add `%s` to the cell (with `mason revise` if the part is sealed); otherwise state the value with `source:`", subject, v.Raw, x, v.Rating, need, need.word(), need.word())}
 	}
 	return citeResult{Refused: true, Problem: fmt.Sprintf("%s is %s, which %s labels %s in `%s`; the chain needs its %s: cite the cell's %s, or state the value with `source:` saying why", subject, v.Raw, x, strings.Join(found, " and "), v.Rating, need, need)}
 }

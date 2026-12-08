@@ -668,6 +668,15 @@ func TestTheSameNumberLabelledDifferentlyInTwoRows(t *testing.T) {
 	wantProblem(t, s.Problems, "`resistance` of e2 (Jack) is 14.8 mohm, which part_j1j1j1 labels typical and nominal in `On-resistance`; the chain needs its maximum: cite the cell's maximum, or state the value with `source:` saying why")
 }
 
+func TestAWordAfterAConditionLabelsTheNextNumber(t *testing.T) {
+	r := citeResistance(t, "at 4 A typ 11.8 mΩ max 14.8 mΩ", "11.8 mohm")
+	s := stepOfID(t, r, "e2")
+	wantProblem(t, s.Problems, "`resistance` of e2 (Jack) is 11.8 mohm, which part_j1j1j1 labels typical in `On-resistance`; the chain needs its maximum: cite the cell's maximum, or state the value with `source:` saying why")
+	if s.Status != NotChecked {
+		t.Errorf("status %v", s.Status)
+	}
+}
+
 func TestALabelWordBeforeANumberWithNoUnit(t *testing.T) {
 	r := citeResistance(t, "typ 14.8, max 14.8 mΩ", "14.8 mohm")
 	s := stepOfID(t, r, "e2")
@@ -749,7 +758,7 @@ func TestAnUnlabelledNumberIsUsedWithAWarning(t *testing.T) {
 	}
 	r := cite("4 A")
 	s := stepOfID(t, r, "e2")
-	want := "`current_rating` of e2 (Jack) is 5 A, which part_j1j1j1 gives in `Max current` with no min, typ or max; the chain needs its maximum: if 5 A is one, label it `max` in the part record"
+	want := "`current_rating` of e2 (Jack) is 5 A, which part_j1j1j1 gives in `Max current` with no min, typ or max; the chain needs its maximum: if the datasheet labels it max, add `max` to the cell (with `mason revise` if the part is sealed); otherwise state the value with `source:`"
 	if !slices.Equal(s.Warnings, []string{want}) || len(s.Problems) != 0 || s.Status != Pass || str(s.Rating) != "5 A" {
 		t.Errorf("warnings %q, problems %q, status %v, rating %s", s.Warnings, s.Problems, s.Status, str(s.Rating))
 	}
