@@ -92,7 +92,11 @@ Report the extraction file's path, every value flagged `check` (item and page), 
 
 ## Write
 
-Read only the extraction file. Run `mason` with `LOREMASON_WORKSPACE=<the workspace>`, and write no record but the one part record.
+Read only the extraction file. Run `mason` with `LOREMASON_WORKSPACE=<the workspace>`, and write no record but the one part record. Other Write steps may be running in the same workspace at the same time, each on its own record.
+
+**How you edit the record.** Use only the Edit and Write tools on a record file. Never a shell redirection, heredoc, `sed`, `awk`, `perl`, `python` or any script on a record file, and never cut a header by a fixed line count: `mason sync`, run by anyone, can add lines to a header (revisions, pins), so a line count that was right a moment ago may cut it in half. If a file changed since you read it, read it again before editing.
+
+`mason sync` leaves a record whose body is still the template alone (it warns), so the new record is safe from other writers' syncs until you write its body.
 
 1. Create the record: `mason new part --title "<Manufacturer> <part number>: <its main ratings in a few words>" --datasheets <artifact>`. To revise a record instead, open it, and run `mason revise <id> --non-breaking` first if `mason validate` says it is sealed (`--breaking` if you remove or change a value).
 2. Header: `manufacturer`, `part_number` and `lifecycle` from `part`.
@@ -104,6 +108,6 @@ Read only the extraction file. Run `mason` with `LOREMASON_WORKSPACE=<the worksp
    - **Not read or not stated:** `not_stated` as "Not stated: …" bullets, then `not_read` as "Not read: …" bullets.
    - **Extraction:** the datasheet's title and version, the pages read, the `method`, the date, "Pages are PDF pages (the viewer's page number).", and "Spot check: pending". On a revision, reset the spot check to pending: the old one checked other values.
    - Then delete the guide lines.
-4. `mason sync`, then `mason validate`. Fix what they report about this record.
+4. `mason sync`, then `mason validate <the part record's ID>`. Fix what it reports about this record. Don't report done until `mason validate <id>` is clean. If you can't make it clean, report the record's ID and path and validate's output for it, and say the record is not done. Other records' problems aren't yours: leave them.
 
 Report the part record's ID and path, and every value flagged `check`.

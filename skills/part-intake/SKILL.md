@@ -10,6 +10,8 @@ A part record keeps one part's datasheet facts together: ratings with their page
 
 You run the cheap, exact steps here and leave the PDF to the agents, so the datasheet never fills this session's context: you render a page only to settle a value the spot check disputes.
 
+Several parts may be taken at once: the extract steps run in parallel, then the write steps run in parallel in the same workspace. Each writer validates only its own record (`mason validate <id>`), so another writer's unfinished record doesn't hold it up.
+
 ## Before you start
 
 - `pdftotext`, `pdftoppm` and `pdfinfo` (Homebrew's `poppler`) must be on PATH, and `shasum -a 256` or `sha256sum` for checksums. If one is missing, say which and stop.
@@ -30,7 +32,7 @@ Do this before asking anyone for a sheet. Asking for a sheet the workspace alrea
 
 1. Copy it to the datasheet folder, named as above.
 2. `mason new artifact --title "<Manufacturer> <part or series> datasheet"`. In the new file set `kind: file`, `url:` (where it was downloaded, or `""` when someone supplied it), and `path:` (the workspace-relative path). Then run `mason rehash <artifact> -m "filed from <source>"`, which writes `sha256:`; don't compute the sum by hand.
-3. `mason sync`, then `mason validate`. The artifact must check clean.
+3. `mason sync`, then `mason validate <the artifact ID>`. The artifact must check clean.
 
 ## 3. Extract and write
 
@@ -43,7 +45,7 @@ Start the `loremason:part-intake` agent twice, one step each, so the step that w
    - its scratch folder.
 
    It returns the extraction file's path and the values it flagged `check`.
-2. **Write.** A new run, whose brief says "Step: Write" and names only the extraction file, the workspace path (it runs `mason` there with `LOREMASON_WORKSPACE`) and, when the part was already filed, the part record to revise. It returns the part record's ID.
+2. **Write.** A new run, whose brief says "Step: Write" and names only the extraction file, the workspace path (it runs `mason` there with `LOREMASON_WORKSPACE`) and, when the part was already filed, the part record to revise. It runs `mason validate <id>` on its own record and reports it done only when that is clean; otherwise it reports the record's ID, path and validate's output, and says the record is not done. It returns the part record's ID.
 
 ## 4. Spot-check
 
@@ -57,7 +59,7 @@ It reports each value it sampled as confirmed, wrong (with what the sheet says a
 2. A value flagged `check` that the spot check confirmed becomes `image` (it was read from the rendered page).
 3. Record the spot check as evidence: `mason new evidence --title "Spot check of <part>" --from <the datasheet artifact> --about <the part record>`. The body is the spot check's table as it reported it, and what you fixed. Evidence is never edited afterwards.
 4. In the part record's Extraction section, say how many values were checked, how many were wrong, and name the evidence.
-5. `mason sync`, then `mason validate`. Fix what they report about the records you wrote.
+5. `mason sync`, then `mason validate <id>` for each record you wrote (a workspace-wide `mason validate` at the end of the whole run is fine). Fix what it reports about those records.
 
 ## 6. Report
 
@@ -65,6 +67,6 @@ The part record and the datasheet artifact, each as `[title](file:///abs/path) (
 
 ## Rules
 
-- Write records only with `mason` and your own file edits.
+- Write records only with `mason` and your own file edits: no scripts, heredocs or sed on record files.
 - Datasheet facts only in a part record. A suggestion, a calculation or a substitute part is never written as a datasheet fact; check any substitute's own ratings before proposing it.
 - Pages are PDF pages (the viewer's page number), not the printed footer, which often differs.
