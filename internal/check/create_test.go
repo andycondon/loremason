@@ -40,11 +40,12 @@ func TestNewRecordsPassEveryCheck(t *testing.T) {
 		}
 	}
 	// Evidence has no fingerprint yet: its body is written after `mason new`,
-	// so `mason sync` records it. That is the one thing left to say.
+	// so `mason sync` records it. That is the one thing left to say, and it
+	// says to write the body first.
 	_, got := run(t, w.Root)
 	var rest []string
 	for _, line := range strings.Split(strings.TrimSpace(got), "\n") {
-		if !strings.HasPrefix(line, "graph/evidence/") || !strings.HasSuffix(line, "isn't written down yet; run `mason sync`") {
+		if !(strings.HasPrefix(line, "graph/evidence/") && strings.Contains(line, "isn't written down yet; write ev_") && strings.HasSuffix(line, ", which is still the template `mason new` wrote, then run `mason sync`")) {
 			rest = append(rest, line)
 		}
 	}

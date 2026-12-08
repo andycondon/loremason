@@ -106,18 +106,19 @@ Report the extraction file's path, every value flagged `check` (item and page), 
 
 ## Write
 
-Read only the extraction file. Run `mason` with `LOREMASON_WORKSPACE=<the workspace>`, and write no record but the one part record.
+Read only the extraction file. Run `mason` with `LOREMASON_WORKSPACE=<the workspace>`, and write no record but the one part record. Other Write steps may be running in the same workspace at the same time, each on its own record.
 
-1. Create the record: `mason new part --title "<Manufacturer> <part number>: <its main ratings in a few words>" --datasheets <artifact>`. To revise a record instead, open it, and run `mason revise <id>` first if `mason validate` says it is sealed. When revising, write every Ratings cell in the form, including rows whose value didn't change. Use `--non-breaking` when you only add values or change the form; `--breaking` when a value or what a label says changes, or you remove a value.
-2. Header: `manufacturer`, `part_number` and `lifecycle` from `part`.
-3. Body: read the template's headings, tables and italic guide lines in the new record, and fill each section as its guide line says, keeping the headings in order. Each value goes in a table row or a line with its page and its Read from flag:
+**How you edit the record.** Use only the Edit and Write tools on a record file. Never a shell redirection, heredoc, `sed`, `awk`, `perl`, `python` or any script on a record file, and never cut a header by a fixed line count: `mason sync`, run by anyone, can add lines to a header (revisions, pins) at any time. Sync doesn't touch a file that is still the bare template `mason new` wrote until it is first written, and if a file changed while sync ran, sync writes nothing and says to run it again (the window is narrowed, not closed).
+
+1. Create the record: `mason new part --title "<Manufacturer> <part number>: <its main ratings in a few words>" --datasheets <artifact>`. To revise a record instead, open it, and run `mason revise <id>` first if `mason validate <id>` says it is sealed. When revising, write every Ratings cell in the form, including rows whose value didn't change. Use `--non-breaking` when you only add values or change the form; `--breaking` when a value or what a label says changes, or you remove a value.
+2. Read the file `mason new` wrote. Then write the filled header and the whole body in one Write call, so the record goes from the bare template to filled in at once. Keep every header line `mason new` wrote and only fill the values (`manufacturer`, `part_number` and `lifecycle` from `part`). If an Edit or Write fails because the file changed, read it again. Read the template's headings, tables and italic guide lines, and fill each section as its guide line says, keeping the headings in order. Each value goes in a table row or a line with its page and its Read from flag:
    - **Summary:** `summary`.
    - **Ratings:** one row per rating. Each value is written as its label word, a space, then the value and unit as printed. The label comes from the field the value is in: `min`, `typ`, `nom`, `max` or `unlabelled`. Several values in one cell go in that order, separated by ", ", never as a range: `min 4.5 V, typ 5 V, max 5.5 V`. A max-only value is `max 9.2 V`, a min-only value `min 4.5 V`, an unlabelled one `unlabelled 250 V`. A non-numeric value keeps its label (`typ short`), and a tolerance stays as printed (`unlabelled 350 ± 5 °C`). A note goes after the whole value in brackets and never replaces or moves the label: a row with a note is `max 800 µA (the limit doubles below 10 V)`, and the same field with no note is `max 800 µA`. The template's Ratings guide line is the rule: if the two ever differ, the template is right.
    - **Package and pinout:** `package` and `pinout`, in the template's tables.
    - **Errata:** one bullet each: what, which versions, the workaround, the page and the flag. "None listed" when the sheet has none.
    - **Not read or not stated:** `not_stated` as "Not stated: …" bullets, then `not_read` as "Not read: …" bullets.
    - **Extraction:** the datasheet's title and version, the pages read, the `method`, the date, "Pages are PDF pages (the viewer's page number).", and "Spot check: pending". On a revision, reset the spot check to pending: the old one checked other values.
-   - Then delete the guide lines.
-4. `mason sync`, then `mason validate`. Fix what they report about this record.
+   - Leave out the italic guide lines.
+3. `mason sync`, then `mason validate <the part record's ID>`. Done means `mason validate <id>` is clean and no italic guide line is left in the record. A sync failure or warning about another record's file isn't yours: leave it. Only `mason validate <id>` decides your record. If you can't make it clean, report the record's ID and path and validate's output for it, and say the record is not done.
 
 Report the part record's ID and path, and every value flagged `check`.

@@ -50,10 +50,10 @@ func TestSyncLeavesEvidenceWithTheTemplateBodyAlone(t *testing.T) {
 	if got := actions(p); strings.Contains(got, "fingerprint") {
 		t.Errorf("sync recorded a fingerprint:\n%s", got)
 	}
-	if len(p.Warnings) != 1 || !strings.Contains(p.Warnings[0].String(), "ev_p4n2xa still has the template body; write it, then run mason sync") {
+	if len(p.Warnings) != 1 || !strings.Contains(p.Warnings[0].String(), "ev_p4n2xa is still the template `mason new` wrote; write it, then run mason sync") {
 		t.Errorf("warnings: %v", p.Warnings)
 	}
-	if got := problems(t, w); !strings.Contains(got, "the fingerprint of ev_p4n2xa isn't written down yet") {
+	if got := problems(t, w); !strings.Contains(got, "the fingerprint of ev_p4n2xa isn't written down yet; write ev_p4n2xa, which is still the template `mason new` wrote, then run `mason sync`") {
 		t.Errorf("validate:\n%s", got)
 	}
 	// Written, even with different spacing in the template text kept as is.

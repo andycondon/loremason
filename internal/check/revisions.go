@@ -39,14 +39,24 @@ func (c *checker) sealed(f *graph.File) {
 	case !n.Sealed(cur.Rev):
 		// What the record's state seals counts only once the revision is written down.
 		if _, pending := n.Seals(cur.Rev); len(pending) > 0 {
-			c.ds.Warnf(cur.At.Pos, "revision %d isn't written down yet, and %s will seal it once it is; run `mason sync`", cur.Rev, andList(pendingReasons(pending)))
+			c.ds.Warnf(cur.At.Pos, "revision %d isn't written down yet, and %s will seal it once it is; %s", cur.Rev, andList(pendingReasons(pending)), c.nextStep(n))
 		}
 	case cur.FP.IsZero():
 		// Sealed before sync wrote the revision down: sync records it.
-		c.ds.Warnf(cur.At.Pos, "revision %d is sealed but isn't written down yet; run `mason sync`", cur.Rev)
+		c.ds.Warnf(cur.At.Pos, "revision %d is sealed but isn't written down yet; %s", cur.Rev, c.nextStep(n))
 	case cur.FP != n.Fingerprint():
 		c.ds.Errorf(f.At(meaningLine(f)), "the meaning changed, but revision %d is sealed (%s): undo the change, run `mason revise %s --breaking` (or `--non-breaking`), then make it again", cur.Rev, andList(n.SealedBy(cur.Rev)), n.ID)
 	}
+}
+
+// nextStep says what writes a revision or a fingerprint down. Sync leaves a
+// record that is still the bare template alone, so that one has to be
+// written first.
+func (c *checker) nextStep(n *graph.Node) string {
+	if n.Unwritten() {
+		return fmt.Sprintf("write %s, which is still the template `mason new` wrote, then run `mason sync`", n.ID)
+	}
+	return "run `mason sync`"
 }
 
 // pendingReasons says what will seal a revision, in the words of the message:
@@ -150,7 +160,7 @@ func (c *checker) fixed(f *graph.File) {
 	rec := n.RecordedFingerprint()
 	switch {
 	case rec.IsZero():
-		c.ds.Warnf(f.At(1), "the fingerprint of %s isn't written down yet; run `mason sync`", n.ID)
+		c.ds.Warnf(f.At(1), "the fingerprint of %s isn't written down yet; %s", n.ID, c.nextStep(n))
 	case rec != n.Fingerprint():
 		c.ds.Errorf(f.At(n.Fields.KeyLine(registry.FixedFPField)), "%s never changes, but its text no longer matches its fingerprint; undo the change, or write new evidence that undermines this one", n.ID)
 	}

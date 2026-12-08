@@ -83,6 +83,11 @@ func (p *Plan) warn(f *graph.File, format string, args ...any) {
 // Sync plans what `mason sync` does, in an order that matters, because a
 // propagating link's pin seals the revision it names:
 //
+//  0. leave alone each file that is still the bare template `mason new`
+//     wrote (graph.Node.Unwritten), with one warning: no revision, no
+//     fingerprint, no rewrite of its links, and no link to it pinned, until
+//     it is first written. After that sync may add lines to its header at
+//     any time;
 //  1. write revision 1 for each revisable record that has no revisions yet;
 //  2. record the fingerprint of each current revision that no propagating
 //     link pins, so drafts can change freely;
@@ -96,13 +101,21 @@ func (p *Plan) warn(f *graph.File, format string, args ...any) {
 //     none.
 //
 // Sync also rewrites a single-link field written as a list to the link (see
-// unlist). Files with errors are skipped, and so are links to them.
+// unlist). Files with errors are skipped, and so are links to them. A file
+// changed since the plan read it, while sync ran,
+// makes Apply write nothing and name it (ChangedError); run sync again.
 func Sync(g *graph.Graph, broken Broken, today string) *Plan {
 	p := newPlan()
 	revs := map[*graph.Node][]graph.Revision{} // each record's revisions after steps 1 and 2
+	unwritten := map[*graph.File]bool{}        // files left alone: still the bare template
 	for _, f := range g.Files {
 		if broken[f.Path] {
 			p.Skipped = append(p.Skipped, f.Path)
+			continue
+		}
+		if f.Node.Unwritten() {
+			unwritten[f] = true
+			p.warn(f, "%s is still the template `mason new` wrote; write it, then run mason sync", f.Node.ID)
 			continue
 		}
 		p.unlist(f)
@@ -114,7 +127,7 @@ func Sync(g *graph.Graph, broken Broken, today string) *Plan {
 		}
 	}
 	for _, e := range g.Edges {
-		if e.Pinnable() && !broken[e.From.File.Path] && !broken[e.Target.File.Path] {
+		if e.Pinnable() && !broken[e.From.File.Path] && !broken[e.Target.File.Path] && !unwritten[e.From.File] {
 			p.pin(e, revs[e.Target])
 		}
 	}
@@ -167,10 +180,6 @@ func (p *Plan) recordRevision(f *graph.File, today string) []graph.Revision {
 func (p *Plan) recordFixed(f *graph.File) {
 	n := f.Node
 	if f.Record == nil || !n.RecordedFingerprint().IsZero() {
-		return
-	}
-	if n.HasTemplateBody() {
-		p.warn(f, "%s still has the template body; write it, then run mason sync", n.ID)
 		return
 	}
 	fp := n.Fingerprint()
@@ -588,25 +597,107 @@ func (r *Recheck) Plan(via graph.Ref) *Plan {
 	return p
 }
 
-// Apply writes a plan's changes under root. It prepares every file first
-// and writes none if any can't be prepared, for instance because it changed
-// since the plan was made.
-func Apply(root string, p *Plan) error {
-	type output struct {
-		path string
-		data []byte
+// ChangedError lists files that changed after the plan read them. Nothing was
+// written: a plan's pins name revision entries in other files, so a part of
+// it written alone could pin a fingerprint that never matches. Run the
+// command again.
+type ChangedError struct{ Paths []string }
+
+func (e *ChangedError) Error() string {
+	var lines []string
+	for _, p := range e.Paths {
+		lines = append(lines, p+": changed while the command ran; nothing written, run it again")
 	}
-	var outs []output
+	return strings.Join(lines, "\n")
+}
+
+type output struct {
+	file *graph.File
+	path string // under the root, as given
+	data []byte
+}
+
+// Prepared is a plan's files, edited in memory and not yet written.
+type Prepared struct{ outs []output }
+
+// Apply writes a plan's changes under root, all or none: Prepare, then
+// Commit. A file that changed since the plan read it, at either step, makes
+// it write nothing and return a *ChangedError naming the file. The window
+// between the last check and the renames is narrowed, not closed.
+// cmd/mason's sync calls Prepare and Commit itself, so a step added here
+// must be added there too.
+func Apply(root string, p *Plan) error {
+	pr, err := Prepare(root, p)
+	if err != nil {
+		return err
+	}
+	return pr.Commit()
+}
+
+// Prepare makes every edit in memory, and returns a *ChangedError naming the
+// files that no longer have the checksum the plan read.
+func Prepare(root string, p *Plan) (*Prepared, error) {
+	pr := &Prepared{}
+	var changed ChangedError
 	for _, f := range slices.SortedFunc(maps.Keys(p.edits), func(a, b *graph.File) int { return strings.Compare(a.Path, b.Path) }) {
 		path := filepath.Join(root, filepath.FromSlash(f.Path))
 		data, err := p.edits[f].apply(path)
-		if err != nil {
-			return fmt.Errorf("%s: %w", f.Path, err)
+		if errors.Is(err, errChanged) {
+			changed.Paths = append(changed.Paths, f.Path)
+			continue
 		}
-		outs = append(outs, output{path, data})
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", f.Path, err)
+		}
+		pr.outs = append(pr.outs, output{f, path, data})
 	}
-	for _, o := range outs {
-		if err := writeFile(o.path, o.data); err != nil {
+	if len(changed.Paths) > 0 {
+		return nil, &changed
+	}
+	return pr, nil
+}
+
+// Commit writes every prepared file, each through a temporary file. It reads
+// every file again first, and if any has changed since the plan read it
+// removes the temporary files and returns a *ChangedError, leaving every
+// file as it was.
+func (pr *Prepared) Commit() (err error) {
+	type staged struct {
+		output
+		real, tmp string
+	}
+	var st []staged
+	defer func() {
+		if err != nil {
+			for _, s := range st {
+				os.Remove(s.tmp)
+			}
+		}
+	}()
+	for _, o := range pr.outs {
+		real, tmp, err := stage(o.path, o.data)
+		if tmp != "" {
+			st = append(st, staged{o, real, tmp})
+		}
+		if err != nil {
+			return err
+		}
+	}
+	var changed ChangedError
+	for _, s := range st {
+		now, err := os.ReadFile(s.real)
+		if err != nil {
+			return err
+		}
+		if sha256.Sum256(now) != s.file.Sum {
+			changed.Paths = append(changed.Paths, s.file.Path)
+		}
+	}
+	if len(changed.Paths) > 0 {
+		return &changed
+	}
+	for _, s := range st {
+		if err := os.Rename(s.tmp, s.real); err != nil {
 			return err
 		}
 	}
@@ -701,25 +792,24 @@ func (e *fileEdit) links(name string, field record.Value) record.Out {
 	return record.List(items...)
 }
 
-// writeFile replaces a file in one step, so a failure can't leave half of
-// it. A symlink is followed, so the file it points at is the one changed,
-// and the file keeps its permissions.
-func writeFile(path string, data []byte) error {
-	real, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return err
+// stage writes data to a temporary file beside the file at path, with its
+// permissions, and returns the real path (a symlink is followed, so the file
+// it points at is the one changed) and the temporary file's name. The name is
+// returned with an error too, so the caller can remove it.
+func stage(path string, data []byte) (real, tmp string, err error) {
+	if real, err = filepath.EvalSymlinks(path); err != nil {
+		return "", "", err
 	}
 	info, err := os.Stat(real)
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	// A hidden name, so a crash can't leave a stray record, and a unique one,
 	// so two processes never rename each other's file.
 	f, err := os.CreateTemp(filepath.Dir(real), "."+filepath.Base(real)+".*.tmp")
 	if err != nil {
-		return err
+		return "", "", err
 	}
-	tmp := f.Name()
 	_, err = f.Write(data)
 	if err == nil {
 		err = f.Sync()
@@ -727,11 +817,5 @@ func writeFile(path string, data []byte) error {
 	if err == nil {
 		err = f.Chmod(info.Mode().Perm())
 	}
-	if err = errors.Join(err, f.Close()); err == nil {
-		err = os.Rename(tmp, real)
-	}
-	if err != nil {
-		os.Remove(tmp)
-	}
-	return err
+	return real, f.Name(), errors.Join(err, f.Close())
 }

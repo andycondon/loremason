@@ -96,7 +96,8 @@ func TestRehashRefusesAFileChangedAfterItWasRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.Edit("artifact/art_aaaaaa.md", "title: Sheet", "title: Sheets")
-	if err := Apply(w.Root, p); err == nil || !strings.Contains(err.Error(), "changed after it was read") {
+	var changed *ChangedError
+	if err := Apply(w.Root, p); !errors.As(err, &changed) {
 		t.Errorf("Apply = %v", err)
 	}
 }

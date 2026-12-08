@@ -138,8 +138,25 @@ func (d Disk) Sum(h graph.HeldFile) (string, error) {
 // form problem is skipped; Graph reports it. A file it can't read, or whose
 // product or checkout it can't find, gets one warning from Disk.Sum.
 func HeldFilesOnDisk(d Disk, g *graph.Graph) diag.List {
+	return heldFilesOnDisk(d, g.HeldFiles())
+}
+
+// HeldFilesOf is HeldFilesOnDisk for the held files of the given nodes only:
+// it reads no other file. A node whose type holds no file adds nothing.
+func HeldFilesOf(d Disk, nodes ...*graph.Node) diag.List {
+	var held []graph.HeldFile
+	for _, n := range nodes {
+		if h, ok := n.HeldFile(); ok {
+			held = append(held, h)
+		}
+	}
+	return heldFilesOnDisk(d, held)
+}
+
+// heldFilesOnDisk is the pass behind HeldFilesOnDisk and HeldFilesOf.
+func heldFilesOnDisk(d Disk, held []graph.HeldFile) diag.List {
 	var ds diag.List
-	for _, h := range g.HeldFiles() {
+	for _, h := range held {
 		if h.PathProblem() != "" {
 			continue
 		}
