@@ -199,3 +199,37 @@ func TestValidateFindsAProductCheckoutFromAWorktree(t *testing.T) {
 		t.Errorf("after change: exit %d\n%s", code, out)
 	}
 }
+
+// ---- validate <record> ----
+
+const (
+	goodPlan = "---\nid: plan_a1a1a1\ntitle: One\nstatus: accepted\ncreated: 2026-11-22\n---\n\nBody.\n"
+	badPlan  = "---\nid: plan_b2b2b2\ntitle: Two\nstatus: nonsense\ncreated: 2026-11-22\n---\n\nBody.\n"
+)
+
+func TestValidateRecordPassesWhileAnotherHasErrors(t *testing.T) {
+	newWorkspace(t, map[string]string{"plan/plan_a1a1a1.md": goodPlan, "plan/plan_b2b2b2.md": badPlan})
+	code, out, errOut := mason("validate", "plan_a1a1a1")
+	if code != 0 || errOut != "" || out != "graph/plan/plan_a1a1a1.md: 0 errors, 0 warnings\n" {
+		t.Errorf("exit %d, stderr %q, stdout %q", code, errOut, out)
+	}
+	if code, _, _ := mason("validate"); code != 1 {
+		t.Errorf("the whole workspace should fail, exit %d", code)
+	}
+}
+
+func TestValidateRecordWithErrorsFailsAndNamesThem(t *testing.T) {
+	newWorkspace(t, map[string]string{"plan/plan_a1a1a1.md": goodPlan, "plan/plan_b2b2b2.md": badPlan})
+	code, out, errOut := mason("validate", "plan_b2b2b2")
+	if code != 1 || errOut != "" || !strings.Contains(out, "graph/plan/plan_b2b2b2.md:") || strings.Contains(out, "plan_a1a1a1") || !strings.Contains(out, "graph/plan/plan_b2b2b2.md: 1 error, 0 warnings\n") {
+		t.Errorf("exit %d, stderr %q, stdout:\n%s", code, errOut, out)
+	}
+}
+
+func TestValidateUnknownRecord(t *testing.T) {
+	newWorkspace(t, map[string]string{"plan/plan_a1a1a1.md": goodPlan})
+	code, out, errOut := mason("validate", "plan_a1a1a2")
+	if code != 1 || out != "" || !strings.Contains(errOut, "no record is called `plan_a1a1a2`") {
+		t.Errorf("exit %d, stderr %q, stdout %q", code, errOut, out)
+	}
+}
