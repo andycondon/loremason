@@ -211,6 +211,8 @@ var (
 	labelBracketed = regexp.MustCompile(`(?i)^\s*[(\[]\s*(` + labelWords + `)\.?\s*[)\]]`)
 	// A label word at the start of the text after a unit.
 	labelAfter = regexp.MustCompile(`(?i)^\s*(` + labelWords + `)\b`)
+	// What may sit between a label word and the number it labels by rule 1.
+	wordThenNumber = regexp.MustCompile(`^\.?:?\s*[-+\x{2212}\x{b1}]{0,2}\s*$`)
 )
 
 // labelNames maps a label word, in lower case, to its label.
@@ -240,8 +242,8 @@ var labelNames = map[string]label{
 //  3. a label word just after its unit, bare or alone in round or square
 //     brackets, with an optional . (30 milliohm max, 11.8 mΩ (typ.), 5 mΩ [max]).
 //     A bare word with only spaces between it and the unit belongs to that
-//     number unless the number got a label by rule 1 or 2, or the next number
-//     has a different unit, and then to the next number by rule 1; a word
+//     number unless the number got a label by rule 1 or 2, or a number in a
+//     different unit follows the word directly, and then to that number by rule 1; a word
 //     after a comma or semicolon belongs to the number after it. A number with
 //     no unit after the word doesn't change that, so "5 V typ 1 % accuracy" is
 //     5 V typical, "11.8 mΩ typ 14.8 mΩ max" is typical then maximum, "4.5 V
@@ -309,7 +311,7 @@ func cellValues(cell string) []cellValue {
 		toks[i].unitEnd = loc[1] + m[1]
 	}
 	for i := len(toks) - 2; i >= 0; i-- { // a range's number with no unit takes the next one's
-		if !toks[i].hasUnit && !toks[i].skip && toks[i+1].hasUnit && rangePattern.MatchString(cell[locs[i][1]:locs[i+1][0]]) {
+		if !toks[i].hasUnit && !toks[i].skip && toks[i+1].hasUnit && rangePattern.MatchString(rangeGap(cell, locs[i][1], locs[i+1][0], toks[i+1].neg)) {
 			toks[i].q.Unit, toks[i].q.Prefix, toks[i].hasUnit = toks[i+1].q.Unit, toks[i+1].q.Prefix, true
 		}
 	}
@@ -345,8 +347,9 @@ func cellValues(cell string) []cellValue {
 			set(labelNames[strings.ToLower(after[m[2]:m[3]])])
 			claimed = t.unitEnd + m[2]
 		} else if m := labelAfter.FindStringSubmatchIndex(after); m != nil {
-			if i+1 < len(toks) && toks[i+1].hasUnit && toks[i+1].q.Unit != t.q.Unit {
-				continue // a word between numbers of different units labels the one after
+			wordEnd := t.unitEnd + m[1]
+			if i+1 < len(toks) && toks[i+1].hasUnit && toks[i+1].q.Unit != t.q.Unit && wordThenNumber.MatchString(cell[wordEnd:locs[i+1][0]]) {
+				continue // a word just before a number of another unit labels that number, by rule 1
 			}
 			set(labelNames[strings.ToLower(after[m[2]:m[3]])])
 			claimed = t.unitEnd + m[2]
@@ -361,12 +364,7 @@ func cellValues(cell string) []cellValue {
 		if a.unitEnd >= 0 {
 			from = a.unitEnd
 		}
-		between := cell[from:locs[i+1][0]]
-		if b.neg { // the dash before a negative number is its sign, not the range's
-			_, size := utf8.DecodeLastRuneInString(between)
-			between = between[:len(between)-size]
-		}
-		if rangePattern.MatchString(between) {
+		if rangePattern.MatchString(rangeGap(cell, from, locs[i+1][0], b.neg)) {
 			lo, hi := i, i+1
 			if scale(b.q.Number, b.q.Prefix) < scale(a.q.Number, a.q.Prefix) {
 				lo, hi = hi, lo
@@ -417,4 +415,15 @@ func negativeBefore(before string) bool {
 	}
 	p, _ := utf8.DecodeLastRuneInString(before[:len(before)-size])
 	return !(unicode.IsLetter(p) || unicode.IsDigit(p) || p == '.')
+}
+
+// rangeGap is the text between two numbers where a range's dash or word
+// would be, leaving out a minus that is the second number's sign.
+func rangeGap(cell string, from, next int, nextNeg bool) string {
+	between := cell[from:next]
+	if nextNeg {
+		_, size := utf8.DecodeLastRuneInString(between)
+		between = between[:len(between)-size]
+	}
+	return between
 }

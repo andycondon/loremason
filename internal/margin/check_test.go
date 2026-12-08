@@ -677,6 +677,12 @@ func TestAWordAfterAConditionLabelsTheNextNumber(t *testing.T) {
 	}
 }
 
+func TestATrailingLabelBeforeAConditionIsKept(t *testing.T) {
+	r := citeResistance(t, "11.8 mΩ typ (VGS = 10 V), 14.8 mΩ max (VGS = 10 V)", "11.8 mohm")
+	s := stepOfID(t, r, "e2")
+	wantProblem(t, s.Problems, "`resistance` of e2 (Jack) is 11.8 mohm, which part_j1j1j1 labels typical in `On-resistance`; the chain needs its maximum: cite the cell's maximum, or state the value with `source:` saying why")
+}
+
 func TestALabelWordBeforeANumberWithNoUnit(t *testing.T) {
 	r := citeResistance(t, "typ 14.8, max 14.8 mΩ", "14.8 mohm")
 	s := stepOfID(t, r, "e2")
