@@ -43,7 +43,8 @@ When in doubt, render the page. A value read wrongly costs more than a page rend
 
 ### Only what the sheet says
 
-- Values, units and conditions as printed (for example "VCC = 4.5 V, TA = 25 °C"). Keep min, typ and max apart. Don't add "max" or "min" the sheet doesn't print.
+- Values, units and conditions as printed (for example "VCC = 4.5 V, TA = 25 °C"). Keep min, typ, nom, max and unlabelled apart. Don't add "max" or "min" the sheet doesn't print.
+- Use `nom` for a value printed as nominal (for example "Nominal cold resistance"). A value under a heading or column that says maximum, including an Absolute Maximum Ratings table, goes in `max`; one under a minimum heading or column goes in `min`. A value printed with < or ≤ goes in `max`, with > or ≥ in `min`. Use `unlabelled` only when no heading, column, word or sign says which, and never put such a value in `typ`. At least one of the five is filled; the rest are `null`. A note is free text and never says that a value is unlabelled.
 - No calculations, no design numbers, no judgement of whether the part suits anything, no substitutes.
 - What the sheet doesn't say goes in `not_stated`, such as which chip version a module carries.
 - Errata: each one, the chip versions it applies to, and its workaround as the sheet gives it, with every condition it lists.
@@ -68,7 +69,20 @@ ratings:
   - item: Input voltage, recommended
     min: "2.0"
     typ: null
+    nom: null
     max: "5.0"
+    unlabelled: null
+    unit: V
+    condition: ""
+    page: 4
+    read_from: text
+    note: ""
+  - item: Voltage rating
+    min: null
+    typ: null
+    nom: null
+    max: null
+    unlabelled: "250"
     unit: V
     condition: ""
     page: 4
@@ -94,11 +108,11 @@ Report the extraction file's path, every value flagged `check` (item and page), 
 
 Read only the extraction file. Run `mason` with `LOREMASON_WORKSPACE=<the workspace>`, and write no record but the one part record.
 
-1. Create the record: `mason new part --title "<Manufacturer> <part number>: <its main ratings in a few words>" --datasheets <artifact>`. To revise a record instead, open it, and run `mason revise <id> --non-breaking` first if `mason validate` says it is sealed (`--breaking` if you remove or change a value).
+1. Create the record: `mason new part --title "<Manufacturer> <part number>: <its main ratings in a few words>" --datasheets <artifact>`. To revise a record instead, open it, and run `mason revise <id>` first if `mason validate` says it is sealed. When revising, write every Ratings cell in the form, including rows whose value didn't change. Use `--non-breaking` when only the form changes (same values, same meaning), and `--breaking` when a value or what a label says changes (for example a value read as typical is now a maximum), or you remove a value.
 2. Header: `manufacturer`, `part_number` and `lifecycle` from `part`.
 3. Body: read the template's headings, tables and italic guide lines in the new record, and fill each section as its guide line says, keeping the headings in order. Each value goes in a table row or a line with its page and its Read from flag:
    - **Summary:** `summary`.
-   - **Ratings:** one row per rating. Value is "min to max unit", "max unit" and so on, with typ marked "(typ)". A note goes after the value in brackets.
+   - **Ratings:** one row per rating. Each value is written as its label word, a space, then the value and unit as printed. The label comes from the field the value is in: `min`, `typ`, `nom`, `max` or `unlabelled`. Several values in one cell go in that order, separated by ", ", never as a range: `min 4.5 V, typ 5 V, max 5.5 V`. A max-only value is `max 9.2 V`, a min-only value `min 4.5 V`, an unlabelled one `unlabelled 250 V`. A non-numeric value keeps its label (`typ short`), and a tolerance stays as printed (`unlabelled 350 ± 5 °C`). A note goes after the whole value in brackets and never replaces or moves the label: a row with a note is `max 800 µA (the limit doubles below 10 V)`, and the same field with no note is `max 800 µA`. The template's Ratings guide line is the rule: if the two ever differ, the template is right.
    - **Package and pinout:** `package` and `pinout`, in the template's tables.
    - **Errata:** one bullet each: what, which versions, the workaround, the page and the flag. "None listed" when the sheet has none.
    - **Not read or not stated:** `not_stated` as "Not stated: …" bullets, then `not_read` as "Not read: …" bullets.

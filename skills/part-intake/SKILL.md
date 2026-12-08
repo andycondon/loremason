@@ -43,7 +43,7 @@ Start the `loremason:part-intake` agent twice, one step each, so the step that w
    - its scratch folder.
 
    It returns the extraction file's path and the values it flagged `check`.
-2. **Write.** A new run, whose brief says "Step: Write" and names only the extraction file, the workspace path (it runs `mason` there with `LOREMASON_WORKSPACE`) and, when the part was already filed, the part record to revise. It returns the part record's ID.
+2. **Write.** A new run, whose brief says "Step: Write" and names only the extraction file, the workspace path (it runs `mason` there with `LOREMASON_WORKSPACE`) and, when the part was already filed, the part record to revise. It returns the part record's ID. The record labels every value in one form, `min`, `typ`, `nom`, `max` or `unlabelled` before the number; the part type's Ratings guide line is the one home of that form.
 
 ## 4. Spot-check
 
