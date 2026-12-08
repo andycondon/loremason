@@ -41,7 +41,7 @@ var marginCmd = &cli.Command{
 }
 
 // printMargin writes the report: the chain, a line for each step with its
-// problems under it, the chain's own problems, and the result.
+// problems and warnings under it, the chain's own problems, and the result.
 func printMargin(out io.Writer, r margin.Report) {
 	n := r.Chain.Node
 	fmt.Fprintf(out, "%s\ncurrent  %s\n\n", recordLine(n.ID, n.Kind.Name, n.Status(), n.Fields.Text("title")), orUnknown(r.Chain.Current.Raw))
@@ -57,6 +57,9 @@ func printMargin(out io.Writer, r margin.Report) {
 		fmt.Fprintf(out, "  %-*s  %-*s  %-*s  %s\n", wl, e.Node.Local, wr, e.Role, wt, e.Title(), stepFigures(s))
 		for _, p := range s.Problems {
 			fmt.Fprintf(out, "      %s\n", problemLine(p))
+		}
+		for _, w := range s.Warnings {
+			fmt.Fprintf(out, "      WARNING: %s\n", w)
 		}
 	}
 	for _, p := range r.Problems {
@@ -113,8 +116,19 @@ func stepFigures(s margin.Step) string {
 	return current(s)
 }
 
-// resultLine writes the result and the elements that decided it.
+// resultLine writes the result and the elements that decided it, and how many
+// warnings there are when there are any.
 func resultLine(r margin.Report) string {
+	out := statusLine(r)
+	if n := r.Warnings(); n > 0 {
+		out += ", with " + plural(n, "warning")
+	}
+	return out
+}
+
+// statusLine writes the result and the elements that decided it, without the
+// warnings.
+func statusLine(r margin.Report) string {
 	var short, unchecked []string
 	for _, s := range r.Steps {
 		name := s.Element.Name()

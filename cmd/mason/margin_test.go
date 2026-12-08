@@ -104,3 +104,40 @@ func TestMarginShortAndNotChecked(t *testing.T) {
 		}
 	}
 }
+
+func TestMarginWarnsOfAnUnlabelledNumber(t *testing.T) {
+	recs := marginRecords("5.5 V")
+	recs["part/"+jackID+".md"] = strings.Replace(recs["part/"+jackID+".md"], "30 milliohm max", "30 milliohm", 1)
+	newWorkspace(t, recs)
+	code, out, _ := mason("margin", chainID)
+	for _, want := range []string{
+		"  e2  series  Jack          drop 120 mV (30 mohm × 4 A; Contact resistance, part_a1b2c3)  leaves 5.38 V  current 4 A\n" +
+			"      WARNING: `resistance` of e2 (Jack) is 30 mohm, which part_a1b2c3 gives in `Contact resistance` with no min, typ or max; the chain needs its maximum: if the datasheet labels it max, add `max` to the cell (with `mason revise` if the part is sealed); otherwise state the value with `source:`\n",
+		"\nresult: pass, with 1 warning\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stdout lacks %q:\n%s", want, out)
+		}
+	}
+	if code != 0 {
+		t.Errorf("exit %d", code)
+	}
+}
+
+func TestMarginRefusesATypicalNumber(t *testing.T) {
+	recs := marginRecords("5.5 V")
+	recs["part/"+jackID+".md"] = strings.Replace(recs["part/"+jackID+".md"], "30 milliohm max", "30 milliohm typ", 1)
+	newWorkspace(t, recs)
+	code, out, _ := mason("margin", chainID)
+	for _, want := range []string{
+		"      NOT CHECKED: `resistance` of e2 (Jack) is 30 mohm, which part_a1b2c3 labels typical in `Contact resistance`; the chain needs its maximum: cite the cell's maximum, or state the value with `source:` saying why\n",
+		"\nresult: not checked: e2 (Jack), e4 (Buffer)\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stdout lacks %q:\n%s", want, out)
+		}
+	}
+	if code != 1 {
+		t.Errorf("exit %d", code)
+	}
+}

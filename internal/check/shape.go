@@ -192,6 +192,12 @@ func wrongType(fl failure, k *kind.Type) string {
 			hint = "; put it in quotes if it's meant as text"
 		}
 		return fmt.Sprintf("`%s` is a %s; it must be %s%s", fl.at, k.Got, want, hint)
+	case "object":
+		hint := ""
+		if slices.Contains(k.Want, "string") {
+			hint = "; if it's meant as text, put it in quotes: a `: ` in it makes YAML read a map"
+		}
+		return fmt.Sprintf("`%s` is %s; it must be %s%s", fl.at, typeNames[k.Got], want, hint)
 	default:
 		return fmt.Sprintf("`%s` is %s; it must be %s", fl.at, typeNames[k.Got], want)
 	}
