@@ -245,10 +245,12 @@ var labelNames = map[string]label{
 //     number unless the number got a label by rule 1 or 2, or a number with a
 //     unit follows the word directly (only spaces, an optional . or :, and a
 //     sign between), and then it belongs to that number by rule 1, unless that
-//     number has a label word of its own after its unit, and then to the first.
+//     number has a label word of its own after its unit or starts a range, and then to the first.
 //     A word counts as that number's own when no number follows it directly,
 //     or the number that does has its own word in turn, so "4.5 V min 5 V typ
-//     5.5 V max" is minimum, typical, maximum. A word after a comma or
+//     5.5 V max" is minimum, typical, maximum. A cell that writes each label after
+//     its number must label the last number too: "4.5 V min 5 V typ 5.5 V" is no
+//     label, minimum 5 V, typical 5.5 V. A word after a comma or
 //     semicolon belongs to the number after it. A number with no unit after
 //     the word doesn't change that, so "5 V typ 1 % accuracy" is 5 V typical.
 //     Examples: "4.5 V max 5.5 V" is 4.5 with no label and 5.5 maximum; "4.5 V
@@ -330,11 +332,27 @@ func cellValues(cell string) []cellValue {
 		}
 		return 0, false
 	}
+	// startsRange reports whether token i and the next are the two ends of a
+	// range in one unit, as rule 4 reads it.
+	startsRange := func(i int) bool {
+		if i+1 >= len(toks) || !toks[i].hasUnit || !toks[i+1].hasUnit || toks[i].q.Unit != toks[i+1].q.Unit {
+			return false
+		}
+		from := locs[i][1]
+		if toks[i].unitEnd >= 0 {
+			from = toks[i].unitEnd
+		}
+		return rangePattern.MatchString(rangeGap(cell, from, locs[i+1][0], toks[i+1].neg))
+	}
 	// ownsTrailing reports whether token i has a label word after its unit that
-	// is its own: a bracketed word always is, and a bare word is unless a number
-	// follows it directly and that number has no word of its own after its unit.
+	// is its own: a bracketed word always is, and so is a range's first end; a
+	// bare word is unless a number follows it directly and that number has no
+	// word of its own after its unit.
 	var ownsTrailing func(i int) bool
 	ownsTrailing = func(i int) bool {
+		if startsRange(i) {
+			return true // a range labels its own ends, by rule 4
+		}
 		if toks[i].unitEnd < 0 {
 			return false
 		}
@@ -390,14 +408,10 @@ func cellValues(cell string) []cellValue {
 	}
 	for i := 0; i+1 < len(toks); i++ { // rule 4
 		a, b := toks[i], toks[i+1]
-		if !a.hasUnit || !b.hasUnit || a.labeled || b.labeled || a.q.Unit != b.q.Unit || a.neg != b.neg {
+		if a.labeled || b.labeled || a.neg != b.neg {
 			continue
 		}
-		from := locs[i][1]
-		if a.unitEnd >= 0 {
-			from = a.unitEnd
-		}
-		if rangePattern.MatchString(rangeGap(cell, from, locs[i+1][0], b.neg)) {
+		if startsRange(i) {
 			lo, hi := i, i+1
 			if scale(b.q.Number, b.q.Prefix) < scale(a.q.Number, a.q.Prefix) {
 				lo, hi = hi, lo
