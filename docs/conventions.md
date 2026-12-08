@@ -110,7 +110,7 @@ A chain is a record of type `chain`: one path in series from the supply to a loa
 
 - **A chain is one path.** Its `elements` run in order: a `supply` first, then `series` elements (a contact, a cable, a fuse), then a `load` last. A branch is a separate chain. The chain's `current` is the current at full load, such as `4 A`.
 - **Use worst-case values**: the maximum resistance, the minimum supply voltage, the lowest rated current. A pass then holds for every part within its ratings.
-- **The label sits before the number in a rating row's Value** (`max 30 mohm`), so a chain's citation names the row, and a reader can tell a limit from a typical value.
+- **The label sits before the number in a rating row's Value** (`max 30 mohm`), so a reader can tell a limit from a typical value; `mason margin` doesn't read the label yet.
 - **Each value cites a rating row or states a source**, never both and never neither. `{value: 30 mohm, rating: Contact resistance}` cites the row of that item in the Ratings table of the element's `part`. `{value: 0.11 V, source: 16 AWG at 13 mohm/m}` states a number with where it came from, and is used as written, never compared with a part.
 - **A cited row has a condition when the part gives one.** Cite it with `condition`. The design accepts it by listing it in the chain's `accepts`; a condition the chain doesn't accept is not checked.
 - **Units are V, A and ohm (or Ω)**, with the prefixes m, u, µ or k. They are case-sensitive: `mV` is millivolts and `MV` isn't read.

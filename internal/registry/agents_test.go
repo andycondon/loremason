@@ -72,7 +72,9 @@ func TestAgentsNameTheTaskSections(t *testing.T) {
 
 // The part type's Ratings guide line is the one rule for the label on each
 // Ratings value. The two agents that apply it state its label sentences
-// word for word, so this test keeps them in agreement with the guide line.
+// word for word. This test checks that each agent contains the guide line's
+// label sentences word for word; it can't catch a contradicting sentence
+// added elsewhere.
 func TestPartAgentsStateTheRatingsLabelRule(t *testing.T) {
 	guide := typ(t, "part").Body
 	start := strings.Index(guide, "The label is what the sheet prints")
