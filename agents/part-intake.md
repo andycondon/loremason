@@ -43,8 +43,8 @@ When in doubt, render the page. A value read wrongly costs more than a page rend
 
 ### Only what the sheet says
 
-- Values, units and conditions as printed (for example "VCC = 4.5 V, TA = 25 °C"). Keep min, typ, nom, max and unlabelled apart. Don't add "max" or "min" the sheet doesn't print.
-- Use `nom` for a value printed as nominal (for example "Nominal cold resistance"). A value under a heading or column that says maximum, including an Absolute Maximum Ratings table, goes in `max`; one under a minimum heading or column goes in `min`. A value printed with < or ≤ goes in `max`, with > or ≥ in `min`. Use `unlabelled` only when no heading, column, word or sign says which, and never put such a value in `typ`. At least one of the five is filled; the rest are `null`. A note is free text and never says that a value is unlabelled.
+- Values, units and conditions as printed (for example "VCC = 4.5 V, TA = 25 °C"). Keep min, typ, nom, max and unlabelled apart. Don't add "max" or "min" the sheet doesn't print, other than the ends of a range as the label rule says.
+- Use `nom` for a value printed as nominal (for example "Nominal cold resistance"). Labels: The label is what the sheet prints for that value: a Min, Typ, Nom or Max column, or a word or sign next to the value ("typical", "nominal", `<` or `≤` for max, `>` or `≥` for min); a column or word next to the value wins over a table heading. With neither, a table heading that says maximum (such as Absolute Maximum Ratings) makes it `max`, and one that says minimum makes it `min`. A range printed as "a to b" with no label on its ends is `min` for the lower end and `max` for the higher: `min -0.3 V, max 6.5 V`. `unlabelled` is a value nothing labels (no column, word, sign, heading or range), and never `typ`. At least one of the five is filled; the rest are `null`. A note is free text and never says that a value is unlabelled. If they ever differ, the part template's Ratings guide line is right.
 - No calculations, no design numbers, no judgement of whether the part suits anything, no substitutes.
 - What the sheet doesn't say goes in `not_stated`, such as which chip version a module carries.
 - Errata: each one, the chip versions it applies to, and its workaround as the sheet gives it, with every condition it lists.
@@ -108,7 +108,7 @@ Report the extraction file's path, every value flagged `check` (item and page), 
 
 Read only the extraction file. Run `mason` with `LOREMASON_WORKSPACE=<the workspace>`, and write no record but the one part record.
 
-1. Create the record: `mason new part --title "<Manufacturer> <part number>: <its main ratings in a few words>" --datasheets <artifact>`. To revise a record instead, open it, and run `mason revise <id>` first if `mason validate` says it is sealed. When revising, write every Ratings cell in the form, including rows whose value didn't change. Use `--non-breaking` when only the form changes (same values, same meaning), and `--breaking` when a value or what a label says changes (for example a value read as typical is now a maximum), or you remove a value.
+1. Create the record: `mason new part --title "<Manufacturer> <part number>: <its main ratings in a few words>" --datasheets <artifact>`. To revise a record instead, open it, and run `mason revise <id>` first if `mason validate` says it is sealed. When revising, write every Ratings cell in the form, including rows whose value didn't change. Use `--non-breaking` when you only add values or change the form; `--breaking` when a value or what a label says changes, or you remove a value.
 2. Header: `manufacturer`, `part_number` and `lifecycle` from `part`.
 3. Body: read the template's headings, tables and italic guide lines in the new record, and fill each section as its guide line says, keeping the headings in order. Each value goes in a table row or a line with its page and its Read from flag:
    - **Summary:** `summary`.
