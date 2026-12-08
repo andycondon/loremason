@@ -112,7 +112,7 @@ func TestMarginWarnsOfAnUnlabelledNumber(t *testing.T) {
 	code, out, _ := mason("margin", chainID)
 	for _, want := range []string{
 		"  e2  series  Jack          drop 120 mV (30 mohm × 4 A; Contact resistance, part_a1b2c3)  leaves 5.38 V  current 4 A\n" +
-			"      WARNING: `resistance` of e2 (Jack) is 30 mohm, which part_a1b2c3 gives in `Contact resistance` with no min, typ or max; the chain needs its maximum, so check 30 mohm is one\n",
+			"      WARNING: `resistance` of e2 (Jack) is 30 mohm, which part_a1b2c3 gives in `Contact resistance` with no min, typ or max; the chain needs its maximum: if 30 mohm is one, label it `max` in the part record\n",
 		"\nresult: pass, with 1 warning\n",
 	} {
 		if !strings.Contains(out, want) {
@@ -130,7 +130,7 @@ func TestMarginRefusesATypicalNumber(t *testing.T) {
 	newWorkspace(t, recs)
 	code, out, _ := mason("margin", chainID)
 	for _, want := range []string{
-		"      NOT CHECKED: `resistance` of e2 (Jack) is 30 mohm, which part_a1b2c3 labels typical in `Contact resistance`; the chain needs its maximum\n",
+		"      NOT CHECKED: `resistance` of e2 (Jack) is 30 mohm, which part_a1b2c3 labels typical in `Contact resistance`; the chain needs its maximum: cite the cell's maximum, or state the value with `source:` saying why\n",
 		"\nresult: not checked: e2 (Jack), e4 (Buffer)\n",
 	} {
 		if !strings.Contains(out, want) {

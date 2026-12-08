@@ -189,11 +189,17 @@ func valueSubject(name string, c *Cited) string { return fmt.Sprintf("`%s` of %s
 // and the value has no problem and wasn't refused for its label; nil
 // otherwise.
 func usable(e Element, c *Cited, cites citeSet) *Quantity {
-	if c == nil || !slices.Contains(takes[e.Role], c.Field) || valueProblem("", c) != "" || cites[c].Refused {
+	if c == nil || !slices.Contains(takes[e.Role], c.Field) || unusable(c, cites) {
 		return nil
 	}
 	q := c.Quantity
 	return &q
+}
+
+// unusable is the one home of "this value can't be used": it has a problem, or
+// its label is not the worst case for its use.
+func unusable(c *Cited, cites citeSet) bool {
+	return valueProblem("", c) != "" || cites[c].Refused
 }
 
 // ---- Citations ----
@@ -206,9 +212,14 @@ func conditionName(s string) string {
 	return s
 }
 
-// citeResult is what checking one value's citation found: a Problem that
-// leaves the element not checked, or a Warning that doesn't. Refused says the
-// value's label is not the worst case for its use, so the value is not used.
+// citeResult is what checking one value's citation found. It is one of: a
+// Problem alone, which leaves the element not checked; a Problem with Refused,
+// which says the cited number's label is not the worst case for its use, so
+// the value is not used; or a Warning alone, which doesn't stop the check.
+// Refused blocks the voltage after the element, as a missing value does,
+// because a wrong label is a known non-worst value. A Problem without Refused
+// (a mismatch with the part) doesn't block it: it is likely a typo of a right
+// value, and the value is still used.
 type citeResult struct {
 	Problem, Warning string
 	Refused          bool
@@ -220,11 +231,11 @@ type citeSet map[*Cited]citeResult
 // worst is the label a cited value must have to be the worst case for its
 // field: the highest resistance, drop or current rating, and the lowest
 // voltage (a supply's lowest, a load's lowest supply).
-func worst(field string) Label {
+func worst(field string) label {
 	if field == fieldVoltage {
-		return Min
+		return labelMin
 	}
-	return Max
+	return labelMax
 }
 
 // citations says what is wrong with how the element's values cite a part's
@@ -242,8 +253,10 @@ func citations(c Chain, e Element) citeSet {
 }
 
 // citation checks one value: rating or source, then the part's row, condition,
-// accepts and value, and returns the first problem, or "" when the value is
-// fine.
+// accepts and value, then the label of the number. It returns one of three
+// outcomes: a Problem (the first one found), a Refused Problem (the label is
+// not the worst case), or a Warning (the number has no label); the zero
+// citeResult when the value is fine.
 func citation(c Chain, e Element, v *Cited) citeResult {
 	el := e.Name()
 	subject := valueSubject(el, v)
@@ -307,21 +320,21 @@ func citation(c Chain, e Element, v *Cited) citeResult {
 // that is also labelled with the worst case for its field is fine. If every
 // label is missing the number is used, with a warning to check it by hand;
 // otherwise it is refused.
-func labelResult(x, subject string, v *Cited, labels []Label) citeResult {
+func labelResult(x, subject string, v *Cited, labels []label) citeResult {
 	need := worst(v.Field)
 	if slices.Contains(labels, need) {
 		return citeResult{}
 	}
 	var found []string
 	for _, l := range labels {
-		if l != Unlabelled && !slices.Contains(found, l.String()) {
+		if l != unlabelled && !slices.Contains(found, l.String()) {
 			found = append(found, l.String())
 		}
 	}
 	if len(found) == 0 {
-		return citeResult{Warning: fmt.Sprintf("%s is %s, which %s gives in `%s` with no min, typ or max; the chain needs its %s, so check %s is one", subject, v.Raw, x, v.Rating, need, v.Raw)}
+		return citeResult{Warning: fmt.Sprintf("%s is %s, which %s gives in `%s` with no min, typ or max; the chain needs its %s: if %s is one, label it `%s` in the part record", subject, v.Raw, x, v.Rating, need, v.Raw, need.word())}
 	}
-	return citeResult{Refused: true, Problem: fmt.Sprintf("%s is %s, which %s labels %s in `%s`; the chain needs its %s", subject, v.Raw, x, strings.Join(found, " and "), v.Rating, need)}
+	return citeResult{Refused: true, Problem: fmt.Sprintf("%s is %s, which %s labels %s in `%s`; the chain needs its %s: cite the cell's %s, or state the value with `source:` saying why", subject, v.Raw, x, strings.Join(found, " and "), v.Rating, need, need)}
 }
 
 // holds checks the cited value against the cells of the rows that match: it
@@ -329,13 +342,13 @@ func labelResult(x, subject string, v *Cited, labels []Label) citeResult {
 // and then returns the labels those cells give it. Otherwise it says which is
 // wrong, the most telling first: no value in the unit, the same number in
 // another prefix, or no such number.
-func holds(x string, v *Cited, matching []Rating) (string, []Label) {
+func holds(x string, v *Cited, matching []Rating) (string, []label) {
 	q := v.Quantity
 	unit := q.Unit.symbol()
 	var inUnit bool      // some cell has a value in the unit
 	var written []string // the prefixes the first cell with the number writes it in
 	var writtenIn string // that cell
-	var labels []Label   // the labels of the number, as the cited value has it
+	var labels []label   // the labels of the number, as the cited value has it
 	for _, r := range matching {
 		var prefixes []string
 		for _, t := range cellValues(r.Value) {
@@ -347,7 +360,7 @@ func holds(x string, v *Cited, matching []Rating) (string, []Label) {
 				continue
 			}
 			if t.Prefix == q.Prefix {
-				labels = append(labels, t.Label)
+				labels = append(labels, t.label)
 				continue
 			}
 			if !slices.Contains(prefixes, t.Prefix) {
@@ -397,7 +410,7 @@ const currentUnknown = "the chain's current isn't known"
 // `drop`, is missing, given twice, unusable or refused for its label. Nothing
 // else does: not a `current_rating` problem, and not a load's.
 func blocksVoltage(e Element, cites citeSet) bool {
-	bad := func(c *Cited) bool { return c != nil && (valueProblem("", c) != "" || cites[c].Refused) }
+	bad := func(c *Cited) bool { return c != nil && unusable(c, cites) }
 	switch e.Role {
 	case Supply:
 		return e.Voltage == nil || bad(e.Voltage)
