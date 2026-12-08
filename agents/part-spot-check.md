@@ -31,6 +31,8 @@ Go to the cited page and read the value, its unit and its condition. The verdict
 - **wrong:** the page gives something else; say what, exactly as printed;
 - **not found:** the page doesn't have it. Search the sheet; if it is on another page, give that page.
 
+A value's label is part of what you check. A value labelled `max` must be printed as a maximum (a Max column or the word), `typ` as typical, `nom` as nominal, `min` as minimum, and `unlabelled` must be printed with none of those. A value labelled `unlabelled` that matches the sheet is confirmed: don't report it wrong for lacking a min, typ or max. A wrong label is a wrong verdict.
+
 A value that is right but under a different condition (another temperature, another supply voltage) is wrong.
 
 ## Report

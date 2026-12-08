@@ -82,6 +82,7 @@ A promoted task's `issue_fp` is the fingerprint of its issue's title and body as
 - A design's own numbers go in its records, which link to the part: a bill-of-materials line's candidate (see below), or `mentions`.
 - A part isn't attached to the session and isn't a source. Evidence comes `from` the datasheet's artifact, not the part. A design's belief about a rating cites that evidence, and the design's records `mention` the part.
 - Held sheets go in `datasheets/` at the workspace root, unless the workspace's CLAUDE.md names another folder. Name each `<manufacturer>-<part or series>.pdf`, lowercase, with hyphens.
+- A part's Ratings Value cells put the label before each number (`min`, `typ`, `nom`, `max` or `unlabelled`, as `max 9.2 V`), in one form for every record; the part type's Ratings guide line states it. A value the sheet prints with no min, typ or max is `unlabelled`, never `typ`.
 - The [`part-intake`](../skills/part-intake/SKILL.md) skill files a part and its datasheet.
 - A held file is an artifact of kind `file`. It needs `path` and `sha256`. `mason validate` warns when it goes missing or changes, naming the records to re-read.
 - A held file may be in a product's checkout instead of the workspace: write its `path` as `<product>:<path inside the checkout>`, such as `firmware:docs/pinout.pdf`. The product id is configured under `products` (see "Config keys and command flags"). A colon before the first `/` reads as a product: a path whose text before the colon is a valid product id is checked as that product (an unknown one warns), and any other colon there is an error.
@@ -109,6 +110,7 @@ A chain is a record of type `chain`: one path in series from the supply to a loa
 
 - **A chain is one path.** Its `elements` run in order: a `supply` first, then `series` elements (a contact, a cable, a fuse), then a `load` last. A branch is a separate chain. The chain's `current` is the current at full load, such as `4 A`.
 - **Use worst-case values**: the maximum resistance, the minimum supply voltage, the lowest rated current. A pass then holds for every part within its ratings.
+- **The label sits before the number in a rating row's Value** (`max 30 mohm`), so a chain's citation names the row and the label shows which kind of value it is.
 - **Each value cites a rating row or states a source**, never both and never neither. `{value: 30 mohm, rating: Contact resistance}` cites the row of that item in the Ratings table of the element's `part`. `{value: 0.11 V, source: 16 AWG at 13 mohm/m}` states a number with where it came from, and is used as written, never compared with a part.
 - **A cited row has a condition when the part gives one.** Cite it with `condition`. The design accepts it by listing it in the chain's `accepts`; a condition the chain doesn't accept is not checked.
 - **Units are V, A and ohm (or Ω)**, with the prefixes m, u, µ or k. They are case-sensitive: `mV` is millivolts and `MV` isn't read.
