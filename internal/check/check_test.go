@@ -6,9 +6,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/andycondon/loremason/internal/diag"
 	"github.com/andycondon/loremason/internal/registry"
+	"github.com/andycondon/loremason/internal/testws"
 )
 
 var update = flag.Bool("update", false, "rewrite each fixture's want.txt with what the check reports")
@@ -122,5 +124,96 @@ func TestHeldFilePathErrorsBreakTheFile(t *testing.T) {
 	}
 	if broken["graph/artifact/art_000006.md"] {
 		t.Errorf("art_000006 is broken: %v", broken)
+	}
+}
+
+func TestAboutNamesOneRecordsDiagnostics(t *testing.T) {
+	w := testws.New(t, map[string]string{
+		"plan/plan_a1a1a1.md": rec("plan_a1a1a1", "One", "status: accepted"),
+		"plan/plan_b2b2b2.md": rec("plan_b2b2b2", "Two", "status: nonsense"),
+	})
+	res, _ := run(t, w.Root)
+	path, ds, err := res.About(Disk{}, "plan_a1a1a1")
+	if err != nil || path != "graph/plan/plan_a1a1a1.md" || len(ds) != 0 {
+		t.Errorf("clean record: %q, %v, %v", path, ds, err)
+	}
+	path, ds, err = res.About(Disk{}, "plan_b2b2b2")
+	if err != nil || path != "graph/plan/plan_b2b2b2.md" || len(ds) == 0 {
+		t.Fatalf("bad record: %q, %v, %v", path, ds, err)
+	}
+	for _, d := range ds {
+		if d.Path != path {
+			t.Errorf("diagnostic at another file: %s", d)
+		}
+	}
+	if errs, _ := ds.Count(); errs == 0 {
+		t.Errorf("no errors in %v", ds)
+	}
+}
+
+// A header that never loaded is still found by its ID, since the graph keeps
+// the record under its file's name.
+func TestAboutFindsARecordWithABrokenHeader(t *testing.T) {
+	w := testws.New(t, map[string]string{
+		"plan/plan_a1a1a1.md": rec("plan_a1a1a1", "One", "status: accepted"),
+		"plan/plan_b2b2b2.md": "---\nid: plan_b2b2b2\ntitle: Two\nstatus: accepted\ncreated: 2026-11-22\n\nBody with no closing line.\n",
+	})
+	res, _ := run(t, w.Root)
+	path, ds, err := res.About(Disk{}, "plan_b2b2b2")
+	if err != nil || path != "graph/plan/plan_b2b2b2.md" || len(ds) == 0 {
+		t.Errorf("%q, %v, %v", path, ds, err)
+	}
+}
+
+func TestAboutFindsARecordByAliasAndASubrecordByItsParentAndLocalName(t *testing.T) {
+	w := testws.New(t, map[string]string{
+		"plan/plan_a1a1a1.md":  rec("plan_a1a1a1", "One", "status: accepted", "aliases: [old/P-1]"),
+		"belief/bel_7k3m9q.md": rec("bel_7k3m9q", "Claim", "support:", "  - {id: s1}"),
+		"belief/bel_8k4n0r.md": rec("bel_8k4n0r", "Other", "status: nonsense"),
+	})
+	res, _ := run(t, w.Root)
+	for name, want := range map[string]string{
+		"old/P-1":       "graph/plan/plan_a1a1a1.md",
+		"bel_7k3m9q/s1": "graph/belief/bel_7k3m9q.md",
+	} {
+		if path, _, err := res.About(Disk{}, name); err != nil || path != want {
+			t.Errorf("%s: %q, %v; want %s", name, path, err, want)
+		}
+	}
+}
+
+func TestAboutUnknownName(t *testing.T) {
+	w := testws.New(t, map[string]string{"plan/plan_a1a1a1.md": rec("plan_a1a1a1", "One", "status: accepted")})
+	res, _ := run(t, w.Root)
+	for _, name := range []string{"plan_a1a1a2", "plan_zzzzzz", "nothing"} {
+		if _, _, err := res.About(Disk{}, name); err == nil || !strings.Contains(err.Error(), "no record is called") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	_, _, err := res.About(Disk{}, "plan_a1a1a2")
+	if !strings.Contains(err.Error(), "did you mean") {
+		t.Errorf("no suggestion: %v", err)
+	}
+}
+
+func TestAboutRefusesANameWithARevision(t *testing.T) {
+	w := testws.New(t, map[string]string{"plan/plan_a1a1a1.md": rec("plan_a1a1a1", "One", "status: accepted")})
+	res, _ := run(t, w.Root)
+	_, _, err := res.About(Disk{}, "plan_a1a1a1@r7")
+	if err == nil || !strings.Contains(err.Error(), "`plan_a1a1a1@r7` names a revision; name the record, `plan_a1a1a1`") {
+		t.Errorf("got %v", err)
+	}
+}
+
+// Only the record's own held files are reported, with its other diagnostics.
+func TestAboutAddsTheRecordsHeldFileProblems(t *testing.T) {
+	w := testws.New(t, map[string]string{
+		"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/gone.pdf", testws.SumHex([]byte("x"))),
+		"artifact/art_b2b2b2.md": heldRecord("art_b2b2b2", "datasheets/also-gone.pdf", testws.SumHex([]byte("x"))),
+	})
+	res, _ := run(t, w.Root)
+	_, ds, err := res.About(Disk{Workspace: fstest.MapFS{}}, "art_a1a1a1")
+	if err != nil || len(ds) != 1 || !strings.Contains(ds[0].String(), "no file at datasheets/gone.pdf") {
+		t.Errorf("%v, %v", lines(ds), err)
 	}
 }

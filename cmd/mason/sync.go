@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"time"
@@ -63,6 +64,7 @@ func syncWorkspace(env *cli.Env, w *workspace.Workspace, dryRun bool) (nothing b
 	for _, s := range pages.Skipped {
 		fmt.Fprintln(env.Stdout, s)
 	}
+	skipped := false
 	verb := ""
 	if dryRun {
 		verb = "would "
@@ -74,14 +76,18 @@ func syncWorkspace(env *cli.Env, w *workspace.Workspace, dryRun bool) (nothing b
 		fmt.Fprintf(env.Stdout, "%s: %s%s\n", a.Path, verb, a.What)
 	}
 	if !dryRun {
-		if err := pinning.Apply(w.Root, plan); err != nil {
+		var changed *pinning.ChangedError
+		if err := pinning.Apply(w.Root, plan); errors.As(err, &changed) {
+			fmt.Fprintln(env.Stdout, changed)
+		} else if err != nil {
 			return false, err
 		}
 		if err := pages.Apply(w.Root); err != nil {
 			return false, err
 		}
+		skipped = skipped || changed != nil
 	}
-	skipped := len(plan.Skipped) > 0 || len(pages.Skipped) > 0
+	skipped = skipped || len(plan.Skipped) > 0 || len(pages.Skipped) > 0
 	if skipped {
 		return false, cli.ErrFailed
 	}

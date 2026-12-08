@@ -18,7 +18,6 @@ package check
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/andycondon/loremason/internal/diag"
@@ -155,26 +154,35 @@ func (c *checker) duplicates() {
 }
 
 // About returns the file that holds the record a name (an ID or alias, or
-// parent/local for a sub-record) refers to, and the diagnostics at that file.
-// A record that never loaded, such as one with a broken header, is found by
-// its ID's prefix, and only when some diagnostic names its file. An unknown
-// name gives the error Lookup gives, with its suggestion.
-func (r *Result) About(reg *registry.Registry, name string) (path string, ds diag.List, err error) {
-	n, err := r.Graph.Lookup(name)
-	if err == nil {
-		path = n.File.Path
-	} else if t := reg.TypeOfID(name); t != nil {
-		path = graph.RecordPath(t, name)
-		if !slices.ContainsFunc(r.Diagnostics, func(d diag.Diagnostic) bool { return d.Path == path }) {
-			return "", nil, err
-		}
-	} else {
+// parent/local for a sub-record) refers to, and the diagnostics at that file,
+// sorted: Graph's, and those of the record's held files as they are on d. A
+// record whose header is broken is still found by its ID, since the graph
+// keeps it under its file's name. A name that carries a revision, as in
+// bel_7k3m9q@r2, is an error, since a record's file has no revisions of its
+// own. An unknown name gives the error Lookup gives, with its suggestion.
+func (r *Result) About(d Disk, name string) (path string, ds diag.List, err error) {
+	ref, err := graph.ParseRef(name)
+	if err != nil {
 		return "", nil, err
 	}
-	for _, d := range r.Diagnostics {
-		if d.Path == path {
-			ds = append(ds, d)
+	if ref.Rev != 0 {
+		return "", nil, fmt.Errorf("`%s` names a revision; name the record, `%s`", name, ref.Name)
+	}
+	n, err := r.Graph.Lookup(name)
+	if err != nil {
+		return "", nil, err
+	}
+	path = n.File.Path
+	for _, x := range r.Diagnostics {
+		if x.Path == path {
+			ds = append(ds, x)
 		}
 	}
+	for _, x := range HeldFilesOnDisk(d, r.Graph) {
+		if x.Path == path {
+			ds = append(ds, x)
+		}
+	}
+	ds.Sort()
 	return path, ds, nil
 }

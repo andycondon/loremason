@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"reflect"
 	"strings"
 
 	"github.com/andycondon/loremason/internal/fingerprint"
@@ -181,12 +182,55 @@ func (n *Node) RecordedFingerprint() fingerprint.FP {
 }
 
 // HasTemplateBody reports whether the record's body is still the one `mason
-// new` wrote for its type, ignoring differences in whitespace. A record that
-// hasn't been written yet shouldn't have its fingerprint recorded.
+// new` wrote for its type, ignoring differences in whitespace. A type whose
+// template has no body never has one.
 func (n *Node) HasTemplateBody() bool {
 	t := n.File.Type
 	if n.File.Record == nil || strings.TrimSpace(t.Body) == "" {
 		return false
 	}
 	return fingerprint.NormalizeBody(n.File.Record.Body) == fingerprint.NormalizeBody(t.Body)
+}
+
+// Unwritten reports whether the record is still the bare template `mason
+// new` wrote: its body is the type's non-empty template body, and every
+// meaning field of its header, other than the title and the body, still
+// holds the value the type's template gives it. A field the template doesn't
+// give is unwritten while the header leaves it out. A field the template
+// fills in for the person ({title}, {today} and the like) counts as
+// unchanged unless it is {title} and no longer says the title. Such a record
+// isn't ready for a revision or a pin, so sync leaves its file alone until
+// it is first written.
+func (n *Node) Unwritten() bool {
+	if !n.HasTemplateBody() {
+		return false
+	}
+	t := n.File.Type
+	for _, field := range t.MeaningFields() {
+		if field == "title" {
+			continue
+		}
+		v, ok := n.Fields.Get(field)
+		var tf *registry.TemplateField
+		for i := range t.Template {
+			if t.Template[i].Name == field {
+				tf = &t.Template[i]
+			}
+		}
+		switch {
+		case tf == nil && !ok:
+			continue
+		case tf == nil || !ok:
+			return false
+		case tf.Placeholder == registry.PlaceholderTitle:
+			if !reflect.DeepEqual(v.Plain(), n.Fields.Text("title")) {
+				return false
+			}
+		case tf.Placeholder != "":
+			continue
+		case !reflect.DeepEqual(v.Plain(), tf.Value.Plain()):
+			return false
+		}
+	}
+	return true
 }

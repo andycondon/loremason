@@ -83,9 +83,12 @@ func (p *Plan) warn(f *graph.File, format string, args ...any) {
 // Sync plans what `mason sync` does, in an order that matters, because a
 // propagating link's pin seals the revision it names:
 //
-//  1. write revision 1 for each revisable record that has no revisions yet,
-//     except one whose body is still its type's template: that record is left
-//     alone, with a warning, and links to it stay bare until it is written;
+//  0. leave alone each file that is still the bare template `mason new`
+//     wrote (graph.Node.Unwritten), with one warning: no revision, no
+//     fingerprint, no rewrite of its links, and no link to it pinned, until
+//     it is first written. After that sync may add lines to its header at
+//     any time;
+//  1. write revision 1 for each revisable record that has no revisions yet;
 //  2. record the fingerprint of each current revision that no propagating
 //     link pins, so drafts can change freely;
 //  3. pin each bare link that should be pinned, to the revision it names or
@@ -98,13 +101,21 @@ func (p *Plan) warn(f *graph.File, format string, args ...any) {
 //     none.
 //
 // Sync also rewrites a single-link field written as a list to the link (see
-// unlist). Files with errors are skipped, and so are links to them.
+// unlist). Files with errors are skipped, and so are links to them. A write
+// that overlaps a change made since the plan read the file is not lost: Apply
+// skips that file and reports it (ChangedError), and a second sync finishes it.
 func Sync(g *graph.Graph, broken Broken, today string) *Plan {
 	p := newPlan()
 	revs := map[*graph.Node][]graph.Revision{} // each record's revisions after steps 1 and 2
+	unwritten := map[*graph.File]bool{}        // files left alone: still the bare template
 	for _, f := range g.Files {
 		if broken[f.Path] {
 			p.Skipped = append(p.Skipped, f.Path)
+			continue
+		}
+		if f.Node.Unwritten() {
+			unwritten[f] = true
+			p.warn(f, "%s is still the template `mason new` wrote; write it, then run mason sync", f.Node.ID)
 			continue
 		}
 		p.unlist(f)
@@ -116,7 +127,7 @@ func Sync(g *graph.Graph, broken Broken, today string) *Plan {
 		}
 	}
 	for _, e := range g.Edges {
-		if e.Pinnable() && !broken[e.From.File.Path] && !broken[e.Target.File.Path] {
+		if e.Pinnable() && !broken[e.From.File.Path] && !broken[e.Target.File.Path] && !unwritten[e.From.File] {
 			p.pin(e, revs[e.Target])
 		}
 	}
@@ -140,17 +151,13 @@ func (p *Plan) unlist(f *graph.File) {
 }
 
 // recordRevision does steps 1 and 2 for one record, and returns its
-// revisions as they will be, or nil when the record is left alone because
-// its body is still the template.
+// revisions as they will be.
 func (p *Plan) recordRevision(f *graph.File, today string) []graph.Revision {
 	n := f.Node
 	rs := slices.Clone(n.Revisions)
 	cur := &rs[len(rs)-1]
 	fp := n.Fingerprint()
 	switch {
-	case cur.Implicit && n.HasTemplateBody():
-		p.warn(f, "%s still has the template body; write it, then run mason sync", n.ID)
-		return nil
 	case cur.Implicit:
 		cur.Implicit, cur.Date, cur.FP = false, today, fp
 		p.say(f, "write revision 1")
@@ -173,10 +180,6 @@ func (p *Plan) recordRevision(f *graph.File, today string) []graph.Revision {
 func (p *Plan) recordFixed(f *graph.File) {
 	n := f.Node
 	if f.Record == nil || !n.RecordedFingerprint().IsZero() {
-		return
-	}
-	if n.HasTemplateBody() {
-		p.warn(f, "%s still has the template body; write it, then run mason sync", n.ID)
 		return
 	}
 	fp := n.Fingerprint()
@@ -594,11 +597,31 @@ func (r *Recheck) Plan(via graph.Ref) *Plan {
 	return p
 }
 
+// ChangedError lists files Apply left alone because they changed after the
+// plan read them, between preparing the writes and replacing the file. Every
+// other file was written; running the command again picks these up.
+type ChangedError struct{ Paths []string }
+
+func (e *ChangedError) Error() string {
+	var lines []string
+	for _, p := range e.Paths {
+		lines = append(lines, p+": changed while the command ran; skipped, run it again")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// beforeRename is called right before each file is checked and replaced. It
+// does nothing, and is here so a test can change a file at that moment.
+var beforeRename = func(path string) {}
+
 // Apply writes a plan's changes under root. It prepares every file first
 // and writes none if any can't be prepared, for instance because it changed
-// since the plan was made.
+// since the plan was made. A file that changes after that, just before it is
+// replaced, is never overwritten: Apply writes the rest and returns a
+// *ChangedError naming it.
 func Apply(root string, p *Plan) error {
 	type output struct {
+		file *graph.File
 		path string
 		data []byte
 	}
@@ -609,12 +632,19 @@ func Apply(root string, p *Plan) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", f.Path, err)
 		}
-		outs = append(outs, output{path, data})
+		outs = append(outs, output{f, path, data})
 	}
+	var changed ChangedError
 	for _, o := range outs {
-		if err := writeFile(o.path, o.data); err != nil {
+		err := writeFile(o.path, o.data, o.file.Sum)
+		if errors.Is(err, errChanged) {
+			changed.Paths = append(changed.Paths, o.file.Path)
+		} else if err != nil {
 			return err
 		}
+	}
+	if len(changed.Paths) > 0 {
+		return &changed
 	}
 	return nil
 }
@@ -709,8 +739,10 @@ func (e *fileEdit) links(name string, field record.Value) record.Out {
 
 // writeFile replaces a file in one step, so a failure can't leave half of
 // it. A symlink is followed, so the file it points at is the one changed,
-// and the file keeps its permissions.
-func writeFile(path string, data []byte) error {
+// and the file keeps its permissions. Right before the rename it reads the
+// file again, and returns errChanged without replacing it when it no longer
+// has the checksum the edit was made from.
+func writeFile(path string, data []byte, was [sha256.Size]byte) error {
 	real, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return err
@@ -734,7 +766,14 @@ func writeFile(path string, data []byte) error {
 		err = f.Chmod(info.Mode().Perm())
 	}
 	if err = errors.Join(err, f.Close()); err == nil {
-		err = os.Rename(tmp, real)
+		beforeRename(path)
+		var now []byte
+		if now, err = os.ReadFile(real); err == nil && sha256.Sum256(now) != was {
+			err = errChanged
+		}
+		if err == nil {
+			err = os.Rename(tmp, real)
+		}
 	}
 	if err != nil {
 		os.Remove(tmp)

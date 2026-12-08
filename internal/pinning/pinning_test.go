@@ -2,6 +2,8 @@ package pinning
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -100,6 +102,41 @@ func TestApplyRefusesAFileThatChangedAndWritesNothing(t *testing.T) {
 	}
 }
 
+// A file changed after the writes were prepared, just before its rename, is
+// not overwritten; the others are written and the file is named.
+func TestApplyKeepsAFileThatChangedJustBeforeItsRename(t *testing.T) {
+	files := map[string]string{"requirement/req_5txk3a.md": requirement("non_breaking"), "task/task_9w4hzd.md": task}
+	w := testws.New(t, files)
+	p := Sync(w.Load(), nil, today) // writes to both files
+	edited := task + "\nEdited meanwhile.\n"
+	beforeRename = func(path string) {
+		if strings.HasSuffix(path, "task_9w4hzd.md") {
+			w.Write("task/task_9w4hzd.md", edited)
+		}
+	}
+	t.Cleanup(func() { beforeRename = func(string) {} })
+	err := Apply(w.Root, p)
+	var changed *ChangedError
+	if !errors.As(err, &changed) || len(changed.Paths) != 1 || changed.Paths[0] != "graph/task/task_9w4hzd.md" {
+		t.Fatalf("got %v", err)
+	}
+	if !strings.Contains(err.Error(), "changed while the command ran; skipped, run it again") {
+		t.Errorf("message: %v", err)
+	}
+	if got := w.Read("task/task_9w4hzd.md"); got != edited {
+		t.Errorf("the edited file was overwritten:\n%s", got)
+	}
+	if !strings.Contains(w.Read("requirement/req_5txk3a.md"), "rev: 1") {
+		t.Error("the other file wasn't written")
+	}
+	entries, _ := os.ReadDir(filepath.Dir(filepath.Join(w.Root, "task/task_9w4hzd.md")))
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".tmp") {
+			t.Errorf("stray temp file %s", e.Name())
+		}
+	}
+}
+
 // Two links from one task to one belief go stale together, and one re-check
 // re-pins both, with the same via.
 func TestRecheckRepinsEveryLinkToTheBeliefTogether(t *testing.T) {
@@ -186,7 +223,7 @@ func TestSyncLeavesARecordWithTheTemplateBodyAlone(t *testing.T) {
 	if got := actions(p); strings.Contains(got, "revision") || strings.Contains(got, "fingerprint") {
 		t.Errorf("sync planned for a template record:\n%s", got)
 	}
-	if len(p.Warnings) != 1 || !strings.Contains(p.Warnings[0].String(), "part_h4n7kq still has the template body; write it, then run mason sync") {
+	if len(p.Warnings) != 1 || !strings.Contains(p.Warnings[0].String(), "part_h4n7kq is still the template `mason new` wrote; write it, then run mason sync") {
 		t.Errorf("warnings: %v", p.Warnings)
 	}
 	if w.Read("part/part_h4n7kq.md") != before {
@@ -226,5 +263,35 @@ func TestLinkToATemplateRecordStaysBare(t *testing.T) {
 	w.Edit("task/task_9w4hzd.md", "## Intent\n", "## Intent\n\nReport unreadable files.\n")
 	if got := actions(sync(t, w)); !strings.Contains(got, "pin `derived_from[0]` to task_9w4hzd@r1") {
 		t.Errorf("after writing the task:\n%s", got)
+	}
+}
+
+// A file that is still the bare template is left alone whole: its own links
+// aren't pinned either, even to a written record.
+func TestSyncLeavesATemplateTaskAloneWhoseLinkNamesAWrittenRecord(t *testing.T) {
+	reg := registry.Load()
+	req := "---\nid: req_k2x8wd\ntitle: Req\nstatus: proposed\ncreated: 2026-11-22\n---\n\nThe tool shall report unreadable files.\n"
+	task := "---\nid: task_9w4hzd\ntitle: Report them\nstatus: proposed\nprogress: todo\npart_of: []\nimplements: [req_k2x8wd]\nderived_from: []\ncreated: 2026-11-22\n---\n\n" + reg.ByPrefix("task").Body
+	w := testws.New(t, map[string]string{"requirement/req_k2x8wd.md": req, "task/task_9w4hzd.md": task})
+	p := sync(t, w)
+	if w.Read("task/task_9w4hzd.md") != task {
+		t.Errorf("the template task changed:\n%s", w.Read("task/task_9w4hzd.md"))
+	}
+	if len(p.Warnings) != 1 || !strings.Contains(p.Warnings[0].String(), "task_9w4hzd is still the template") {
+		t.Errorf("warnings: %v", p.Warnings)
+	}
+}
+
+// The same holds for a template step under a plan.
+func TestSyncLeavesATemplateStepAlone(t *testing.T) {
+	plan := "---\nid: plan_k2x8wd\ntitle: Plan\nstatus: proposed\npart_of: []\nderived_from: []\ncreated: 2026-11-22\n---\n\nChange the read call.\n"
+	step := "---\nid: step_2c7rq1\ntitle: Step\npart_of: plan_k2x8wd\ncreated: 2026-11-22\n---\n\n" + registry.Load().ByPrefix("step").Body
+	w := testws.New(t, map[string]string{"plan/plan_k2x8wd.md": plan, "step/step_2c7rq1.md": step})
+	p := sync(t, w)
+	if w.Read("step/step_2c7rq1.md") != step {
+		t.Errorf("the template step changed:\n%s", w.Read("step/step_2c7rq1.md"))
+	}
+	if len(p.Warnings) != 1 || !strings.Contains(p.Warnings[0].String(), "step_2c7rq1 is still the template") {
+		t.Errorf("warnings: %v", p.Warnings)
 	}
 }

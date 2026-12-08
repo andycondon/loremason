@@ -8,7 +8,6 @@ import (
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/diag"
 	"github.com/andycondon/loremason/internal/page"
-	"github.com/andycondon/loremason/internal/registry"
 )
 
 var validateCmd = &cli.Command{
@@ -64,16 +63,10 @@ func validate(env *cli.Env, args []string) error {
 // validateRecord prints the diagnostics at one record's file, held files
 // included, and fails when it has errors.
 func validateRecord(env *cli.Env, res *check.Result, disk check.Disk, name string) error {
-	path, all, err := res.About(registry.Load(), name)
+	path, all, err := res.About(disk, name)
 	if err != nil {
 		return err
 	}
-	for _, d := range check.HeldFilesOnDisk(disk, res.Graph) {
-		if d.Path == path {
-			all = append(all, d)
-		}
-	}
-	all.Sort()
 	for _, d := range all {
 		fmt.Fprintln(env.Stdout, d)
 	}

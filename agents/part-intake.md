@@ -94,13 +94,11 @@ Report the extraction file's path, every value flagged `check` (item and page), 
 
 Read only the extraction file. Run `mason` with `LOREMASON_WORKSPACE=<the workspace>`, and write no record but the one part record. Other Write steps may be running in the same workspace at the same time, each on its own record.
 
-**How you edit the record.** Use only the Edit and Write tools on a record file. Never a shell redirection, heredoc, `sed`, `awk`, `perl`, `python` or any script on a record file, and never cut a header by a fixed line count: `mason sync`, run by anyone, can add lines to a header (revisions, pins), so a line count that was right a moment ago may cut it in half. If a file changed since you read it, read it again before editing.
+**How you edit the record.** Use only the Edit and Write tools on a record file. Never a shell redirection, heredoc, `sed`, `awk`, `perl`, `python` or any script on a record file, and never cut a header by a fixed line count: `mason sync`, run by anyone, can add lines to a header (revisions, pins) at any time. Sync doesn't touch a file that is still the bare template `mason new` wrote until it is first written, and a write that overlaps a sync is not lost, but sync skips that file and says to run it again.
 
-`mason sync` leaves a record whose body is still the template alone (it warns), so the new record is safe from other writers' syncs until you write its body.
-
-1. Create the record: `mason new part --title "<Manufacturer> <part number>: <its main ratings in a few words>" --datasheets <artifact>`. To revise a record instead, open it, and run `mason revise <id> --non-breaking` first if `mason validate` says it is sealed (`--breaking` if you remove or change a value).
-2. Header: `manufacturer`, `part_number` and `lifecycle` from `part`.
-3. Body: read the template's headings, tables and italic guide lines in the new record, and fill each section as its guide line says, keeping the headings in order. Each value goes in a table row or a line with its page and its Read from flag:
+1. Create the record: `mason new part --title "<Manufacturer> <part number>: <its main ratings in a few words>" --datasheets <artifact>`. To revise a record instead, open it, and run `mason revise <id> --non-breaking` first if `mason validate <id>` says it is sealed (`--breaking` if you remove or change a value).
+2. Header: read the file, then fill `manufacturer`, `part_number` and `lifecycle` from `part`, keeping the rest of the header exactly as you read it.
+3. Body: read the template's headings, tables and italic guide lines in the record, and write the whole body in one Write call, keeping the header exactly as you read it and the headings in order. If an Edit fails because the file changed, read it again. Fill each section as its guide line says. Each value goes in a table row or a line with its page and its Read from flag:
    - **Summary:** `summary`.
    - **Ratings:** one row per rating. Value is "min to max unit", "max unit" and so on, with typ marked "(typ)". A note goes after the value in brackets.
    - **Package and pinout:** `package` and `pinout`, in the template's tables.
@@ -108,6 +106,6 @@ Read only the extraction file. Run `mason` with `LOREMASON_WORKSPACE=<the worksp
    - **Not read or not stated:** `not_stated` as "Not stated: …" bullets, then `not_read` as "Not read: …" bullets.
    - **Extraction:** the datasheet's title and version, the pages read, the `method`, the date, "Pages are PDF pages (the viewer's page number).", and "Spot check: pending". On a revision, reset the spot check to pending: the old one checked other values.
    - Then delete the guide lines.
-4. `mason sync`, then `mason validate <the part record's ID>`. Fix what it reports about this record. Don't report done until `mason validate <id>` is clean. If you can't make it clean, report the record's ID and path and validate's output for it, and say the record is not done. Other records' problems aren't yours: leave them.
+4. `mason sync`, then `mason validate <the part record's ID>`. Done means `mason validate <id>` is clean and no italic guide line is left in the record. A sync failure or warning about another record's file isn't yours: leave it. Only `mason validate <id>` decides your record. If you can't make it clean, report the record's ID and path and validate's output for it, and say the record is not done.
 
 Report the part record's ID and path, and every value flagged `check`.

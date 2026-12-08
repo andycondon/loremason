@@ -38,7 +38,7 @@ Once sealed, a change of substance (a claim, a criterion, wording that changes m
 
 ## Syncing
 
-Run `mason sync` after writing or editing records; `mason sync --dry-run` shows what it would do. Sync leaves a record whose body is still the template `mason new` wrote alone, with a warning, and leaves links to it bare, until the body is written; so a record someone is still writing is safe from another writer's sync. The pages under `initiatives/` are generated; never edit them by hand.
+Run `mason sync` after writing or editing records; `mason sync --dry-run` shows what it would do. Sync doesn't touch a file that is still the bare template `mason new` wrote (the template body and the template's header values) until it is first written: it warns, writes no revision, no fingerprint and no pins in it, and leaves links to it bare. After that, sync may add lines to the record's header at any time. A write that overlaps a sync is not lost: sync skips that file, says so, exits failing, and a second `mason sync` finishes it. The pages under `initiatives/` are generated; never edit them by hand.
 
 Run `mason validate` before committing. It only reads, and exits 1 on any error. `mason validate <record>` (an ID or alias) checks only that record's file, skips the page checks and exits 1 only if that file has errors; use it when several writers share a workspace, so each reports on its own record.
 
@@ -135,7 +135,7 @@ Run `go run ./cmd/mason --help` (or `mason --help` once installed) for the full 
 | `recheck` | see what changed in a link's target, or record that the link still holds |
 | `rehash` | see a held file's recorded and current checksums, or with `-m` record the current one, with the reason as evidence |
 | `revise` | open a new revision before changing a sealed record's meaning |
-| `sync` | pin links, record fingerprints, regenerate pages; a record still holding its template body is left alone until written |
+| `sync` | pin links, record fingerprints, regenerate pages; a file still the bare template `mason new` wrote is left alone until first written |
 | `validate` | check every record, or only the one named (`validate <record>`) |
 | `find`, `show` | look a record up by words or ID; promoted tasks are read from their issues (`show --refresh` fetches now). `show` also lists a record's entries (a line's candidates), each with its own links; a link in from an entry names the record that holds it and the entry's local ID |
 | `dependents` | see what is built on a record |
