@@ -69,3 +69,29 @@ func TestAgentsNameTheTaskSections(t *testing.T) {
 		})
 	}
 }
+
+// The part type's Ratings guide line is the one rule for the label on each
+// Ratings value. The two agents that apply it state its label sentences
+// word for word. This test checks that each agent contains the guide line's
+// label sentences word for word; it can't catch a contradicting sentence
+// added elsewhere.
+func TestPartAgentsStateTheRatingsLabelRule(t *testing.T) {
+	guide := typ(t, "part").Body
+	start := strings.Index(guide, "The label is what the sheet prints")
+	end := strings.Index(guide, "A note follows in brackets")
+	if start < 0 || end < start {
+		t.Fatal("the part type's Ratings guide line has no label sentences")
+	}
+	rule := strings.TrimSpace(guide[start:end])
+	for _, name := range []string{"part-intake", "part-spot-check"} {
+		t.Run(name, func(t *testing.T) {
+			body, err := os.ReadFile(filepath.Join("..", "..", "agents", name+".md"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(body), rule) {
+				t.Errorf("agents/%s.md doesn't state the Ratings guide line's label sentences word for word:\n%s", name, rule)
+			}
+		})
+	}
+}
