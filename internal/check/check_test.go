@@ -4,6 +4,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -214,6 +215,48 @@ func TestAboutAddsTheRecordsHeldFileProblems(t *testing.T) {
 	res, _ := run(t, w.Root)
 	_, ds, err := res.About(Disk{Workspace: fstest.MapFS{}}, "art_a1a1a1")
 	if err != nil || len(ds) != 1 || !strings.Contains(ds[0].String(), "no file at datasheets/gone.pdf") {
+		t.Errorf("%v, %v", lines(ds), err)
+	}
+}
+
+// About reads the record's own held file and the files its links hold, and no
+// other held file.
+func TestAboutReadsOnlyTheHeldFilesItNeeds(t *testing.T) {
+	sum := testws.SumHex([]byte("x"))
+	w := testws.New(t, map[string]string{
+		"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/a.pdf", sum),
+		"artifact/art_b2b2b2.md": heldRecord("art_b2b2b2", "datasheets/b.pdf", sum),
+		"artifact/art_c3c3c3.md": heldRecord("art_c3c3c3", "datasheets/c.pdf", sum),
+		"part/part_d4d4d4.md":    heldPartCiting("part_d4d4d4", "art_a1a1a1"),
+	})
+	res, _ := run(t, w.Root)
+	for _, c := range []struct {
+		name string
+		want []string
+	}{
+		{"part_d4d4d4", []string{"stat datasheets/a.pdf", "open datasheets/a.pdf"}},
+		{"art_b2b2b2", []string{"stat datasheets/b.pdf", "open datasheets/b.pdf"}},
+	} {
+		r := &recordingFS{}
+		if _, _, err := res.About(Disk{Workspace: r}, c.name); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(r.asked, c.want) {
+			t.Errorf("About(%s) read %v, want %v", c.name, r.asked, c.want)
+		}
+	}
+}
+
+// The held-file problems of a linked record's file are reported with the
+// record's own.
+func TestAboutReportsALinkedArtifactsHeldFileProblems(t *testing.T) {
+	w := testws.New(t, map[string]string{
+		"artifact/art_a1a1a1.md": heldRecord("art_a1a1a1", "datasheets/gone.pdf", testws.SumHex([]byte("x"))),
+		"part/part_d4d4d4.md":    heldPartCiting("part_d4d4d4", "art_a1a1a1"),
+	})
+	res, _ := run(t, w.Root)
+	_, ds, err := res.About(Disk{Workspace: fstest.MapFS{}}, "part_d4d4d4")
+	if err != nil || !strings.Contains(lines(ds), "warning: no file at datasheets/gone.pdf") {
 		t.Errorf("%v, %v", lines(ds), err)
 	}
 }
