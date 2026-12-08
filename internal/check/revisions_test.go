@@ -30,3 +30,24 @@ func TestPendingRevisionOfAnUnwrittenRecordSaysToWriteIt(t *testing.T) {
 		})
 	}
 }
+
+// Evidence with no recorded fingerprint says "run `mason sync`" once it is
+// written, but while it is still the template, which sync leaves alone, it
+// says to write it first.
+func TestUnrecordedFingerprintOfUnwrittenEvidenceSaysToWriteIt(t *testing.T) {
+	header := "---\nid: ev_p4n2xa\ntitle: Seen\nobserved_at: 2026-11-22T10:00:00Z\ncreated: 2026-11-22\n---\n\n"
+	cases := []struct {
+		name, body, want string
+	}{
+		{"template", registry.Load().ByPrefix("ev").Body, "isn't written down yet; write ev_p4n2xa, which is still the template `mason new` wrote, then run `mason sync`"},
+		{"written", "The words.\n", "isn't written down yet; run `mason sync`"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, got := run(t, testws.New(t, map[string]string{"evidence/ev_p4n2xa.md": header + c.body}).Root)
+			if !strings.Contains(got, "the fingerprint of ev_p4n2xa "+c.want) {
+				t.Errorf("got:\n%s", got)
+			}
+		})
+	}
+}

@@ -49,8 +49,9 @@ func (c *checker) sealed(f *graph.File) {
 	}
 }
 
-// nextStep says what writes a revision down. Sync leaves a record that is
-// still the bare template alone, so that one has to be written first.
+// nextStep says what writes a revision or a fingerprint down. Sync leaves a
+// record that is still the bare template alone, so that one has to be
+// written first.
 func (c *checker) nextStep(n *graph.Node) string {
 	if n.Unwritten() {
 		return fmt.Sprintf("write %s, which is still the template `mason new` wrote, then run `mason sync`", n.ID)
@@ -159,7 +160,7 @@ func (c *checker) fixed(f *graph.File) {
 	rec := n.RecordedFingerprint()
 	switch {
 	case rec.IsZero():
-		c.ds.Warnf(f.At(1), "the fingerprint of %s isn't written down yet; run `mason sync`", n.ID)
+		c.ds.Warnf(f.At(1), "the fingerprint of %s isn't written down yet; %s", n.ID, c.nextStep(n))
 	case rec != n.Fingerprint():
 		c.ds.Errorf(f.At(n.Fields.KeyLine(registry.FixedFPField)), "%s never changes, but its text no longer matches its fingerprint; undo the change, or write new evidence that undermines this one", n.ID)
 	}
