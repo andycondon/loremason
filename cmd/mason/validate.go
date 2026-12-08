@@ -71,7 +71,7 @@ func validateRecord(env *cli.Env, res *check.Result, disk check.Disk, name strin
 		fmt.Fprintln(env.Stdout, d)
 	}
 	errs, warnings := all.Count()
-	fmt.Fprintf(env.Stdout, "%s: %s, %s\n", path, plural(errs, "error"), plural(warnings, "warning"))
+	fmt.Fprintf(env.Stdout, "%s and the held files it touches: %s, %s\n", path, plural(errs, "error"), plural(warnings, "warning"))
 	if errs > 0 {
 		return cli.ErrFailed
 	}

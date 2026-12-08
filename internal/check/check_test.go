@@ -260,3 +260,13 @@ func TestAboutReportsALinkedArtifactsHeldFileProblems(t *testing.T) {
 		t.Errorf("%v, %v", lines(ds), err)
 	}
 }
+
+// A link that names no record adds no held file, and its own error is shown.
+func TestAboutSkipsALinkThatNamesNoRecord(t *testing.T) {
+	w := testws.New(t, map[string]string{"part/part_d4d4d4.md": heldPartCiting("part_d4d4d4", "art_zzzzzz")})
+	res, _ := run(t, w.Root)
+	path, ds, err := res.About(Disk{Workspace: fstest.MapFS{}}, "part_d4d4d4")
+	if err != nil || path != "graph/part/part_d4d4d4.md" || !strings.Contains(lines(ds), "art_zzzzzz") {
+		t.Errorf("%q, %v, %v", path, lines(ds), err)
+	}
+}

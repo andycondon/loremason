@@ -624,6 +624,8 @@ type Prepared struct{ outs []output }
 // Commit. A file that changed since the plan read it, at either step, makes
 // it write nothing and return a *ChangedError naming the file. The window
 // between the last check and the renames is narrowed, not closed.
+// cmd/mason's sync calls Prepare and Commit itself, so a step added here
+// must be added there too.
 func Apply(root string, p *Plan) error {
 	pr, err := Prepare(root, p)
 	if err != nil {
