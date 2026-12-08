@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/andycondon/loremason/internal/graph"
+	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
 )
 
@@ -168,5 +169,62 @@ func TestRecheckNeedsAConcern(t *testing.T) {
 	}
 	if re != nil {
 		t.Error("no re-check should be made")
+	}
+}
+
+// ---- a record still holding its template ----
+
+const barePart = "---\nid: part_h4n7kq\ntitle: AC100\nmanufacturer: \"\"\npart_number: \"\"\nlifecycle: unknown\ndatasheets: []\ncreated: 2026-11-22\n---\n\n"
+
+// partWithTemplate is a part whose body is the template `mason new` writes.
+func partWithTemplate() string { return barePart + registry.Load().ByPrefix("part").Body }
+
+func TestSyncLeavesARecordWithTheTemplateBodyAlone(t *testing.T) {
+	w := testws.New(t, map[string]string{"part/part_h4n7kq.md": partWithTemplate()})
+	before := w.Read("part/part_h4n7kq.md")
+	p := sync(t, w)
+	if got := actions(p); strings.Contains(got, "revision") || strings.Contains(got, "fingerprint") {
+		t.Errorf("sync planned for a template record:\n%s", got)
+	}
+	if len(p.Warnings) != 1 || !strings.Contains(p.Warnings[0].String(), "part_h4n7kq still has the template body; write it, then run mason sync") {
+		t.Errorf("warnings: %v", p.Warnings)
+	}
+	if w.Read("part/part_h4n7kq.md") != before {
+		t.Error("sync changed the file")
+	}
+}
+
+func TestSyncWritesRevisionOneOnceTheBodyIsWritten(t *testing.T) {
+	w := testws.New(t, map[string]string{"part/part_h4n7kq.md": partWithTemplate()})
+	sync(t, w)
+	w.Edit("part/part_h4n7kq.md", "## Summary\n", "## Summary\n\nA buck regulator.\n")
+	p := sync(t, w)
+	if got := actions(p); !strings.Contains(got, "write revision 1") || len(p.Warnings) != 0 {
+		t.Errorf("actions:\n%s\nwarnings: %v", got, p.Warnings)
+	}
+	if got := w.Read("part/part_h4n7kq.md"); !strings.Contains(got, "rev: 1") {
+		t.Errorf("no revision 1:\n%s", got)
+	}
+}
+
+// A task still holding its template is the target of a propagating link.
+func TestLinkToATemplateRecordStaysBare(t *testing.T) {
+	task := "---\nid: task_9w4hzd\ntitle: Report them\nstatus: proposed\nprogress: todo\npart_of: []\nimplements: []\nderived_from: []\ncreated: 2026-11-22\n---\n\n" + registry.Load().ByPrefix("task").Body
+	plan := "---\nid: plan_k2x8wd\ntitle: Plan\nstatus: proposed\npart_of: []\nderived_from: [task_9w4hzd]\ncreated: 2026-11-22\n---\n\nChange the read call.\n"
+	w := testws.New(t, map[string]string{"task/task_9w4hzd.md": task, "plan/plan_k2x8wd.md": plan})
+	p := sync(t, w)
+	if got := actions(p); strings.Contains(got, "pin `derived_from") {
+		t.Errorf("a link to a template record was pinned:\n%s", got)
+	}
+	if got := w.Read("task/task_9w4hzd.md"); got != task {
+		t.Errorf("the task changed:\n%s", got)
+	}
+	if strings.Contains(w.Read("plan/plan_k2x8wd.md"), "to: task_9w4hzd") {
+		t.Errorf("the plan's link was pinned:\n%s", w.Read("plan/plan_k2x8wd.md"))
+	}
+	// Once the task is written, the link is pinned.
+	w.Edit("task/task_9w4hzd.md", "## Intent\n", "## Intent\n\nReport unreadable files.\n")
+	if got := actions(sync(t, w)); !strings.Contains(got, "pin `derived_from[0]` to task_9w4hzd@r1") {
+		t.Errorf("after writing the task:\n%s", got)
 	}
 }

@@ -83,7 +83,9 @@ func (p *Plan) warn(f *graph.File, format string, args ...any) {
 // Sync plans what `mason sync` does, in an order that matters, because a
 // propagating link's pin seals the revision it names:
 //
-//  1. write revision 1 for each revisable record that has no revisions yet;
+//  1. write revision 1 for each revisable record that has no revisions yet,
+//     except one whose body is still its type's template: that record is left
+//     alone, with a warning, and links to it stay bare until it is written;
 //  2. record the fingerprint of each current revision that no propagating
 //     link pins, so drafts can change freely;
 //  3. pin each bare link that should be pinned, to the revision it names or
@@ -138,13 +140,17 @@ func (p *Plan) unlist(f *graph.File) {
 }
 
 // recordRevision does steps 1 and 2 for one record, and returns its
-// revisions as they will be.
+// revisions as they will be, or nil when the record is left alone because
+// its body is still the template.
 func (p *Plan) recordRevision(f *graph.File, today string) []graph.Revision {
 	n := f.Node
 	rs := slices.Clone(n.Revisions)
 	cur := &rs[len(rs)-1]
 	fp := n.Fingerprint()
 	switch {
+	case cur.Implicit && n.HasTemplateBody():
+		p.warn(f, "%s still has the template body; write it, then run mason sync", n.ID)
+		return nil
 	case cur.Implicit:
 		cur.Implicit, cur.Date, cur.FP = false, today, fp
 		p.say(f, "write revision 1")

@@ -94,6 +94,9 @@ func TestPartIsEditedInPlaceUntilPinned(t *testing.T) {
 		t.Fatalf("new: exit %d, stderr %q", code, errOut)
 	}
 	rel := strings.TrimPrefix(strings.TrimSuffix(out, "\n"), w.Path("")+"/")
+	// Sync leaves a part whose body is still the template alone, so the
+	// first row is written before the first sync.
+	w.Edit(rel, "| Item | Value | Condition | Page | Read from |\n| --- | --- | --- | --- | --- |\n", "| Item | Value | Condition | Page | Read from |\n| --- | --- | --- | --- | --- |\n| Vin min | 4 V | | 3 | text |\n")
 	if code, out, errOut := mason("sync"); code != 0 {
 		t.Fatalf("sync: exit %d\n%s%s", code, out, errOut)
 	}
