@@ -1,0 +1,32 @@
+$ mason where search
+exit 0
+--- stdout
+ini_a1b2c3  initiative  active  Search
+
+spec stage
+  building
+    missing  task_a1a1a1  task  accepted  Build the index  (not done)
+    missing  task_p1p1p1  task  accepted  Promoted one  (promoted, issue open)
+
+in progress
+  task_a1a1a1  task  accepted  Build the index
+
+next up
+  none
+
+blocked
+  none
+
+promoted
+  task_p1p1p1  task  accepted  Issue title
+    issue  https://github.com/o/r/issues/1  open
+
+open questions
+  none
+
+needs a re-check
+  none
+
+notes
+  Body.
+--- stderr

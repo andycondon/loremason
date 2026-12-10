@@ -59,8 +59,14 @@ var whereCmd = &cli.Command{
 				for _, l := range held.Warnings {
 					env.Warnf("%s", l)
 				}
-				rel := v.Settle(index.Known{Refreshed: rep.Shown, Held: held.Shown})
-				printView(out, recordFormat{ws: w, links: *links}, v, rel, trackedSection(v, rep))
+				k := index.Known{Refreshed: rep.Shown, Held: held.Shown}
+				rel := v.Settle(k)
+				var st *index.StageReport
+				if v.Spec != nil {
+					r := v.Spec.Stage(k) // the same Known Settle reads
+					st = &r
+				}
+				printView(out, recordFormat{ws: w, links: *links}, v, rel, st, trackedSection(v, rep))
 				return nil
 			})(env, args)
 		}
@@ -100,15 +106,20 @@ func trackedSection(v *index.View, r *observe.Report) []listed {
 
 // printView prints the view: the initiative, then its fixed sections (see
 // registry.FixedWhereHeadings), with a section for each type that has a where heading and
-// records in the initiative, and, when it has any, its notes. The promoted section prints listed (see trackedSection)
+// records in the initiative, and, when it has any, its notes. When st isn't
+// nil, the spec stage section (see printStage) comes first, before the fixed
+// sections. The promoted section prints listed (see trackedSection)
 // in place of v.Tracked: each task, then its issue's link, state and notice.
 // A section with nothing in it says "none". Records print
 // as f formats them, and what belongs to a record is indented under it.
 // Next up and blocked print rel (see index.View.Settle): each next-up task
 // with the blockers that released it, each blocked task with the blockers it
 // still waits on.
-func printView(w io.Writer, f recordFormat, v *index.View, rel index.Release, ls []listed) {
+func printView(w io.Writer, f recordFormat, v *index.View, rel index.Release, st *index.StageReport, ls []listed) {
 	fmt.Fprintln(w, f.line(v.Initiative))
+	if st != nil {
+		printStage(w, f, st)
+	}
 	judged := func(label string, j index.Judgement) {
 		line := "    " + label + "  " + f.line(j.Summary)
 		suffix, notice := blockerNote(j)
@@ -206,6 +217,52 @@ func section(w io.Writer, heading string, n int, fill func()) {
 	fill()
 }
 
+// printStage prints the spec stage section: the stage, then each missing
+// item, or each record the stage rests on. printView calls it first, when
+// st isn't nil.
+func printStage(w io.Writer, f recordFormat, st *index.StageReport) {
+	fmt.Fprintf(w, "\n%s\n", registry.FixedWhereHeadings.Stage)
+	fmt.Fprintf(w, "  %s\n", st.Stage)
+	for _, m := range st.Missing {
+		line, notice := missingLine(f, m)
+		fmt.Fprintln(w, "    missing  "+line)
+		if notice != "" {
+			fmt.Fprintln(w, "      "+notice)
+		}
+	}
+	for _, r := range st.RestsOn {
+		fmt.Fprintln(w, "    rests on  "+f.line(r.Work)+"  "+trackedSuffix(r.Shown))
+		if r.Shown.Notice != "" {
+			fmt.Fprintln(w, "      "+r.Shown.Notice)
+		}
+	}
+}
+
+// missingLine words one missing item: the line after "missing  ", and the
+// notice to print under it ("" for none). It reads m.Shown for a tracked work.
+func missingLine(f recordFormat, m index.Missing) (line, notice string) {
+	switch m.Kind {
+	case index.NoPRD:
+		return "no PRD", ""
+	case index.NoRequirements:
+		return "no requirements", ""
+	case index.NoDesign:
+		return "no design doc", ""
+	case index.PRDNotAccepted, index.RequirementNotAccepted:
+		return f.line(m.Record) + "  (not yet accepted)", ""
+	case index.Unimplemented:
+		return f.line(m.Record) + "  (no " + types().Spec.Work + " implements it)", ""
+	case index.ImplementsNothing:
+		return f.line(m.Record) + "  (implements no " + types().Spec.Requirement + ")", ""
+	case index.NotDone:
+		if m.Shown != nil {
+			return f.line(m.Record) + "  " + trackedSuffix(m.Shown), m.Shown.Notice
+		}
+		return f.line(m.Record) + "  (not done)", ""
+	}
+	return f.line(m.Record), ""
+}
+
 // blockerNote words a judged blocker for a released-by or waiting-on line: the suffix after the record and the notice line under it, each "" when there is none.
 func blockerNote(j index.Judgement) (suffix, notice string) {
 	switch j.Work {
@@ -217,24 +274,16 @@ func blockerNote(j index.Judgement) (suffix, notice string) {
 		if !j.Member {
 			return elsewhereNote(j)
 		}
-		suffix = "(promoted)"
 		if j.Shown != nil {
-			if j.Shown.State != "" {
-				suffix = "(promoted, issue " + j.Shown.State + ")"
-			}
 			notice = j.Shown.Notice
 		}
-		return suffix, notice
+		return trackedSuffix(j.Shown), notice
 	}
 	return "", ""
 }
 
 // elsewhereNote words a tracked blocker that isn't a member of the initiative: it was judged on what the provider holds and never refreshed.
 func elsewhereNote(j index.Judgement) (suffix, notice string) {
-	var s observe.Shown
-	if j.Shown != nil {
-		s = *j.Shown
-	}
 	elsewhere := "it isn't part of this initiative"
 	if len(j.Initiatives) > 0 {
 		names := make([]string, len(j.Initiatives))
@@ -246,15 +295,22 @@ func elsewhereNote(j index.Judgement) (suffix, notice string) {
 		}
 		elsewhere = "it belongs to " + strings.Join(names, ", ")
 	}
-	if s.State == "" && s.Notice == "" {
-		return "(promoted, issue state not known)", "not refreshed: " + elsewhere
+	if j.Shown != nil && j.Shown.Notice != "" {
+		notice = j.Shown.Notice + "; "
 	}
-	suffix = "(promoted)"
-	if s.State != "" {
-		suffix = "(promoted, issue " + s.State + ")"
+	return trackedSuffix(j.Shown), notice + "not refreshed: " + elsewhere
+}
+
+// trackedSuffix is the one wording of a tracked record's state:
+// "(promoted, issue <State>)" when s has a State, "(promoted, its issue
+// couldn't be found)" when s.NotFound, else "(promoted, its issue state
+// isn't known)", s nil included.
+func trackedSuffix(s *observe.Shown) string {
+	switch {
+	case s != nil && s.State != "":
+		return "(promoted, issue " + s.State + ")"
+	case s != nil && s.NotFound:
+		return "(promoted, its issue couldn't be found)"
 	}
-	if s.Notice != "" {
-		notice = s.Notice + "; "
-	}
-	return suffix, notice + "not refreshed: " + elsewhere
+	return "(promoted, its issue state isn't known)"
 }

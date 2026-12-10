@@ -341,9 +341,10 @@ func (f *refresh) writeNotFound(m *member) {
 
 // shownFrom is what a view prints for task t of m from entry e: the entry's
 // content (the frozen title when it has none), where the issue is now, and
-// notice n. A NotFound entry has no state.
+// notice n. A NotFound entry has no state, and sets NotFound.
 func (f *refresh) shownFrom(m *member, e issuecache.Entry, t observe.Target, n Notice) Shown {
 	s := Shown{Title: t.Title, Notice: n}
+	s.NotFound = e.Result == issuecache.NotFound
 	if e.Title != "" {
 		s.Title = e.Title
 	}

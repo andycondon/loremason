@@ -65,6 +65,7 @@ const (
 	RuleFixedHeading             // a where heading is one of mason where's own
 	RuleTypeCheck                // a check every type passes failed
 	RuleLint                     // a lint rule failed
+	RuleSpec                     // a type of the pack has a requires_link whose scope_has is spec's PRD type, but isn't spec's work
 )
 
 // SchemaError is a refusal of a pack: which pack, which file or type, and what

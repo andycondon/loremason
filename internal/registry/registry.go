@@ -36,6 +36,7 @@ const (
 // Registry describes every record type.
 type Registry struct {
 	CommonEdges map[string]Edge  `yaml:"common_edges"` // edges every record type has, such as mentions
+	Spec        *Spec            `yaml:"spec"`         // nil when types.yaml has none
 	Types       map[string]*Type `yaml:"types"`
 
 	byPrefix map[string]*Type
@@ -180,6 +181,21 @@ type LinkRule struct {
 type RequiresLink struct {
 	Edge     string `yaml:"edge"`      // an edge of the type
 	ScopeHas string `yaml:"scope_has"` // a record type with a part_of edge
+}
+
+// Spec names the types mason where reads an initiative's spec stage from.
+type Spec struct {
+	Work        string     `yaml:"work"` // a type with a RequiresLink
+	Design      SpecDesign `yaml:"design"`
+	PRD         string     `yaml:"-"` // Types[Work].RequiresLink.ScopeHas; set by checkSpec
+	Requirement string     `yaml:"-"` // the single `to` type of Work's RequiresLink.Edge; set by checkSpec
+}
+
+// SpecDesign is the design part of Spec: a record of Type in force with a
+// link by Edge to a PRD in force passes the design stage.
+type SpecDesign struct {
+	Type string `yaml:"type"`
+	Edge string `yaml:"edge"` // an edge of Type whose targets include Spec.PRD
 }
 
 // Edge is a kind of link.
@@ -770,6 +786,48 @@ func (r *Registry) checkRequiresLink(t *Type) error {
 	return nil
 }
 
+// checkSpec checks r.Spec, when set, and sets Spec.PRD and Spec.Requirement.
+func (r *Registry) checkSpec() error {
+	s := r.Spec
+	if s == nil {
+		return nil
+	}
+	w := r.Types[s.Work]
+	if w == nil {
+		return fmt.Errorf("types.yaml: spec names `%s` as work, which isn't a record type", s.Work)
+	}
+	d := r.Types[s.Design.Type]
+	if d == nil {
+		return fmt.Errorf("types.yaml: spec names `%s` as design, which isn't a record type", s.Design.Type)
+	}
+	if w.RequiresLink == nil {
+		return fmt.Errorf("types.yaml: spec's work `%s` has no requires_link", s.Work)
+	}
+	e := w.Edges[w.RequiresLink.Edge]
+	if len(e.To) != 1 || r.Types[e.To[0]] == nil {
+		return fmt.Errorf("types.yaml: %s's requires_link edge `%s` leads to more than one type, or to any, so spec can't name the requirement type", s.Work, w.RequiresLink.Edge)
+	}
+	s.PRD = w.RequiresLink.ScopeHas
+	s.Requirement = e.To[0]
+	if !d.edgeTo(s.Design.Edge, s.PRD) {
+		return fmt.Errorf("types.yaml: spec's design edge `%s` isn't an edge of %s that can lead to `%s`", s.Design.Edge, s.Design.Type, s.PRD)
+	}
+	if w.Progress == nil {
+		return fmt.Errorf("types.yaml: %s is spec's work, so it needs progress", s.Work)
+	}
+	for _, name := range r.Names() {
+		t := r.Types[name]
+		if name == s.Work || t.RequiresLink == nil || t.RequiresLink.ScopeHas != s.PRD {
+			continue
+		}
+		if t.Origin.Core() {
+			return fmt.Errorf("types.yaml: %s also has a requires_link with scope_has `%s`, but spec's work is `%s`", name, s.PRD, s.Work)
+		}
+		return &SchemaError{Origin: t.Origin, File: "types.yaml", Type: name, Rule: RuleSpec, Err: fmt.Errorf("it also has a requires_link with scope_has `%s`, but spec's work is `%s`", s.PRD, s.Work)}
+	}
+	return nil
+}
+
 // checkPropagation reports a propagating edge on a type outside the committing
 // layer, or on one of its sub-records. The graph's concerns assume that every
 // source of a propagating edge is committing. Reacknowledged is the one
@@ -962,16 +1020,16 @@ func (r *Registry) TypeOfID(s string) *Type {
 // WhereHeadings are the headings of the fixed sections of mason where. A
 // type's where heading may not be one of them.
 type WhereHeadings struct {
-	InProgress, Next, Blocked, Tracked, Open, Recheck, Notes string
+	Stage, InProgress, Next, Blocked, Tracked, Open, Recheck, Notes string
 }
 
 // All lists the headings.
 func (h WhereHeadings) All() []string {
-	return []string{h.InProgress, h.Next, h.Blocked, h.Tracked, h.Open, h.Recheck, h.Notes}
+	return []string{h.Stage, h.InProgress, h.Next, h.Blocked, h.Tracked, h.Open, h.Recheck, h.Notes}
 }
 
 // FixedWhereHeadings are the headings mason where prints for its own sections.
-var FixedWhereHeadings = WhereHeadings{"in progress", "next up", "blocked", "promoted", "open questions", "needs a re-check", "notes"}
+var FixedWhereHeadings = WhereHeadings{"spec stage", "in progress", "next up", "blocked", "promoted", "open questions", "needs a re-check", "notes"}
 
 // WhereTypes lists the types that declare a where heading, by name.
 func (r *Registry) WhereTypes() []*Type {
@@ -1157,6 +1215,9 @@ func Parse(core fs.FS, packs ...Pack) (*Registry, error) {
 				return nil, &SchemaError{Origin: t.Origin, File: "types.yaml", Type: name, Rule: RuleTypeCheck, Err: err}
 			}
 		}
+	}
+	if err := r.checkSpec(); err != nil {
+		return nil, err
 	}
 	r.hash = hex.EncodeToString(r.hasher.Sum(nil))
 	return r, nil

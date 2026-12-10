@@ -89,3 +89,43 @@ func TestSettle(t *testing.T) {
 		t.Errorf("Settle changed the view:\n%+v\n%+v", want, v)
 	}
 }
+
+func TestJudge(t *testing.T) {
+	closed := observe.Shown{State: "closed", Closed: true}
+	open := observe.Shown{State: "open"}
+	for _, w := range []struct {
+		name string
+		work graph.Work
+	}{
+		{"none", graph.WorkNone},
+		{"gone", graph.WorkGone},
+		{"tracked", graph.WorkTracked},
+		{"unfinished", graph.WorkUnfinished},
+		{"finished", graph.WorkFinished},
+	} {
+		for _, m := range []struct {
+			name string
+			m    map[string]observe.Shown
+			held *observe.Shown
+		}{
+			{"closed", map[string]observe.Shown{"r": closed}, &closed},
+			{"open", map[string]observe.Shown{"r": open}, &open},
+			{"nil map", nil, nil},
+		} {
+			t.Run(w.name+", "+m.name, func(t *testing.T) {
+				shown, done := judge("r", w.work, m.m)
+				wantDone := w.work == graph.WorkFinished || (w.work == graph.WorkTracked && m.name == "closed")
+				if done != wantDone {
+					t.Errorf("done = %v, want %v", done, wantDone)
+				}
+				wantShown := w.work == graph.WorkTracked && m.held != nil
+				if (shown != nil) != wantShown {
+					t.Fatalf("shown = %+v, want set: %v", shown, wantShown)
+				}
+				if shown != nil && !reflect.DeepEqual(*shown, *m.held) {
+					t.Errorf("*shown = %+v, want %+v", *shown, *m.held)
+				}
+			})
+		}
+	}
+}

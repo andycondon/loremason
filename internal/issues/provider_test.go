@@ -1,6 +1,7 @@
 package issues
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -91,6 +92,63 @@ func TestRunReportSetsClosedOnlyForClosed(t *testing.T) {
 	if !rep.Changed {
 		t.Error("Changed not set from Wrote")
 	}
+}
+
+func TestReportMarksNotFound(t *testing.T) {
+	t.Run("Run.Report copies it", func(t *testing.T) {
+		rep := (&Run{Shown: map[string]Shown{"n": {Title: "T", NotFound: true}, "f": {Title: "T", State: tracker.Open}}}).Report()
+		if !rep.Shown["n"].NotFound || rep.Shown["f"].NotFound {
+			t.Errorf("shown = %+v", rep.Shown)
+		}
+	})
+	rows := []struct {
+		name string
+		show func(g *rig, p *Provider, ts []observe.Target) *observe.Report
+	}{
+		{"fresh entries", func(g *rig, p *Provider, ts []observe.Target) *observe.Report {
+			return p.Refresh(context.Background(), ts, false)
+		}},
+		{"fetching off", func(g *rig, p *Provider, ts []observe.Target) *observe.Report {
+			g.r.Settings.Off, g.r.Settings.OffWhy = true, "LOREMASON_ISSUES_FETCH=off"
+			return p.Refresh(context.Background(), ts, true)
+		}},
+		{"held", func(g *rig, p *Provider, ts []observe.Target) *observe.Report {
+			return p.Held(ts)
+		}},
+	}
+	for _, c := range rows {
+		t.Run(c.name, func(t *testing.T) {
+			g := newRig(t)
+			u1, u2 := issueURL("o/r", 1), issueURL("o/r", 2)
+			put(t, g.root, issuecache.Entry{URL: u1, CurrentURL: u1, Result: issuecache.Found, CheckedAt: g.clock.Add(-time.Minute), Title: "Found one", State: tracker.Open})
+			put(t, g.root, issuecache.Entry{URL: u2, CurrentURL: u2, Result: issuecache.NotFound, CheckedAt: g.clock.Add(-time.Minute), Title: "Kept title", State: tracker.Closed})
+			ts := []observe.Target{target("task_a1a1a1", u1, fingerprint.FP{}), target("task_b2b2b2", u2, fingerprint.FP{})}
+			rep := c.show(g, &Provider{r: g.r}, ts)
+			wantCalls(t, g)
+			if s := rep.Shown["task_a1a1a1"]; s.NotFound || s.State != "open" {
+				t.Errorf("found %+v", s)
+			}
+			if s := rep.Shown["task_b2b2b2"]; !s.NotFound || s.State != "" || s.Closed || s.Title != "Kept title" || s.Notice == "" {
+				t.Errorf("not found %+v", s)
+			}
+		})
+	}
+	t.Run("the tracker says not found", func(t *testing.T) {
+		g := newRig(t)
+		u1, u2 := issueURL("o/r", 1), issueURL("o/r", 2)
+		g.issue(u1, "Found one", "b")
+		g.fake.Errs[u2] = nil
+		rep := (&Provider{r: g.r}).Refresh(context.Background(), []observe.Target{target("task_a1a1a1", u1, fingerprint.FP{}), target("task_b2b2b2", u2, fingerprint.FP{})}, false)
+		if s := rep.Shown["task_a1a1a1"]; s.NotFound || s.State != "open" {
+			t.Errorf("found %+v", s)
+		}
+		if s := rep.Shown["task_b2b2b2"]; !s.NotFound || s.State != "" {
+			t.Errorf("not found %+v", s)
+		}
+		if g.entry(u2).Result != issuecache.NotFound {
+			t.Errorf("entry result = %v", g.entry(u2).Result)
+		}
+	})
 }
 
 func TestRunReportKeepsFailureLinesBeforeWarnings(t *testing.T) {

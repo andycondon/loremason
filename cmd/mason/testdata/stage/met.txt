@@ -1,0 +1,32 @@
+$ mason where search
+exit 0
+--- stdout
+ini_a1b2c3  initiative  active  Search
+
+spec stage
+  every stage met
+    rests on  task_p1p1p1  task  accepted  Promoted one  (promoted, issue closed)
+      shown from the copy fetched 3h ago; GitHub couldn't be reached in time (5s)
+
+in progress
+  none
+
+next up
+  none
+
+blocked
+  none
+
+promoted
+  none
+
+open questions
+  none
+
+needs a re-check
+  none
+
+notes
+  Body.
+--- stderr
+mason: warning: GitHub couldn't be reached in time (5s)

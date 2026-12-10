@@ -44,7 +44,8 @@ func (w Work) Valid() bool { return w >= WorkNone && w <= WorkFinished }
 
 // Done reports whether work that stands as w is finished: WorkFinished, or
 // WorkTracked and closed (its provider holds it as closed). It is the one
-// home for finished work; Blocker.Judge calls it.
+// home for finished work; index's judge calls it, for blockers and the
+// spec's works.
 func (w Work) Done(closed bool) bool {
 	return w == WorkFinished || (w == WorkTracked && closed)
 }

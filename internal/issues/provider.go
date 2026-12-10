@@ -83,7 +83,7 @@ func (r *Run) Report() *observe.Report {
 	for id, s := range r.Shown {
 		rep.Shown[id] = observe.Shown{
 			Title: s.Title, Body: s.Body, State: string(s.State), Closed: s.State == tracker.Closed,
-			URL: s.URL, MovedFrom: s.MovedFrom, Notice: s.Notice.String(),
+			URL: s.URL, MovedFrom: s.MovedFrom, Notice: s.Notice.String(), NotFound: s.NotFound,
 		}
 	}
 	rep.Warnings = append(r.FailureLines(), r.Warnings...)
