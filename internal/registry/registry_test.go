@@ -1,6 +1,7 @@
 package registry
 
 import (
+	"errors"
 	"io/fs"
 	"maps"
 	"slices"
@@ -767,6 +768,72 @@ func TestCheckRequiresLinkRefusals(t *testing.T) {
 	}
 }
 
+func TestSpecNamesTheShippedTypes(t *testing.T) {
+	s := coreTypes(t).Spec
+	if s == nil {
+		t.Fatal("the shipped types.yaml has no spec")
+	}
+	if want := (Spec{Work: "task", Design: SpecDesign{Type: "design_doc", Edge: "elaborates"}, PRD: "prd", Requirement: "requirement"}); *s != want {
+		t.Errorf("Spec = %+v, want %+v", *s, want)
+	}
+	r, err := Parse(shippedWith(t, "\nspec: {work: task, design: {type: design_doc, edge: elaborates}}\n", "\n"))
+	if err != nil || r.Spec != nil {
+		t.Errorf("without spec: Spec = %v, err = %v, want nil and nil", r.Spec, err)
+	}
+}
+
+func TestCheckSpecRefusals(t *testing.T) {
+	fresh := func() *Registry {
+		t.Helper()
+		r, err := Parse(schema.FS)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	if err := fresh().checkSpec(); err != nil {
+		t.Fatalf("the shipped spec: %v", err)
+	}
+	setTo := func(to ...string) func(r *Registry) {
+		return func(r *Registry) {
+			e := r.Types["task"].Edges["implements"]
+			e.To = to
+			r.Types["task"].Edges["implements"] = e
+		}
+	}
+	for _, c := range []struct {
+		name string
+		edit func(r *Registry)
+		want string
+	}{
+		{"work isn't a type", func(r *Registry) { r.Spec.Work = "chore" }, "types.yaml: spec names `chore` as work, which isn't a record type"},
+		{"design isn't a type", func(r *Registry) { r.Spec.Design.Type = "chore" }, "types.yaml: spec names `chore` as design, which isn't a record type"},
+		{"work has no requires_link", func(r *Registry) { r.Types["task"].RequiresLink = nil }, "types.yaml: spec's work `task` has no requires_link"},
+		{"edge leads to two types", setTo("requirement", "decision"), "types.yaml: task's requires_link edge `implements` leads to more than one type, or to any, so spec can't name the requirement type"},
+		{"edge leads to any", setTo("any"), "types.yaml: task's requires_link edge `implements` leads to more than one type, or to any, so spec can't name the requirement type"},
+		{"design edge isn't one", func(r *Registry) { r.Spec.Design.Edge = "realises" }, "types.yaml: spec's design edge `realises` isn't an edge of design_doc that can lead to `prd`"},
+		{"design edge doesn't lead to the PRD", func(r *Registry) { r.Spec.Design.Edge = "part_of" }, "types.yaml: spec's design edge `part_of` isn't an edge of design_doc that can lead to `prd`"},
+		{"work has no progress", func(r *Registry) { r.Types["task"].Progress = nil }, "types.yaml: task is spec's work, so it needs progress"},
+		{"a core type shares the scope", func(r *Registry) {
+			r.Types["plan"].RequiresLink = &RequiresLink{Edge: "part_of", ScopeHas: "prd"}
+		}, "types.yaml: plan also has a requires_link with scope_has `prd`, but spec's work is `task`"},
+	} {
+		r := fresh()
+		c.edit(r)
+		err := r.checkSpec()
+		if err == nil || err.Error() != c.want || errors.As(err, new(*SchemaError)) {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
+	}
+
+	_, err := Parse(schema.FS, goodPack(t, "good", packEdit{"types.yaml", "    shown: [current]\n", "    shown: [current]\n    requires_link: {edge: part_of, scope_has: prd}\n"}))
+	var se *SchemaError
+	if !errors.As(err, &se) || se.Rule != RuleSpec || se.Origin.Pack != "good" || se.Type != "widget" || se.File != "types.yaml" ||
+		err.Error() != "pack good, types.yaml, type widget: it also has a requires_link with scope_has `prd`, but spec's work is `task`" {
+		t.Errorf("pack case: %v", err)
+	}
+}
+
 func TestTypeHeldFile(t *testing.T) {
 	a := typ(t, "artifact")
 	if a.HeldFile == nil || *a.HeldFile != (HeldFileSpec{Path: "path", SHA256: "sha256"}) {
@@ -1025,7 +1092,9 @@ func TestParseRefusesWhatTheChecksRefuse(t *testing.T) {
 		{"kind shows its status", "        shown: [quantity]\n", "        shown: [status]\n", "types.yaml: the candidates list of bom_line shows `status`, but show prints it already"},
 		{"part shows its status field", "    status_field: lifecycle\n", "    status_field: lifecycle\n    shown: [lifecycle]\n", "types.yaml: part shows `lifecycle`, but show prints it already"},
 		{"kind shows a link", "        shown: [quantity]\n", "        shown: [part]\n", "types.yaml: the candidates list of bom_line shows `part`, but it is a link"},
-		{"a type takes a fixed where heading", "    status_field: lifecycle\n", "    status_field: lifecycle\n    where: blocked\n", "types.yaml: part has the where heading `blocked`, which is one of mason where's fixed headings (in progress, next up, blocked, promoted, open questions, needs a re-check, notes)"},
+		{"a type takes a fixed where heading", "    status_field: lifecycle\n", "    status_field: lifecycle\n    where: blocked\n", "types.yaml: part has the where heading `blocked`, which is one of mason where's fixed headings (spec stage, in progress, next up, blocked, promoted, open questions, needs a re-check, notes)"},
+		{"a type takes the spec stage heading", "    status_field: lifecycle\n", "    status_field: lifecycle\n    where: spec stage\n", "types.yaml: part has the where heading `spec stage`, which is one of mason where's fixed headings (spec stage, in progress, next up, blocked, promoted, open questions, needs a re-check, notes)"},
+		{"spec names a work that isn't a type", "spec: {work: task,", "spec: {work: chore,", "types.yaml: spec names `chore` as work, which isn't a record type"},
 		{"two types share a where heading", "    status_field: lifecycle\n", "    status_field: lifecycle\n    where: bill of materials\n", "types.yaml: bom_line and part both use the where heading `bill of materials`"},
 		{"status_set_field names no such field", "    status_field: lifecycle\n", "    status_field: lifecycle\n    status_set_field: gone\n", "types.yaml: part has status_set_field `gone`, but its schema has no such field"},
 		{"session_attached without generated_by", "    drop_field: dropped\n", "    drop_field: dropped\n    session_attached: true\n", "types.yaml: question is session_attached, so it must have a generated_by edge to activity"},
@@ -1055,7 +1124,7 @@ func TestWhereHeadingsDontCollide(t *testing.T) {
 			t.Errorf("type %s has the where heading %q, which mason where already uses", ty.Name, ty.Where)
 		}
 	}
-	if got := FixedWhereHeadings.All(); len(got) != 7 || got[0] != "in progress" || got[6] != "notes" {
+	if got := FixedWhereHeadings.All(); len(got) != 8 || got[0] != "spec stage" || got[1] != "in progress" || got[7] != "notes" {
 		t.Errorf("FixedWhereHeadings = %v", got)
 	}
 }

@@ -26,12 +26,24 @@ type Waiting struct {
 	By         []Blocker
 }
 
-// Known is what a provider showed of tracked blockers, by record ID:
+// Known is what a provider showed of tracked records (blockers, and the spec's works), by record ID:
 // Refreshed from the view's refresh of the initiative's own tracked tasks,
 // Held from Provider.Held for the rest. Either may be nil.
 type Known struct {
 	Refreshed map[string]observe.Shown
 	Held      map[string]observe.Shown
+}
+
+// judge says whether the record id, standing as w, is done: w.Done(closed),
+// where closed is m[id].Closed for a tracked record. shown is m[id] when w is
+// graph.WorkTracked and m holds it, else nil.
+func judge(id string, w graph.Work, m map[string]observe.Shown) (shown *observe.Shown, done bool) {
+	if w == graph.WorkTracked {
+		if s, ok := m[id]; ok {
+			shown = &s
+		}
+	}
+	return shown, w.Done(shown != nil && shown.Closed)
 }
 
 // Judgement is one blocker, judged.
@@ -47,16 +59,11 @@ type Judgement struct {
 // unsatisfied.
 func (b Blocker) Judge(k Known) Judgement {
 	j := Judgement{Blocker: b}
-	if b.Work == graph.WorkTracked {
-		m := k.Held
-		if b.Member {
-			m = k.Refreshed
-		}
-		if s, ok := m[b.ID]; ok {
-			j.Shown = &s
-		}
+	m := k.Held
+	if b.Member {
+		m = k.Refreshed
 	}
-	j.Satisfied = b.Work.Done(j.Shown != nil && j.Shown.Closed)
+	j.Shown, j.Satisfied = judge(b.ID, b.Work, m)
 	return j
 }
 

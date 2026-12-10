@@ -338,6 +338,129 @@ func TestWhereOnARenamedRegistryReadsTheHeadingFromIt(t *testing.T) {
 	}
 }
 
+// ---- Where: spec ----
+
+func TestWhereReadsTheSpec(t *testing.T) {
+	rec := func(id, title, status, to string, lines ...string) string {
+		return record(id, title, append([]string{"status: " + status, "part_of: [" + to + "]"}, lines...)...)
+	}
+	req := func(id, status, to string) string {
+		return rec(id, "Req "+id, status, to, "statement: s "+id)
+	}
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"initiative/" + iniB + ".md": initiative(iniB, "beta"),
+		"prd/prd_b2b2b2.md":          rec("prd_b2b2b2", "PRD B", "accepted", iniA),
+		"prd/prd_c3c3c3.md":          rec("prd_c3c3c3", "PRD C", "superseded", iniA),
+		"requirement/req_r1r1r1.md":  req("req_r1r1r1", "accepted", "prd_b2b2b2"),
+		"requirement/req_r2r2r2.md":  req("req_r2r2r2", "accepted", "prd_c3c3c3"),
+		"requirement/req_r3r3r3.md":  rec("req_r3r3r3", "Req req_r3r3r3", "proposed", iniA, "statement: s req_r3r3r3", "mentions: [prd_b2b2b2]"),
+		"requirement/req_r4r4r4.md":  req("req_r4r4r4", "accepted", "prd_b2b2b2"),
+		"requirement/req_r5r5r5.md":  req("req_r5r5r5", "accepted", "prd_b2b2b2"),
+		"requirement/req_r6r6r6.md":  req("req_r6r6r6", "superseded", "prd_b2b2b2"),
+		"task/task_t1t1t1.md":        task("task_t1t1t1", "T1", iniA, "progress: todo", "implements: [req_r1r1r1]"),
+		"task/task_t2t2t2.md":        record("task_t2t2t2", "T2", "status: rejected", "progress: todo", "part_of: "+iniA, "implements: [req_r4r4r4]"),
+		"task/task_t3t3t3.md":        task("task_t3t3t3", "T3", iniB, "progress: done", "implements: [req_r5r5r5]"),
+		"task/task_t4t4t4.md":        task("task_t4t4t4", "T4", iniA, "progress: todo", "implements: [req_r6r6r6]"),
+		"task/task_t5t5t5.md":        task("task_t5t5t5", "T5", iniA, "progress: done"),
+		"task/task_p1p1p1.md":        promotedTask("task_p1p1p1", "P1", iniA, "art_a1a1a1", "implements: [req_r1r1r1]"),
+		"artifact/art_a1a1a1.md":     issue("art_a1a1a1", "https://github.com/o/r/issues/1"),
+		"design-doc/dd_d1d1d1.md":    rec("dd_d1d1d1", "D1", "accepted", iniA, "elaborates: [prd_c3c3c3]"),
+		"design-doc/dd_d2d2d2.md":    rec("dd_d2d2d2", "D2", "accepted", iniA, "elaborates: [req_r1r1r1]"),
+		"design-doc/dd_d4d4d4.md":    rec("dd_d4d4d4", "D4", "rejected", iniA, "elaborates: [prd_b2b2b2]"),
+		"design-doc/dd_d5d5d5.md":    rec("dd_d5d5d5", "D5", "accepted", iniA, "mentions: [prd_b2b2b2]"),
+		"requirement/req_r7r7r7.md":  rec("req_r7r7r7", "Req r7", "accepted", iniB, "statement: s r7", "mentions: [prd_b2b2b2]"),
+	})
+	s := func(typ, id, title, status string) Summary {
+		return Summary{ID: id, Type: typ, Title: title, Status: status, Path: "graph/" + typ + "/" + id + ".md"}
+	}
+	r := func(id, status string, accepted bool, on []string, implemented bool) SpecRequirement {
+		return SpecRequirement{Summary: s("requirement", id, "Req "+id, status), Accepted: accepted, On: on, Implemented: implemented}
+	}
+	b := []string{"prd_b2b2b2"}
+	wk := func(id, title string, work graph.Work, any bool) SpecWork {
+		return SpecWork{Summary: s("task", id, title, "accepted"), Work: work, ImplementsAny: any}
+	}
+	want := &Spec{
+		PRDs: []SpecPRD{{Summary: s("prd", "prd_b2b2b2", "PRD B", "accepted"), Accepted: true}},
+		Requirements: []SpecRequirement{
+			r("req_r1r1r1", "accepted", true, b, true),
+			r("req_r3r3r3", "proposed", false, nil, false),
+			r("req_r4r4r4", "accepted", true, b, false),
+			r("req_r5r5r5", "accepted", true, b, true),
+		},
+		Designed: false,
+		Works: []SpecWork{
+			wk("task_p1p1p1", "P1", graph.WorkTracked, true),
+			wk("task_t1t1t1", "T1", graph.WorkUnfinished, true),
+			wk("task_t4t4t4", "T4", graph.WorkUnfinished, true),
+			wk("task_t5t5t5", "T5", graph.WorkFinished, false),
+		},
+	}
+	v := where(t, open(t, w), "alpha")
+	if !reflect.DeepEqual(v.Spec, want) {
+		t.Errorf("Spec = %+v\nwant %+v", v.Spec, want)
+	}
+
+	put(t, w, "design-doc/dd_d3d3d3.md", rec("dd_d3d3d3", "D3", "accepted", iniB, "elaborates: [prd_b2b2b2]"))
+	if v := where(t, open(t, w), "alpha"); !v.Spec.Designed {
+		t.Errorf("Designed = false, want true with a design doc in another initiative elaborating the PRD")
+	}
+
+	t.Run("no spec in the registry", func(t *testing.T) {
+		reg := parseSchema(t, testws.SchemaWith(t, testws.Edits{Replace: map[string][]testws.Edit{"types.yaml": {{
+			Old: "spec: {work: task, design: {type: design_doc, edge: elaborates}}\n", New: ""}}}}))
+		x, err := Open(w.Root, reg, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { x.Close() })
+		if sp := where(t, x, "alpha").Spec; sp != nil {
+			t.Errorf("Spec = %+v, want nil", sp)
+		}
+	})
+
+	t.Run("only the spec's types count", func(t *testing.T) {
+		reg := parseSchema(t, testws.SchemaWith(t, testws.Edits{Replace: map[string][]testws.Edit{"types.yaml": {{
+			Old: "      amends: {to: [decision], propagates: false}\n",
+			New: "      amends: {to: [decision], propagates: false}\n      elaborates: {to: [prd], propagates: true}\n      implements: {to: [requirement], propagates: true}\n",
+		}}}}))
+		w := newWS(t, map[string]string{
+			"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+			"prd/prd_b2b2b2.md":          rec("prd_b2b2b2", "PRD B", "accepted", iniA),
+			"requirement/req_r1r1r1.md":  req("req_r1r1r1", "accepted", "prd_b2b2b2"),
+			"decision/dec_x1x1x1.md":     rec("dec_x1x1x1", "X1", "accepted", iniA, "elaborates: [prd_b2b2b2]", "implements: [req_r1r1r1]"),
+		})
+		x, err := Open(w.Root, reg, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { x.Close() })
+		sp := where(t, x, "alpha").Spec
+		if sp.Designed || len(sp.Requirements) != 1 || sp.Requirements[0].Implemented {
+			t.Errorf("Spec = %+v, want a decision's elaborates and implements not counted", sp)
+		}
+	})
+
+	t.Run("the work type has another name", func(t *testing.T) {
+		reg := parseSchema(t, testws.SchemaWith(t, testws.Edits{Moves: map[string]string{"task.json": "chore.json"}, Replace: map[string][]testws.Edit{"types.yaml": {
+			{Old: "  task:\n    prefix: task", New: "  chore:\n    prefix: task"},
+			{Old: "derived_from: {to: [task],", New: "derived_from: {to: [chore],"},
+			{Old: "spec: {work: task,", New: "spec: {work: chore,"},
+		}}}))
+		put(t, w, "chore/task_c1c1c1.md", task("task_c1c1c1", "C1", iniA, "progress: todo", "implements: [req_r1r1r1]"))
+		x, err := Open(w.Root, reg, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { x.Close() })
+		sp := where(t, x, "alpha").Spec
+		if sp == nil || len(sp.Works) != 1 || sp.Works[0].ID != "task_c1c1c1" {
+			t.Errorf("Spec = %+v, want works read from the renamed work type", sp)
+		}
+	})
+}
+
 // ---- Where: open questions ----
 
 // questionsWS has the five cases of open questions, in initiative alpha:

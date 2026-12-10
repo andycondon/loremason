@@ -13,6 +13,7 @@ import (
 	"github.com/andycondon/loremason/internal/issuecache/cachetest"
 	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/observe/observetest"
+	"github.com/andycondon/loremason/internal/testws"
 	"github.com/andycondon/loremason/internal/tracker"
 	"github.com/andycondon/loremason/internal/tracker/trackertest"
 )
@@ -56,6 +57,7 @@ func TestWhere(t *testing.T) {
 	newWorkspace(t, files)
 	code, out, errOut := mason("where", "search")
 	want := "ini_a1b2c3  initiative  active  Search\n" +
+		"\nspec stage\n  ideation\n    missing  no PRD\n" +
 		"\nin progress\n  task_a1a1a1  task  accepted  Build the index\n" +
 		"\nnext up\n  task_c3c3c3  task  proposed  Write the docs\n" +
 		"\nblocked\n  task_b2b2b2  task  accepted  Ship it\n    waiting on  task_a1a1a1  task  accepted  Build the index\n" +
@@ -662,12 +664,12 @@ func TestWhereKeepsATaskBlockedOnAnIssueNotKnownClosed(t *testing.T) {
 		notice string
 	}{
 		{"open", issueFake("Issue title", "Body."), false, "", "(promoted, issue open)", ""},
-		{"not reached", unreachedFake(tracker.NotReached), false, "", "(promoted)", "its content couldn't be fetched (GitHub couldn't be reached in time (5s))" + fromTitle},
-		{"not logged in", unreachedFake(tracker.NotLoggedIn), false, "", "(promoted)", "its content couldn't be fetched (gh isn't logged in)" + fromTitle},
-		{"rate limited", unreachedFake(tracker.RateLimited), false, "", "(promoted)", "its content couldn't be fetched (GitHub's rate limit was reached)" + fromTitle},
-		{"off", nil, true, "", "(promoted)", "not fetched: fetching is off (LOREMASON_ISSUES_FETCH=off)" + fromTitle},
-		{"deleted", trackertest.New(), false, "", "(promoted)", "the issue couldn't be found or read (checked just now)"},
-		{"not an issue address", trackertest.New(), false, "https://example.com/x", "(promoted)", "its issue link isn't an issue address, so it wasn't fetched"},
+		{"not reached", unreachedFake(tracker.NotReached), false, "", "(promoted, its issue state isn't known)", "its content couldn't be fetched (GitHub couldn't be reached in time (5s))" + fromTitle},
+		{"not logged in", unreachedFake(tracker.NotLoggedIn), false, "", "(promoted, its issue state isn't known)", "its content couldn't be fetched (gh isn't logged in)" + fromTitle},
+		{"rate limited", unreachedFake(tracker.RateLimited), false, "", "(promoted, its issue state isn't known)", "its content couldn't be fetched (GitHub's rate limit was reached)" + fromTitle},
+		{"off", nil, true, "", "(promoted, its issue state isn't known)", "not fetched: fetching is off (LOREMASON_ISSUES_FETCH=off)" + fromTitle},
+		{"deleted", trackertest.New(), false, "", "(promoted, its issue couldn't be found)", "the issue couldn't be found or read (checked just now)"},
+		{"not an issue address", trackertest.New(), false, "https://example.com/x", "(promoted, its issue state isn't known)", "its issue link isn't an issue address, so it wasn't fetched"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -797,7 +799,7 @@ func TestWhereKeepsATaskBlockedOnAnUnknownBlockerElsewhere(t *testing.T) {
 	if !strings.Contains(blocked, "  task_w1w1w1  ") {
 		t.Fatalf("not under blocked:\n%s", out)
 	}
-	wantJudged(t, blocked, "waiting on", "task_q1q1q1", "(promoted, issue state not known)", "not refreshed: it belongs to ini_d4e5f6 (other)")
+	wantJudged(t, blocked, "waiting on", "task_q1q1q1", "(promoted, its issue state isn't known)", "not refreshed: it belongs to ini_d4e5f6 (other)")
 	for _, id := range f.Refreshed() {
 		if id == "task_q1q1q1" {
 			t.Errorf("Refreshed = %v", f.Refreshed())
@@ -840,14 +842,14 @@ func TestBlockerNote(t *testing.T) {
 		inis           []index.Initiative
 		suffix, notice string
 	}{
-		{"nothing shown", nil, other, "(promoted, issue state not known)", "not refreshed: it belongs to ini_d4e5f6 (other)"},
-		{"empty shown", &observe.Shown{}, other, "(promoted, issue state not known)", "not refreshed: it belongs to ini_d4e5f6 (other)"},
+		{"nothing shown", nil, other, "(promoted, its issue state isn't known)", "not refreshed: it belongs to ini_d4e5f6 (other)"},
+		{"empty shown", &observe.Shown{}, other, "(promoted, its issue state isn't known)", "not refreshed: it belongs to ini_d4e5f6 (other)"},
 		{"state only", &observe.Shown{State: "open"}, other, "(promoted, issue open)", "not refreshed: it belongs to ini_d4e5f6 (other)"},
 		{"state and notice", &observe.Shown{State: "closed", Notice: "n"}, other, "(promoted, issue closed)", "n; not refreshed: it belongs to ini_d4e5f6 (other)"},
-		{"notice only", &observe.Shown{Notice: "n"}, other, "(promoted)", "n; not refreshed: it belongs to ini_d4e5f6 (other)"},
-		{"no initiatives", nil, nil, "(promoted, issue state not known)", "not refreshed: it isn't part of this initiative"},
+		{"notice only", &observe.Shown{Notice: "n"}, other, "(promoted, its issue state isn't known)", "n; not refreshed: it belongs to ini_d4e5f6 (other)"},
+		{"no initiatives", nil, nil, "(promoted, its issue state isn't known)", "not refreshed: it isn't part of this initiative"},
 		{"no initiatives, state", &observe.Shown{State: "closed"}, nil, "(promoted, issue closed)", "not refreshed: it isn't part of this initiative"},
-		{"no slug", nil, []index.Initiative{ini("ini_d4e5f6", "")}, "(promoted, issue state not known)", "not refreshed: it belongs to ini_d4e5f6"},
+		{"no slug", nil, []index.Initiative{ini("ini_d4e5f6", "")}, "(promoted, its issue state isn't known)", "not refreshed: it belongs to ini_d4e5f6"},
 		{"several", &observe.Shown{State: "open"}, []index.Initiative{ini("ini_d4e5f6", "other"), ini("ini_g7h8i9", "")}, "(promoted, issue open)", "not refreshed: it belongs to ini_d4e5f6 (other), ini_g7h8i9"},
 	}
 	for _, c := range cases {
@@ -856,6 +858,29 @@ func TestBlockerNote(t *testing.T) {
 			suffix, notice := blockerNote(j)
 			if suffix != c.suffix || notice != c.notice {
 				t.Errorf("blockerNote = %q, %q; want %q, %q", suffix, notice, c.suffix, c.notice)
+			}
+		})
+	}
+}
+
+func TestTrackedSuffix(t *testing.T) {
+	cases := []struct {
+		name  string
+		shown *observe.Shown
+		want  string
+	}{
+		{"nil", nil, "(promoted, its issue state isn't known)"},
+		{"empty", &observe.Shown{}, "(promoted, its issue state isn't known)"},
+		{"notice only", &observe.Shown{Notice: "n"}, "(promoted, its issue state isn't known)"},
+		{"open", &observe.Shown{State: "open"}, "(promoted, issue open)"},
+		{"closed with a notice", &observe.Shown{State: "closed", Notice: "n"}, "(promoted, issue closed)"},
+		{"not found", &observe.Shown{NotFound: true}, "(promoted, its issue couldn't be found)"},
+		{"not found with a notice", &observe.Shown{NotFound: true, Notice: "n"}, "(promoted, its issue couldn't be found)"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := trackedSuffix(c.shown); got != c.want {
+				t.Errorf("trackedSuffix = %q, want %q", got, c.want)
 			}
 		})
 	}
@@ -882,5 +907,240 @@ func TestWhereShowsAPendingIssueChange(t *testing.T) {
 				t.Errorf("line shown = %v, want %v:\n%s", got, c.want, out)
 			}
 		})
+	}
+}
+
+// specFiles is a workspace whose spec stage has every exit met.
+func specFiles() map[string]string {
+	return map[string]string{
+		"initiative/" + ini + ".md": rec(ini, "Search", "slug: search", "status: active", "purpose: Find things."),
+		"prd/prd_b2b2b2.md":         rec("prd_b2b2b2", "Search", "status: accepted", "part_of: "+ini),
+		"requirement/req_c3c3c3.md": rec("req_c3c3c3", "Results in a second", "statement: Results in a second", "status: accepted", "part_of: [prd_b2b2b2]"),
+		"design-doc/dd_e5e5e5.md":   rec("dd_e5e5e5", "How search works", "status: accepted", "part_of: "+ini, "elaborates: [prd_b2b2b2]"),
+		"task/task_a1a1a1.md":       rec("task_a1a1a1", "Build the index", "status: accepted", "part_of: "+ini, "progress: done", "implements: [req_c3c3c3]"),
+	}
+}
+
+func specReq(id, title, status, partOf string) string {
+	return rec(id, title, "statement: "+title, "status: "+status, "part_of: ["+partOf+"]")
+}
+
+func specPRD(id, title, status string) string {
+	return rec(id, title, "status: "+status, "part_of: "+ini)
+}
+
+func specTask(id, title, progress, implements string) string {
+	return rec(id, title, "status: accepted", "part_of: "+ini, "progress: "+progress, "implements: ["+implements+"]")
+}
+
+// specTracked adds a task that was promoted to the tracker, implementing req_c3c3c3.
+func specTracked(files map[string]string) map[string]string {
+	files["artifact/art_a1a1a1.md"] = rec("art_a1a1a1", "Issue one", "kind: issue", "url: "+issueURL)
+	files["task/task_p1p1p1.md"] = "---\nid: task_p1p1p1\ntitle: Promoted one\nstatus: accepted\npart_of: " + ini + "\nimplements: [req_c3c3c3]\ntracked_in: [art_a1a1a1]\ncreated: 2026-11-22\n---\n\nSee the issue.\n"
+	return files
+}
+
+// specWith returns specFiles with edit applied.
+func specWith(edit func(f map[string]string)) func() map[string]string {
+	return func() map[string]string {
+		f := specFiles()
+		edit(f)
+		return f
+	}
+}
+
+const (
+	pathPRD  = "prd/prd_b2b2b2.md"
+	pathPRD2 = "prd/prd_b3b3b3.md"
+	pathReq  = "requirement/req_c3c3c3.md"
+	pathReq2 = "requirement/req_c4c4c4.md"
+	pathDD   = "design-doc/dd_e5e5e5.md"
+	pathTask = "task/task_a1a1a1.md"
+)
+
+func specSection(t *testing.T, args ...string) string {
+	t.Helper()
+	code, out, errOut := mason(args...)
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	return sectionOf(out, "spec stage")
+}
+
+func TestWhereShowsTheSpecStage(t *testing.T) {
+	cases := []struct {
+		name  string
+		files func() map[string]string
+		want  string
+	}{
+		{"no PRD", func() map[string]string {
+			return map[string]string{"initiative/" + ini + ".md": specFiles()["initiative/"+ini+".md"]}
+		}, "  ideation\n    missing  no PRD"},
+		{"proposed PRD, proposed requirements", specWith(func(f map[string]string) {
+			delete(f, pathDD)
+			delete(f, pathTask)
+			f[pathPRD] = specPRD("prd_b2b2b2", "Search", "proposed")
+			f[pathReq] = specReq("req_c3c3c3", "Results in a second", "proposed", "prd_b2b2b2")
+			f[pathReq2] = specReq("req_c4c4c4", "Ranks by date", "proposed", "prd_b2b2b2")
+		}), "  PRD\n    missing  prd_b2b2b2  prd  proposed  Search  (not yet accepted)\n    missing  req_c3c3c3  requirement  proposed  Results in a second  (not yet accepted)\n    missing  req_c4c4c4  requirement  proposed  Ranks by date  (not yet accepted)"},
+		{"some requirements accepted", specWith(func(f map[string]string) {
+			delete(f, pathDD)
+			f[pathReq2] = specReq("req_c4c4c4", "Ranks by date", "proposed", "prd_b2b2b2")
+		}), "  requirements accepted\n    missing  req_c4c4c4  requirement  proposed  Ranks by date  (not yet accepted)"},
+		{"accepted PRD, no requirements", specWith(func(f map[string]string) {
+			delete(f, pathReq)
+			delete(f, pathTask)
+			delete(f, pathDD)
+		}), "  requirements accepted\n    missing  no requirements"},
+		{"no design doc", specWith(func(f map[string]string) { delete(f, pathDD) }), "  design doc\n    missing  no design doc"},
+		{"design doc elaborates a requirement", specWith(func(f map[string]string) {
+			f[pathDD] = rec("dd_e5e5e5", "How search works", "status: accepted", "part_of: "+ini, "elaborates: [req_c3c3c3]")
+		}), "  design doc\n    missing  no design doc"},
+		{"pointer design doc, no tasks", specWith(func(f map[string]string) {
+			delete(f, pathTask)
+			f[pathDD] = "---\nid: dd_e5e5e5\ntitle: How search works\nstatus: proposed\npart_of: " + ini + "\nelaborates: [prd_b2b2b2]\ncreated: 2026-11-22\n---\n\nThe design is kept in the repo: docs/search.md.\n"
+		}), "  tasks\n    missing  req_c3c3c3  requirement  accepted  Results in a second  (no task implements it)"},
+		{"requirement with no task", specWith(func(f map[string]string) {
+			f[pathReq2] = specReq("req_c4c4c4", "Ranks by date", "accepted", "prd_b2b2b2")
+		}), "  tasks\n    missing  req_c4c4c4  requirement  accepted  Ranks by date  (no task implements it)"},
+		{"task implements nothing", specWith(func(f map[string]string) {
+			f["task/task_d4d4d4.md"] = specTask("task_d4d4d4", "Tidy the parser", "todo", "")
+		}), "  tasks\n    missing  task_d4d4d4  task  accepted  Tidy the parser  (implements no requirement)"},
+		{"a task not done", specWith(func(f map[string]string) {
+			f[pathTask] = specTask("task_a1a1a1", "Build the index", "in_progress", "req_c3c3c3")
+		}), "  building\n    missing  task_a1a1a1  task  accepted  Build the index  (not done)"},
+		{"every exit met", specFiles, "  every stage met"},
+		{"rejected and superseded requirements", specWith(func(f map[string]string) {
+			delete(f, pathDD)
+			f["requirement/req_c5c5c5.md"] = specReq("req_c5c5c5", "Rejected one", "rejected", "prd_b2b2b2")
+			f["requirement/req_c6c6c6.md"] = specReq("req_c6c6c6", "Superseded one", "superseded", "prd_b2b2b2")
+		}), "  design doc\n    missing  no design doc"},
+		{"only PRD superseded", specWith(func(f map[string]string) {
+			f[pathPRD] = specPRD("prd_b2b2b2", "Search", "superseded")
+		}), "  ideation\n    missing  no PRD"},
+		{"requirement on the initiative", specWith(func(f map[string]string) {
+			f[pathReq2] = specReq("req_c4c4c4", "Ranks by date", "proposed", ini)
+		}), "  requirements accepted\n    missing  req_c4c4c4  requirement  proposed  Ranks by date  (not yet accepted)"},
+		{"requirements, no PRD", specWith(func(f map[string]string) {
+			delete(f, pathPRD)
+			delete(f, pathDD)
+			delete(f, pathTask)
+			f[pathReq] = specReq("req_c3c3c3", "Results in a second", "accepted", ini)
+		}), "  ideation\n    missing  no PRD"},
+		{"two accepted PRDs, one proposed requirement", specWith(func(f map[string]string) {
+			delete(f, pathDD)
+			f[pathPRD2] = specPRD("prd_b3b3b3", "Filters", "accepted")
+			f[pathReq2] = specReq("req_c4c4c4", "Ranks by date", "proposed", "prd_b3b3b3")
+		}), "  requirements accepted\n    missing  req_c4c4c4  requirement  proposed  Ranks by date  (not yet accepted)"},
+		{"accepted and proposed PRD", specWith(func(f map[string]string) {
+			f[pathPRD2] = specPRD("prd_b3b3b3", "Filters", "proposed")
+		}), "  PRD\n    missing  prd_b3b3b3  prd  proposed  Filters  (not yet accepted)"},
+		{"design doc for one of two PRDs", specWith(func(f map[string]string) {
+			delete(f, pathTask)
+			f[pathPRD2] = specPRD("prd_b3b3b3", "Filters", "accepted")
+			f[pathReq2] = specReq("req_c4c4c4", "Ranks by date", "accepted", "prd_b3b3b3")
+		}), "  tasks\n    missing  req_c3c3c3  requirement  accepted  Results in a second  (no task implements it)\n    missing  req_c4c4c4  requirement  accepted  Ranks by date  (no task implements it)"},
+		{"superseded PRD with requirement and design doc", specWith(func(f map[string]string) {
+			delete(f, pathDD)
+			f[pathPRD2] = specPRD("prd_b3b3b3", "Filters", "superseded")
+			f[pathReq2] = specReq("req_c4c4c4", "Ranks by date", "proposed", "prd_b3b3b3")
+			f["design-doc/dd_e6e6e6.md"] = rec("dd_e6e6e6", "Old design", "status: accepted", "part_of: "+ini, "elaborates: [prd_b3b3b3]")
+		}), "  design doc\n    missing  no design doc"},
+		{"task implements only a superseded requirement", specWith(func(f map[string]string) {
+			f["requirement/req_c6c6c6.md"] = specReq("req_c6c6c6", "Superseded one", "superseded", "prd_b2b2b2")
+			f["task/task_d4d4d4.md"] = specTask("task_d4d4d4", "Tidy the parser", "todo", "req_c6c6c6")
+		}), "  building\n    missing  task_d4d4d4  task  accepted  Tidy the parser  (not done)"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			newWorkspace(t, c.files())
+			if got := specSection(t, "where", "search"); got != c.want {
+				t.Errorf("got:\n%s\nwant:\n%s", got, c.want)
+			}
+		})
+	}
+}
+
+func TestWhereStagePrintsBeforeInProgress(t *testing.T) {
+	newWorkspace(t, initiativeWorkspace(t))
+	_, out, _ := mason("where", "search")
+	want := "ini_a1b2c3  initiative  active  Search\n\nspec stage\n  ideation\n    missing  no PRD\n\nin progress\n"
+	if !strings.HasPrefix(out, want) {
+		t.Errorf("got:\n%s\nwant prefix:\n%s", out, want)
+	}
+}
+
+// stageCase is a run of where over specTracked files.
+type stageCase struct {
+	name  string
+	fake  *trackertest.Fake
+	cache func(*testing.T, *testws.Workspace)
+	want  string
+}
+
+func closedCopy3h(t *testing.T, w *testws.Workspace) {
+	cachetest.Issue(t, w, issueURL, "Cached title", "Cached body.", cachetest.CheckedAt(time.Now().Add(-3*time.Hour)), cachetest.State(tracker.Closed))
+}
+
+func TestWhereStageReadsAPromotedTasksIssueState(t *testing.T) {
+	const tail = "    missing  task_p1p1p1  task  accepted  Promoted one  "
+	const unknown = "(promoted, its issue state isn't known)\n      its content couldn't be fetched ("
+	const from = "); shown with the title it was promoted with"
+	cases := []stageCase{
+		{"closed in the cached copy, not reached", unreachedFake(tracker.NotReached), closedCopy3h,
+			"  every stage met\n    rests on  task_p1p1p1  task  accepted  Promoted one  (promoted, issue closed)\n      shown from the copy fetched 3h ago; GitHub couldn't be reached in time (5s)"},
+		{"never fetched, not reached", unreachedFake(tracker.NotReached), nil,
+			"  building\n" + tail + unknown + "GitHub couldn't be reached in time (5s)" + from},
+		{"not logged in, nothing cached", unreachedFake(tracker.NotLoggedIn), nil,
+			"  building\n" + tail + unknown + "gh isn't logged in" + from},
+		{"deleted", trackertest.New(), nil,
+			"  building\n" + tail + "(promoted, its issue couldn't be found)\n      the issue couldn't be found or read (checked just now)"},
+		{"moved, closed there", nil, func(t *testing.T, w *testws.Workspace) {
+			cachetest.Issue(t, w, issueURL, "Issue title", "Body.", cachetest.CurrentURL("https://github.com/o/r/issues/9"), cachetest.State(tracker.Closed))
+		}, "  every stage met"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorkspace(t, specTracked(specFiles()))
+			if c.fake != nil {
+				useTracker(t, c.fake)
+			}
+			if c.cache != nil {
+				c.cache(t, w)
+			}
+			if got := specSection(t, "where", "search"); got != c.want {
+				t.Errorf("got:\n%s\nwant:\n%s", got, c.want)
+			}
+		})
+	}
+}
+
+func TestWhereStageWithAStandInProvider(t *testing.T) {
+	newWorkspace(t, specTracked(specFiles()))
+	old := newTracker
+	newTracker = func() tracker.Tracker {
+		t.Error("the tracker was asked")
+		return trackertest.NewStrict(t)
+	}
+	t.Cleanup(func() { newTracker = old })
+	f := observetest.New()
+	f.Set(issueURL, "Issue title", "Body.", "closed")
+	useProvider(t, f)
+	if got, want := specSection(t, "where", "search"), "  every stage met"; got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestWhereStageForTheSessionsInitiative(t *testing.T) {
+	files := specFiles()
+	files[pathTask] = specTask("task_a1a1a1", "Build the index", "in_progress", "req_c3c3c3")
+	newWorkspace(t, files)
+	t.Setenv("LOREMASON_SESSION", "sess-1")
+	if code, _, errOut := mason("session", "search"); code != 0 {
+		t.Fatalf("session: %d %s", code, errOut)
+	}
+	want := "  building\n    missing  task_a1a1a1  task  accepted  Build the index  (not done)"
+	if got := specSection(t, "where"); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }

@@ -1,0 +1,31 @@
+$ mason where search
+exit 0
+--- stdout
+ini_a1b2c3  initiative  active  Search
+
+spec stage
+  PRD
+    missing  prd_b2b2b2  prd  proposed  Search  (not yet accepted)
+    missing  req_c3c3c3  requirement  proposed  Results in a second  (not yet accepted)
+
+in progress
+  none
+
+next up
+  none
+
+blocked
+  none
+
+promoted
+  none
+
+open questions
+  none
+
+needs a re-check
+  none
+
+notes
+  Body.
+--- stderr

@@ -24,6 +24,7 @@ type View struct {
 	InProgress []Summary  // member tasks in force with progress in_progress
 	Waiting    []Waiting  // member tasks in force with progress todo or blocked, by ID
 	Tracked    []Tracked  // member tasks in force with a tracking link, by ID
+	Spec       *Spec      // nil when the registry has no spec
 	Open       []Question // member questions nothing settles
 	Recheck    []Change   // records that changed under the members' links, by record
 	ByType     []TypeList // one per type that declares a where heading and has member records in force, in the order of Registry.WhereTypes
@@ -267,6 +268,9 @@ func (x *Index) Where(name string) (*View, error) {
 		return nil, err
 	}
 	if v.Tracked, err = x.Tracked(id); err != nil {
+		return nil, err
+	}
+	if v.Spec, err = x.readSpec(id); err != nil {
 		return nil, err
 	}
 	if v.Open, err = x.openQuestions(id); err != nil {

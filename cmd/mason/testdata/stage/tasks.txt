@@ -1,0 +1,31 @@
+$ mason where search
+exit 0
+--- stdout
+ini_a1b2c3  initiative  active  Search
+
+spec stage
+  tasks
+    missing  req_c3c3c3  requirement  accepted  Results in a second  (no task implements it)
+    missing  task_d4d4d4  task  accepted  Tidy the parser  (implements no requirement)
+
+in progress
+  none
+
+next up
+  task_d4d4d4  task  accepted  Tidy the parser
+
+blocked
+  none
+
+promoted
+  none
+
+open questions
+  none
+
+needs a re-check
+  none
+
+notes
+  Body.
+--- stderr

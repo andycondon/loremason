@@ -19,6 +19,10 @@ exit 0
 --- stdout
 ini_a1b2c3  initiative  active  Search
 
+spec stage
+  ideation
+    missing  no PRD
+
 in progress
   task_a1a1a1  task  accepted  Build the index
 

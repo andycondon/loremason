@@ -135,6 +135,7 @@ type Shown struct {
 	URL         string        // where the issue is now
 	MovedFrom   string        // the graph's url, when the issue has moved; "" otherwise
 	Notice      Notice
+	NotFound    bool // the cache entry's Result is issuecache.NotFound: GitHub said the issue isn't there; State is ""
 }
 
 // HasContent reports whether s shows fetched content of an issue that was
