@@ -546,6 +546,14 @@ func TestTypeBehaviourKeys(t *testing.T) {
 			t.Errorf("%s isn't session attached", name)
 		}
 	}
+	for _, name := range []string{"requirement", "task"} {
+		if r := typ(t, name).OutdatedLinks; r == nil || r.Edge != "mentions" || r.To != "decision" || !slices.Equal(r.Status, []string{"superseded"}) {
+			t.Errorf("%s outdated_links %+v", name, r)
+		}
+	}
+	if got := typ(t, "task").RequiresLink; got == nil || *got != (RequiresLink{Edge: "implements", ScopeHas: "prd"}) {
+		t.Errorf("task requires_link %+v", got)
+	}
 	for _, name := range []string{"task", "question"} {
 		if err := typ(t, name).checkBehaviour(); err != nil {
 			t.Errorf("%s's own keys: %v", name, err)
@@ -699,6 +707,61 @@ func TestRegistryCheckWatchesRefusals(t *testing.T) {
 		c2.Edges = maps.Clone(c2.Edges)
 		c.set(&c2)
 		if err := r.checkWatches(&c2); err == nil || err.Error() != c.want {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
+	}
+}
+
+func TestCheckOutdatedLinksRefusals(t *testing.T) {
+	r := coreTypes(t)
+	for _, name := range []string{"requirement", "task"} {
+		if err := r.checkOutdatedLinks(typ(t, name)); err != nil {
+			t.Fatalf("%s's own: %v", name, err)
+		}
+	}
+	for _, c := range []struct {
+		name string
+		rule LinkRule
+		want string
+	}{
+		{"no such edge", LinkRule{Edge: "quotes", To: "decision", Status: []string{"superseded"}}, "types.yaml: task's outdated_links names `quotes`, but task has no such edge"},
+		{"not a record type", LinkRule{Edge: "mentions", To: "nothing", Status: []string{"superseded"}}, "types.yaml: task's outdated_links points at `nothing`, which isn't a record type"},
+		{"edge doesn't allow it", LinkRule{Edge: "part_of", To: "belief", Status: []string{"withdrawn"}}, "types.yaml: task's outdated_links points at `belief`, which its part_of edge doesn't allow"},
+		{"unknown status", LinkRule{Edge: "mentions", To: "decision", Status: []string{"gone"}}, "types.yaml: task's outdated_links lists `gone`, but decision has no such status"},
+		{"no status", LinkRule{Edge: "mentions", To: "decision"}, "types.yaml: task's outdated_links lists no status"},
+		{"status twice", LinkRule{Edge: "mentions", To: "decision", Status: []string{"superseded", "superseded"}}, "types.yaml: task's outdated_links lists `superseded` twice"},
+	} {
+		c2 := *typ(t, "task")
+		rule := c.rule
+		c2.OutdatedLinks = &rule
+		if err := r.checkOutdatedLinks(&c2); err == nil || err.Error() != c.want {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
+	}
+}
+
+func TestCheckRequiresLinkRefusals(t *testing.T) {
+	r := coreTypes(t)
+	for _, name := range r.Names() {
+		if err := r.checkRequiresLink(r.Types[name]); err != nil {
+			t.Fatalf("%s's own: %v", name, err)
+		}
+	}
+	for _, c := range []struct {
+		name string
+		base string
+		rule RequiresLink
+		want string
+	}{
+		{"no such edge", "task", RequiresLink{Edge: "realises", ScopeHas: "prd"}, "types.yaml: task's requires_link names `realises`, but task has no such edge"},
+		{"no part_of edge", "finding", RequiresLink{Edge: "mentions", ScopeHas: "prd"}, "types.yaml: finding has a requires_link, so it needs a part_of edge"},
+		{"scope_has not a record type", "task", RequiresLink{Edge: "implements", ScopeHas: "spec"}, "types.yaml: task's requires_link names `spec` as scope_has, which isn't a record type"},
+		{"scope_has has no part_of", "task", RequiresLink{Edge: "implements", ScopeHas: "actor"}, "types.yaml: task's requires_link names `actor` as scope_has, but actor has no part_of edge, so none is ever a member"},
+	} {
+		c2 := *typ(t, c.base)
+		rule := c.rule
+		c2.RequiresLink = &rule
+		if err := r.checkRequiresLink(&c2); err == nil || err.Error() != c.want {
 			t.Errorf("%s: %v, want %q", c.name, err, c.want)
 		}
 	}
@@ -967,6 +1030,8 @@ func TestParseRefusesWhatTheChecksRefuse(t *testing.T) {
 		{"status_set_field names no such field", "    status_field: lifecycle\n", "    status_field: lifecycle\n    status_set_field: gone\n", "types.yaml: part has status_set_field `gone`, but its schema has no such field"},
 		{"session_attached without generated_by", "    drop_field: dropped\n", "    drop_field: dropped\n    session_attached: true\n", "types.yaml: question is session_attached, so it must have a generated_by edge to activity"},
 		{"progress names no such field", "progress: {field: progress,", "progress: {field: gone,", "types.yaml: task has progress field `gone`, but its schema has no such field"},
+		{"outdated_links lists no such status", "status: [superseded]", "status: [gone]", "types.yaml: requirement's outdated_links lists `gone`, but decision has no such status"},
+		{"requires_link names no such edge", "requires_link: {edge: implements,", "requires_link: {edge: realises,", "types.yaml: task's requires_link names `realises`, but task has no such edge"},
 	} {
 		if _, err := Parse(shippedWith(t, c.old, c.new)); err == nil || err.Error() != c.want {
 			t.Errorf("%s: %v, want %q", c.name, err, c.want)

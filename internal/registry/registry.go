@@ -144,6 +144,8 @@ type Type struct {
 	StatusSetField   string              `yaml:"status_set_field"`  // the header field where mason status writes what it set: the status, and the session and actor
 	DropField        string              `yaml:"drop_field"`        // the header field whose presence means the record was given up on
 	SessionAttached  bool                `yaml:"session_attached"`  // mason new attaches records of this type to the session's activity
+	OutdatedLinks    *LinkRule           `yaml:"outdated_links"`    // a record in force whose links by Edge to To all lead to one of Status has drifted; validate warns
+	RequiresLink     *RequiresLink       `yaml:"requires_link"`     // a record should link by Edge once its scope has a ScopeHas in force; validate warns
 	HeldFile         *HeldFileSpec       `yaml:"held_file"`         // the header fields holding the path (workspace-relative or <product>:<path>) and SHA-256 of the file the record describes
 	Where            string              `yaml:"where"`             // the heading mason where lists the type's records under, with their status; "" for none
 
@@ -163,6 +165,21 @@ type Type struct {
 type Sealed struct {
 	Status  []string `yaml:"status"`
 	Settled bool     `yaml:"settled"`
+}
+
+// LinkRule names links of one edge to records of one type, and the
+// statuses those records may be in.
+type LinkRule struct {
+	Edge   string   `yaml:"edge"`   // an edge of the type
+	To     string   `yaml:"to"`     // a record type the edge allows
+	Status []string `yaml:"status"` // statuses of To, at least one, none twice
+}
+
+// RequiresLink says a record should have a link by Edge once a record it is
+// part of has a member in force of type ScopeHas.
+type RequiresLink struct {
+	Edge     string `yaml:"edge"`      // an edge of the type
+	ScopeHas string `yaml:"scope_has"` // a record type with a part_of edge
 }
 
 // Edge is a kind of link.
@@ -697,6 +714,62 @@ func (r *Registry) checkConstraints(t *Type) error {
 	return nil
 }
 
+// checkOutdatedLinks reports an outdated_links rule whose edge isn't one of
+// the type's, whose `to` isn't a record type the edge allows, or whose
+// statuses are empty, repeated or not To's.
+func (r *Registry) checkOutdatedLinks(t *Type) error {
+	rule := t.OutdatedLinks
+	if rule == nil {
+		return nil
+	}
+	if _, ok := t.Edges[rule.Edge]; !ok {
+		return fmt.Errorf("types.yaml: %s's outdated_links names `%s`, but %s has no such edge", t.Name, rule.Edge, t.Name)
+	}
+	target := r.Types[rule.To]
+	if target == nil {
+		return fmt.Errorf("types.yaml: %s's outdated_links points at `%s`, which isn't a record type", t.Name, rule.To)
+	}
+	if !t.edgeTo(rule.Edge, rule.To) {
+		return fmt.Errorf("types.yaml: %s's outdated_links points at `%s`, which its %s edge doesn't allow", t.Name, rule.To, rule.Edge)
+	}
+	if len(rule.Status) == 0 {
+		return fmt.Errorf("types.yaml: %s's outdated_links lists no status", t.Name)
+	}
+	for i, st := range rule.Status {
+		if !slices.Contains(target.statuses(), st) {
+			return fmt.Errorf("types.yaml: %s's outdated_links lists `%s`, but %s has no such status", t.Name, st, rule.To)
+		}
+		if slices.Contains(rule.Status[:i], st) {
+			return fmt.Errorf("types.yaml: %s's outdated_links lists `%s` twice", t.Name, st)
+		}
+	}
+	return nil
+}
+
+// checkRequiresLink reports a requires_link whose edge isn't one of the
+// type's, whose scope_has isn't a record type or has no part_of edge, or on
+// a type with no part_of edge to scope by.
+func (r *Registry) checkRequiresLink(t *Type) error {
+	rule := t.RequiresLink
+	if rule == nil {
+		return nil
+	}
+	if _, ok := t.Edges[rule.Edge]; !ok {
+		return fmt.Errorf("types.yaml: %s's requires_link names `%s`, but %s has no such edge", t.Name, rule.Edge, t.Name)
+	}
+	if _, ok := t.Edges["part_of"]; !ok {
+		return fmt.Errorf("types.yaml: %s has a requires_link, so it needs a part_of edge", t.Name)
+	}
+	scope := r.Types[rule.ScopeHas]
+	if scope == nil {
+		return fmt.Errorf("types.yaml: %s's requires_link names `%s` as scope_has, which isn't a record type", t.Name, rule.ScopeHas)
+	}
+	if _, ok := scope.Edges["part_of"]; !ok {
+		return fmt.Errorf("types.yaml: %s's requires_link names `%s` as scope_has, but %s has no part_of edge, so none is ever a member", t.Name, rule.ScopeHas, rule.ScopeHas)
+	}
+	return nil
+}
+
 // checkPropagation reports a propagating edge on a type outside the committing
 // layer, or on one of its sub-records. The graph's concerns assume that every
 // source of a propagating edge is committing. Reacknowledged is the one
@@ -1073,6 +1146,8 @@ func Parse(core fs.FS, packs ...Pack) (*Registry, error) {
 			func() error { return r.checkOldAck(t) },
 			func() error { return r.checkWatches(t) },
 			func() error { return r.checkConstraints(t) },
+			func() error { return r.checkOutdatedLinks(t) },
+			func() error { return r.checkRequiresLink(t) },
 			t.checkPropagation,
 		} {
 			if err := check(); err != nil {

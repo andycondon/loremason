@@ -69,6 +69,10 @@ A task's body has these sections:
 
 `mason validate` reports an error for a task in force that lacks one of the first four headings. A heading with nothing under it is enough, so a new task passes. A done, rejected, deprecated or superseded task isn't checked. Notes is optional.
 
+`mason validate` warns about a requirement or task in force whose `mentions` name only superseded decisions: point them at the decisions that replaced them.
+
+Once an initiative has a PRD in force, `mason validate` warns about a task in it that implements no requirement. Link the requirement it implements; if none fits, the PRD is missing one.
+
 A task with any `tracked_in` link is promoted (a target that isn't an issue artifact is a validation error). It holds only its title, its links and one line linking the issue, and has no `progress`. The issue is the source of truth: a promoted task's content lives only there, so changes go to the issue, not the graph. `mason validate` reports a Content error for anything more. Promote a task with the `promote-task` skill, or by hand: `mason issue-body <task>` prints what to file, then `mason hollow <task> --tracked-in <artifact>` hollows the task once the issue and its artifact exist. Hollowing wipes the task's content and progress; nothing is kept locally. `mason new task --tracked-in` is refused.
 
 How a task was shaped goes in a decision or finding it links to, not in the body. `new-task` writes a task by hand; `draft-task` drafts one from a conversation.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,6 +94,20 @@ func TestStatusSupersedingTakesTwoRuns(t *testing.T) {
 	}
 	if _, show, _ := mason("show", "dec_a1a1a1"); !strings.Contains(show, "superseded") {
 		t.Errorf("show:\n%s", show)
+	}
+}
+
+func TestStatusSupersededPrintsTheMentionsWarning(t *testing.T) {
+	w := newWorkspace(t, map[string]string{
+		"decision/dec_a1a1a1.md": statusDecision("dec_a1a1a1", "accepted"),
+		"task/task_t1t1t1.md":    statusTask("task_t1t1t1", "accepted", "mentions: [dec_a1a1a1]"),
+	})
+	mustMason(t, "sync")
+	code, out, _ := mason("status", "superseded", "dec_a1a1a1")
+	want := fmt.Sprintf("graph/task/task_t1t1t1.md:%d: warning: every decision that `mentions` leads to is superseded: dec_a1a1a1; point it at what is in force now\n",
+		keyLine(t, w, "task/task_t1t1t1.md", "mentions"))
+	if code != 0 || !strings.HasPrefix(out, "dec_a1a1a1: accepted -> superseded\n") || !strings.Contains(out, want) {
+		t.Errorf("exit %d, want %q in:\n%s", code, want, out)
 	}
 }
 

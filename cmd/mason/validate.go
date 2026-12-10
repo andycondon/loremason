@@ -7,6 +7,9 @@ import (
 	"github.com/andycondon/loremason/internal/check"
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/diag"
+	"github.com/andycondon/loremason/internal/graph"
+	"github.com/andycondon/loremason/internal/index"
+	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/page"
 )
 
@@ -21,7 +24,8 @@ var validateCmd = &cli.Command{
 // validate prints what the check found, and what is wrong with the generated
 // pages, and fails when it found errors. With a record's ID or alias it
 // reports only that record's file, skips the page checks, and fails only if
-// that file has errors.
+// that file has errors. It also reads, from what the provider holds and asking
+// no one, whether each tracked record is closed.
 func validate(env *cli.Env, args []string) error {
 	w, err := open(env)
 	if err != nil {
@@ -33,6 +37,16 @@ func validate(env *cli.Env, args []string) error {
 	}
 	defer x.Close()
 	warnCache(env, x)
+	p, err := newProvider(w)
+	if err != nil {
+		return err
+	}
+	ts, err := x.Tracked("")
+	if err != nil {
+		return err
+	}
+	res.Diagnostics = append(res.Diagnostics, check.RequiredLinks(res.Graph, trackedClosed(p, ts))...)
+	res.Diagnostics.Sort()
 	disk, closeDisk, err := openDisk(w)
 	if err != nil {
 		return err
@@ -76,4 +90,17 @@ func validateRecord(env *cli.Env, res *check.Result, disk check.Disk, name strin
 		return cli.ErrFailed
 	}
 	return nil
+}
+
+// trackedClosed asks p.Held about ts' targets (Tracked.Target), which reads
+// what is held and asks no one, and returns which it holds as closed
+// (Shown.Closed), by ID.
+func trackedClosed(p observe.Provider, ts []index.Tracked) check.Closed {
+	closed := map[string]bool{}
+	for id, s := range p.Held(targets(ts)).Shown {
+		if s.Closed {
+			closed[id] = true
+		}
+	}
+	return func(n *graph.Node) bool { return closed[n.ID] }
 }
