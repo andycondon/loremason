@@ -18,6 +18,7 @@ type settings struct {
 	checkedAt  time.Time
 	currentURL string
 	ack        *issuecache.Copy
+	notFound   bool
 }
 
 // Option changes how Issue writes the entry.
@@ -41,8 +42,12 @@ func Acknowledged(title, body string) Option {
 	}
 }
 
-// Issue writes a Found entry for url to w's issue cache and returns the
-// fingerprint of its title and body. It fails the test when the write fails.
+// NotFound writes the entry as not found (issuecache.NotFound); its state is still State's.
+func NotFound() Option { return func(c *settings) { c.notFound = true } }
+
+// Issue writes an entry for url (Found unless NotFound is given) to w's issue
+// cache and returns the fingerprint of its title and body. It fails the test
+// when the write fails.
 func Issue(t testing.TB, w *testws.Workspace, url, title, body string, opts ...Option) fingerprint.FP {
 	t.Helper()
 	c := settings{state: tracker.Open, checkedAt: time.Now(), currentURL: url}
@@ -53,7 +58,11 @@ func Issue(t testing.TB, w *testws.Workspace, url, title, body string, opts ...O
 	if c.ack != nil {
 		c.ack.FetchedAt = c.checkedAt.Add(-time.Hour)
 	}
-	e := issuecache.Entry{URL: url, CurrentURL: c.currentURL, Result: issuecache.Found, CheckedAt: c.checkedAt,
+	result := issuecache.Found
+	if c.notFound {
+		result = issuecache.NotFound
+	}
+	e := issuecache.Entry{URL: url, CurrentURL: c.currentURL, Result: result, CheckedAt: c.checkedAt,
 		Title: title, Body: body, State: c.state, FP: fp, Acknowledged: c.ack}
 	if err := issuecache.Write(w.Root, e); err != nil {
 		t.Fatal(err)

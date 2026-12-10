@@ -757,6 +757,26 @@ func TestGraphMembers(t *testing.T) {
 	}
 }
 
+func TestNodeScopes(t *testing.T) {
+	g := load(t,
+		file("ini_c5d7ab", "slug: s", "purpose: P", "goals: [G]"),
+		file("ini_h8c1rt", "slug: t", "purpose: P", "goals: [G]"),
+		file("task_p4n2xa", "part_of: [ini_h8c1rt, ini_zzzzzz, ini_c5d7ab, ini_h8c1rt]"), // one repeated, one dangling
+		file("prd_3vb6ne", "part_of: [ini_c5d7ab]"),
+		file("req_m2xqd9", "statement: S", "part_of: [prd_3vb6ne]"),
+		file("bel_7k3m9q"), // part of nothing
+	)
+	if got := ids(g.Node("task_p4n2xa").Scopes()); !slices.Equal(got, []string{"ini_h8c1rt", "ini_c5d7ab"}) {
+		t.Errorf("task's scopes = %v, want two in link order", got)
+	}
+	if got := ids(g.Node("req_m2xqd9").Scopes()); !slices.Equal(got, []string{"prd_3vb6ne"}) {
+		t.Errorf("requirement's scopes = %v, want its PRD", got)
+	}
+	if got := g.Node("bel_7k3m9q").Scopes(); len(got) != 0 {
+		t.Errorf("belief's scopes = %v, want none", ids(got))
+	}
+}
+
 func TestGraphProduced(t *testing.T) {
 	g := load(t,
 		file("ini_c5d7ab", "slug: s", "purpose: P", "goals: [G]"),

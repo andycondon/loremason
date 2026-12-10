@@ -5,7 +5,8 @@
 // place, that each header has the shape its schema gives, that each link
 // points at something of a type its edge allows, that revisions and pins
 // are consistent and sealed revisions haven't changed, that each record's body
-// has the sections its type requires, and that no two
+// has the sections its type requires, that a record in force doesn't link only
+// to records its type calls out of date (Type.OutdatedLinks), and that no two
 // records look like the same thing. Held files' paths must stay inside the
 // workspace, and no two records may hold the same file.
 //
@@ -14,6 +15,10 @@
 // Graph because it reads every held file in full; validate runs it, and the
 // commands that write don't. mason rehash also reads a held file, through
 // Disk.Sum, to record its checksum.
+//
+// RequiredLinks is a second pass outside Graph: it needs to know whether a
+// tracked record's work is closed, which only a provider holds; validate runs
+// it with Held.
 package check
 
 import (
@@ -65,6 +70,7 @@ func Graph(g *graph.Graph, loaded diag.List, reg *registry.Registry) *Result {
 		c.atMostOne(f)
 		c.timeNoOffset(f)
 		c.sections(f)
+		c.outdatedLinks(f)
 		c.tracked(f)
 	}
 	for _, e := range g.Edges {

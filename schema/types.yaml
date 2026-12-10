@@ -107,6 +107,16 @@
 # session_attached  true: `mason new` attaches a record of this type to the session's activity.
 #                   The type needs a generated_by edge to activity and a generated_by field that
 #                   takes one link. Optional.
+# outdated_links    A record in force whose links by `edge` to records of type `to` all lead to one
+#                   of `status` has drifted (a task that mentions only superseded decisions).
+#                   Validate warns, naming them. A record with no such link doesn't warn; links to
+#                   other types, to sub-records and to nothing don't count. Optional.
+# requires_link     A record should have a link by `edge` once a record it is part_of has a member
+#                   in force of type `scope_has` (a task should implement a requirement once its
+#                   initiative has a PRD). Validate warns about a record in force whose work isn't
+#                   done and has no link by the edge, naming those members; any link counts,
+#                   whatever its target. A tracked record's work is done when its provider holds it
+#                   as closed. Optional.
 # held_file         The type's records describe a file kept in the workspace or in a product's
 #                   checkout: path names the header field holding its path (workspace-relative, or
 #                   <product>:<path> inside a product's checkout), sha256 the one holding its SHA-256.
@@ -333,6 +343,7 @@ types:
     prefix: req
     layer: committing
     closed: [rejected, deprecated, superseded]
+    outdated_links: {edge: mentions, to: decision, status: [superseded]}
     revisable: true
     revisions_inline: true
     meaning: [statement]
@@ -394,6 +405,8 @@ types:
     prefix: task
     layer: committing
     closed: [rejected, deprecated, superseded]
+    outdated_links: {edge: mentions, to: decision, status: [superseded]}
+    requires_link: {edge: implements, scope_has: prd}
     revisable: true
     revisions_inline: false
     meaning: [title, body]

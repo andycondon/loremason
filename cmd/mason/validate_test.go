@@ -1,12 +1,16 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/andycondon/loremason/internal/issuecache/cachetest"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/tracker"
 )
 
 func TestValidatePrintsProblemsAndASummary(t *testing.T) {
@@ -242,5 +246,168 @@ func TestValidateRecordWithADanglingLink(t *testing.T) {
 	code, out, errOut := mason("validate", "part_d4d4d4")
 	if code != 1 || errOut != "" || !strings.Contains(out, "points at `art_zzzzzz`, which doesn't exist") || !strings.HasSuffix(out, "graph/part/part_d4d4d4.md and the held files it touches: 1 error, 0 warnings\n") {
 		t.Errorf("exit %d, stderr %q, stdout:\n%s", code, errOut, out)
+	}
+}
+
+// ---- the warning about a record that mentions only superseded decisions ----
+
+// keyLine returns the 1-based number of the first line of rel (relative to
+// graph/) that starts with key and a colon. Sync can rewrite a header, so tests
+// read it after syncing.
+func keyLine(t *testing.T, w *testws.Workspace, rel, key string) int {
+	t.Helper()
+	for i, l := range strings.Split(w.Read(rel), "\n") {
+		if strings.HasPrefix(l, key+":") {
+			return i + 1
+		}
+	}
+	t.Fatalf("%s has no `%s` line", rel, key)
+	return 0
+}
+
+// mentionsWarning is the line validate prints for rel, naming the decisions.
+func mentionsWarning(t *testing.T, w *testws.Workspace, rel, ids string) string {
+	t.Helper()
+	return fmt.Sprintf("graph/%s:%d: warning: every decision that `mentions` leads to is superseded: %s; point it at what is in force now\n",
+		rel, keyLine(t, w, rel, "mentions"), ids)
+}
+
+const (
+	mentionsReq  = "requirement/req_r1r1r1.md"
+	mentionsTask = "task/task_t1t1t1.md"
+)
+
+func mentionsRecords(mentions string) map[string]string {
+	return map[string]string{
+		"decision/dec_a1a1a1.md": rec("dec_a1a1a1", "D", "status: superseded"),
+		"decision/dec_b2b2b2.md": rec("dec_b2b2b2", "D", "status: superseded"),
+		mentionsReq:              rec("req_r1r1r1", "R", "statement: Reads files", "status: accepted", "mentions: "+mentions),
+	}
+}
+
+func TestValidateWarnsAboutMentionsOfOnlySupersededDecisions(t *testing.T) {
+	rows := map[string]string{
+		mentionsReq:  rec("req_r1r1r1", "R", "statement: Reads files", "status: accepted", "mentions: [dec_a1a1a1, dec_b2b2b2]"),
+		mentionsTask: rec("task_t1t1t1", "T", "status: accepted", "progress: todo", "mentions: [dec_a1a1a1, dec_b2b2b2]"),
+	}
+	for rel, record := range rows {
+		t.Run(rel, func(t *testing.T) {
+			w := newWorkspace(t, map[string]string{
+				"decision/dec_a1a1a1.md": rec("dec_a1a1a1", "D", "status: superseded"),
+				"decision/dec_b2b2b2.md": rec("dec_b2b2b2", "D", "status: superseded"),
+				rel:                      record,
+			})
+			mustMason(t, "sync")
+			code, out, errOut := mason("validate")
+			want := mentionsWarning(t, w, rel, "dec_a1a1a1, dec_b2b2b2")
+			if code != 0 || errOut != "" || !strings.Contains(out, want) || !strings.HasSuffix(out, "0 errors, 1 warning\n") {
+				t.Errorf("exit %d, stderr %q, want %q in stdout:\n%s", code, errOut, want, out)
+			}
+		})
+	}
+}
+
+func TestValidateRecordShowsTheMentionsWarning(t *testing.T) {
+	w := newWorkspace(t, mentionsRecords("[dec_a1a1a1, dec_b2b2b2]"))
+	mustMason(t, "sync")
+	code, out, errOut := mason("validate", "req_r1r1r1")
+	want := mentionsWarning(t, w, mentionsReq, "dec_a1a1a1, dec_b2b2b2")
+	if code != 0 || errOut != "" || !strings.Contains(out, want) || !strings.HasSuffix(out, "graph/requirement/req_r1r1r1.md and the held files it touches: 0 errors, 1 warning\n") {
+		t.Errorf("exit %d, stderr %q, want %q in stdout:\n%s", code, errOut, want, out)
+	}
+}
+
+func TestValidateMentionsWarningClearsOnceFixed(t *testing.T) {
+	records := mentionsRecords("[dec_a1a1a1]")
+	records["decision/dec_b2b2b2.md"] = rec("dec_b2b2b2", "D", "status: accepted", "supersedes: [dec_a1a1a1]")
+	w := newWorkspace(t, records)
+	mustMason(t, "sync")
+	code, out, errOut := mason("validate")
+	if want := mentionsWarning(t, w, mentionsReq, "dec_a1a1a1"); code != 0 || errOut != "" || !strings.Contains(out, want) {
+		t.Fatalf("before the fix: exit %d, stderr %q, want %q in stdout:\n%s", code, errOut, want, out)
+	}
+	w.Edit(mentionsReq, "mentions: [dec_a1a1a1]", "mentions: [dec_b2b2b2]")
+	mustMason(t, "sync")
+	code, out, errOut = mason("validate")
+	if code != 0 || errOut != "" || strings.Contains(out, "leads to is superseded") || !strings.HasSuffix(out, "0 errors, 0 warnings\n") {
+		t.Errorf("after the fix: exit %d, stderr %q, stdout:\n%s", code, errOut, out)
+	}
+}
+
+const implementsWarning = "warning: no `implements` link, though ini_a1b2c3 has a prd in force: prd_b2b2b2; add one"
+
+// prdFiles is an initiative with an accepted PRD, and the task given.
+func prdFiles(task map[string]string) map[string]string {
+	files := map[string]string{
+		"initiative/" + ini + ".md": rec(ini, "Search", "slug: search", "status: active", "purpose: Find things."),
+		"prd/prd_b2b2b2.md":         rec("prd_b2b2b2", "Find things fast", "status: accepted", "part_of: "+ini),
+	}
+	for k, v := range task {
+		files[k] = v
+	}
+	return files
+}
+
+func prdLocalTask() map[string]string {
+	return map[string]string{
+		"task/task_t1t1t1.md": rec("task_t1t1t1", "Build the index", "status: accepted", "part_of: "+ini, "implements: []"),
+	}
+}
+
+func TestValidateWarnsAboutATaskUnderAPRDThatImplementsNothing(t *testing.T) {
+	newWorkspace(t, prdFiles(prdLocalTask()))
+	mustMason(t, "sync")
+	code, out, errOut := mason("validate")
+	want := "graph/task/task_t1t1t1.md:6: " + implementsWarning + "\n3 records: 0 errors, 1 warning\n"
+	if code != 0 || errOut != "" || out != want {
+		t.Errorf("exit %d, stderr %q, want stdout %q, got:\n%s", code, errOut, want, out)
+	}
+}
+
+func TestValidateRecordShowsTheImplementsWarning(t *testing.T) {
+	newWorkspace(t, prdFiles(prdLocalTask()))
+	code, out, errOut := mason("validate", "task_t1t1t1")
+	want := "graph/task/task_t1t1t1.md:6: " + implementsWarning + "\ngraph/task/task_t1t1t1.md and the held files it touches: 0 errors, 1 warning\n"
+	if code != 0 || errOut != "" || out != want {
+		t.Errorf("exit %d, stderr %q, want stdout %q, got:\n%s", code, errOut, want, out)
+	}
+}
+
+func TestValidateReadsAPromotedTasksStateFromTheCacheOnly(t *testing.T) {
+	closed := func(opts ...cachetest.Option) func(*testing.T, *testws.Workspace) {
+		return func(t *testing.T, w *testws.Workspace) {
+			cachetest.Issue(t, w, issueURL, "Issue title", "Body.", append(opts, cachetest.State(tracker.Closed))...)
+		}
+	}
+	cases := []struct {
+		name  string
+		cache func(t *testing.T, w *testws.Workspace)
+		warns bool
+	}{
+		{"cached open", func(t *testing.T, w *testws.Workspace) { cachetest.Issue(t, w, issueURL, "Issue title", "Body.") }, true},
+		{"never fetched", func(*testing.T, *testws.Workspace) {}, true},
+		{"cached not found", closed(cachetest.NotFound()), true},
+		{"cached closed", closed(), false},
+		{"moved, closed at the new address", closed(cachetest.CurrentURL("https://github.com/o/r/issues/9")), false},
+		{"closed, checked a year ago", closed(cachetest.CheckedAt(time.Now().AddDate(-1, 0, 0))), false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			files := prdFiles(map[string]string{
+				"artifact/art_a1a1a1.md": rec("art_a1a1a1", "Issue one", "kind: issue", "url: "+issueURL),
+				"task/task_p1p1p1.md":    "---\nid: task_p1p1p1\ntitle: Promoted one\nstatus: accepted\npart_of: " + ini + "\ntracked_in: [art_a1a1a1]\ncreated: 2026-11-22\n---\n\nSee the issue.\n",
+			})
+			w := newWorkspace(t, files)
+			c.cache(t, w)
+			mustMason(t, "sync")
+			code, out, errOut := mason("validate")
+			want := "4 records: 0 errors, 0 warnings\n"
+			if c.warns {
+				want = "graph/task/task_p1p1p1.md:1: " + implementsWarning + "\n4 records: 0 errors, 1 warning\n"
+			}
+			if code != 0 || errOut != "" || out != want {
+				t.Errorf("exit %d, stderr %q, want stdout %q, got:\n%s", code, errOut, want, out)
+			}
+		})
 	}
 }

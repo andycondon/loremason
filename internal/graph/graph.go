@@ -773,6 +773,21 @@ func (g *Graph) Members(ini *Node) []*Node {
 	return out
 }
 
+// Scopes returns the records n's part_of links lead to directly, that
+// resolve, in link order, without repeats: an initiative, for a task. A
+// record two steps down (a requirement under a PRD) has its PRD as its
+// scope, not the initiative.
+func (n *Node) Scopes() []*Node {
+	var out []*Node
+	for _, e := range n.Links("part_of") {
+		if e.Target == nil || slices.Contains(out, e.Target) {
+			continue
+		}
+		out = append(out, e.Target)
+	}
+	return out
+}
+
 // Produced returns the records made in the initiative's activities: those
 // with a generated_by link to an activity that is one of its members, sorted
 // by ID. They aren't members, because what a session finds doesn't belong to
