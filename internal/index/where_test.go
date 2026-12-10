@@ -1065,3 +1065,23 @@ func TestOverviewKeepsTheFrozenTitlesWithAnIssueCached(t *testing.T) {
 		t.Errorf("Overview.Promoted = %+v, want the frozen title", o.Promoted)
 	}
 }
+
+func TestSlugsOf(t *testing.T) {
+	const iniC = "ini_c7c7c7"
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "a"),
+		"initiative/" + iniB + ".md": initiative(iniB, "b"),
+		"initiative/" + iniC + ".md": record(iniC, "No slug", "status: active"),
+		"task/task_t1t1t1.md":        task("task_t1t1t1", "Member", iniA),
+		"activity/actv_b2b2b2.md":    record("actv_b2b2b2", "Session", "started_at: 2026-11-22", "part_of: "+iniB),
+		"finding/fnd_f1f1f1.md":      record("fnd_f1f1f1", "Produced", "generated_by: [actv_b2b2b2]"),
+	})
+	x := open(t, w)
+	got, err := x.SlugsOf([]string{"task_t1t1t1", "fnd_f1f1f1", iniA, iniC, "nope"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"a", "b", "a"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("SlugsOf = %v, want %v (member, produced, the initiative itself; no slug and unknown add nothing)", got, want)
+	}
+}

@@ -132,6 +132,7 @@ type Type struct {
 	Progress         *ProgressSpec       `yaml:"progress"`          // the header field holding how far the work has got, and the values meaning it is finished
 	TrackedBy        string              `yaml:"tracked_by"`        // the edge that, when a record has a link by it, means the record's content and state live elsewhere
 	TrackedFP        string              `yaml:"tracked_fp"`        // the header field holding the fingerprint of the tracked issue's content as last acknowledged; outside the meaning, so writing it opens no revision
+	StatusSetField   string              `yaml:"status_set_field"`  // the header field where mason status writes what it set: the status, and the session and actor
 	DropField        string              `yaml:"drop_field"`        // the header field whose presence means the record was given up on
 	SessionAttached  bool                `yaml:"session_attached"`  // mason new attaches records of this type to the session's activity
 	HeldFile         *HeldFileSpec       `yaml:"held_file"`         // the header fields holding the path (workspace-relative or <product>:<path>) and SHA-256 of the file the record describes
@@ -403,6 +404,33 @@ func (t *Type) checkSections() error {
 		if slices.ContainsFunc(t.OptionalSections, func(o string) bool { return strings.EqualFold(o, name) }) {
 			return fmt.Errorf("types.yaml: %s lists `%s` as both ready and optional; a section is one or the other", t.Name, name)
 		}
+	}
+	return nil
+}
+
+// checkStatusSet reports a status_set_field the type's schema lacks, one that
+// isn't an object, one that is extra or a meaning field, and one on a type
+// whose schema lists no statuses.
+func (t *Type) checkStatusSet() error {
+	name := t.StatusSetField
+	if name == "" {
+		return nil
+	}
+	f := t.Kind.field(name)
+	if f == nil {
+		return fmt.Errorf("types.yaml: %s has status_set_field `%s`, but its schema has no such field", t.Name, name)
+	}
+	if f.Types == nil || !slices.Equal(f.Types.ToStrings(), []string{"object"}) {
+		return fmt.Errorf("types.yaml: %s has status_set_field `%s`, but it isn't an object in its schema", t.Name, name)
+	}
+	if name == "extra" {
+		return fmt.Errorf("types.yaml: %s has status_set_field `extra`, which holds unchecked fields", t.Name)
+	}
+	if slices.Contains(t.Meaning, name) {
+		return fmt.Errorf("types.yaml: %s has status_set_field `%s`, but it is one of its meaning fields", t.Name, name)
+	}
+	if t.statuses() == nil {
+		return fmt.Errorf("types.yaml: %s has status_set_field `%s`, but its schema lists no statuses", t.Name, name)
 	}
 	return nil
 }
@@ -817,6 +845,19 @@ func (r *Registry) SessionAttached() []string {
 	return names
 }
 
+// StatusSetTypes lists the names of the types mason status sets
+// (Type.StatusSetField), in order.
+func (r *Registry) StatusSetTypes() []string {
+	var names []string
+	for n, t := range r.Types {
+		if t.StatusSetField != "" {
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
 // SubschemaAt returns the compiled schema at a location a validation error
 // names, or nil.
 func (r *Registry) SubschemaAt(url string) *jsonschema.Schema {
@@ -901,6 +942,9 @@ func Parse(fsys fs.FS) (*Registry, error) {
 			return nil, err
 		}
 		if err := t.checkBehaviour(); err != nil {
+			return nil, err
+		}
+		if err := t.checkStatusSet(); err != nil {
 			return nil, err
 		}
 		if err := t.Kind.checkShown(t.Name); err != nil {

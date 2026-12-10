@@ -706,3 +706,28 @@ func TestStaleListsALinkToAnIssueThatChanged(t *testing.T) {
 		t.Errorf("after the issue went back to the acknowledged content: Stale = %+v, %v", got, err)
 	}
 }
+
+func TestShowReadsTheStatusSet(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"task/task_a1a1a1.md": record("task_a1a1a1", "Matching", "status: accepted", "status_set: {status: accepted, session: k1, actor: who_a1a1a1}"),
+		"task/task_b1b1b1.md": record("task_b1b1b1", "Hand edited", "status: rejected", "status_set: {status: accepted, session: k1}"),
+		"task/task_c1c1c1.md": record("task_c1c1c1", "No trail", "status: accepted"),
+	})
+	x := open(t, w)
+	d, err := x.Show("task_a1a1a1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (graph.StatusSet{Status: "accepted", Session: "k1", Actor: "who_a1a1a1"}); d.StatusSet == nil || *d.StatusSet != want {
+		t.Errorf("StatusSet = %+v, want %+v", d.StatusSet, want)
+	}
+	for _, id := range []string{"task_b1b1b1", "task_c1c1c1"} {
+		d, err := x.Show(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.StatusSet != nil {
+			t.Errorf("%s: StatusSet = %+v, want nil", id, d.StatusSet)
+		}
+	}
+}

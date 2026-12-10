@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"os"
 	"strings"
 
@@ -33,25 +32,38 @@ var sessionEnvVars = []string{sessionEnv, claudeSessionEnv, actorEnv}
 // session is named already, so it never says to set claudeSessionEnv.
 const howToNameSession = "set " + sessionEnv + " (inside Claude Code, " + claudeSessionEnv + " names it)"
 
-// sessionFromEnv returns the session the environment names, or nil when
-// neither sessionEnv nor claudeSessionEnv is set to something. sessionEnv wins
-// when it is set and not blank. A key or actor the session refuses is an
-// environment error: exit 2 from every command, with no pointer to the
-// command's help.
-func sessionFromEnv() (*session.Session, error) {
+// sessionAndActor returns the session key the environment names (sessionEnv,
+// else claudeSessionEnv, trimmed; "" when neither) and actorEnv's value,
+// checked as session.New checks them; a bad actor is an error even with no
+// key. It always returns the key and actor it read, with the error.
+func sessionAndActor() (key, actor string, err error) {
 	name, key := sessionEnv, os.Getenv(sessionEnv)
 	if strings.TrimSpace(key) == "" {
 		name, key = claudeSessionEnv, os.Getenv(claudeSessionEnv)
 	}
-	if strings.TrimSpace(key) == "" {
+	key = strings.TrimSpace(key)
+	actor = os.Getenv(actorEnv)
+	if strings.ContainsAny(key, "\r\n") {
+		return key, actor, cli.Envf("%s %v", name, session.ErrKeyLines)
+	}
+	if err := session.CheckActor(actor); err != nil {
+		return key, actor, cli.Envf("%s: %v", actorEnv, err)
+	}
+	return key, actor, nil
+}
+
+// sessionFromEnv returns the session the environment names, or nil when
+// neither sessionEnv nor claudeSessionEnv is set to something. sessionEnv wins
+// when it is set and not blank. A key or actor the session refuses is an
+// environment error: exit 2 from every command, with no pointer to the
+// command's help. With no key, a bad actor is dropped without error.
+func sessionFromEnv() (*session.Session, error) {
+	key, actor, err := sessionAndActor()
+	if key == "" {
 		return nil, nil
 	}
-	sess, err := session.New(key, os.Getenv(actorEnv))
-	if errors.Is(err, session.ErrKeyLines) {
-		return nil, cli.Envf("%s %v", name, err)
-	}
 	if err != nil {
-		return nil, cli.Envf("%s: %v", actorEnv, err)
+		return nil, err
 	}
-	return sess, nil
+	return session.New(key, actor)
 }

@@ -112,3 +112,18 @@ func TestHollowLeavesTheWorkspaceClean(t *testing.T) {
 		t.Errorf("sync --dry-run: exit %d, %s", code, out)
 	}
 }
+
+// A broken record that has nothing to do with the task doesn't fail hollow.
+func TestHollowSucceedsWithAnUnrelatedBrokenRecord(t *testing.T) {
+	broken := strings.Replace(readyTaskFile(""), "task_9w4hzd", "task_5m2qxe", -1)
+	broken = strings.Replace(broken, "status: accepted", "status: acepted", 1)
+	newWorkspace(t, map[string]string{
+		"artifact/art_a1a1a1.md": issueArtifact,
+		"task/task_9w4hzd.md":    readyTaskFile(""),
+		"task/task_5m2qxe.md":    broken,
+	})
+	t.Setenv("LOREMASON_ISSUES_FETCH", "off")
+	if code, out, errOut := mason("hollow", "task_9w4hzd", "--tracked-in", "art_a1a1a1"); code != 0 {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+}

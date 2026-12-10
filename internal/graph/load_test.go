@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/andycondon/loremason/internal/registry"
 )
 
 // ---- What Load reads ----
@@ -221,5 +223,39 @@ func TestLoadEdges(t *testing.T) {
 	}
 	if via := edge(t, g, "task_9w4hzd", "via"); via.Pin != nil || !via.Def.Allows(g.Node("ev_m3q8vb").Kind) || via.Def.Allows(g.Node("bel_7k3m9q").Kind) {
 		t.Errorf("a pin's via is an unpinned edge to evidence: %+v", via)
+	}
+}
+
+// ---- An overlay in place of the files on disk ----
+
+func TestLoadWithReadsTheOverlay(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, Dir, "question", "bel_7k3m9q.md"), file("bel_7k3m9q"))
+	write(t, filepath.Join(root, Dir, "question", "bel_2ab4cd.md"), file("bel_2ab4cd"))
+	overlay := []byte(strings.Replace(file("bel_7k3m9q"), "title: Record bel_7k3m9q", "title: Overlaid", 1))
+	g, ds, err := LoadWith(root, registry.Load(), nil, Overlay{"graph/question/bel_7k3m9q.md": overlay})
+	if err != nil || len(ds) > 0 {
+		t.Fatalf("err %v:\n%s", err, lines(ds))
+	}
+	if got := g.Node("bel_7k3m9q").Fields.Text("title"); got != "Overlaid" {
+		t.Errorf("title of the overlaid record is %q", got)
+	}
+	if got := g.Node("bel_2ab4cd").Fields.Text("title"); got != "Record bel_2ab4cd" {
+		t.Errorf("title of the record not in the overlay is %q", got)
+	}
+	if f := g.Node("bel_7k3m9q").File; f.Sum != sha256.Sum256(overlay) {
+		t.Error("Sum isn't the SHA-256 of the overlay's bytes")
+	}
+}
+
+func TestLoadWithDoesNotAddAPathNotOnDisk(t *testing.T) {
+	root := t.TempDir()
+	write(t, filepath.Join(root, Dir, "question", "bel_7k3m9q.md"), file("bel_7k3m9q"))
+	g, ds, err := LoadWith(root, registry.Load(), nil, Overlay{"graph/question/bel_9zz9zz.md": []byte(file("bel_9zz9zz"))})
+	if err != nil || len(ds) > 0 {
+		t.Fatalf("err %v:\n%s", err, lines(ds))
+	}
+	if len(g.Files) != 1 || g.Node("bel_9zz9zz") != nil {
+		t.Errorf("%d files; a path not on disk was added", len(g.Files))
 	}
 }

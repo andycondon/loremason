@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/andycondon/loremason/internal/check"
@@ -39,71 +40,122 @@ func newSyncCmd(between func()) *cli.Command {
 					}
 					defer unlock()
 				}
-				nothing, err := syncWorkspace(env, w, *dryRun, between)
-				if nothing {
+				res, err := syncWorkspace(env, w, syncOpts{DryRun: *dryRun, Between: between})
+				var changed *pinning.ChangedError
+				if errors.As(err, &changed) {
+					fmt.Fprintln(env.Stdout, changed)
+					return cli.ErrFailed
+				}
+				if err != nil {
+					return err
+				}
+				if res.Skipped {
+					return cli.ErrFailed
+				}
+				if res.Nothing {
 					fmt.Fprintln(env.Stdout, "nothing to sync")
 				}
-				return err
+				return nil
 			}
 		},
 	}
 }
 
+// syncOpts says how syncWorkspace runs. ActionsOnly prints the actions and
+// nothing else: no plan warnings, no skipped lines. The actions print only
+// after the writes are done, so a sync that fails claims none, and the
+// skipped pages come back in syncResult.LeftPages instead.
+type syncOpts struct {
+	DryRun      bool   // say what would change, and change nothing
+	Between     func() // when not nil, called after the edits are prepared and before they are committed
+	ActionsOnly bool
+	// PagesOf, with ActionsOnly, names the records whose initiatives' pages
+	// matter: only a skipped page of one of those is reported in LeftPages.
+	PagesOf []string
+}
+
+// syncResult is what a sync that finished did.
+type syncResult struct {
+	Nothing bool // nothing to do and nothing skipped
+	Skipped bool // some records were left alone, since they have errors, or some pages were (hand-written, not writable, or a shared slug)
+	// LeftPages, filled only with ActionsOnly, are the skipped pages (each
+	// with its reason) of the initiatives of the records in syncOpts.PagesOf:
+	// pages that aren't generated ones, can't be written over, or share a
+	// slug with another initiative's. Duplicate-slug skips count.
+	LeftPages []page.Action
+}
+
 // syncWorkspace pins links, records fingerprints and regenerates the pages,
 // saying what it did (or would do, for a dry run). The caller holds the lock
-// when it isn't a dry run. nothing is true when there was nothing to do and
-// nothing was skipped. It returns cli.ErrFailed when a file was skipped, or
-// changed while the command ran. between, when not nil, is called after the
-// edits are prepared and before they are committed.
-func syncWorkspace(env *cli.Env, w *workspace.Workspace, dryRun bool, between func()) (nothing bool, err error) {
+// when it isn't a dry run. It returns an error only when it didn't finish: a
+// *pinning.ChangedError from committing the records, or any other error from
+// the plan, the commit or writing the pages.
+func syncWorkspace(env *cli.Env, w *workspace.Workspace, o syncOpts) (syncResult, error) {
 	res, x, err := load(w.Root, w.Config.Allow)
 	if err != nil {
-		return false, err
+		return syncResult{}, err
 	}
 	defer x.Close()
-	warnCache(env, x)
+	if !o.ActionsOnly {
+		warnCache(env, x)
+	}
 	plan := pinning.Sync(res.Graph, res.Broken(), today())
 	pages, _, err := page.Plan(w.Root, x)
 	if err != nil {
-		return false, err
+		return syncResult{}, err
 	}
-	printWarnings(env, plan)
-	for _, path := range plan.Skipped {
-		fmt.Fprintf(env.Stdout, "%s: skipped, since it has errors; see `mason validate`\n", path)
+	if !o.ActionsOnly {
+		printWarnings(env, plan)
+		for _, path := range plan.Skipped {
+			fmt.Fprintf(env.Stdout, "%s: skipped, since it has errors; see `mason validate`\n", path)
+		}
+		for _, s := range pages.Skipped {
+			fmt.Fprintln(env.Stdout, s)
+		}
 	}
-	for _, s := range pages.Skipped {
-		fmt.Fprintln(env.Stdout, s)
-	}
-	skipped := false
 	verb := ""
-	if dryRun {
+	if o.DryRun {
 		verb = "would "
 	}
-	for _, a := range plan.Actions {
-		fmt.Fprintf(env.Stdout, "%s: %s%s\n", a.Path, verb, a.What)
+	printActions := func() {
+		for _, a := range plan.Actions {
+			fmt.Fprintf(env.Stdout, "%s: %s%s\n", a.Path, verb, a.What)
+		}
+		for _, a := range pages.Actions {
+			fmt.Fprintf(env.Stdout, "%s: %s%s\n", a.Path, verb, a.What)
+		}
 	}
-	for _, a := range pages.Actions {
-		fmt.Fprintf(env.Stdout, "%s: %s%s\n", a.Path, verb, a.What)
+	if !o.ActionsOnly {
+		printActions()
 	}
-	if !dryRun {
-		var changed *pinning.ChangedError
-		err := commit(w.Root, plan, between)
-		if errors.As(err, &changed) {
-			// The pages follow the records, so they aren't written either.
-			fmt.Fprintln(env.Stdout, changed)
-			return false, cli.ErrFailed
-		} else if err != nil {
-			return false, err
+	if !o.DryRun {
+		// A *pinning.ChangedError is returned as is: the pages follow the
+		// records, so they aren't written either.
+		if err := commit(w.Root, plan, o.Between); err != nil {
+			return syncResult{}, err
 		}
 		if err := pages.Apply(w.Root); err != nil {
-			return false, err
+			return syncResult{}, err
 		}
 	}
-	skipped = skipped || len(plan.Skipped) > 0 || len(pages.Skipped) > 0
-	if skipped {
-		return false, cli.ErrFailed
+	if o.ActionsOnly {
+		// Printed once the writes are done, so a failed sync claims none.
+		printActions()
 	}
-	return plan.Empty() && pages.Empty(), nil
+	var left []page.Action
+	if o.ActionsOnly && len(pages.Skipped) > 0 {
+		slugs, err := x.SlugsOf(o.PagesOf)
+		if err != nil {
+			return syncResult{}, err
+		}
+		for _, s := range pages.Skipped {
+			if slices.ContainsFunc(slugs, func(slug string) bool { return page.Path(slug) == s.Path }) {
+				left = append(left, s)
+			}
+		}
+	}
+	skipped := len(plan.Skipped) > 0 || len(pages.Skipped) > 0
+	return syncResult{Nothing: !skipped && plan.Empty() && pages.Empty(), Skipped: skipped, LeftPages: left}, nil
 }
 
 // commit prepares the plan's edits, calls between if it isn't nil, then

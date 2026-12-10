@@ -28,8 +28,18 @@ import (
 // is wrong, such as a link to the wrong type, is for the checks to find.
 //
 // allowed names files in type folders that are skipped, not reported.
+// Load is LoadWith with no overlay.
 func Load(root string, reg *registry.Registry, allowed Allowed) (*Graph, diag.List, error) {
-	l := &loader{reg: reg, allowed: allowed, g: &Graph{nodes: map[string]*Node{}, aliases: map[string]*Node{}}}
+	return LoadWith(root, reg, allowed, nil)
+}
+
+// Overlay is file contents by workspace-relative path, read in place of the
+// files on disk. A path not on disk is not added.
+type Overlay map[string][]byte
+
+// LoadWith is Load, reading the overlay's contents in place of those files.
+func LoadWith(root string, reg *registry.Registry, allowed Allowed, over Overlay) (*Graph, diag.List, error) {
+	l := &loader{reg: reg, allowed: allowed, over: over, g: &Graph{nodes: map[string]*Node{}, aliases: map[string]*Node{}}}
 	if err := l.readAll(filepath.Join(root, Dir)); err != nil {
 		return nil, nil, err
 	}
@@ -57,6 +67,7 @@ func Load(root string, reg *registry.Registry, allowed Allowed) (*Graph, diag.Li
 type loader struct {
 	reg     *registry.Registry
 	allowed Allowed
+	over    Overlay
 	g       *Graph
 	ds      diag.List
 }
@@ -142,7 +153,11 @@ func (l *loader) read(p, rel string) {
 	f.Node = &Node{ID: rid, Kind: &f.Type.Kind, File: f}
 	l.g.Files = append(l.g.Files, f)
 
-	data, err := os.ReadFile(p)
+	data, ok := l.over[rel]
+	var err error
+	if !ok {
+		data, err = os.ReadFile(p)
+	}
 	if err != nil {
 		l.ds.Errorf(f.At(1), "can't read: %v", unwrap(err))
 		return

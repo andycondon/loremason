@@ -99,6 +99,9 @@ var showCmd = &cli.Command{
 				for _, s := range d.Shown {
 					fmt.Fprintf(w, "%s  %s\n", s.Name, s.Value)
 				}
+				if d.StatusSet != nil {
+					fmt.Fprintln(w, setByLine(*d.StatusSet))
+				}
 				if sh.State != "" {
 					fmt.Fprintln(w, "state  "+string(sh.State))
 				}
@@ -119,6 +122,19 @@ var showCmd = &cli.Command{
 			})(env, args)
 		}
 	},
+}
+
+// setByLine is show's line for a status mason status set.
+func setByLine(s graph.StatusSet) string {
+	switch {
+	case s.Session != "" && s.Actor != "":
+		return "set by  mason status, session " + s.Session + ", actor " + s.Actor
+	case s.Session != "":
+		return "set by  mason status, session " + s.Session + "; no actor recorded"
+	case s.Actor != "":
+		return "set by  mason status, actor " + s.Actor + "; no session recorded"
+	}
+	return "set by  mason status; no session or actor recorded"
 }
 
 var dependentsCmd = &cli.Command{

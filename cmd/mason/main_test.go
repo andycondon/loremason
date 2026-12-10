@@ -64,6 +64,7 @@ const help = "mason creates and checks the records of a context graph, keeps the
 	"  hollow       replace a task's content with a link to the issue that now holds it\n" +
 	"  sync         pin links, record fingerprints and regenerate the pages\n" +
 	"  revise       open a new revision before changing a record's meaning\n" +
+	"  status       set the status of one or more records, leaving a trail on each\n" +
 	"  recheck      show what changed in a link's target, or with -m record that it still holds, moving every link that needs a re-check; a closed or fallen target is refused\n" +
 	"  rehash       show a held file's recorded and current checksums, or with -m record the current one, with the reason as evidence\n" +
 	"  find         list the records whose title or body has all of the words\n" +

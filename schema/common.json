@@ -12,6 +12,17 @@
       "type": "string",
       "pattern": "^[a-z][a-z0-9]*$"
     },
+    "status_set": {
+      "description": "what mason status last set: the status, and the session and actor it ran under; written by mason",
+      "type": "object",
+      "required": ["status"],
+      "properties": {
+        "status": {"$ref": "#/$defs/line"},
+        "session": {"$ref": "#/$defs/line"},
+        "actor": {"$ref": "#/$defs/ref"}
+      },
+      "additionalProperties": false
+    },
     "line": {
       "description": "one line of text",
       "type": "string",

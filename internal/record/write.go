@@ -2,6 +2,7 @@ package record
 
 import (
 	"bytes"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -106,16 +107,41 @@ func Render(field string, value Out) string {
 
 // Rewrite renders the field that holds v with a new value. Comments on the
 // field's own line are kept: YAML attaches them to the field's name, or, for
-// a one-line list or value, to the value.
+// a one-line list or value, to the value. Only comments inside the field's
+// span are written: the key line and the lines of the value. Comment lines
+// above the field, and foot comments below it, aren't: splice replaces the
+// field from its key down to its last line of content, so they stay in the
+// file where they are.
 func (v Value) Rewrite(value Out) string {
 	key := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v.Path[len(v.Path)-1]}
 	if v.key != nil {
-		key.HeadComment, key.LineComment, key.FootComment = v.key.HeadComment, v.key.LineComment, v.key.FootComment
+		key.LineComment = v.key.LineComment
 	}
 	if v.node != nil && v.node.Kind == yaml.SequenceNode && key.LineComment == "" {
 		key.LineComment = v.node.LineComment
 	}
-	return render(key, value)
+	return render(key, Out{withoutFoot(value.node)})
+}
+
+// withoutFoot copies a value without the foot comment of it, of its last
+// node, or of a mapping's last key, which sit below the field, outside what
+// splice replaces.
+func withoutFoot(n *yaml.Node) *yaml.Node {
+	if n == nil {
+		return nil
+	}
+	c := *n
+	c.FootComment = ""
+	if k := len(n.Content); k > 0 {
+		c.Content = slices.Clone(n.Content)
+		c.Content[k-1] = withoutFoot(n.Content[k-1])
+		if n.Kind == yaml.MappingNode && k >= 2 {
+			key := *n.Content[k-2]
+			key.FootComment = ""
+			c.Content[k-2] = &key
+		}
+	}
+	return &c
 }
 
 func render(key *yaml.Node, value Out) string {

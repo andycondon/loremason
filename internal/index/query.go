@@ -36,12 +36,13 @@ type Link struct {
 // Detail is everything stored about one record.
 type Detail struct {
 	Summary
-	Header  string             // the record's header as JSON; "" for a sub-record, or when its file couldn't be read
-	Body    string             // "" for a sub-record, or when its file couldn't be read
-	Shown   []graph.ShownField // the record's shown fields, in the type's order
-	Out     []Link             // links the record makes, by field then target
-	In      []Link             // links to the record, by field then source record; one made by an entry has Local set
-	Entries []EntryList        // the record's entries by list name, each list in file order
+	Header    string             // the record's header as JSON; "" for a sub-record, or when its file couldn't be read
+	Body      string             // "" for a sub-record, or when its file couldn't be read
+	Shown     []graph.ShownField // the record's shown fields, in the type's order
+	StatusSet *graph.StatusSet   // what mason status last set, while the status still matches; nil otherwise
+	Out       []Link             // links the record makes, by field then target
+	In        []Link             // links to the record, by field then source record; one made by an entry has Local set
+	Entries   []EntryList        // the record's entries by list name, each list in file order
 }
 
 // Entry is a sub-record as show lists it.
@@ -221,14 +222,20 @@ func (x *Index) Show(id string) (*Detail, error) {
 		return nil, err
 	}
 	d := &Detail{}
-	var shown string
-	err = x.db.QueryRow(`SELECT `+summaryCols+`, n.header, n.body, n.shown FROM nodes n WHERE n.id = ?`, id).Scan(
-		&d.ID, &d.Type, &d.Title, &d.Status, &d.Path, &d.Header, &d.Body, &shown)
+	var shown, statusSet string
+	err = x.db.QueryRow(`SELECT `+summaryCols+`, n.header, n.body, n.shown, n.status_set FROM nodes n WHERE n.id = ?`, id).Scan(
+		&d.ID, &d.Type, &d.Title, &d.Status, &d.Path, &d.Header, &d.Body, &shown, &statusSet)
 	if err != nil {
 		return nil, err
 	}
 	if d.Shown, err = decodeShown(shown); err != nil {
 		return nil, err
+	}
+	if statusSet != "" {
+		d.StatusSet = &graph.StatusSet{}
+		if err := json.Unmarshal([]byte(statusSet), d.StatusSet); err != nil {
+			return nil, err
+		}
 	}
 	if d.Entries, err = x.subEntries(id); err != nil {
 		return nil, err
