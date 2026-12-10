@@ -23,7 +23,7 @@ func mason(args ...string) (code int, stdout, stderr string) {
 func newWorkspace(t *testing.T, records map[string]string) *testws.Workspace {
 	t.Helper()
 	useVersion(t, testws.Version)
-	w := testws.New(t, records)
+	w := testws.NewWith(t, types(), records)
 	t.Setenv("LOREMASON_WORKSPACE", w.Root)
 	t.Setenv("LOREMASON_ISSUES_FETCH", "")
 	useTracker(t, trackertest.NewStrict(t))

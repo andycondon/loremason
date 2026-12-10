@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/andycondon/loremason/internal/graph"
-	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 )
 
 // Sync, revise and edit in the order people use them, on files written to
@@ -101,7 +101,7 @@ func TestNonBreakingRevisionsRepinQuietly(t *testing.T) {
 
 func TestNewRecordsGetAFirstRevision(t *testing.T) {
 	w := testws.New(t, nil)
-	belief, _ := registry.Load().Find("belief")
+	belief, _ := coretypes.Registry().Find("belief")
 	created, err := graph.Create(w.Root, belief, "X", time.Date(2026, 11, 25, 9, 0, 0, 0, time.UTC), graph.CreateOptions{})
 	rel := created.Path
 	if err != nil {

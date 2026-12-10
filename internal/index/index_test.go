@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"testing/fstest"
 
 	"github.com/andycondon/loremason/internal/check"
 	"github.com/andycondon/loremason/internal/fingerprint"
@@ -20,6 +19,7 @@ import (
 	"github.com/andycondon/loremason/internal/observe/observetest"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 	"github.com/andycondon/loremason/schema"
 )
 
@@ -129,7 +129,7 @@ func TestOpenRebuildsForAnOlderIndexSchemaOrChangedTypes(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return Meta{Version: testws.Version, Schema: SchemaVersion, Types: typesHash(), FingerprintMethod: fingerprint.Method, Signature: sig}
+		return Meta{Version: testws.Version, Schema: SchemaVersion, Types: coretypes.Registry().Hash(), FingerprintMethod: fingerprint.Method, Signature: sig}
 	}
 	if x := open(t, w); x.Rebuilt() {
 		t.Fatal("the test's idea of a current index is wrong: Open rebuilt it")
@@ -154,60 +154,51 @@ func TestOpenRebuildsForAnOlderIndexSchemaOrChangedTypes(t *testing.T) {
 	}
 }
 
-// withSchemaFiles makes typesHash read files instead of the embedded schema
-// until the test ends.
-func withSchemaFiles(t *testing.T, files fs.FS) {
+// parseSchema parses the core schema files core and the packs into a
+// registry, failing the test when they don't parse.
+func parseSchema(t *testing.T, core fs.FS, packs ...registry.Pack) *registry.Registry {
 	t.Helper()
-	old := schemaFiles
-	schemaFiles = files
-	t.Cleanup(func() { schemaFiles = old })
-}
-
-// copySchema copies the embedded schema files, so a test can change one.
-func copySchema(t *testing.T) fstest.MapFS {
-	t.Helper()
-	files := fstest.MapFS{}
-	err := fs.WalkDir(schema.FS, ".", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		data, err := fs.ReadFile(schema.FS, p)
-		files[p] = &fstest.MapFile{Data: data}
-		return err
-	})
+	reg, err := registry.Parse(core, packs...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return files
+	return reg
+}
+
+// goodPack is the registry's test pack, which declares a widget type.
+func goodPack() registry.Pack {
+	return registry.Pack{Name: "good", FS: os.DirFS(filepath.Join("..", "registry", "testdata", "packs", "good"))}
+}
+
+// spaced adds a space after the first brace of a JSON schema file: the same
+// schema, different bytes.
+func spaced(name string) testws.Edits {
+	return testws.Edits{Replace: map[string][]testws.Edit{name: {{Old: "{", New: "{ ", First: true}}}}
 }
 
 func TestTypesHashCoversEverySchemaFile(t *testing.T) {
-	files := copySchema(t)
-	withSchemaFiles(t, files)
-	base := typesHash()
-	if typesHash() != base {
-		t.Fatal("the hash should be stable")
+	base := coretypes.Registry().Hash()
+	if got := parseSchema(t, testws.SchemaWith(t, testws.Edits{})).Hash(); got != base {
+		t.Fatal("the same files should hash the same")
 	}
-	var jsons int
-	for name := range files {
-		if !strings.HasSuffix(name, ".json") {
-			continue
-		}
-		jsons++
-		was := files[name].Data
-		// The same length, so only the bytes differ.
-		files[name] = &fstest.MapFile{Data: append(append([]byte{}, was[:len(was)-1]...), was[len(was)-1]^1)}
-		if typesHash() == base {
-			t.Errorf("a changed byte in %s doesn't change the hash", name)
-		}
-		files[name] = &fstest.MapFile{Data: was}
+	names, err := fs.Glob(schema.FS, "*.json")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if jsons == 0 {
+	if len(names) == 0 {
 		t.Fatal("no JSON schema files found")
 	}
-	files["added.json"] = &fstest.MapFile{Data: []byte("{}")}
-	if typesHash() == base {
-		t.Error("an added file doesn't change the hash")
+	for _, name := range names {
+		if parseSchema(t, testws.SchemaWith(t, spaced(name))).Hash() == base {
+			t.Errorf("a changed byte in %s doesn't change the hash", name)
+		}
+	}
+	types := testws.Edits{Replace: map[string][]testws.Edit{"types.yaml": {{Old: "common_edges:", New: "# changed\ncommon_edges:", First: true}}}}
+	if parseSchema(t, testws.SchemaWith(t, types)).Hash() == base {
+		t.Error("a changed types.yaml doesn't change the hash")
+	}
+	if parseSchema(t, schema.FS, goodPack()).Hash() == base {
+		t.Error("adding a pack doesn't change the hash")
 	}
 }
 
@@ -218,12 +209,26 @@ func TestOpenRebuildsWhenASchemaFileChanges(t *testing.T) {
 		t.Fatal("nothing changed")
 	}
 
-	files := copySchema(t)
-	data := files["task.json"].Data
-	files["task.json"] = &fstest.MapFile{Data: append(append([]byte{}, data...), '\n')}
-	withSchemaFiles(t, files)
-	if x := open(t, w); !x.Rebuilt() {
+	changed := parseSchema(t, testws.SchemaWith(t, spaced("task.json")))
+	x, err := Open(w.Root, changed, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !x.Rebuilt() {
 		t.Error("a changed schema file should make the next open rebuild")
+	}
+	x.Close()
+
+	withPack := parseSchema(t, schema.FS, goodPack())
+	for i, wantRebuilt := range []bool{true, false} {
+		x, err := Open(w.Root, withPack, nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if x.Rebuilt() != wantRebuilt {
+			t.Errorf("open %d with a pack: Rebuilt = %v, want %v", i+1, x.Rebuilt(), wantRebuilt)
+		}
+		x.Close()
 	}
 }
 
@@ -235,11 +240,11 @@ func TestFromCheckBuildsOnceThenReusesACurrentIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := check.Run(w.Root, registry.Load(), nil)
+	res, err := check.Run(w.Root, coretypes.Registry(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	x, err := FromCheck(w.Root, registry.Load(), res, sig, nil)
+	x, err := FromCheck(w.Root, coretypes.Registry(), res, sig, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +260,7 @@ func TestFromCheckBuildsOnceThenReusesACurrentIndex(t *testing.T) {
 	}
 
 	// The index is current, so the result isn't read: nil would panic if it were.
-	x, err = FromCheck(w.Root, registry.Load(), nil, sig, nil)
+	x, err = FromCheck(w.Root, coretypes.Registry(), nil, sig, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,11 +289,11 @@ func TestFromCheckObservesTheGraphEvenWhenTheIndexIsCurrent(t *testing.T) {
 	}
 	fromCheck := func() (*Index, *check.Result) {
 		t.Helper()
-		res, err := check.Run(w.Root, registry.Load(), nil)
+		res, err := check.Run(w.Root, coretypes.Registry(), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		x, err := FromCheck(w.Root, registry.Load(), res, sig, f)
+		x, err := FromCheck(w.Root, coretypes.Registry(), res, sig, f)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -326,13 +331,13 @@ func TestFromCheckWithAnOldSignatureMakesTheNextOpenRebuild(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := check.Run(w.Root, registry.Load(), nil)
+	res, err := check.Run(w.Root, coretypes.Registry(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// A file edited while the command ran.
 	edit(t, w, "belief/bel_7k3m9q.md", "validate and encodings", "validate and encoding")
-	x, err := FromCheck(w.Root, registry.Load(), res, sig, nil)
+	x, err := FromCheck(w.Root, coretypes.Registry(), res, sig, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -360,7 +365,7 @@ func TestOpenInParallelOnAStaleIndex(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			x, err := Open(w.Root, registry.Load(), nil, nil)
+			x, err := Open(w.Root, coretypes.Registry(), nil, nil)
 			if err != nil {
 				errs[i] = err
 				return
@@ -461,7 +466,7 @@ func TestOpenWritesGitignoreOnce(t *testing.T) {
 }
 
 func TestOpenWithoutWorkspace(t *testing.T) {
-	if _, err := Open(t.TempDir(), registry.Load(), nil, nil); err == nil {
+	if _, err := Open(t.TempDir(), coretypes.Registry(), nil, nil); err == nil {
 		t.Error("a folder with no workspace opened")
 	}
 }
@@ -480,7 +485,7 @@ func TestOpenWithoutFTS5(t *testing.T) {
 	probeFTS5 = func(db *sql.DB) error { return errors.New("no such module: fts5") }
 
 	w := newWS(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief})
-	_, err := Open(w.Root, registry.Load(), nil, nil)
+	_, err := Open(w.Root, coretypes.Registry(), nil, nil)
 	if err == nil {
 		t.Fatal("Open succeeded without FTS5")
 	}
@@ -500,7 +505,7 @@ func TestOpenReportsABusyProbeAsItIs(t *testing.T) {
 	probeFTS5 = func(db *sql.DB) error { return errors.New("database is locked") }
 
 	w := newWS(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief})
-	_, err := Open(w.Root, registry.Load(), nil, nil)
+	_, err := Open(w.Root, coretypes.Registry(), nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "database is locked") || strings.Contains(err.Error(), "FTS5") {
 		t.Errorf("Open = %v; want the busy error, not a missing-FTS5 one", err)
 	}
@@ -661,7 +666,7 @@ func TestOpenWithAllowedFilesHasNoProblemsAndDoesNotRebuildOnTheirEdit(t *testin
 	put(t, w, "belief/bel_7k3m9q.md.comments.json", "{}")
 	openAllowed := func() *Index {
 		t.Helper()
-		x, err := Open(w.Root, registry.Load(), allowed, nil)
+		x, err := Open(w.Root, coretypes.Registry(), allowed, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

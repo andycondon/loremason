@@ -11,8 +11,8 @@ import (
 
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/observe/observetest"
-	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 )
 
 // The tests are in one file per source file, in the same order as the code.
@@ -52,7 +52,7 @@ func open(t *testing.T, w *testws.Workspace) *Index {
 // test ends.
 func openFake(t *testing.T, w *testws.Workspace, f *observetest.Fake) *Index {
 	t.Helper()
-	x, err := Open(w.Root, registry.Load(), nil, f)
+	x, err := Open(w.Root, coretypes.Registry(), nil, f)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func removeIndex(w *testws.Workspace) error { return os.Remove(indexPath(w)) }
 // loadGraph loads the graph of the workspace at root.
 func loadGraph(tb testing.TB, root string) *graph.Graph {
 	tb.Helper()
-	g, _, err := graph.Load(root, registry.Load(), nil)
+	g, _, err := graph.Load(root, coretypes.Registry(), nil)
 	if err != nil {
 		tb.Fatal(err)
 	}

@@ -9,8 +9,8 @@ import (
 	"github.com/andycondon/loremason/internal/diag"
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/pinning"
-	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 )
 
 func addedFixture(t *testing.T) (*testws.Workspace, *Result) {
@@ -24,7 +24,7 @@ func addedFixture(t *testing.T) (*testws.Workspace, *Result) {
 
 func checkedBefore(t *testing.T, w *testws.Workspace) *Result {
 	t.Helper()
-	res, err := Run(w.Root, registry.Load(), nil)
+	res, err := Run(w.Root, coretypes.Registry(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func checkedBefore(t *testing.T, w *testws.Workspace) *Result {
 
 func added(t *testing.T, w *testws.Workspace, before *Result, over graph.Overlay) Delta {
 	t.Helper()
-	d, err := Added(w.Root, registry.Load(), nil, before, over)
+	d, err := Added(w.Root, coretypes.Registry(), nil, before, over)
 	if err != nil {
 		t.Fatal(err)
 	}

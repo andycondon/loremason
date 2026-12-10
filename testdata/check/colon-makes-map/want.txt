@@ -1,1 +1,1 @@
-graph/chain/chain_000001.md:6: error: `accepts[0]` is a map; it must be one line of text; if it's meant as text, put it in quotes: a `: ` in it makes YAML read a map
+graph/decision/dec_000001.md:6: error: `criteria[0]` is a map; it must be text; if it's meant as text, put it in quotes: a `: ` in it makes YAML read a map

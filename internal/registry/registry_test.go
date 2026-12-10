@@ -8,8 +8,6 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/santhosh-tekuri/jsonschema/v6"
-
 	"github.com/andycondon/loremason/schema"
 )
 
@@ -19,7 +17,7 @@ import (
 // typ returns a type by name, or fails.
 func typ(t *testing.T, name string) *Type {
 	t.Helper()
-	typ, err := Load().Find(name)
+	typ, err := coreTypes(t).Find(name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,20 +147,9 @@ func TestTypeSections(t *testing.T) {
 	}
 }
 
-func TestEverySectionIsInItsTemplateBody(t *testing.T) {
-	for name, ty := range Load().Types {
-		lines := strings.Split(ty.Body, "\n")
-		for _, section := range ty.Sections {
-			if !slices.Contains(lines, "## "+section) {
-				t.Errorf("%s: section %q is not a heading in its body", name, section)
-			}
-		}
-	}
-}
-
 // A within or target_status that the type or its targets don't allow is refused.
 func TestRegistryRefusesBadConstraints(t *testing.T) {
-	r := Load()
+	r := coreTypes(t)
 	task := *r.Types["task"]
 	task.Edges = maps.Clone(task.Edges)
 	e := task.Edges["implements"]
@@ -274,14 +261,6 @@ func TestTypeDefault(t *testing.T) {
 	}
 }
 
-func TestEveryTypeHasAKnownLayer(t *testing.T) {
-	for name, typ := range Load().Types {
-		if !slices.Contains([]string{Knowing, Committing, Scope}, typ.Layer) {
-			t.Errorf("%s: layer %q", name, typ.Layer)
-		}
-	}
-}
-
 func TestTypeValidate(t *testing.T) {
 	belief := typ(t, "belief")
 	fields := func(created string) map[string]any {
@@ -303,7 +282,7 @@ func TestTypeValidate(t *testing.T) {
 // ---- Registry: finding a type ----
 
 func TestRegistryFind(t *testing.T) {
-	r := Load()
+	r := coreTypes(t)
 	for _, name := range []string{"design_doc", "design-doc"} {
 		if typ, err := r.Find(name); err != nil || typ.Name != "design_doc" {
 			t.Errorf("Find(%q) = %v, %v", name, typ, err)
@@ -320,7 +299,7 @@ func TestRegistryFind(t *testing.T) {
 }
 
 func TestRegistryTypeOfID(t *testing.T) {
-	r := Load()
+	r := coreTypes(t)
 	for s, want := range map[string]string{
 		"bel_7k3m9q":  "belief",
 		"actv_7k3m9q": "activity",
@@ -339,7 +318,7 @@ func TestRegistryTypeOfID(t *testing.T) {
 }
 
 func TestRegistryByPrefixAndByFolder(t *testing.T) {
-	r := Load()
+	r := coreTypes(t)
 	if r.ByPrefix("dd") != typ(t, "design_doc") || r.ByPrefix("zzz") != nil {
 		t.Error("ByPrefix")
 	}
@@ -349,7 +328,7 @@ func TestRegistryByPrefixAndByFolder(t *testing.T) {
 }
 
 func TestRegistryFoldersAndNames(t *testing.T) {
-	r := Load()
+	r := coreTypes(t)
 	folders, names := r.Folders(), r.Names()
 	if len(folders) != len(r.Types) || len(names) != len(r.Types) || !slices.IsSorted(folders) || !slices.IsSorted(names) {
 		t.Fatalf("folders %v, names %v", folders, names)
@@ -360,7 +339,7 @@ func TestRegistryFoldersAndNames(t *testing.T) {
 }
 
 func TestRegistrySubschemaAt(t *testing.T) {
-	r := Load()
+	r := coreTypes(t)
 	if r.SubschemaAt(schema.BaseURL+"common.json#/$defs/ref") == nil {
 		t.Error("a schema that exists")
 	}
@@ -371,104 +350,11 @@ func TestRegistrySubschemaAt(t *testing.T) {
 
 // ---- Loading types.yaml and the schemas ----
 
-// isLinks reports whether a property uses a shared link definition.
-func isLinks(s *jsonschema.Schema) bool {
-	return s.Ref != nil && (strings.HasSuffix(s.Ref.Location, "/links") || strings.HasSuffix(s.Ref.Location, "/ref"))
-}
-
-func TestRegistryAndSchemasAgree(t *testing.T) {
-	r := Load()
-	known := []string{"any", "document"}
-	for name, typ := range r.Types {
-		known = append(known, name)
-		for _, sub := range typ.Subrecords {
-			known = append(known, sub.Name)
-		}
-	}
-	checkTargets := func(where string, edges map[string]Edge) {
-		for e, edge := range edges {
-			for _, to := range edge.To {
-				if !slices.Contains(known, to) {
-					t.Errorf("%s.%s points at unknown type %q", where, e, to)
-				}
-			}
-		}
-	}
-	for name, typ := range r.Types {
-		props := typ.Schema.Properties
-		checkTargets(name, typ.Edges)
-		for e := range typ.Edges {
-			if props[e] == nil {
-				t.Errorf("%s: edge %s isn't in the schema", name, e)
-			}
-		}
-		for p, s := range props {
-			if _, ok := typ.Edges[p]; isLinks(s) && !ok && p != typ.AckViaField {
-				t.Errorf("%s: link field %s isn't in the registry", name, p)
-			}
-		}
-		for _, f := range slices.Concat(typ.Meaning, typ.Identity) {
-			if f != "body" && props[f] == nil {
-				t.Errorf("%s: meaning or identity field %s isn't in the schema", name, f)
-			}
-		}
-		if (props["revisions"] != nil) != typ.Revisable {
-			t.Errorf("%s: revisable and the schema's revisions field disagree", name)
-		}
-		if typ.Revisable {
-			entry := props["revisions"].Items2020.Properties
-			if (entry["commit"] == nil) != typ.RevisionsInline {
-				t.Errorf("%s: revisions_inline and the schema's commit field disagree", name)
-			}
-			for _, f := range typ.Meaning {
-				if typ.RevisionsInline && entry[f] == nil {
-					t.Errorf("%s: revisions can't keep old %s", name, f)
-				}
-			}
-		}
-		for field, sub := range typ.Subrecords {
-			checkTargets(name+"."+field, sub.Edges)
-			entry := props[field].Items2020.Properties
-			for e := range sub.Edges {
-				if entry[e] == nil {
-					t.Errorf("%s.%s: edge %s isn't in the schema", name, field, e)
-				}
-			}
-			for p, s := range entry {
-				if _, ok := sub.Edges[p]; isLinks(s) && !ok {
-					t.Errorf("%s.%s: link field %s isn't in the registry", name, field, p)
-				}
-			}
-		}
-	}
-}
-
-// Every type has the edges every record type shares.
-func TestCommonEdgesAreOnEveryType(t *testing.T) {
-	r := Load()
-	for name, typ := range r.Types {
-		for e, edge := range r.CommonEdges {
-			if got, ok := typ.Edges[e]; !ok || !slices.Equal(got.To, edge.To) {
-				t.Errorf("%s has no %s edge", name, e)
-			}
-		}
-	}
-}
-
-// Pins are written only in a record's own link fields, so no sub-record's
-// edge may need one.
-func TestSubrecordEdgesAreNeverPinned(t *testing.T) {
-	r := Load()
-	for name, typ := range r.Types {
-		for field, sub := range typ.Subrecords {
-			for e, edge := range sub.Edges {
-				for _, to := range r.Types {
-					if edge.Allows(&to.Kind) && edge.ShouldPin(&to.Kind) {
-						t.Errorf("%s.%s.%s would pin %s", name, field, e, to.Name)
-					}
-				}
-			}
-		}
+// The core's types and schemas agree.
+func TestCoreTypesLint(t *testing.T) {
+	r := coreTypes(t)
+	for _, err := range r.lint(r.Names()) {
+		t.Error(err)
 	}
 }
 
@@ -556,25 +442,6 @@ func TestCheckDocumentFindsABrokenShape(t *testing.T) {
 		err := broken(c.change)
 		if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "design_doc") {
 			t.Errorf("%s: got %v, want one naming design_doc and %q", c.name, err, c.want)
-		}
-	}
-}
-
-// An edge field in a template is written as `name: []`, which is the line
-// `mason new` replaces when it links the field.
-func TestEveryTemplateWritesItsEdgeFieldsAsEmptyLists(t *testing.T) {
-	for _, typ := range Load().Types {
-		for _, f := range typ.Template {
-			if _, ok := typ.Edges[f.Name]; !ok {
-				continue
-			}
-			if f.Placeholder != "" {
-				t.Errorf("%s: edge field %s is a placeholder", typ.Name, f.Name)
-				continue
-			}
-			if l, ok := f.Value.Plain().([]any); !ok || len(l) != 0 {
-				t.Errorf("%s: %s is %v, want []", typ.Name, f.Name, f.Value.Plain())
-			}
 		}
 	}
 }
@@ -761,7 +628,7 @@ func TestTypeCheckSessionAttachedRefusals(t *testing.T) {
 			t.Errorf("%s: %v, want %q", c.name, err, c.want)
 		}
 	}
-	for _, name := range Load().SessionAttached() {
+	for _, name := range coreTypes(t).SessionAttached() {
 		if err := typ(t, name).checkSessionAttached(); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -777,7 +644,7 @@ func TestStatusSetTypes(t *testing.T) {
 	if got := r.StatusSetTypes(); !slices.Equal(got, []string{"alpha", "zeta"}) {
 		t.Errorf("StatusSetTypes = %v", got)
 	}
-	if got := Load().StatusSetTypes(); !slices.Equal(got, []string{"decision", "task"}) {
+	if got := coreTypes(t).StatusSetTypes(); !slices.Equal(got, []string{"decision", "task"}) {
 		t.Errorf("shipped StatusSetTypes = %v", got)
 	}
 	for _, n := range []string{"task", "decision"} {
@@ -799,7 +666,7 @@ func TestTypeOldAckFieldHonoursTheDeclaredName(t *testing.T) {
 }
 
 func TestRegistryCheckOldAckRefusesTargetsWithoutAckField(t *testing.T) {
-	r := Load()
+	r := coreTypes(t)
 	c := *typ(t, "task")
 	c.Edges = maps.Clone(c.Edges)
 	c.Edges["tracked_in"] = Edge{To: []string{"requirement"}}
@@ -813,7 +680,7 @@ func TestRegistryCheckOldAckRefusesTargetsWithoutAckField(t *testing.T) {
 }
 
 func TestRegistryCheckWatchesRefusals(t *testing.T) {
-	r := Load()
+	r := coreTypes(t)
 	if err := r.checkWatches(typ(t, "part")); err != nil {
 		t.Fatalf("part's own: %v", err)
 	}
@@ -881,7 +748,7 @@ func TestSessionAttachedListsTheTypesThatSaySo(t *testing.T) {
 	if got := r.SessionAttached(); !slices.Equal(got, []string{"alpha", "zeta"}) {
 		t.Errorf("SessionAttached = %v", got)
 	}
-	if got := Load().SessionAttached(); !slices.Equal(got, []string{"evidence", "finding", "task"}) {
+	if got := coreTypes(t).SessionAttached(); !slices.Equal(got, []string{"evidence", "finding", "task"}) {
 		t.Errorf("shipped SessionAttached = %v", got)
 	}
 }
@@ -1044,7 +911,7 @@ func TestRegistryWhereTypes(t *testing.T) {
 		t.Errorf("WhereTypes = %v", names)
 	}
 	names = nil
-	for _, wt := range Load().WhereTypes() {
+	for _, wt := range coreTypes(t).WhereTypes() {
 		names = append(names, wt.Name)
 	}
 	if !slices.Equal(names, []string{"bom_line"}) {
@@ -1118,33 +985,13 @@ func TestParseRefusesAtMostOneOnAType(t *testing.T) {
 
 // No type's where heading is one mason where uses for its own sections.
 func TestWhereHeadingsDontCollide(t *testing.T) {
-	for _, ty := range Load().WhereTypes() {
+	for _, ty := range coreTypes(t).WhereTypes() {
 		if slices.Contains(FixedWhereHeadings.All(), ty.Where) {
 			t.Errorf("type %s has the where heading %q, which mason where already uses", ty.Name, ty.Where)
 		}
 	}
 	if got := FixedWhereHeadings.All(); len(got) != 7 || got[0] != "in progress" || got[6] != "notes" {
 		t.Errorf("FixedWhereHeadings = %v", got)
-	}
-}
-
-// A markdown table in a body template needs a delimiter row with as many
-// cells as its header row, or it doesn't render as a table.
-func TestBodyTemplateTablesAreWellFormed(t *testing.T) {
-	cells := func(row string) int {
-		return len(strings.Split(strings.Trim(strings.TrimSpace(row), "|"), "|"))
-	}
-	for name, typ := range Load().Types {
-		lines := strings.Split(typ.Body, "\n")
-		for i := 0; i+1 < len(lines); i++ {
-			head, delim := strings.TrimSpace(lines[i]), strings.TrimSpace(lines[i+1])
-			if !strings.HasPrefix(head, "|") || !strings.HasPrefix(strings.ReplaceAll(delim, " ", ""), "|---") {
-				continue
-			}
-			if h, d := cells(head), cells(delim); h != d {
-				t.Errorf("%s: table %q has %d header cells but %d delimiter cells", name, head, h, d)
-			}
-		}
 	}
 }
 

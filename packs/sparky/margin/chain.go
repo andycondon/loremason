@@ -15,7 +15,7 @@ import (
 
 // The chain type's names: the type, its fields, an element's fields and the
 // keys of a value. TestFieldsAgreeWithTheSchema keeps them in step with
-// schema/chain.json.
+// packs/sparky/schema/chain.json.
 const (
 	chainType = "chain"
 

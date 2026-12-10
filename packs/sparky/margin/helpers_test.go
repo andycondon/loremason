@@ -7,6 +7,7 @@ import (
 
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/packs/sparky/sparkytest"
 )
 
 // IDs of the records testChain writes.
@@ -47,7 +48,7 @@ func chainRecord(id, current string, accepts []string, elements ...string) strin
 }
 
 // testChain returns the records of the generic test chain, keyed by their path
-// under graph/ as testws.New takes them: a supply of the given value (stated,
+// under graph/ as testws.NewWith takes them: a supply of the given value (stated,
 // "bench measurement"); a jack whose part row `Contact resistance | 30 milliohm
 // max` is cited as 30 mohm; stated drops for a cable (0.11 V), a fuse (0.08 V)
 // and a holder (0.02 V); a stated 14.8 mohm switch; and a buffer load whose part
@@ -74,7 +75,7 @@ func testChain(supply string) map[string]string {
 // loaded graph.
 func loadChain(t *testing.T, records map[string]string) (*testws.Workspace, *graph.Graph) {
 	t.Helper()
-	w := testws.New(t, records)
+	w := testws.NewWith(t, sparkytest.Registry(t), records)
 	return w, w.Load()
 }
 

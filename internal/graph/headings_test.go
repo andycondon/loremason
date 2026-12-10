@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/andycondon/loremason/internal/registry"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 )
 
 func TestHeadings(t *testing.T) {
@@ -164,7 +165,7 @@ func registryTaskBody(t *testing.T) string {
 
 func mustFind(t *testing.T, name string) *registry.Type {
 	t.Helper()
-	ty, err := registry.Load().Find(name)
+	ty, err := coretypes.Registry().Find(name)
 	if err != nil {
 		t.Fatal(err)
 	}

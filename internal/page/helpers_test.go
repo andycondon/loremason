@@ -9,8 +9,8 @@ import (
 
 	"github.com/andycondon/loremason/internal/diag"
 	"github.com/andycondon/loremason/internal/index"
-	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 )
 
 // The tests are in one file per source file, in the same order as the code.
@@ -77,7 +77,7 @@ func stamp(t *testing.T, w *testws.Workspace, rel string) {
 // plan opens the index of the workspace and plans its pages.
 func plan(t *testing.T, w *testws.Workspace) (*Changes, diag.List) {
 	t.Helper()
-	x, err := index.Open(w.Root, registry.Load(), nil, nil)
+	x, err := index.Open(w.Root, coretypes.Registry(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func paths(ds diag.List) string {
 // overview opens the index and returns the overview of a slug.
 func overview(t *testing.T, w *testws.Workspace, slug string) *index.Overview {
 	t.Helper()
-	x, err := index.Open(w.Root, registry.Load(), nil, nil)
+	x, err := index.Open(w.Root, coretypes.Registry(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

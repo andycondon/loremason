@@ -5,7 +5,7 @@ import (
 
 	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/record"
-	"github.com/andycondon/loremason/internal/registry"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 )
 
 // ---- Reading and writing a revisions list ----
@@ -177,7 +177,7 @@ func TestWithoutRevisions(t *testing.T) {
 // but for what the arguments change, and the type's template body.
 func bomLine(t *testing.T, quantity, candidates, body string) *Node {
 	t.Helper()
-	ty := registry.Load().ByPrefix("bom")
+	ty := coretypes.Registry().ByPrefix("bom")
 	if body == "" {
 		body = ty.Body
 	}
@@ -199,7 +199,7 @@ func TestUnwrittenIsTheBareTemplate(t *testing.T) {
 		want                       bool
 	}{
 		{"the bare template", "1", "[]", "", true},
-		{"the template body in other whitespace", "1", "[]", "\n\n" + registry.Load().ByPrefix("bom").Body + "\n\n", true},
+		{"the template body in other whitespace", "1", "[]", "\n\n" + coretypes.Registry().ByPrefix("bom").Body + "\n\n", true},
 		{"a written body", "1", "[]", "Drops are 2 A.\n", false},
 		{"a filled quantity", "3", "[]", "", false},
 		{"a filled candidates list", "1", filled, "", false},

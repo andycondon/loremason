@@ -9,7 +9,6 @@ import (
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/diag"
 	"github.com/andycondon/loremason/internal/pinning"
-	"github.com/andycondon/loremason/internal/registry"
 )
 
 var statusCmd = newStatusCmd(nil, nil)
@@ -39,7 +38,7 @@ func newStatusCmd(between, syncBetween func()) *cli.Command {
 					return err
 				}
 				defer unlock()
-				reg := registry.Load()
+				reg := types()
 				before, err := check.Run(w.Root, reg, w.Config.Allow)
 				if err != nil {
 					return err

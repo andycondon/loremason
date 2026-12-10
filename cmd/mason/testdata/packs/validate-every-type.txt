@@ -1,0 +1,19 @@
+$ mason session search
+exit 0
+--- stdout
+search
+--- stderr
+$ mason validate
+exit 1
+--- stdout
+graph/artifact/art_aaaaaa.md:5: warning: no file at datasheets/a.pdf; restore it, or correct `path`
+graph/bom-line/bom_a1a1a1.md:11: error: `candidates[0].part` points at `part_a1a1a1`, which doesn't exist
+graph/bom-line/bom_a1a1a1.md:15: error: `candidates[1].part` points at `part_b1b1b1`, which doesn't exist
+graph/bom-line/bom_a1a1a1.md:19: error: `candidates[2].part` points at `part_a1a1a1`, which doesn't exist
+graph/bom-line/bom_a1a1a1.md:20: warning: `candidates` has 2 entries with status selected (c1, c3); keep at most one
+initiatives/.gitattributes:1: error: should have the line `robust-validate/README.md linguist-generated=true`, to mark `initiatives/robust-validate/README.md` as generated; run `mason sync`
+initiatives/.gitattributes:1: error: should have the line `search/README.md linguist-generated=true`, to mark `initiatives/search/README.md` as generated; run `mason sync`
+initiatives/robust-validate/README.md:1: error: is missing; run `mason sync`
+initiatives/search/README.md:1: error: is missing; run `mason sync`
+36 records: 7 errors, 2 warnings
+--- stderr

@@ -7,7 +7,6 @@ import (
 	"github.com/andycondon/loremason/internal/check"
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/pinning"
-	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/tracker"
 )
 
@@ -21,7 +20,7 @@ var issueBodyCmd = &cli.Command{
 			if err != nil {
 				return err
 			}
-			res, err := check.Run(w.Root, registry.Load(), w.Config.Allow)
+			res, err := check.Run(w.Root, types(), w.Config.Allow)
 			if err != nil {
 				return err
 			}

@@ -187,7 +187,7 @@ In another session, `mason session smoke-test` names the initiative once. `--par
 | `issues.expiry` | How long a fetched issue is used before GitHub is asked again, a Go duration such as `5m` or `1h`. Default `5m` |
 | `issues.fetch` | `on` (the default) or `off`. `off` stops `where`, `show` and `find` asking GitHub |
 
-[docs/conventions.md](docs/conventions.md) is the short guide to working in a workspace: IDs, links, revising, re-checking, and who decides. Each type's fields are defined by a JSON Schema in [`schema/`](schema/), and [`schema/types.yaml`](schema/types.yaml) holds the rest: ID prefixes, which edges point where, and which fields make up a record's meaning.
+[docs/conventions.md](docs/conventions.md) is the short guide to working in a workspace: IDs, links, revising, re-checking, and who decides. Each core type's fields are defined by a JSON Schema in [`schema/`](schema/), and a pack's in `packs/<name>/schema/` (the sparky pack's chain is in [`packs/sparky/schema/`](packs/sparky/schema/)). [`schema/types.yaml`](schema/types.yaml), and a pack's own `types.yaml`, hold the rest: ID prefixes, which edges point where, and which fields make up a record's meaning.
 
 ## How it works
 

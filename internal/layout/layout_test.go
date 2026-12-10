@@ -124,8 +124,43 @@ func mayImportTracker(f goFile) bool {
 	return f.Pkg == "cmd/mason" || trackerCode(f.Pkg)
 }
 
+// mayImportPack reports whether f may import a file of pack p: f is in
+// cmd/mason, or f is in p itself. Test files included. A core file (outside
+// packs/ and cmd/) never may; a file of another pack never may.
+func mayImportPack(f goFile, p string) bool {
+	return f.Pkg == "cmd/mason" || packOf(f.Pkg) == p
+}
+
+// sortBreaches puts out in path order.
+func sortBreaches(out []breach) {
+	slices.SortFunc(out, func(a, b breach) int {
+		if c := strings.Compare(a.Pkg, b.Pkg); c != 0 {
+			return c
+		}
+		if c := strings.Compare(a.File, b.File); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Import, b.Import)
+	})
+}
+
+// packBreaches returns every import of a pack's code or schema by a file that
+// may not, in path order.
+func packBreaches(files []goFile) []breach {
+	var out []breach
+	for _, f := range files {
+		for _, imp := range f.Imports {
+			if p := packOf(imp); p != "" && !mayImportPack(f, p) {
+				out = append(out, breach{f.Pkg, f.Name, imp})
+			}
+		}
+	}
+	sortBreaches(out)
+	return out
+}
+
 // importBreaches returns every import of tracker code by a file that may
-// not, in path order.
+// not, in path order, followed by packBreaches(files).
 func importBreaches(files []goFile) []breach {
 	var out []breach
 	for _, f := range files {
@@ -138,16 +173,87 @@ func importBreaches(files []goFile) []breach {
 			}
 		}
 	}
-	slices.SortFunc(out, func(a, b breach) int {
-		if c := strings.Compare(a.Pkg, b.Pkg); c != 0 {
-			return c
+	sortBreaches(out)
+	return append(out, packBreaches(files)...)
+}
+
+// coreParseCalls returns every call of registry.Parse whose first argument
+// is the core schema package's FS, in a non-test file outside
+// internal/registry, cmd/mason and test support (TestSupport), as breaches
+// naming the call. It reads the call's selectors through each file's import
+// names with go/ast, not text.
+func coreParseCalls(root string, files []goFile) ([]breach, error) {
+	mod, err := modulePath(root)
+	if err != nil {
+		return nil, err
+	}
+	var out []breach
+	fset := token.NewFileSet()
+	for _, g := range files {
+		if g.Test || g.Pkg == "internal/registry" || g.Pkg == "cmd/mason" || TestSupport(g.Pkg) {
+			continue
 		}
-		if c := strings.Compare(a.File, b.File); c != 0 {
-			return c
+		if !slices.Contains(g.Imports, "internal/registry") || !slices.Contains(g.Imports, "schema") {
+			continue
 		}
-		return strings.Compare(a.Import, b.Import)
-	})
-	return out
+		f, err := parser.ParseFile(fset, filepath.Join(root, filepath.FromSlash(path.Join(g.Pkg, g.Name))), nil, 0)
+		if err != nil {
+			return nil, err
+		}
+		var regName, schemaName string
+		for _, imp := range f.Imports {
+			ip, err := strconv.Unquote(imp.Path.Value)
+			if err != nil {
+				return nil, err
+			}
+			name := ""
+			switch ip {
+			case mod + "/internal/registry":
+				name = "registry"
+			case mod + "/schema":
+				name = "schema"
+			default:
+				continue
+			}
+			if imp.Name != nil {
+				name = imp.Name.Name
+			}
+			if name == "_" || name == "." {
+				continue
+			}
+			if ip == mod+"/schema" {
+				schemaName = name
+			} else {
+				regName = name
+			}
+		}
+		if regName == "" || schemaName == "" {
+			continue
+		}
+		ast.Inspect(f, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok || len(call.Args) == 0 {
+				return true
+			}
+			fun, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok || fun.Sel.Name != "Parse" {
+				return true
+			}
+			if x, ok := fun.X.(*ast.Ident); !ok || x.Name != regName {
+				return true
+			}
+			arg, ok := call.Args[0].(*ast.SelectorExpr)
+			if !ok || arg.Sel.Name != "FS" {
+				return true
+			}
+			if x, ok := arg.X.(*ast.Ident); ok && x.Name == schemaName {
+				out = append(out, breach{g.Pkg, g.Name, "registry.Parse(schema.FS)"})
+			}
+			return true
+		})
+	}
+	sortBreaches(out)
+	return out, nil
 }
 
 // moduleRoot walks up from the working folder to the folder holding go.mod.
@@ -175,16 +281,34 @@ func TestImportRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, b := range importBreaches(files) {
-		t.Errorf("%s; only cmd/mason and tracker code may import tracker code", b)
+		if trackerCode(b.Import) {
+			t.Errorf("%s; only cmd/mason and tracker code may import tracker code", b)
+		} else {
+			t.Errorf("%s; only cmd/mason and the pack itself may import a pack", b)
+		}
 	}
-	seen := false
+	seen, seenMason, seenPack := false, false, false
 	for _, f := range files {
 		if f.Pkg == "cmd/mason" && f.Test && slices.ContainsFunc(f.Imports, trackerCode) {
 			seen = true
 		}
+		if f.Pkg == "cmd/mason" && slices.ContainsFunc(f.Imports, func(i string) bool { return packOf(i) != "" }) {
+			seenMason = true
+		}
+		if p := packOf(f.Pkg); p != "" && f.Test &&
+			slices.ContainsFunc(f.Imports, func(i string) bool { return packOf(i) == p }) &&
+			slices.ContainsFunc(f.Imports, func(i string) bool { return strings.HasPrefix(i, "internal/") }) {
+			seenPack = true
+		}
 	}
 	if !seen {
 		t.Error("read no cmd/mason test file importing tracker code; the walk is missing files")
+	}
+	if !seenMason {
+		t.Error("read no cmd/mason file importing a pack; the walk is missing files")
+	}
+	if !seenPack {
+		t.Error("read no pack test file importing the core and its own pack; the walk is missing files")
 	}
 }
 
@@ -378,5 +502,124 @@ func TestCoreNamesAreGeneral(t *testing.T) {
 	}
 	if read == 0 {
 		t.Error("read no core files; the walk is missing files")
+	}
+}
+
+func TestPackImportRulesCatchABreach(t *testing.T) {
+	code, schema := "packs/a/code", "packs/a/schema"
+	tests := []struct {
+		name string
+		file goFile
+		want []string
+	}{
+		{"core source imports pack code", goFile{"internal/index", "index.go", false, []string{code}},
+			[]string{"internal/index (index.go) imports packs/a/code"}},
+		{"core source imports pack schema", goFile{"internal/index", "index.go", false, []string{schema}},
+			[]string{"internal/index (index.go) imports packs/a/schema"}},
+		{"core test imports pack code", goFile{"internal/index", "index_test.go", true, []string{code}},
+			[]string{"internal/index (index_test.go) imports packs/a/code"}},
+		{"core test imports pack schema", goFile{"internal/index", "index_test.go", true, []string{schema}},
+			[]string{"internal/index (index_test.go) imports packs/a/schema"}},
+		{"other pack source imports pack code", goFile{"packs/b", "b.go", false, []string{code}},
+			[]string{"packs/b (b.go) imports packs/a/code"}},
+		{"other pack source imports pack schema", goFile{"packs/b", "b.go", false, []string{schema}},
+			[]string{"packs/b (b.go) imports packs/a/schema"}},
+		{"other pack test imports pack code", goFile{"packs/b", "b_test.go", true, []string{code}},
+			[]string{"packs/b (b_test.go) imports packs/a/code"}},
+		{"other pack test imports pack schema", goFile{"packs/b", "b_test.go", true, []string{schema}},
+			[]string{"packs/b (b_test.go) imports packs/a/schema"}},
+		{"lookalike pack imports pack code", goFile{"packs/ab", "ab.go", false, []string{code}},
+			[]string{"packs/ab (ab.go) imports packs/a/code"}},
+		{"mason command", goFile{"cmd/mason", "main.go", false, []string{schema, code}}, nil},
+		{"mason command test", goFile{"cmd/mason", "main_test.go", true, []string{schema, code}}, nil},
+		{"pack test imports the core and its schema", goFile{"packs/a/code", "code_test.go", true, []string{"internal/graph", schema}}, nil},
+		{"pack test support imports pack code", goFile{"packs/a/atest", "atest.go", false, []string{code}}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []string
+			for _, b := range packBreaches([]goFile{tt.file}) {
+				got = append(got, b.String())
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("breaches = %q, want %q", got, tt.want)
+			}
+		})
+	}
+	for pkg, want := range map[string]string{
+		"packs/a": "a", "packs/a/code": "a", "packs/ab/x": "ab",
+		"packs": "", "packsx/a": "", "internal/packs/a": "",
+	} {
+		if got := packOf(pkg); got != want {
+			t.Errorf("packOf(%q) = %q, want %q", pkg, got, want)
+		}
+	}
+}
+
+func TestPackImportRulesReadAFixture(t *testing.T) {
+	files, err := readModule("testdata/packs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"internal/core (core.go) imports packs/a/code",
+		"internal/core (core_test.go) imports packs/a/schema",
+		"packs/b (b.go) imports packs/a/code",
+		"packs/b (b_test.go) imports packs/a/schema",
+	}
+	var got []string
+	for _, b := range packBreaches(files) {
+		got = append(got, b.String())
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("breaches = %q, want %q", got, want)
+	}
+}
+
+func TestOnlyTheMasonCommandBuildsTheTypes(t *testing.T) {
+	root := moduleRoot(t)
+	files, err := readModule(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls, err := coreParseCalls(root, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range calls {
+		t.Errorf("%s (%s) calls %s; only cmd/mason builds the types from the core schema, and a core test takes coretypes.Registry()", b.Pkg, b.File, b.Import)
+	}
+
+	files, err = readModule("testdata/packs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := coreParseCalls("testdata/packs", files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const call = "registry.Parse(schema.FS)"
+	want := []breach{{"internal/alias", "alias.go", call}, {"internal/core", "types.go", call}, {"packs/a/code", "types.go", call}}
+	if !slices.Equal(got, want) {
+		t.Errorf("calls = %v, want %v", got, want)
+	}
+}
+
+func TestTestSupport(t *testing.T) {
+	for pkg, want := range map[string]bool{
+		"internal/testws":               true,
+		"internal/testws/coretypes":     true,
+		"internal/issuecache/cachetest": true,
+		"packs/a/atest":                 true,
+		"packs/sparky/sparkytest":       true,
+		"internal/issuecache":           false,
+		"packs/a/code":                  false,
+		"packs/a/btest":                 false,
+		"internal/testwsx":              false,
+		"packs":                         false,
+	} {
+		if got := TestSupport(pkg); got != want {
+			t.Errorf("TestSupport(%q) = %v, want %v", pkg, got, want)
+		}
 	}
 }

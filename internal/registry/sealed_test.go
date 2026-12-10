@@ -21,7 +21,7 @@ func TestSealedKeysOfTheShippedTypes(t *testing.T) {
 
 // A sealed key with an unknown status or via edge is refused.
 func TestCheckSealedRefusesABadKey(t *testing.T) {
-	r := Load()
+	r := coreTypes(t)
 	for _, c := range []struct {
 		name string
 		typ  string
@@ -82,7 +82,7 @@ func TestCheckFixedRefusesWhatCannotKeepAFingerprint(t *testing.T) {
 // Only a committing record can rest on another, so a propagating edge on any
 // other layer is refused.
 func TestCheckPropagationRefusesANonCommittingSource(t *testing.T) {
-	r := Load()
+	r := coreTypes(t)
 	for _, name := range r.Names() {
 		if err := r.Types[name].checkPropagation(); err != nil {
 			t.Errorf("%s: %v", name, err)

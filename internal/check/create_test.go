@@ -8,8 +8,8 @@ import (
 
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/record"
-	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 )
 
 // Titles that YAML could misread, plus one long enough to tempt it to wrap.
@@ -21,7 +21,7 @@ var titles = []string{
 // A record of every type, made by graph.Create, passes every check.
 func TestNewRecordsPassEveryCheck(t *testing.T) {
 	w := testws.New(t, nil)
-	reg := registry.Load()
+	reg := coretypes.Registry()
 	for _, name := range reg.Names() {
 		typ := reg.Types[name]
 		for _, title := range titles {

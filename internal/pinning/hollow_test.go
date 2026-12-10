@@ -6,6 +6,7 @@ import (
 
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 )
 
 const hollowIssue = `---
@@ -246,7 +247,7 @@ func TestHollowNeedsAnArtifact(t *testing.T) {
 // withTaskType changes the shared task type for one test, and puts it back.
 func withTaskType(t *testing.T, trackedBy string, progress *registry.ProgressSpec) {
 	t.Helper()
-	task, err := registry.Load().Find("task")
+	task, err := coretypes.Registry().Find("task")
 	if err != nil {
 		t.Fatal(err)
 	}

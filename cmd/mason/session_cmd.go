@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/andycondon/loremason/internal/cli"
-	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/session"
 	"github.com/andycondon/loremason/internal/workspace"
 )
@@ -37,7 +36,7 @@ func sessionDefault(w *workspace.Workspace) (sess *session.Session, ini session.
 	if err != nil {
 		return nil, ini, false, err
 	}
-	ini, ok, err = sess.DefaultInitiative(w.Root, registry.Load())
+	ini, ok, err = sess.DefaultInitiative(w.Root, types())
 	return sess, ini, ok, err
 }
 
@@ -79,7 +78,7 @@ var sessionCmd = &cli.Command{
 				return errSessionUnnamed
 			}
 			if len(args) == 0 {
-				ini, ok, err := sess.DefaultInitiative(w.Root, registry.Load())
+				ini, ok, err := sess.DefaultInitiative(w.Root, types())
 				if err != nil {
 					return err
 				}
@@ -97,10 +96,10 @@ var sessionCmd = &cli.Command{
 			if err != nil {
 				return err
 			}
-			if _, err := sess.Bind(w.Root, registry.Load(), w.Config.Allow, args[0], time.Now(), p); err != nil {
+			if _, err := sess.Bind(w.Root, types(), w.Config.Allow, args[0], time.Now(), p); err != nil {
 				return initiativeUsage(err)
 			}
-			ini, ok, err := sess.DefaultInitiative(w.Root, registry.Load())
+			ini, ok, err := sess.DefaultInitiative(w.Root, types())
 			if err != nil {
 				return err
 			}

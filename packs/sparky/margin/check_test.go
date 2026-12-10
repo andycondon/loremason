@@ -370,7 +370,7 @@ func TestCheckReadsOnlyRecords(t *testing.T) {
 	}
 	for _, d := range deps {
 		if forbidden[d] {
-			t.Errorf("internal/margin depends on %s", d)
+			t.Errorf("packs/sparky/margin depends on %s", d)
 		}
 	}
 }

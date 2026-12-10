@@ -1,0 +1,23 @@
+types:
+  widget:
+    prefix: wid
+    layer: committing
+    revisable: true
+    revisions_inline: false
+    meaning: [title, current, accepts, elements, body]
+    shown: [current]
+    edges:
+      part_of: {to: [initiative], propagates: false}
+    subrecords:
+      elements:
+        type: gizmo
+        shown: [role]
+        edges:
+          part: {to: [part], propagates: false, warn_other_types: true}
+    template: |
+      current: ""
+      accepts: []
+      part_of: []
+      elements: []
+    body: |
+      _What the widget is for._

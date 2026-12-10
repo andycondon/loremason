@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 )
 
 // A revision that waits to be written down says "run mason sync" for a
@@ -14,7 +14,7 @@ import (
 func TestPendingRevisionOfAnUnwrittenRecordSaysToWriteIt(t *testing.T) {
 	plan := rec("plan_a1a1a1", "Plan", "status: accepted")
 	header := "---\nid: step_s1s1s1\ntitle: Step\npart_of: plan_a1a1a1\ncreated: 2026-11-22\n---\n\n"
-	template := registry.Load().ByPrefix("step").Body
+	template := coretypes.Registry().ByPrefix("step").Body
 	cases := []struct {
 		name, body, want string
 	}{
@@ -39,7 +39,7 @@ func TestUnrecordedFingerprintOfUnwrittenEvidenceSaysToWriteIt(t *testing.T) {
 	cases := []struct {
 		name, body, want string
 	}{
-		{"template", registry.Load().ByPrefix("ev").Body, "isn't written down yet; write ev_p4n2xa, which is still the template `mason new` wrote, then run `mason sync`"},
+		{"template", coretypes.Registry().ByPrefix("ev").Body, "isn't written down yet; write ev_p4n2xa, which is still the template `mason new` wrote, then run `mason sync`"},
 		{"written", "The words.\n", "isn't written down yet; run `mason sync`"},
 	}
 	for _, c := range cases {

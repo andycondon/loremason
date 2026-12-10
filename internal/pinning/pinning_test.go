@@ -8,8 +8,8 @@ import (
 	"testing"
 
 	"github.com/andycondon/loremason/internal/graph"
-	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 )
 
 func load(t *testing.T, records map[string]string) *graph.Graph {
@@ -218,7 +218,7 @@ func TestRecheckNeedsAConcern(t *testing.T) {
 const barePart = "---\nid: part_h4n7kq\ntitle: AC100\nmanufacturer: \"\"\npart_number: \"\"\nlifecycle: unknown\ndatasheets: []\ncreated: 2026-11-22\n---\n\n"
 
 // partWithTemplate is a part whose body is the template `mason new` writes.
-func partWithTemplate() string { return barePart + registry.Load().ByPrefix("part").Body }
+func partWithTemplate() string { return barePart + coretypes.Registry().ByPrefix("part").Body }
 
 func TestSyncLeavesARecordWithTheTemplateBodyAlone(t *testing.T) {
 	w := testws.New(t, map[string]string{"part/part_h4n7kq.md": partWithTemplate()})
@@ -250,7 +250,7 @@ func TestSyncWritesRevisionOneOnceTheBodyIsWritten(t *testing.T) {
 
 // A task still holding its template is the target of a propagating link.
 func TestLinkToATemplateRecordStaysBare(t *testing.T) {
-	task := "---\nid: task_9w4hzd\ntitle: Report them\nstatus: proposed\nprogress: todo\npart_of: []\nimplements: []\nderived_from: []\ncreated: 2026-11-22\n---\n\n" + registry.Load().ByPrefix("task").Body
+	task := "---\nid: task_9w4hzd\ntitle: Report them\nstatus: proposed\nprogress: todo\npart_of: []\nimplements: []\nderived_from: []\ncreated: 2026-11-22\n---\n\n" + coretypes.Registry().ByPrefix("task").Body
 	plan := "---\nid: plan_k2x8wd\ntitle: Plan\nstatus: proposed\npart_of: []\nderived_from: [task_9w4hzd]\ncreated: 2026-11-22\n---\n\nChange the read call.\n"
 	w := testws.New(t, map[string]string{"task/task_9w4hzd.md": task, "plan/plan_k2x8wd.md": plan})
 	p := sync(t, w)
@@ -273,7 +273,7 @@ func TestLinkToATemplateRecordStaysBare(t *testing.T) {
 // A file that is still the bare template is left alone whole: its own links
 // aren't pinned either, even to a written record.
 func TestSyncLeavesATemplateTaskAloneWhoseLinkNamesAWrittenRecord(t *testing.T) {
-	reg := registry.Load()
+	reg := coretypes.Registry()
 	req := "---\nid: req_k2x8wd\ntitle: Req\nstatus: proposed\ncreated: 2026-11-22\n---\n\nThe tool shall report unreadable files.\n"
 	task := "---\nid: task_9w4hzd\ntitle: Report them\nstatus: proposed\nprogress: todo\npart_of: []\nimplements: [req_k2x8wd]\nderived_from: []\ncreated: 2026-11-22\n---\n\n" + reg.ByPrefix("task").Body
 	w := testws.New(t, map[string]string{"requirement/req_k2x8wd.md": req, "task/task_9w4hzd.md": task})
@@ -289,7 +289,7 @@ func TestSyncLeavesATemplateTaskAloneWhoseLinkNamesAWrittenRecord(t *testing.T) 
 // The same holds for a template step under a plan.
 func TestSyncLeavesATemplateStepAlone(t *testing.T) {
 	plan := "---\nid: plan_k2x8wd\ntitle: Plan\nstatus: proposed\npart_of: []\nderived_from: []\ncreated: 2026-11-22\n---\n\nChange the read call.\n"
-	step := "---\nid: step_2c7rq1\ntitle: Step\npart_of: plan_k2x8wd\ncreated: 2026-11-22\n---\n\n" + registry.Load().ByPrefix("step").Body
+	step := "---\nid: step_2c7rq1\ntitle: Step\npart_of: plan_k2x8wd\ncreated: 2026-11-22\n---\n\n" + coretypes.Registry().ByPrefix("step").Body
 	w := testws.New(t, map[string]string{"plan/plan_k2x8wd.md": plan, "step/step_2c7rq1.md": step})
 	p := sync(t, w)
 	if w.Read("step/step_2c7rq1.md") != step {

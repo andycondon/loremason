@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	"github.com/andycondon/loremason/internal/check"
-	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 )
 
 const today = "2026-11-25"
@@ -14,7 +14,7 @@ const today = "2026-11-25"
 // checked checks the workspace, as every writing tool does first.
 func checked(t *testing.T, w *testws.Workspace) *check.Result {
 	t.Helper()
-	res, err := check.Run(w.Root, registry.Load(), nil)
+	res, err := check.Run(w.Root, coretypes.Registry(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

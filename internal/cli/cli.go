@@ -49,6 +49,11 @@ type Command struct {
 	// that argument, or "" when the command has none yet (as with --help
 	// alone). It runs more than once for one call, so it must only declare.
 	SetupFor func(fs *flag.FlagSet, first string) Action
+	// Ready, when set, runs before anything else the command does: before
+	// Setup or SetupFor, and before --help. Its error stops the command, and
+	// Run reports it as it reports an action's. A command uses it to check
+	// what its setup depends on.
+	Ready func() error
 }
 
 // Action runs a command. args are the arguments that aren't flags, already
@@ -126,6 +131,11 @@ func (a *App) Run(args []string, stdout, stderr io.Writer) int {
 }
 
 func (c *Command) run(a *App, env *Env, args []string) error {
+	if c.Ready != nil {
+		if err := c.Ready(); err != nil {
+			return err
+		}
+	}
 	fs := quietFlags(a.Name + " " + c.Name)
 	var action Action
 	if c.SetupFor != nil {

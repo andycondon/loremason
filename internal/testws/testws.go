@@ -11,6 +11,7 @@ import (
 
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/registry"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 )
 
 // Version is the loremason version a workspace's config names.
@@ -20,13 +21,20 @@ const Version = "test"
 type Workspace struct {
 	Root string
 	t    testing.TB
+	reg  *registry.Registry
 }
 
 // New makes a workspace holding records, keyed by their path under graph/,
-// such as belief/bel_7k3m9q.md.
+// such as belief/bel_7k3m9q.md. It holds the core's types (coretypes.Registry).
 func New(t testing.TB, records map[string]string) *Workspace {
 	t.Helper()
-	w := &Workspace{Root: t.TempDir(), t: t}
+	return NewWith(t, coretypes.Registry(), records)
+}
+
+// NewWith is New with the registry reg, such as one with a pack's types.
+func NewWith(t testing.TB, reg *registry.Registry, records map[string]string) *Workspace {
+	t.Helper()
+	w := &Workspace{Root: t.TempDir(), t: t, reg: reg}
 	if err := os.Mkdir(filepath.Join(w.Root, ".loremason"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -38,6 +46,9 @@ func New(t testing.TB, records map[string]string) *Workspace {
 	}
 	return w
 }
+
+// Reg returns the registry the workspace loads with.
+func (w *Workspace) Reg() *registry.Registry { return w.reg }
 
 // Path returns the full path of a record, given its path under graph/.
 func (w *Workspace) Path(rel string) string {
@@ -81,7 +92,7 @@ func (w *Workspace) Edit(rel, old, new string) {
 // error loading fails the test.
 func (w *Workspace) Load() *graph.Graph {
 	w.t.Helper()
-	g, _, err := graph.Load(w.Root, registry.Load(), nil)
+	g, _, err := graph.Load(w.Root, w.reg, nil)
 	if err != nil {
 		w.t.Fatal(err)
 	}

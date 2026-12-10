@@ -26,8 +26,8 @@ func (r *refs) Set(v string) error { *r = append(*r, v); return nil }
 
 // slugNote says, for an edge that can point at an initiative, that the
 // initiative may be named by its slug.
-func slugNote(e registry.Edge) string {
-	if ini, err := registry.Load().Find("initiative"); err == nil && e.Allows(&ini.Kind) {
+func slugNote(reg *registry.Registry, e registry.Edge) string {
+	if ini, err := reg.Find("initiative"); err == nil && e.Allows(&ini.Kind) {
 		return "; an initiative may be named by its slug"
 	}
 	return ""
@@ -40,13 +40,20 @@ var newCmd = &cli.Command{
 	Name:    "new",
 	Summary: "create a record and print its path",
 	Args:    []string{"record type"},
+	Ready: func() error {
+		if _, err := loadTypes(); err != nil {
+			return fmt.Errorf("the built-in schemas are broken: %w", err)
+		}
+		return nil
+	},
 	SetupFor: func(fs *flag.FlagSet, first string) cli.Action {
+		reg := types()
 		title := fs.String("title", "", "the record's `title`")
-		initiative := fs.String("initiative", "", "the `initiative` of the session's activity, for "+words.OrList(registry.Load().SessionAttached()))
+		initiative := fs.String("initiative", "", "the `initiative` of the session's activity, for "+words.OrList(reg.SessionAttached()))
 		// A flag for each edge of the type, so a link is made as the record
 		// is. An unknown type has none: the action reports it.
 		links := map[string]*refs{}
-		typ, typErr := registry.Load().Find(first)
+		typ, typErr := reg.Find(first)
 		if typ != nil {
 			for _, name := range slices.Sorted(maps.Keys(typ.Edges)) {
 				r := &refs{}
@@ -55,7 +62,7 @@ var newCmd = &cli.Command{
 				if typ.SingleLink(name) {
 					again = "; once" // its field holds one link
 				}
-				usage := fmt.Sprintf("a `record` to link along %s, one of %s%s%s", name, strings.Join(typ.Edges[name].To, ", "), again, slugNote(typ.Edges[name]))
+				usage := fmt.Sprintf("a `record` to link along %s, one of %s%s%s", name, strings.Join(typ.Edges[name].To, ", "), again, slugNote(reg, typ.Edges[name]))
 				if name == typ.TrackedBy {
 					usage = "" // refused below, so not offered: only `mason hollow` links a tracked record to its issue
 				}
@@ -146,7 +153,7 @@ const (
 // session's own activity isn't filed this way.
 func fillingFor(typ *registry.Type) partOfFilling {
 	e, ok := typ.Edges["part_of"]
-	ini, err := registry.Load().Find("initiative")
+	ini, err := types().Find("initiative")
 	if !ok || err != nil || typ.Name == "activity" || !e.Allows(&ini.Kind) {
 		return partOfNotUsed
 	}
@@ -208,7 +215,7 @@ func bindNewInitiative(env *cli.Env, w *workspace.Workspace, created graph.Creat
 	if sess == nil {
 		return nil
 	}
-	cur, ok, err := sess.DefaultInitiative(w.Root, registry.Load())
+	cur, ok, err := sess.DefaultInitiative(w.Root, types())
 	if err != nil {
 		return err
 	}
@@ -220,10 +227,10 @@ func bindNewInitiative(env *cli.Env, w *workspace.Workspace, created graph.Creat
 	if err != nil {
 		return err
 	}
-	if _, err := sess.Bind(w.Root, registry.Load(), w.Config.Allow, created.ID, now, p); err != nil {
+	if _, err := sess.Bind(w.Root, types(), w.Config.Allow, created.ID, now, p); err != nil {
 		return err
 	}
-	bound, _, err := sess.DefaultInitiative(w.Root, registry.Load())
+	bound, _, err := sess.DefaultInitiative(w.Root, types())
 	if err != nil {
 		return err
 	}
@@ -252,7 +259,7 @@ func resolveLinks(env *cli.Env, root string, allowed graph.Allowed, typ *registr
 		if g == nil {
 			var ds diag.List
 			var err error
-			if g, ds, err = graph.Load(root, registry.Load(), allowed); err != nil {
+			if g, ds, err = graph.Load(root, types(), allowed); err != nil {
 				return nil, err
 			}
 			if errs, _ := ds.Count(); errs > 0 {

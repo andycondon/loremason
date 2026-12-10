@@ -1,0 +1,56 @@
+$ mason session search
+exit 0
+--- stdout
+search
+--- stderr
+$ mason new task --title Reading files: safely
+exit 0
+--- stdout
+<ws>/graph/task/<new-id>.md
+--- stderr
+note: part_of is search, the session's initiative
+=== graph/task/<new-id>.md
+---
+id: <new-id>
+title: 'Reading files: safely'
+status: proposed
+progress: todo
+part_of:
+  - ini_a1b2c3
+implements: []
+derived_from: []
+generated_by: actv_b6kk4t
+created: <date>
+---
+
+## Intent
+
+_What will be true when this is done, and who it is for. Say what, not how._
+
+## Value
+
+_Why it is worth doing: what it makes possible, or what goes wrong without it._
+
+## Scope
+
+_What is in and what is out. Give each out its reason._
+
+- **In:**
+- **Out:**
+
+## Acceptance criteria
+
+_Gherkin scenarios someone can check by watching the behaviour. Name no types, packages or files._
+
+```gherkin
+Feature: <what the task delivers>
+
+  Scenario: <one observable behaviour>
+    Given <the starting state>
+    When <what someone does>
+    Then <what they can see>
+```
+
+## Notes
+
+_Only what the builder needs that the criteria can't say. Delete this section if there is nothing for it._

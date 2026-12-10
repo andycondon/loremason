@@ -18,7 +18,6 @@ import (
 	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/pinning"
 	"github.com/andycondon/loremason/internal/record"
-	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/textdiff"
 )
 
@@ -45,7 +44,7 @@ var recheckCmd = &cli.Command{
 				}
 				defer unlock()
 			}
-			res, err := check.Run(w.Root, registry.Load(), w.Config.Allow)
+			res, err := check.Run(w.Root, types(), w.Config.Allow)
 			if err != nil {
 				return err
 			}

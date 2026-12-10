@@ -11,7 +11,6 @@ import (
 	"github.com/andycondon/loremason/internal/index"
 	"github.com/andycondon/loremason/internal/mdlink"
 	"github.com/andycondon/loremason/internal/observe"
-	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/workspace"
 )
 
@@ -232,7 +231,7 @@ func queryIn(run func(w *workspace.Workspace, x *index.Index, p observe.Provider
 		if err != nil {
 			return err
 		}
-		x, err := index.Open(w.Root, registry.Load(), w.Config.Allow, p)
+		x, err := index.Open(w.Root, types(), w.Config.Allow, p)
 		if err != nil {
 			return err
 		}

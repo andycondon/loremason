@@ -13,7 +13,6 @@ import (
 	"github.com/andycondon/loremason/internal/issues"
 	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/pinning"
-	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/tracker"
 	"github.com/andycondon/loremason/internal/tracker/github"
 	"github.com/andycondon/loremason/internal/workspace"
@@ -53,7 +52,7 @@ func refreshed(env *cli.Env, w *workspace.Workspace, p observe.Provider, x *inde
 	if !rep.Changed && recorded == 0 {
 		return rep, x, none, nil
 	}
-	x2, err := openIndex(w.Root, registry.Load(), w.Config.Allow, p)
+	x2, err := openIndex(w.Root, types(), w.Config.Allow, p)
 	if err != nil {
 		return nil, x, none, err
 	}
@@ -107,7 +106,7 @@ func recordFirstAcks(w *workspace.Workspace, acks []observe.FirstAck) (recorded 
 		return nil, err
 	}
 	defer unlock()
-	res, err := check.Run(w.Root, registry.Load(), w.Config.Allow)
+	res, err := check.Run(w.Root, types(), w.Config.Allow)
 	if err != nil {
 		return nil, err
 	}

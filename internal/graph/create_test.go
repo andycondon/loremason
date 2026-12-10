@@ -12,12 +12,13 @@ import (
 
 	"github.com/andycondon/loremason/internal/record"
 	"github.com/andycondon/loremason/internal/registry"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 )
 
 var day = time.Date(2026, 11, 25, 9, 0, 0, 0, time.UTC)
 
 func TestCreateFillsTheTemplate(t *testing.T) {
-	initiative, _ := registry.Load().Find("initiative")
+	initiative, _ := coretypes.Registry().Find("initiative")
 	root := t.TempDir()
 	created, err := Create(root, initiative, "Reading files: safely", day, CreateOptions{})
 	rel := created.Path
@@ -36,7 +37,7 @@ func TestCreateFillsTheTemplate(t *testing.T) {
 }
 
 func TestCreateKeepsToTheTitleRule(t *testing.T) {
-	belief, _ := registry.Load().Find("belief")
+	belief, _ := coretypes.Registry().Find("belief")
 	root := t.TempDir()
 	for _, bad := range []string{"", "   ", "a\nb", "tab\there", "bad \xff byte"} {
 		if _, err := Create(root, belief, bad, day, CreateOptions{}); !errors.Is(err, ErrTitle) {
@@ -71,7 +72,7 @@ func TestSlug(t *testing.T) {
 }
 
 func TestCreateWritesGeneratedBy(t *testing.T) {
-	reg := registry.Load()
+	reg := coretypes.Registry()
 	for typ, want := range map[string]string{
 		// evidence's template has an empty list to fill
 		"evidence": "from: []\ngenerated_by: actv_k3m9qx\ncreated:",
@@ -93,7 +94,7 @@ func TestCreateWritesGeneratedBy(t *testing.T) {
 }
 
 func TestCreateWithoutOptionsAddsNoLink(t *testing.T) {
-	finding, _ := registry.Load().Find("finding")
+	finding, _ := coretypes.Registry().Find("finding")
 	root := t.TempDir()
 	created, _ := Create(root, finding, "Caching helps", day, CreateOptions{})
 	rel := created.Path
@@ -104,7 +105,7 @@ func TestCreateWithoutOptionsAddsNoLink(t *testing.T) {
 }
 
 func TestCreateWritesAboutAsABlockList(t *testing.T) {
-	evidence, _ := registry.Load().Find("evidence")
+	evidence, _ := coretypes.Registry().Find("evidence")
 	root := t.TempDir()
 	created, err := Create(root, evidence, "Seen", day, CreateOptions{Links: map[string][]string{"about": {"bel_7k3m9q", "fnd_k3m9qx"}}})
 	rel := created.Path
@@ -121,7 +122,7 @@ func TestCreateWritesAboutAsABlockList(t *testing.T) {
 }
 
 func TestCreateBodyReplacesTheTemplateBody(t *testing.T) {
-	initiative, _ := registry.Load().Find("initiative")
+	initiative, _ := coretypes.Registry().Find("initiative")
 	root := t.TempDir()
 	created, err := Create(root, initiative, "Reading files: safely", day, CreateOptions{Body: "Only this.\n\n"})
 	rel := created.Path
@@ -138,7 +139,7 @@ func TestCreateBodyReplacesTheTemplateBody(t *testing.T) {
 }
 
 func TestCreateEvidenceObservedAtIsAFullTime(t *testing.T) {
-	evidence, _ := registry.Load().Find("evidence")
+	evidence, _ := coretypes.Registry().Find("evidence")
 	root := t.TempDir()
 	created, err := Create(root, evidence, "Seen", day, CreateOptions{})
 	rel := created.Path
@@ -163,7 +164,7 @@ func TestCreateThatCantWriteLeavesNothing(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root can write anywhere")
 	}
-	belief, _ := registry.Load().Find("belief")
+	belief, _ := coretypes.Registry().Find("belief")
 	root := t.TempDir()
 	dir := filepath.Join(root, "graph", "belief")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -181,7 +182,7 @@ func TestCreateThatCantWriteLeavesNothing(t *testing.T) {
 }
 
 func TestCreateLinksReplaceTemplateLinesAndKeepOrder(t *testing.T) {
-	task, _ := registry.Load().Find("task")
+	task, _ := coretypes.Registry().Find("task")
 	root := t.TempDir()
 	created, err := Create(root, task, "Do it", day, CreateOptions{Links: map[string][]string{
 		"part_of":    {"ini_a1b2c3"},
@@ -198,7 +199,7 @@ func TestCreateLinksReplaceTemplateLinesAndKeepOrder(t *testing.T) {
 }
 
 func TestCreateLinkWithNoIDsLeavesItsFieldOut(t *testing.T) {
-	task, _ := registry.Load().Find("task")
+	task, _ := coretypes.Registry().Find("task")
 	root := t.TempDir()
 	created, err := Create(root, task, "Do it", day, CreateOptions{Links: map[string][]string{"part_of": {}}})
 	if err != nil {
@@ -211,7 +212,7 @@ func TestCreateLinkWithNoIDsLeavesItsFieldOut(t *testing.T) {
 }
 
 func TestRenderPutsValuesAfterTheTemplateInNameOrder(t *testing.T) {
-	activity, _ := registry.Load().Find("activity")
+	activity, _ := coretypes.Registry().Find("activity")
 	got := Render(activity, "actv_000000", "Ran", day, CreateOptions{
 		Links:  map[string][]string{"part_of": {"ini_a1b2c3"}},
 		Values: map[string]record.Out{"session": record.Str("k")},
@@ -223,7 +224,7 @@ func TestRenderPutsValuesAfterTheTemplateInNameOrder(t *testing.T) {
 }
 
 func TestRenderRefusesAValueTheTemplateHas(t *testing.T) {
-	activity, _ := registry.Load().Find("activity")
+	activity, _ := coretypes.Registry().Find("activity")
 	defer func() {
 		if recover() == nil {
 			t.Error("no panic")
@@ -245,7 +246,7 @@ func TestRenderPanicsOnAPlaceholderItDoesNotKnow(t *testing.T) {
 }
 
 func TestCreateWritesASingleLinkAsOneValue(t *testing.T) {
-	finding, _ := registry.Load().Find("finding")
+	finding, _ := coretypes.Registry().Find("finding")
 	if !finding.SingleLink("generated_by") {
 		t.Skip("generated_by takes several here")
 	}
@@ -261,7 +262,7 @@ func TestCreateWritesASingleLinkAsOneValue(t *testing.T) {
 }
 
 func TestLinkTarget(t *testing.T) {
-	reg := registry.Load()
+	reg := coretypes.Registry()
 	g := load(t,
 		file("ini_a1b2c3", "slug: search"),
 		file("bel_7k3m9q"),
@@ -280,7 +281,7 @@ func TestLinkTarget(t *testing.T) {
 }
 
 func TestCreateNeverWritesGeneratedByTwice(t *testing.T) {
-	finding, _ := registry.Load().Find("finding")
+	finding, _ := coretypes.Registry().Find("finding")
 	root := t.TempDir()
 	created, err := Create(root, finding, "Seen", day, CreateOptions{
 		GeneratedBy: "actv_k3m9qx",
@@ -296,7 +297,7 @@ func TestCreateNeverWritesGeneratedByTwice(t *testing.T) {
 }
 
 func TestLinkTargetAcceptsAnInitiativeSlug(t *testing.T) {
-	reg := registry.Load()
+	reg := coretypes.Registry()
 	g := load(t,
 		file("ini_a1b2c3", "slug: search-tools"),
 		file("ini_d4e5f6", "slug: other", "aliases: [search]"),
@@ -334,7 +335,7 @@ func TestLinkTargetAcceptsAnInitiativeSlug(t *testing.T) {
 }
 
 func TestLinkTargetErrorWords(t *testing.T) {
-	reg := registry.Load()
+	reg := coretypes.Registry()
 	g := load(t, file("who_a1b2c3"), file("bel_7k3m9q"))
 	task, _ := reg.Find("task")
 	_, err := g.LinkTarget("part_of", task.Edges["part_of"], "who_a1b2c3")
@@ -360,7 +361,7 @@ var goldenTime = time.Date(2026, 11, 25, 9, 30, 0, 0, time.FixedZone("", -5*3600
 // type with no links, so a change in how headers are built can't change it
 // unnoticed.
 func TestCreateWritesEveryTypeAsItsGolden(t *testing.T) {
-	reg := registry.Load()
+	reg := coretypes.Registry()
 	for _, name := range reg.Names() {
 		typ, err := reg.Find(name)
 		if err != nil {
