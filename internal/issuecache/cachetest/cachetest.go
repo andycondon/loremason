@@ -1,7 +1,7 @@
-// Package wscache puts issues in a test workspace's issue cache. It is apart
-// from testws because issuecache's own tests import testws. Only tests import
-// it.
-package wscache
+// Package cachetest puts issues in a test workspace's issue cache. It is apart
+// from issuecache because issuecache's own tests import testws. Only tests
+// import it.
+package cachetest
 
 import (
 	"testing"

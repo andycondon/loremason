@@ -216,7 +216,11 @@ func bindNewInitiative(env *cli.Env, w *workspace.Workspace, created graph.Creat
 		fmt.Fprintf(env.Stderr, "note: the session keeps %s as its initiative\n", cur.Slug)
 		return nil
 	}
-	if _, err := sess.Bind(w.Root, registry.Load(), w.Config.Allow, created.ID, now); err != nil {
+	p, err := newProvider(w)
+	if err != nil {
+		return err
+	}
+	if _, err := sess.Bind(w.Root, registry.Load(), w.Config.Allow, created.ID, now, p); err != nil {
 		return err
 	}
 	bound, _, err := sess.DefaultInitiative(w.Root, registry.Load())

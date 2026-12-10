@@ -10,9 +10,10 @@ import (
 	"github.com/andycondon/loremason/internal/check"
 	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/graph"
+	"github.com/andycondon/loremason/internal/observe"
+	"github.com/andycondon/loremason/internal/observe/observetest"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
-	"github.com/andycondon/loremason/internal/testws/wscache"
 )
 
 // ---- records ----
@@ -205,8 +206,8 @@ func TestWhereListsPromotedTasksInTheirOwnSection(t *testing.T) {
 		t.Errorf("in progress %+v, blocked %+v, want none", v.InProgress, v.Blocked)
 	}
 	want := []Tracked{{Task: Summary{ID: "task_p1p1p1", Type: "task", Title: "Promoted", Status: "accepted", Path: "graph/task/task_p1p1p1.md"}, URL: "https://github.com/o/r/issues/1"}}
-	if !reflect.DeepEqual(v.Promoted, want) {
-		t.Errorf("promoted = %+v, want %+v", v.Promoted, want)
+	if !reflect.DeepEqual(v.Tracked, want) {
+		t.Errorf("promoted = %+v, want %+v", v.Tracked, want)
 	}
 }
 
@@ -220,7 +221,7 @@ func TestWhereListsAPromotedTaskWhoseProgressWasAddedBack(t *testing.T) {
 	if len(v.InProgress) != 0 || len(v.Next) != 0 || len(v.Blocked) != 0 {
 		t.Errorf("in progress %+v, next %+v, blocked %+v, want none", v.InProgress, v.Next, v.Blocked)
 	}
-	if got := promotedIDs(v.Promoted); got != "task_p1p1p1" {
+	if got := promotedIDs(v.Tracked); got != "task_p1p1p1" {
 		t.Errorf("promoted = %q", got)
 	}
 }
@@ -324,7 +325,7 @@ func TestWhereOnARenamedRegistryReadsTheHeadingFromIt(t *testing.T) {
 		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
 		"shopping-row/bom_a1a1a1.md": record("bom_a1a1a1", "Level shifter", "status: need", "count: 1", "part_of: ["+iniA+"]", "serves: []"),
 	})
-	x, err := Open(w.Root, testws.RenamedRegistry(t), nil)
+	x, err := Open(w.Root, testws.RenamedRegistry(t), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -726,8 +727,8 @@ func TestOverviewListsPromotedTasksApart(t *testing.T) {
 		{Task: Summary{ID: "task_p2p2p2", Type: "task", Title: "Alpha", Status: "accepted", Path: "graph/task/task_p2p2p2.md"}, URL: "https://github.com/o/r/issues/2"},
 		{Task: Summary{ID: "task_p1p1p1", Type: "task", Title: "Zeta", Status: "accepted", Path: "graph/task/task_p1p1p1.md"}, URL: "https://github.com/o/r/issues/1"},
 	}
-	if !reflect.DeepEqual(o.Promoted, want) {
-		t.Errorf("promoted = %+v, want %+v", o.Promoted, want)
+	if !reflect.DeepEqual(o.Tracked, want) {
+		t.Errorf("promoted = %+v, want %+v", o.Tracked, want)
 	}
 }
 
@@ -938,7 +939,7 @@ func TestQuestionWithAHeldBeliefAndAPendingAnswerStaysOpen(t *testing.T) {
 }
 
 // A task whose tracked_in link leads nowhere is still promoted, as the graph
-// says (Node.Promoted); where and the overview must agree with it.
+// says (Node.Tracked); where and the overview must agree with it.
 func TestPromotedAgreesWithTheGraphWhenTheLinkLeadsNowhere(t *testing.T) {
 	w := newWS(t, map[string]string{
 		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
@@ -947,14 +948,14 @@ func TestPromotedAgreesWithTheGraphWhenTheLinkLeadsNowhere(t *testing.T) {
 	})
 	x := open(t, w)
 	v := where(t, x, "alpha")
-	if got := promotedIDs(v.Promoted); got != "task_p1p1p1" {
+	if got := promotedIDs(v.Tracked); got != "task_p1p1p1" {
 		t.Errorf("where: promoted = %q, want task_p1p1p1", got)
 	}
 	o, err := x.Overview("alpha")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := promotedIDs(o.Promoted); got != "task_p1p1p1" {
+	if got := promotedIDs(o.Tracked); got != "task_p1p1p1" {
 		t.Errorf("overview: promoted = %q, want task_p1p1p1", got)
 	}
 	for _, e := range o.Tasks {
@@ -994,8 +995,8 @@ func TestPromotedUrlComesFromTheTypesOwnTrackingEdge(t *testing.T) {
 	})
 	x := open(t, w)
 	v := where(t, x, "alpha")
-	if len(v.Promoted) != 1 || v.Promoted[0].URL != "https://github.com/o/r/issues/2" {
-		t.Errorf("promoted = %+v, want the url of the tracked_in issue", v.Promoted)
+	if len(v.Tracked) != 1 || v.Tracked[0].URL != "https://github.com/o/r/issues/2" {
+		t.Errorf("promoted = %+v, want the url of the tracked_in issue", v.Tracked)
 	}
 }
 
@@ -1008,14 +1009,14 @@ func TestPromotedWithNoTrackingTypeHasNoUrl(t *testing.T) {
 		"task/task_p1p1p1.md":        promotedTask("task_p1p1p1", "Promoted", iniA, "art_a1a1a1", "progress: todo"),
 	})
 	v := where(t, open(t, w), "alpha")
-	if len(v.Promoted) != 0 {
-		t.Errorf("promoted = %+v, want none", v.Promoted)
+	if len(v.Tracked) != 0 {
+		t.Errorf("promoted = %+v, want none", v.Tracked)
 	}
 }
 
 func TestTrackedGivesTheTaskItsUrlAndAcknowledgedFingerprint(t *testing.T) {
 	const url = "https://github.com/o/r/issues/1"
-	ack := issueFP("T", "A")
+	ack := observetest.FP("T", "A")
 	w := newWS(t, map[string]string{
 		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
 		"initiative/" + iniB + ".md": initiative(iniB, "beta"),
@@ -1033,7 +1034,7 @@ func TestTrackedGivesTheTaskItsUrlAndAcknowledgedFingerprint(t *testing.T) {
 	if len(all) != 2 || all[0].Task.ID != "task_p1p1p1" || all[1].Task.ID != "task_p2p2p2" {
 		t.Fatalf("Tracked(\"\") = %+v, want the two in force, by ID", all)
 	}
-	if all[0].URL != url || all[0].Acked != ack || !all[1].Acked.IsZero() {
+	if all[0].URL != url || all[0].Acknowledged != ack || !all[1].Acknowledged.IsZero() {
 		t.Errorf("url and acked = %+v", all)
 	}
 	got, err := x.Tracked(iniA)
@@ -1056,13 +1057,14 @@ func TestOverviewKeepsTheFrozenTitlesWithAnIssueCached(t *testing.T) {
 		"artifact/art_a1a1a1.md":     issue("art_a1a1a1", url),
 		"task/task_p1p1p1.md":        promotedTask("task_p1p1p1", "Promoted", iniA, "art_a1a1a1"),
 	})
-	wscache.Issue(t, w, url, "Renamed on GitHub", "Body")
-	o, err := open(t, w).Overview("alpha")
+	f := observetest.New()
+	f.Set(url, "Renamed on GitHub", "Body", "open")
+	o, err := openFake(t, w, f).Overview("alpha")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(o.Promoted) != 1 || o.Promoted[0].Task.Title != "Promoted" || o.Promoted[0].URL != url {
-		t.Errorf("Overview.Promoted = %+v, want the frozen title", o.Promoted)
+	if len(o.Tracked) != 1 || o.Tracked[0].Task.Title != "Promoted" || o.Tracked[0].URL != url {
+		t.Errorf("Overview.Promoted = %+v, want the frozen title", o.Tracked)
 	}
 }
 
@@ -1083,5 +1085,17 @@ func TestSlugsOf(t *testing.T) {
 	}
 	if want := []string{"a", "b", "a"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("SlugsOf = %v, want %v (member, produced, the initiative itself; no slug and unknown add nothing)", got, want)
+	}
+}
+
+func TestTrackedTarget(t *testing.T) {
+	ack, err := fingerprint.Parse("fp1:aaaaaaaaaaaa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tk := Tracked{Task: Summary{ID: "task_p1p1p1", Title: "Promoted"}, URL: "https://github.com/o/r/issues/1", Acknowledged: ack, Gone: true}
+	want := observe.Target{ID: "task_p1p1p1", Title: "Promoted", URL: "https://github.com/o/r/issues/1", Acknowledged: ack, Gone: true}
+	if got := tk.Target(); got != want {
+		t.Errorf("Target = %+v, want %+v", got, want)
 	}
 }

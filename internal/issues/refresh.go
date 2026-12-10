@@ -7,8 +7,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/andycondon/loremason/internal/index"
 	"github.com/andycondon/loremason/internal/issuecache"
+	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/tracker"
 )
 
@@ -16,7 +16,7 @@ import (
 // link to it and what the cache held for it.
 type member struct {
 	url   string
-	tasks []index.Tracked // by task ID
+	tasks []observe.Target // by task ID
 	e     issuecache.Entry
 	have  bool
 }
@@ -53,7 +53,7 @@ type refresh struct {
 // only when it changed or was never fetched, and stops calling after a rate
 // limit, a missing login or the deadline. It never fails: what couldn't be
 // asked is shown from the cache, and the reason is in Run.Failures.
-func (r *Refresher) Refresh(ctx context.Context, ts []index.Tracked, force bool) *Run {
+func (r *Refresher) Refresh(ctx context.Context, ts []observe.Target, force bool) *Run {
 	if r.Settings.Now == nil {
 		panic("issues: Settings.Now is not set")
 	}
@@ -66,8 +66,8 @@ func (r *Refresher) Refresh(ctx context.Context, ts []index.Tracked, force bool)
 	}
 	f.snap = snap
 
-	ts = append([]index.Tracked(nil), ts...)
-	sort.SliceStable(ts, func(i, j int) bool { return ts[i].Task.ID < ts[j].Task.ID })
+	ts = append([]observe.Target(nil), ts...)
+	sort.SliceStable(ts, func(i, j int) bool { return ts[i].ID < ts[j].ID })
 
 	var members []*member
 	byURL := map[string]*member{}
@@ -75,7 +75,7 @@ func (r *Refresher) Refresh(ctx context.Context, ts []index.Tracked, force bool)
 	for _, t := range ts {
 		ref, err := r.Tracker.Parse(t.URL)
 		if err != nil {
-			f.run.Shown[t.Task.ID] = Shown{Title: t.Task.Title, URL: t.URL, Notice: Notice{Kind: NotAnAddress}}
+			f.run.Shown[t.ID] = Shown{Title: t.Title, URL: t.URL, Notice: Notice{Kind: NotAnAddress}}
 			continue
 		}
 		m := byURL[t.URL]
@@ -268,12 +268,12 @@ func (f *refresh) apply(a *ask, o outcome) {
 // The acknowledged copy is whichever of the new content, the old entry's
 // current content and the old acknowledged copy has the acknowledged FP.
 func (f *refresh) writeFound(m *member, entry issuecache.Entry) {
-	ack := m.tasks[0].Acked
+	ack := m.tasks[0].Acknowledged
 	if ack.IsZero() {
 		ack = entry.FP
 		for _, t := range m.tasks {
-			if t.Acked.IsZero() {
-				f.run.FirstAcks = append(f.run.FirstAcks, FirstAck{Task: t.Task.ID, FP: entry.FP, Gone: t.Gone})
+			if t.Acknowledged.IsZero() {
+				f.run.FirstAcks = append(f.run.FirstAcks, observe.FirstAck{ID: t.ID, FP: entry.FP, Gone: t.Gone})
 			}
 		}
 	}
@@ -285,7 +285,7 @@ func (f *refresh) writeFound(m *member, entry issuecache.Entry) {
 	entry.Acknowledged = c
 	f.write(entry)
 	for _, t := range m.tasks {
-		f.run.Shown[t.Task.ID] = f.shownFrom(m, entry, t, Notice{})
+		f.run.Shown[t.ID] = f.shownFrom(m, entry, t, Notice{})
 	}
 }
 
@@ -299,15 +299,15 @@ func (f *refresh) writeNotFound(m *member) {
 	entry.CheckedAt = f.now
 	f.write(entry)
 	for _, t := range m.tasks {
-		f.run.Shown[t.Task.ID] = f.shownFrom(m, entry, t, Notice{Kind: NotFound})
+		f.run.Shown[t.ID] = f.shownFrom(m, entry, t, Notice{Kind: NotFound})
 	}
 }
 
 // shownFrom is what a view prints for task t of m from entry e: the entry's
 // content (the frozen title when it has none), where the issue is now, and
 // notice n. A NotFound entry has no state.
-func (f *refresh) shownFrom(m *member, e issuecache.Entry, t index.Tracked, n Notice) Shown {
-	s := Shown{Title: t.Task.Title, Notice: n}
+func (f *refresh) shownFrom(m *member, e issuecache.Entry, t observe.Target, n Notice) Shown {
+	s := Shown{Title: t.Title, Notice: n}
 	if e.Title != "" {
 		s.Title = e.Title
 	}
@@ -361,9 +361,9 @@ func (f *refresh) fail(m *member, te *tracker.Error) {
 func (f *refresh) showCached(m *member, n Notice) {
 	for _, t := range m.tasks {
 		if m.have {
-			f.run.Shown[t.Task.ID] = f.shownFrom(m, m.e, t, n)
+			f.run.Shown[t.ID] = f.shownFrom(m, m.e, t, n)
 		} else {
-			f.run.Shown[t.Task.ID] = Shown{Title: t.Task.Title, URL: m.url, Notice: n}
+			f.run.Shown[t.ID] = Shown{Title: t.Title, URL: m.url, Notice: n}
 		}
 	}
 }

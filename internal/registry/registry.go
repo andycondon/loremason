@@ -809,12 +809,12 @@ func (r *Registry) TypeOfID(s string) *Type {
 // WhereHeadings are the headings of the fixed sections of mason where. A
 // type's where heading may not be one of them.
 type WhereHeadings struct {
-	InProgress, Next, Blocked, Promoted, Open, Recheck, Notes string
+	InProgress, Next, Blocked, Tracked, Open, Recheck, Notes string
 }
 
 // All lists the headings.
 func (h WhereHeadings) All() []string {
-	return []string{h.InProgress, h.Next, h.Blocked, h.Promoted, h.Open, h.Recheck, h.Notes}
+	return []string{h.InProgress, h.Next, h.Blocked, h.Tracked, h.Open, h.Recheck, h.Notes}
 }
 
 // FixedWhereHeadings are the headings mason where prints for its own sections.

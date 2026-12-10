@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -98,20 +99,22 @@ func TestSessionAndActor(t *testing.T) {
 
 // TestInternalPackagesReadNoEnvironment keeps the environment and the clock at
 // the top of the stack: cmd/mason reads them and passes plain values down.
-// internal/testws is test support and is exempt, as are test files.
+// Test-support packages (internal/testws and internal/issuecache/cachetest)
+// are exempt, as are test files.
 func TestInternalPackagesReadNoEnvironment(t *testing.T) {
 	banned := map[string]map[string]bool{
 		"os":   {"Getenv": true, "LookupEnv": true, "Environ": true},
 		"time": {"Now": true},
 	}
 	root := filepath.Join("..", "..", "internal")
+	skipped := []string{filepath.Join(root, "testws"), filepath.Join(root, "issuecache", "cachetest")}
 	fset := token.NewFileSet()
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
-			if path == filepath.Join(root, "testws") {
+			if slices.Contains(skipped, path) {
 				return filepath.SkipDir
 			}
 			return nil

@@ -1,16 +1,14 @@
 // Package issues says how each promoted task's issue stands: the settings a
-// run uses, what a view prints for each task (Shown and its Notice), the
-// promoted section of where (Overlay), and what a re-check shows
-// (Acknowledgement). Views call it to refresh and show, and re-check calls it
-// for Acknowledgement. It imports index, never the reverse.
+// run uses, what a view prints for each task (Shown and its Notice), and the
+// GitHub provider (Provider) that reports in observe's words. It imports
+// observe; the core reaches it only through observe.Provider.
 package issues
 
 import (
 	"fmt"
 	"time"
 
-	"github.com/andycondon/loremason/internal/fingerprint"
-	"github.com/andycondon/loremason/internal/index"
+	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/tracker"
 	"github.com/andycondon/loremason/internal/workspace"
 )
@@ -55,12 +53,12 @@ type Refresher struct {
 
 // Run is what one refresh found.
 type Run struct {
-	Shown     map[string]Shown // what a view prints, by task ID
-	Failures  []*tracker.Error // one per kind of failure in the run; word them with FailureLines
-	FirstAcks []FirstAck       // acknowledged copies this run saw for the first time
-	Wrote     bool             // the run wrote to the issue cache
-	Warnings  []string         // things the run couldn't do but the views still answered, such as a cache it couldn't write; one line each
-	timeout   time.Duration    // the deadline the run used, for wording NotReached
+	Shown     map[string]Shown   // what a view prints, by task ID
+	Failures  []*tracker.Error   // one per kind of failure in the run; word them with FailureLines
+	FirstAcks []observe.FirstAck // acknowledged copies this run saw for the first time
+	Wrote     bool               // the run wrote to the issue cache
+	Warnings  []string           // things the run couldn't do but the views still answered, such as a cache it couldn't write; one line each
+	timeout   time.Duration      // the deadline the run used, for wording NotReached
 }
 
 // FailureLines words each failure for people. A NotReached failure says the
@@ -79,13 +77,6 @@ func withTimeout(s string, kind tracker.ErrorKind, d time.Duration) string {
 		return s
 	}
 	return fmt.Sprintf("%s (%s)", s, d)
-}
-
-// FirstAck is a task whose acknowledged copy was first seen by this run.
-type FirstAck struct {
-	Task string
-	FP   fingerprint.FP
-	Gone bool // the task is no longer in force, so RecordFirstAcks leaves it alone
 }
 
 // NoticeKind is what a view says about a task's issue beside its content.
@@ -117,14 +108,14 @@ type Notice struct {
 func (n Notice) String() string {
 	switch n.Kind {
 	case Stale:
-		return "shown from the copy fetched " + Ago(n.Age) + "; " + n.Why
+		return "shown from the copy fetched " + observe.Ago(n.Age) + "; " + n.Why
 	case NeverFetched:
 		return "its content couldn't be fetched (" + n.Why + "); shown with the title it was promoted with"
 	case NotFound:
-		return "the issue couldn't be found or read (checked " + Ago(n.Age) + ")"
+		return "the issue couldn't be found or read (checked " + observe.Ago(n.Age) + ")"
 	case Off:
 		if n.Age > 0 {
-			return "not fetched: fetching is off (" + n.Why + "); shown from the copy fetched " + Ago(n.Age)
+			return "not fetched: fetching is off (" + n.Why + "); shown from the copy fetched " + observe.Ago(n.Age)
 		}
 		return "not fetched: fetching is off (" + n.Why + "); shown with the title it was promoted with"
 	case NotAnAddress:
@@ -146,45 +137,3 @@ type Shown struct {
 // found, as opposed to a frozen title or a NotFound entry; it is true exactly
 // when State is set.
 func (s Shown) HasContent() bool { return s.State != "" }
-
-// Listed is a promoted task with what to print for its issue.
-type Listed struct {
-	Task  index.Summary
-	Shown Shown
-}
-
-// Overlay returns the promoted section of v with each task's issue shown: its
-// title, URL, state and notice. Tasks whose issue is closed are dropped. A
-// task with nothing in run is shown with the title it was promoted with. run
-// may be nil.
-func Overlay(v *index.View, run *Run) []Listed {
-	var out []Listed
-	for _, p := range v.Promoted {
-		var s Shown
-		ok := false
-		if run != nil {
-			s, ok = run.Shown[p.Task.ID]
-		}
-		if !ok {
-			s = Shown{Title: p.Task.Title, URL: p.URL}
-		}
-		if s.State == tracker.Closed {
-			continue
-		}
-		out = append(out, Listed{Task: p.Task, Shown: s})
-	}
-	return out
-}
-
-// Ago words a duration as people read an age: "just now" under a minute, then "12m ago", "3h ago" (under 48h), "2d ago".
-func Ago(d time.Duration) string {
-	switch {
-	case d < time.Minute:
-		return "just now"
-	case d < time.Hour:
-		return fmt.Sprintf("%dm ago", int(d/time.Minute))
-	case d < 48*time.Hour:
-		return fmt.Sprintf("%dh ago", int(d/time.Hour))
-	}
-	return fmt.Sprintf("%dd ago", int(d/(24*time.Hour)))
-}

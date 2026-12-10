@@ -65,7 +65,7 @@ func Graph(g *graph.Graph, loaded diag.List, reg *registry.Registry) *Result {
 		c.atMostOne(f)
 		c.timeNoOffset(f)
 		c.sections(f)
-		c.promoted(f)
+		c.tracked(f)
 	}
 	for _, e := range g.Edges {
 		c.target(e)

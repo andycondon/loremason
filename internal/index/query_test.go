@@ -10,8 +10,8 @@ import (
 
 	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/graph"
+	"github.com/andycondon/loremason/internal/observe/observetest"
 	"github.com/andycondon/loremason/internal/testws"
-	"github.com/andycondon/loremason/internal/testws/wscache"
 )
 
 // ---- the index is a cache ----
@@ -546,7 +546,7 @@ func TestShowOnARenamedRegistryReadsTheNamesFromIt(t *testing.T) {
   - {id: c2, title: Quad, pick: part_a1a1a1, status: candidate, count: 1}`),
 		"widget/part_a1a1a1.md": record("part_a1a1a1", "Buffer", "supply: obsolete"),
 	})
-	x, err := Open(w.Root, testws.RenamedRegistry(t), nil)
+	x, err := Open(w.Root, testws.RenamedRegistry(t), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -688,21 +688,22 @@ func driftWS(t *testing.T, ack fingerprint.FP) *testws.Workspace {
 
 func TestStaleListsALinkToAnIssueThatChanged(t *testing.T) {
 	const url = "https://github.com/o/r/issues/1"
-	a := issueFP("T", "A")
+	a := observetest.FP("T", "A")
+	f := observetest.New()
 	w := driftWS(t, a)
-	if got, err := open(t, w).Stale(); err != nil || len(got) != 0 {
+	if got, err := openFake(t, w, f).Stale(); err != nil || len(got) != 0 {
 		t.Fatalf("a fresh checkout with an empty cache: Stale = %+v, %v", got, err)
 	}
-	wscache.Issue(t, w, url, "T", "B")
-	got, err := open(t, w).Stale()
+	f.Set(url, "T", "B", "open")
+	got, err := openFake(t, w, f).Stale()
 	if err != nil || len(got) != 1 || len(got[0].Links) != 1 {
 		t.Fatalf("after an edited issue: Stale = %+v, %v", got, err)
 	}
 	if l := got[0].Links[0]; l.Other.ID != "plan_k2x8wd" || !l.Concerns.Has(graph.Drifted) {
 		t.Errorf("link = %+v, want the plan's, drifted", l)
 	}
-	wscache.Issue(t, w, url, "T", "A")
-	if got, err := open(t, w).Stale(); err != nil || len(got) != 0 {
+	f.Set(url, "T", "A", "open")
+	if got, err := openFake(t, w, f).Stale(); err != nil || len(got) != 0 {
 		t.Errorf("after the issue went back to the acknowledged content: Stale = %+v, %v", got, err)
 	}
 }

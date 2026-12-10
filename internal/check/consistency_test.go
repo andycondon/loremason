@@ -156,7 +156,7 @@ func TestTimeWithoutOffsetWarns(t *testing.T) {
 
 // A type that tracks by another edge and keeps its progress in another field
 // has the promoted rule read those, not the shipped task's names.
-func TestPromotedRuleReadsTheTypesOwnProgressFieldAndTrackingEdge(t *testing.T) {
+func TestTrackedRuleReadsTheTypesOwnProgressFieldAndTrackingEdge(t *testing.T) {
 	task, err := registry.Load().Find("task")
 	if err != nil {
 		t.Fatal(err)

@@ -8,14 +8,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/index"
+	"github.com/andycondon/loremason/internal/observe"
+	"github.com/andycondon/loremason/internal/observe/observetest"
 	"github.com/andycondon/loremason/internal/registry"
+	"github.com/andycondon/loremason/internal/testws"
 	"github.com/andycondon/loremason/internal/tracker"
 	"github.com/andycondon/loremason/internal/tracker/trackertest"
+	"github.com/andycondon/loremason/internal/workspace"
 )
 
-// These tests prove the wiring of issues.go: how the commands refresh issues,
+// These tests prove the wiring of provider.go: how the commands refresh issues,
 // say what they recorded, and carry on when the cache or the index fails.
 
 func ackLine(f *trackertest.Fake) string {
@@ -76,7 +81,7 @@ func TestShowWhenTheIndexCannotBeReopenedFailsWithoutPanicking(t *testing.T) {
 	w := newWorkspace(t, promotedShowFiles(t))
 	useTracker(t, issueFake("Issue title", "Body."))
 	old := openIndex
-	openIndex = func(string, *registry.Registry, graph.Allowed) (*index.Index, error) {
+	openIndex = func(string, *registry.Registry, graph.Allowed, observe.Source) (*index.Index, error) {
 		return nil, errors.New("reopen failed")
 	}
 	t.Cleanup(func() { openIndex = old })
@@ -192,9 +197,9 @@ func TestWhereDoesNotReopenTheIndexWhenNothingChanged(t *testing.T) {
 	t.Setenv("LOREMASON_ISSUES_FETCH", "off")
 	opens := 0
 	old := openIndex
-	openIndex = func(root string, r *registry.Registry, a graph.Allowed) (*index.Index, error) {
+	openIndex = func(root string, r *registry.Registry, a graph.Allowed, src observe.Source) (*index.Index, error) {
 		opens++
-		return old(root, r, a)
+		return old(root, r, a, src)
 	}
 	t.Cleanup(func() { openIndex = old })
 	if code, _, e := mason("where", "search"); code != 0 {
@@ -202,5 +207,103 @@ func TestWhereDoesNotReopenTheIndexWhenNothingChanged(t *testing.T) {
 	}
 	if opens != 0 { // openIndex is the reopen after a refresh; the command's own open doesn't go through it
 		t.Errorf("the index was reopened %d times though nothing changed", opens)
+	}
+}
+
+const firstAckIssue = `---
+id: art_a1a1a1
+title: Issue
+kind: issue
+url: https://github.com/o/r/issues/1
+created: 2026-11-22
+---
+`
+
+func firstAckTask(id, status string) string {
+	return `---
+id: ` + id + `
+title: Report unreadable files
+status: ` + status + `
+tracked_in: [art_a1a1a1]
+created: 2026-11-22
+---
+
+Promoted to [o/r#1](https://github.com/o/r/issues/1).
+`
+}
+
+func TestRecordFirstAcks(t *testing.T) {
+	w := testws.New(t, map[string]string{
+		"artifact/art_a1a1a1.md": firstAckIssue,
+		"task/task_9w4hzd.md":    firstAckTask("task_9w4hzd", "accepted"),
+		"task/task_8v3gyc.md":    firstAckTask("task_8v3gyc", "rejected"),
+	})
+	ws, err := workspace.Find(w.Root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fp, err := fingerprint.Parse("fp1:aaaaaaaaaaaa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	acks := []observe.FirstAck{{ID: "task_9w4hzd", FP: fp}, {ID: "task_8v3gyc", FP: fp}, {ID: "task_nope00", FP: fp}}
+
+	got, err := recordFirstAcks(ws, acks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].ID != "task_9w4hzd" {
+		t.Fatalf("recorded %+v", got)
+	}
+	if !strings.Contains(w.Read("task/task_9w4hzd.md"), `issue_fp: "fp1:aaaaaaaaaaaa"`) {
+		t.Fatal("issue_fp not written")
+	}
+	if strings.Contains(w.Read("task/task_8v3gyc.md"), "issue_fp") {
+		t.Fatal("a task not in force was edited")
+	}
+
+	got, err = recordFirstAcks(ws, acks)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("second call recorded %+v, err %v", got, err)
+	}
+}
+
+func TestRecordFirstAcksSkipsTasksNotInForceBeforeTheLock(t *testing.T) {
+	// A workspace that was never found has no root to lock: reaching the lock would fail.
+	got, err := recordFirstAcks(&workspace.Workspace{Root: "/nonexistent/loremason"}, []observe.FirstAck{{ID: "task_8v3gyc", Gone: true}})
+	if err != nil || len(got) != 0 {
+		t.Fatalf("recorded %+v, err %v", got, err)
+	}
+}
+
+// useProvider makes the commands observe issues through p for the rest of the test.
+func useProvider(t *testing.T, p observe.Provider) {
+	t.Helper()
+	old := newProvider
+	newProvider = func(*workspace.Workspace) (observe.Provider, error) { return p, nil }
+	t.Cleanup(func() { newProvider = old })
+}
+
+func TestWhereShowsAStandInProvidersTitleAndState(t *testing.T) {
+	newWorkspace(t, promotedFiles(t))
+	old := newTracker
+	newTracker = func() tracker.Tracker {
+		t.Error("the tracker was asked")
+		return trackertest.NewStrict(t)
+	}
+	t.Cleanup(func() { newTracker = old })
+	f := observetest.New()
+	f.Set(issueURL, "Stand-in title", "Body.", "open")
+	useProvider(t, f)
+	code, out, errOut := mason("where", "search")
+	if code != 0 {
+		t.Fatalf("where: %d %s", code, errOut)
+	}
+	want := "\npromoted\n  task_p1p1p1  task  accepted  Stand-in title\n    issue  " + issueURL + "  open\n"
+	if !strings.Contains(out, want) {
+		t.Errorf("stdout lacks %q:\n%s", want, out)
+	}
+	if f.Refreshes() < 1 {
+		t.Errorf("Refreshes = %d", f.Refreshes())
 	}
 }

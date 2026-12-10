@@ -8,7 +8,7 @@ import (
 
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/index"
-	"github.com/andycondon/loremason/internal/issues"
+	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/workspace"
 )
@@ -22,7 +22,7 @@ var whereCmd = &cli.Command{
 		links := linksFlag(fs)
 		refresh := fs.Bool("refresh", false, "ask GitHub about every promoted task now, ignoring the expiry")
 		return func(env *cli.Env, args []string) error {
-			return queryIn(func(w *workspace.Workspace, x *index.Index, args []string, out io.Writer) error {
+			return queryIn(func(w *workspace.Workspace, x *index.Index, p observe.Provider, args []string, out io.Writer) error {
 				ref := ""
 				if len(args) > 0 && strings.TrimSpace(args[0]) == "" {
 					return cli.Usagef("where needs an initiative: a slug, ID or alias, not an empty name")
@@ -43,7 +43,7 @@ var whereCmd = &cli.Command{
 				if err != nil {
 					return err
 				}
-				run, x2, closeIndex, err := refreshed(env, w, x, v.Promoted, *refresh)
+				rep, x2, closeIndex, err := refreshed(env, w, p, x, v.Tracked, *refresh)
 				defer closeIndex()
 				if err != nil {
 					return err
@@ -53,20 +53,49 @@ var whereCmd = &cli.Command{
 						return err
 					}
 				}
-				printView(out, recordFormat{ws: w, links: *links}, v, issues.Overlay(v, run))
+				printView(out, recordFormat{ws: w, links: *links}, v, trackedSection(v, rep))
 				return nil
 			})(env, args)
 		}
 	},
 }
 
+// listed is a promoted task with what to print for its issue.
+type listed struct {
+	Task  index.Summary
+	Shown observe.Shown
+}
+
+// trackedSection returns the promoted section of v with each task's issue shown: its
+// title, URL, state and notice. Tasks whose issue is closed are dropped. A
+// task with nothing in r is shown with the title it was promoted with. r
+// may be nil.
+func trackedSection(v *index.View, r *observe.Report) []listed {
+	var out []listed
+	for _, p := range v.Tracked {
+		var s observe.Shown
+		ok := false
+		if r != nil {
+			s, ok = r.Shown[p.Task.ID]
+		}
+		if !ok {
+			s = observe.Shown{Title: p.Task.Title, URL: p.URL}
+		}
+		if s.Closed {
+			continue
+		}
+		out = append(out, listed{Task: p.Task, Shown: s})
+	}
+	return out
+}
+
 // printView prints the view: the initiative, then its fixed sections (see
 // registry.FixedWhereHeadings), with a section for each type that has a where heading and
-// records in the initiative, and, when it has any, its notes. The promoted section prints listed (see issues.Overlay)
-// in place of v.Promoted: each task, then its issue's link, state and notice.
+// records in the initiative, and, when it has any, its notes. The promoted section prints listed (see trackedSection)
+// in place of v.Tracked: each task, then its issue's link, state and notice.
 // A section with nothing in it says "none". Records print
 // as f formats them, and what belongs to a record is indented under it.
-func printView(w io.Writer, f recordFormat, v *index.View, listed []issues.Listed) {
+func printView(w io.Writer, f recordFormat, v *index.View, ls []listed) {
 	fmt.Fprintln(w, f.line(v.Initiative))
 
 	section(w, registry.FixedWhereHeadings.InProgress, len(v.InProgress), func() {
@@ -87,8 +116,8 @@ func printView(w io.Writer, f recordFormat, v *index.View, listed []issues.Liste
 			}
 		}
 	})
-	section(w, registry.FixedWhereHeadings.Promoted, len(listed), func() {
-		for _, l := range listed {
+	section(w, registry.FixedWhereHeadings.Tracked, len(ls), func() {
+		for _, l := range ls {
 			t := l.Task
 			t.Title = l.Shown.Title
 			fmt.Fprintf(w, "  %s\n", f.line(t))
@@ -98,14 +127,14 @@ func printView(w io.Writer, f recordFormat, v *index.View, listed []issues.Liste
 			}
 			line := "    issue  " + url
 			if l.Shown.State != "" {
-				line += "  " + string(l.Shown.State)
+				line += "  " + l.Shown.State
 			}
 			if l.Shown.MovedFrom != "" {
 				line += "  (moved from " + l.Shown.MovedFrom + ")"
 			}
 			fmt.Fprintln(w, line)
-			if l.Shown.Notice.Kind != issues.NoNotice {
-				fmt.Fprintf(w, "    %s\n", l.Shown.Notice.String())
+			if l.Shown.Notice != "" {
+				fmt.Fprintf(w, "    %s\n", l.Shown.Notice)
 			}
 		}
 	})

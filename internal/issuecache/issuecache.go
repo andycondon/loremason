@@ -3,8 +3,7 @@
 // the hash of the issue's address in the graph. The cache is ignored by git
 // (index writes the ignore line). Only issues.Refresh writes it. Each write
 // is one rename, so a reader sees whole entries only, and a file that won't
-// read counts as never fetched. Read takes one Snapshot per command, and
-// Observe is the one place a graph is told what the cache has seen.
+// read counts as never fetched. Read takes one Snapshot per command.
 package issuecache
 
 import (
@@ -19,7 +18,6 @@ import (
 	"time"
 
 	"github.com/andycondon/loremason/internal/fingerprint"
-	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/tracker"
 )
 
@@ -252,53 +250,17 @@ func (s *Snapshot) Entry(url string) (Entry, bool) {
 	return e, ok
 }
 
-// Observed returns the fingerprint of each Found entry, keyed by URL.
-func (s *Snapshot) Observed() map[string]fingerprint.FP {
-	out := map[string]fingerprint.FP{}
+// Found returns the Found entries, sorted by URL. It is nil-safe.
+func (s *Snapshot) Found() []Entry {
 	if s == nil {
-		return out
+		return nil
 	}
-	for url, e := range s.entries {
+	var out []Entry
+	for _, e := range s.entries {
 		if e.Result == Found {
-			out[url] = e.FP
+			out = append(out, e)
 		}
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].URL < out[j].URL })
 	return out
-}
-
-// ContentHash returns a hash of each Found entry's URL and fingerprint, and
-// nothing else, or "" when there are none.
-func (s *Snapshot) ContentHash() string {
-	obs := s.Observed()
-	if len(obs) == 0 {
-		return ""
-	}
-	urls := make([]string, 0, len(obs))
-	for u := range obs {
-		urls = append(urls, u)
-	}
-	sort.Strings(urls)
-	var b strings.Builder
-	for _, u := range urls {
-		b.WriteString(u + "\t" + obs[u].String() + "\n")
-	}
-	sum := sha256.Sum256([]byte(b.String()))
-	return hex.EncodeToString(sum[:])
-}
-
-// Observe tells g what this checkout has fetched. It changes the graph it is
-// given.
-func (s *Snapshot) Observe(g *graph.Graph) {
-	g.Observe(s.Observed())
-}
-
-// Observe reads the cache under root and applies it to g, for callers with
-// no other use for the snapshot.
-func Observe(root string, g *graph.Graph) (*Snapshot, error) {
-	s, err := Read(root)
-	if err != nil {
-		return nil, err
-	}
-	s.Observe(g)
-	return s, nil
 }

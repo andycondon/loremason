@@ -27,7 +27,7 @@ func validate(env *cli.Env, args []string) error {
 	if err != nil {
 		return err
 	}
-	res, x, err := load(w.Root, w.Config.Allow)
+	res, x, err := load(w)
 	if err != nil {
 		return err
 	}

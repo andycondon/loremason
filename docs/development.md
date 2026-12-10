@@ -23,13 +23,16 @@ internal/diag/      errors and warnings, each at a place in a file
 internal/workspace/ finding or creating the workspace, and reading its config
 internal/id/        making and recognising IDs
 internal/suggest/   "did you mean"
-internal/tracker/   work that lives in an issue tracker: its types, and the checks before a task is copied out; never imports graph. `tracker/github` is the `gh` adapter that `where`, `show` and `find` call through `issues`
+internal/tracker/   work that lives in an issue tracker: its types, and the checks before a task is copied out; never imports graph. `tracker/github` is the `gh` adapter that `cmd/mason` builds the provider over
 internal/tracker/trackertest/ a recording stand-in tracker for tests
 internal/issuecache/ the local cache of fetched issues, one file per issue
-internal/issues/    refreshes the cache for promoted tasks and says how each stands; imports index, never the reverse
+internal/issues/    refreshes the cache for promoted tasks and says how each stands; implements `observe.Provider` and imports no core package but `observe`, `workspace` and `fingerprint`
+internal/observe/   what the core knows of records tracked elsewhere, through a provider; the core reads tracked content only through it
+internal/observe/observetest/ an in-memory stand-in provider for tests
+internal/layout/    tests of the module's layout: which packages may import tracker code, and the core's own names
 internal/textdiff/  a line diff
 internal/testws/    workspaces for tests
-internal/testws/wscache/ puts issues in a test workspace's issue cache
+internal/issuecache/cachetest/ puts issues in a test workspace's issue cache
 schema/             types.yaml and one JSON Schema per record type, embedded
 testdata/           workspaces the tests load
 ```
@@ -63,20 +66,20 @@ When a rule is also stated in a schema, a test keeps the two in agreement, as `T
 - `internal/graph/graph.go`: the `part_of` edge name (~line 782), the `activity` kind and `generated_by` edge (~lines 808-812), the `observed_at` field (~line 548), and `TrackedURL` (~line 646), which reads the tracking target's `url` field. The artifact type doesn't declare which field locates it; that waits for the same design task, with the `url` reads in `pinning.go`. `held_file` and `url` both say where an artifact's thing is, so that design task should fold them into one declaration.
 - `internal/graph/create.go`: the `initiative` kind and the `slug` field (~lines 217 and 229), and the `generated_by` link (~line 99).
 - `internal/graph/load.go`: the `evidence` target of `ViaEdge` (~line 247); `internal/graph/belief.go` names `EdgeEvidence` and is already excepted.
-- `internal/check/promoted.go` and `internal/pinning/pinning.go`: the `artifact` kind, its `kind` field and the `issue` value; `pinning.go` also reads the artifact's `url` and `title` (~lines 356-369).
+- `internal/check/tracked.go` and `internal/pinning/pinning.go`: the `artifact` kind, its `kind` field and the `issue` value; `pinning.go` also reads the artifact's `url` and `title` (~lines 356-369).
 - `internal/check/consistency.go`: the `observed_at` field (~lines 67-82).
 
 This list awaits the initiative-concept design task, which will declare these names in the types. The rule covers those four packages only. `internal/session` and `cmd/mason` (the session and `mason new`) also name the initiative concept, such as `initiative`, `activity`, `slug`, `session`, `part_of`, `generated_by`; they fall under the same design task and are not listed.
 
 Line numbers are hints; search for the name.
 
-**The graph holds facts about records, not workflows.** That a record is tracked elsewhere is a graph fact. Promoting a task (preview, confirm, filing the issue, hollowing) is a workflow; issue behaviour goes through `internal/tracker`, which never imports `graph`.
+**The graph holds facts about records, not workflows.** That a record is tracked elsewhere is a graph fact. Promoting a task (preview, confirm, filing the issue, hollowing) is a workflow; issue behaviour goes through `internal/tracker`, which never imports `graph`. Tracker code (`internal/tracker`, `internal/issuecache`, `internal/issues`) is reached only from `cmd/mason`; `internal/layout` owns that list and fails otherwise.
 
 **Loading and checking have a fixed boundary.** `graph.Load` reports only what keeps a file, name or link out of the graph: a folder no type has, a second record with the same ID, an alias already taken. Everything that made it into the graph but is wrong (a link to the wrong type, a field the schema rejects) is found by a rule in `check`. When the schema can report a bad value, the loader skips that value silently rather than reporting it twice.
 
 **The command stays thin.** A command is a `cli.Command`: it declares its arguments and flags, calls the domain, prints the result, and returns an error. Package `cli` does the parsing, the help and the exit codes, and imports nothing from loremason, so it stays general. Domain rules, such as what counts as a valid title or which type a name means, live in the domain packages, so a later caller (a skill, a server) gets the same rules.
 
-**The environment is read in `cmd/mason`.** Environment variables and the clock are the program's inputs. `cmd/mason` reads them and passes plain values down: a session key, a workspace path, a `time.Time` or a `func() time.Time`, the environment a subprocess runs with (`github.New(repo, env)`). Packages under `internal/` never call `os.Getenv`, `os.LookupEnv`, `os.Environ` or `time.Now`, and don't name the variables: a variable's name is part of the command's interface, so `cmd/mason` owns it, and so does any rule about which variable wins (one over another, or over the config). A package checks the value it is given (a session key must be one line), and its tests pass values; only `cmd/mason`'s tests set loremason's variables (a test may still set `PATH` to find a stand-in program). `internal/testws` and its sub-packages are test support and exempt. `TestInternalPackagesReadNoEnvironment` keeps this true. `internal/vcs` runs `git` with the environment the program inherited, as `Commit` does. Inside a git hook `GIT_DIR` is set, and git then treats the folder given with `-C` as the top of the worktree, so from a linked worktree `MainCheckout` resolves a workspace in a subfolder from the main checkout's top; with `GIT_DIR` naming the main repository's `.git`, a linked worktree is taken as the main checkout. A workspace at the repository's top is unaffected.
+**The environment is read in `cmd/mason`.** Environment variables and the clock are the program's inputs. `cmd/mason` reads them and passes plain values down: a session key, a workspace path, a `time.Time` or a `func() time.Time`, the environment a subprocess runs with (`github.New(repo, env)`). Packages under `internal/` never call `os.Getenv`, `os.LookupEnv`, `os.Environ` or `time.Now`, and don't name the variables: a variable's name is part of the command's interface, so `cmd/mason` owns it, and so does any rule about which variable wins (one over another, or over the config). A package checks the value it is given (a session key must be one line), and its tests pass values; only `cmd/mason`'s tests set loremason's variables (a test may still set `PATH` to find a stand-in program). `internal/testws`, its sub-packages and `internal/issuecache/cachetest` are test support and exempt. `TestInternalPackagesReadNoEnvironment` keeps this true. `internal/vcs` runs `git` with the environment the program inherited, as `Commit` does. Inside a git hook `GIT_DIR` is set, and git then treats the folder given with `-C` as the top of the worktree, so from a linked worktree `MainCheckout` resolves a workspace in a subfolder from the main checkout's top; with `GIT_DIR` naming the main repository's `.git`, a linked worktree is taken as the main checkout. A workspace at the repository's top is unaffected.
 
 **Tools that write plan first.** A writing command decides everything it will change, as a list of actions said in plain words, before it touches a file. Then it applies them. That gives `--dry-run` for free, and lets tests check the plan without writing files. Writes go through `splice`, so only the fields a tool owns are rewritten, and each file is replaced in one step.
 

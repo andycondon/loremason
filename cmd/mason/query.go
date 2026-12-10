@@ -9,8 +9,8 @@ import (
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/index"
-	"github.com/andycondon/loremason/internal/issues"
 	"github.com/andycondon/loremason/internal/mdlink"
+	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/workspace"
 )
@@ -27,12 +27,12 @@ var findCmd = &cli.Command{
 				env.Warnf("no words to search for; find looks for letters and digits")
 				return nil
 			}
-			return queryIn(func(ws *workspace.Workspace, x *index.Index, args []string, w io.Writer) error {
+			return queryIn(func(ws *workspace.Workspace, x *index.Index, p observe.Provider, args []string, w io.Writer) error {
 				targets, err := x.Tracked("")
 				if err != nil {
 					return err
 				}
-				run, x2, closeIndex, err := refreshed(env, ws, x, targets, false)
+				rep, x2, closeIndex, err := refreshed(env, ws, p, x, targets, false)
 				defer closeIndex()
 				if err != nil {
 					return err
@@ -40,7 +40,7 @@ var findCmd = &cli.Command{
 				f := recordFormat{ws: ws, links: *links}
 				found, err := x2.Find(strings.Join(args, " "))
 				for _, s := range found {
-					if sh, ok := run.Shown[s.ID]; ok {
+					if sh, ok := rep.Shown[s.ID]; ok {
 						s.Title = sh.Title
 					}
 					fmt.Fprintln(w, f.line(s))
@@ -63,24 +63,24 @@ var showCmd = &cli.Command{
 			if *review && *links {
 				return cli.Usagef("show takes --review or --links, not both: --review prints one command line and no record")
 			}
-			return queryIn(func(ws *workspace.Workspace, x *index.Index, args []string, w io.Writer) error {
+			return queryIn(func(ws *workspace.Workspace, x *index.Index, p observe.Provider, args []string, w io.Writer) error {
 				d, err := x.Show(args[0])
 				if err != nil {
 					return err
 				}
-				var sh issues.Shown
+				var sh observe.Shown
 				has := false
 				t, ok, err := x.TrackedTask(d.ID)
 				if err != nil {
 					return err
 				}
 				if ok {
-					run, _, closeIndex, err := refreshed(env, ws, x, []index.Tracked{t}, *refresh)
+					rep, _, closeIndex, err := refreshed(env, ws, p, x, []index.Tracked{t}, *refresh)
 					defer closeIndex()
 					if err != nil {
 						return err
 					}
-					sh, has = run.Shown[d.ID]
+					sh, has = rep.Shown[d.ID]
 				}
 				if *review {
 					cmd, err := ws.ReviewCommand(d.ID)
@@ -103,10 +103,10 @@ var showCmd = &cli.Command{
 					fmt.Fprintln(w, setByLine(*d.StatusSet))
 				}
 				if sh.State != "" {
-					fmt.Fprintln(w, "state  "+string(sh.State))
+					fmt.Fprintln(w, "state  "+sh.State)
 				}
-				if sh.Notice.Kind != issues.NoNotice {
-					fmt.Fprintln(w, sh.Notice.String())
+				if sh.Notice != "" {
+					fmt.Fprintln(w, sh.Notice)
 				}
 				body := d.Body
 				if sh.HasContent() {
@@ -211,20 +211,24 @@ var reopenedCmd = &cli.Command{
 // query makes an action that opens the index, warns when the graph has
 // errors, and runs one query that prints to stdout.
 func query(run func(x *index.Index, args []string, stdout io.Writer) error) cli.Action {
-	return queryIn(func(_ *workspace.Workspace, x *index.Index, args []string, stdout io.Writer) error {
+	return queryIn(func(_ *workspace.Workspace, x *index.Index, _ observe.Provider, args []string, stdout io.Writer) error {
 		return run(x, args, stdout)
 	})
 }
 
 // queryIn is query for a run that also needs the workspace the action found,
 // which is opened once.
-func queryIn(run func(w *workspace.Workspace, x *index.Index, args []string, stdout io.Writer) error) cli.Action {
+func queryIn(run func(w *workspace.Workspace, x *index.Index, p observe.Provider, args []string, stdout io.Writer) error) cli.Action {
 	return func(env *cli.Env, args []string) error {
 		w, err := open(env)
 		if err != nil {
 			return err
 		}
-		x, err := index.Open(w.Root, registry.Load(), w.Config.Allow)
+		p, err := newProvider(w)
+		if err != nil {
+			return err
+		}
+		x, err := index.Open(w.Root, registry.Load(), w.Config.Allow, p)
 		if err != nil {
 			return err
 		}
@@ -233,7 +237,7 @@ func queryIn(run func(w *workspace.Workspace, x *index.Index, args []string, std
 		if n := x.Problems(); n > 0 {
 			env.Warnf("the graph has %s; run mason validate", plural(n, "error"))
 		}
-		return run(w, x, args, env.Stdout)
+		return run(w, x, p, args, env.Stdout)
 	}
 }
 
@@ -326,7 +330,7 @@ func printLinks(w io.Writer, f recordFormat, heading string, links []index.Link)
 // warnCache warns, once, when the issue cache couldn't be read and x was built as if it were empty. A refresh that then
 // meets the same cache adds no second warning.
 func warnCache(env *cli.Env, x *index.Index) {
-	if err := x.CacheErr(); err != nil {
+	if err := x.ObserveErr(); err != nil {
 		env.Warnf("couldn't read the issue cache, so issues are fetched each time or show as never fetched: %v", err)
 	}
 }

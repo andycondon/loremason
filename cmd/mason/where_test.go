@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andycondon/loremason/internal/index"
+	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/tracker"
 	"github.com/andycondon/loremason/internal/tracker/trackertest"
 )
@@ -373,5 +375,28 @@ func TestWhereAndStaleOmitAStalePinFromARejectedDecision(t *testing.T) {
 		if strings.Contains(out, "dec_d2d2d2") {
 			t.Errorf("%v lists the rejected decision's stale pin:\n%s", cmd, out)
 		}
+	}
+}
+
+func TestTrackedSection(t *testing.T) {
+	sum := func(id, title string) index.Summary { return index.Summary{ID: id, Title: title} }
+	v := &index.View{Tracked: []index.Tracked{
+		{Task: sum("task_a1a1a1", "Frozen A"), URL: "https://github.com/o/r/issues/1"},
+		{Task: sum("task_b2b2b2", "Frozen B"), URL: "https://github.com/o/r/issues/2"},
+		{Task: sum("task_c3c3c3", "Frozen C"), URL: "https://github.com/o/r/issues/3"},
+	}}
+	rep := &observe.Report{Shown: map[string]observe.Shown{
+		"task_a1a1a1": {Title: "Closed A", State: "closed", Closed: true},
+		"task_b2b2b2": {Title: "Reopened B", State: "open", URL: "https://github.com/o/r/issues/2"},
+	}}
+	got := trackedSection(v, rep)
+	if len(got) != 2 || got[0].Task.ID != "task_b2b2b2" || got[0].Shown.Title != "Reopened B" {
+		t.Fatalf("got %+v", got)
+	}
+	if got[1].Task.ID != "task_c3c3c3" || got[1].Shown.Title != "Frozen C" || got[1].Shown.URL != "https://github.com/o/r/issues/3" {
+		t.Errorf("fallback = %+v", got[1])
+	}
+	if n := len(trackedSection(v, nil)); n != 3 {
+		t.Errorf("nil report listed %d, want 3", n)
 	}
 }
