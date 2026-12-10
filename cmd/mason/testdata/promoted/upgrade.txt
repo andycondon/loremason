@@ -1,0 +1,107 @@
+$ mason sync
+exit 0
+--- stdout
+graph/decision/dec_c3c3c3.md: write revision 1
+graph/part/part_a1a1a1.md: write revision 1
+graph/question/q_a1b2c3.md: write revision 1
+graph/task/task_a1a1a1.md: write revision 1
+graph/task/task_b2b2b2.md: write revision 1
+graph/task/task_c3c3c3.md: write revision 1
+graph/task/task_p1p1p1.md: write revision 1
+graph/task/task_p2p2p2.md: write revision 1
+graph/task/task_p3p3p3.md: write revision 1
+graph/task/task_p1p1p1.md: move issue_fp to art_a1a1a1 as acked_fp
+graph/task/task_p2p2p2.md: move issue_fp to art_a2a2a2 as acked_fp
+graph/task/task_p3p3p3.md: move issue_fp to art_a3a3a3 as acked_fp
+graph/part/part_a1a1a1.md: record `datasheets[0]` as checked against art_d1d1d1's acknowledgement
+initiatives/.gitattributes: update the lines that mark the pages as generated
+initiatives/search/README.md: write the page
+--- stderr
+$ mason validate
+exit 0
+--- stdout
+14 records: 0 errors, 0 warnings
+--- stderr
+$ mason where search
+exit 0
+--- stdout
+ini_a1b2c3  initiative  active  Search
+
+in progress
+  task_a1a1a1  task  accepted  Build the index
+
+next up
+  task_c3c3c3  task  proposed  Write the docs
+
+blocked
+  task_b2b2b2  task  accepted  Ship it
+    waiting on  task_a1a1a1  task  accepted  Build the index
+
+promoted
+  task_p1p1p1  task  accepted  Issue title
+    issue  https://github.com/o/r/issues/1  open
+    not fetched: fetching is off (LOREMASON_ISSUES_FETCH=off); shown from the copy fetched 3h ago
+    its issue changed since it was last acknowledged; acknowledge it with mason rehash art_a1a1a1
+  task_p2p2p2  task  accepted  Issue title
+    issue  https://github.com/o/r/issues/2  open
+    not fetched: fetching is off (LOREMASON_ISSUES_FETCH=off); shown from the copy fetched 3h ago
+  task_p3p3p3  task  accepted  Issue title
+    issue  https://github.com/o/r/issues/3  open
+    not fetched: fetching is off (LOREMASON_ISSUES_FETCH=off); shown from the copy fetched 3h ago
+
+open questions
+  q_a1b2c3  question  -  Which engine?
+    answer waiting  dec_c3c3c3  decision  leaning  Use SQLite
+
+needs a re-check
+  none
+
+notes
+  Body.
+--- stderr
+$ mason stale
+exit 0
+--- stdout
+--- stderr
+=== graph/artifact/art_a1a1a1.md
+---
+id: art_a1a1a1
+title: Issue 1
+kind: issue
+url: https://github.com/o/r/issues/1
+acked_fp: "fp1:17157ceeca9e"
+created: <date>
+---
+
+Body.
+=== graph/artifact/art_a2a2a2.md
+---
+id: art_a2a2a2
+title: Issue 2
+kind: issue
+url: https://github.com/o/r/issues/2
+acked_fp: "fp1:604c76fbb13f"
+created: <date>
+---
+
+Body.
+=== graph/artifact/art_a3a3a3.md
+---
+id: art_a3a3a3
+title: Issue 3
+kind: issue
+url: https://github.com/o/r/issues/3
+acked_fp: "fp1:604c76fbb13f"
+created: <date>
+---
+
+Body.
+=== graph/artifact/art_d1d1d1.md
+---
+id: art_d1d1d1
+title: Sheet art_d1d1d1
+kind: file
+path: datasheets/a.pdf
+sha256: "3359b0adc5404e867a5144513518a0f5db44bba7db62e2a17a8ef65f53eff217"
+created: <date>
+---

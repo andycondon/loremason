@@ -1,6 +1,7 @@
 package issues
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -106,11 +107,32 @@ func TestRunReportKeepsFailureLinesBeforeWarnings(t *testing.T) {
 	}
 }
 
-func TestProviderDriftOfAnEmptyCacheIsNil(t *testing.T) {
+func TestProviderDriftSaysWhyThereIsNoCopy(t *testing.T) {
 	g := newRig(t)
-	d, err := (&Provider{r: g.r}).Drift(issueURL("o/r", 1), fingerprint.FP{})
-	if d != nil || err != nil {
-		t.Errorf("Drift = %+v, %v", d, err)
+	gone := issuecache.Entry{URL: issueURL("o/r", 2), Result: issuecache.NotFound, CheckedAt: time.Now().Add(-3 * time.Hour)}
+	if err := issuecache.Write(g.root, gone); err != nil {
+		t.Fatal(err)
+	}
+	rows := []struct {
+		name     string
+		url      string
+		notFound bool
+		words    string
+	}{
+		{"no entry", issueURL("o/r", 1), false, "the issue isn't in this checkout's cache"},
+		{"not found entry", gone.URL, true, "the issue couldn't be found or read (checked 3h ago)"},
+	}
+	for _, r := range rows {
+		t.Run(r.name, func(t *testing.T) {
+			d, err := (&Provider{r: g.r}).Drift(r.url, fingerprint.FP{})
+			var nc *observe.NoCopyError
+			if d != nil || !errors.As(err, &nc) {
+				t.Fatalf("Drift = %+v, %v; want a NoCopyError", d, err)
+			}
+			if nc.URL != r.url || nc.NotFound != r.notFound || nc.Words != r.words {
+				t.Errorf("NoCopyError = %+v", nc)
+			}
+		})
 	}
 }
 
@@ -206,7 +228,8 @@ func TestProviderDrift(t *testing.T) {
 	})
 	t.Run("no entry", func(t *testing.T) {
 		got, err := drift(t, testws.New(t, nil).Root)
-		if got != nil || err != nil {
+		var nc *observe.NoCopyError
+		if got != nil || !errors.As(err, &nc) || nc.NotFound {
 			t.Errorf("got %+v, %v", got, err)
 		}
 	})
@@ -216,7 +239,8 @@ func TestProviderDrift(t *testing.T) {
 		e.Result = issuecache.NotFound
 		put(t, root, e)
 		got, err := drift(t, root)
-		if got != nil || err != nil {
+		var nc *observe.NoCopyError
+		if got != nil || !errors.As(err, &nc) || !nc.NotFound {
 			t.Errorf("got %+v, %v", got, err)
 		}
 	})

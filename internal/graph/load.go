@@ -61,6 +61,19 @@ func LoadWith(root string, reg *registry.Registry, allowed Allowed, over Overlay
 			e.Target.Incoming = append(e.Target.Incoming, e)
 		}
 	}
+	for _, f := range l.g.Files {
+		n := f.Node
+		if n == nil || n.IsSubrecord() || n.File.Record == nil {
+			continue
+		}
+		if field := n.Type().AckViaField; field != "" {
+			for _, e := range n.Outgoing {
+				if e.Name == field && e.Target != nil && e.Def.Allows(e.Target.Kind) {
+					n.ackedVia = e.Target
+				}
+			}
+		}
+	}
 	return l.g, l.ds, nil
 }
 
@@ -228,26 +241,36 @@ func (l *loader) addAliases(f *File) {
 // addEdges reads the links in a node's edge fields. Each field holds a link
 // or a list of them, and each link is a reference, or {to: …} with perhaps a
 // pin. Values of the wrong shape are skipped; the schema check reports them.
+// An artifact's AckViaField is also read as a link (ViaEdge).
 func (l *loader) addEdges(from *Node) {
 	defs := from.Kind.Edges
+	// acked_via is a link to evidence, like a pin's via, so it's checked and
+	// indexed the same way.
+	if field := from.Type().AckViaField; field != "" && !from.IsSubrecord() {
+		if v, ok := from.Fields.Get(field); ok {
+			if to, at, ok := ref(from.File, v); ok {
+				l.g.Edges = append(l.g.Edges, &Edge{From: from, Name: field, Def: ViaEdge, To: to, At: at, Item: v})
+			}
+		}
+	}
 	for _, name := range slices.Sorted(maps.Keys(defs)) {
 		value, _ := from.Fields.Get(name)
 		for _, item := range value.Items() {
-			target, p := item, (*Pin)(nil)
+			target, s := item, LinkState{}
 			m, isMap := item.Map()
 			if isMap {
 				target, _ = m.Get("to")
-				p = readPin(m)
+				s = readLink(m)
 			}
 			to, at, ok := ref(from.File, target)
 			if !ok {
 				continue
 			}
-			edge := &Edge{From: from, Name: name, Def: defs[name], To: to, Pin: p, At: at, Item: item}
+			edge := &Edge{From: from, Name: name, Def: defs[name], To: to, State: s, At: at, Item: item}
 			l.g.Edges = append(l.g.Edges, edge)
 			// A pin's via is a link of its own, to the evidence for the last
 			// re-check, so it's checked and indexed like any other.
-			if via, ok := m.Get("via"); isMap && p != nil && ok {
+			if via, ok := m.Get("via"); isMap && s.Via != nil && ok {
 				if to, at, ok := ref(from.File, via); ok {
 					edge.Via = &Edge{From: from, Name: "via", Def: ViaEdge, To: to, At: at, Item: via}
 					l.g.Edges = append(l.g.Edges, edge.Via)
@@ -257,8 +280,9 @@ func (l *loader) addEdges(from *Node) {
 	}
 }
 
-// ViaEdge is the edge from a pin to the evidence for its last re-check; it
-// says which records can be a via's target.
+// ViaEdge is the edge from a pin to the evidence for its last re-check, and
+// from an artifact to the evidence its AckViaField names; it says which
+// records can be a via's target.
 var ViaEdge = registry.Edge{To: []string{"evidence"}}
 
 // ref reads a reference. ok is false when the value isn't one; the schema

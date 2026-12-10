@@ -15,8 +15,8 @@ func TestQuotePinDoesNotSeal(t *testing.T) {
 		file("task_9w4hzd", "status: accepted", "derived_from:", pin("dd_c5r1tw")),
 	)
 	quote := edge(t, g, "ev_p4n2xa", "from")
-	if quote.Pin == nil || quote.Seals() {
-		t.Errorf("a quote is pinned but doesn't seal: pin %v, seals %v", quote.Pin, quote.Seals())
+	if quote.State.Pin == nil || quote.Seals() {
+		t.Errorf("a quote is pinned but doesn't seal: pin %v, seals %v", quote.State.Pin, quote.Seals())
 	}
 	if quote.Concerns().Has(Stale) {
 		t.Error("a quote of an older revision isn't stale")

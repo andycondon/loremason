@@ -403,7 +403,7 @@ func TestRegistryAndSchemasAgree(t *testing.T) {
 			}
 		}
 		for p, s := range props {
-			if _, ok := typ.Edges[p]; isLinks(s) && !ok {
+			if _, ok := typ.Edges[p]; isLinks(s) && !ok && p != typ.AckViaField {
 				t.Errorf("%s: link field %s isn't in the registry", name, p)
 			}
 		}
@@ -662,8 +662,14 @@ func TestTypeBehaviourKeys(t *testing.T) {
 	if task.Progress == nil || task.Progress.Field != "progress" || !slices.Equal(task.Progress.Done, []string{"done"}) || task.TrackedBy != "tracked_in" {
 		t.Errorf("task progress %+v, tracked_by %q", task.Progress, task.TrackedBy)
 	}
-	if task.TrackedFP != "issue_fp" {
-		t.Errorf("task tracked_fp %q", task.TrackedFP)
+	if task.OldAckField != "issue_fp" {
+		t.Errorf("task old_ack_field %q", task.OldAckField)
+	}
+	if a := typ(t, "artifact"); a.AckField != "acked_fp" || a.AckViaField != "acked_via" {
+		t.Errorf("artifact ack_field %q, ack_via_field %q", a.AckField, a.AckViaField)
+	}
+	if !typ(t, "part").Edges["datasheets"].Watches {
+		t.Error("part.datasheets doesn't watch")
 	}
 	if got := typ(t, "question").DropField; got != "dropped" {
 		t.Errorf("question drop_field %q", got)
@@ -693,9 +699,13 @@ func TestTypeCheckBehaviourRefusals(t *testing.T) {
 		{"done twice", func(x *Type) { x.Progress = &ProgressSpec{Field: "progress", Done: []string{"done", "done"}} }, "types.yaml: task lists `done` twice in progress done"},
 		{"drop field not in schema", func(x *Type) { x.DropField = "gone" }, "types.yaml: task has drop_field `gone`, but its schema has no such field"},
 		{"tracked_by not an edge", func(x *Type) { x.TrackedBy = "gone" }, "types.yaml: task has tracked_by `gone`, but it isn't one of its edges"},
-		{"tracked_fp without tracked_by", func(x *Type) { x.TrackedBy = "" }, "types.yaml: task has tracked_fp `issue_fp`, but no tracked_by"},
-		{"tracked_fp not in schema", func(x *Type) { x.TrackedFP = "gone" }, "types.yaml: task has tracked_fp `gone`, but its schema has no such field"},
-		{"tracked_fp in meaning", func(x *Type) { x.TrackedFP = "title" }, "types.yaml: task has tracked_fp `title`, but it is one of its meaning fields"},
+		{"old_ack_field without tracked_by", func(x *Type) { x.TrackedBy = "" }, "types.yaml: task has old_ack_field `issue_fp`, but no tracked_by"},
+		{"old_ack_field not in schema", func(x *Type) { x.OldAckField = "gone" }, "types.yaml: task has old_ack_field `gone`, but its schema has no such field"},
+		{"old_ack_field in meaning", func(x *Type) { x.OldAckField = "title" }, "types.yaml: task has old_ack_field `title`, but it is one of its meaning fields"},
+		{"ack_field in meaning", func(x *Type) { x.AckField = "title" }, "types.yaml: task has ack_field `title`, but it is one of its meaning fields"},
+		{"ack_field not in schema", func(x *Type) { x.AckField = "gone" }, "types.yaml: task has ack_field `gone`, but its schema has no such field"},
+		{"ack_via_field is an edge", func(x *Type) { x.AckViaField = "part_of"; x.AckField = "progress" }, "types.yaml: task has ack_via_field `part_of`, but it is one of its edges"},
+		{"ack_via_field with neither key", func(x *Type) { x.AckViaField = "progress" }, "types.yaml: task has ack_via_field `progress`, but neither held_file nor ack_field"},
 	} {
 		c2 := *typ(t, "task")
 		c.set(&c2)
@@ -780,11 +790,50 @@ func TestStatusSetTypes(t *testing.T) {
 	}
 }
 
-func TestTypeTrackedFPHonoursTheDeclaredName(t *testing.T) {
+func TestTypeOldAckFieldHonoursTheDeclaredName(t *testing.T) {
 	c := *typ(t, "task")
-	c.TrackedFP = "progress"
+	c.OldAckField = "progress"
 	if err := c.checkBehaviour(); err != nil {
-		t.Errorf("tracked_fp progress: %v", err)
+		t.Errorf("old_ack_field progress: %v", err)
+	}
+}
+
+func TestRegistryCheckOldAckRefusesTargetsWithoutAckField(t *testing.T) {
+	r := Load()
+	c := *typ(t, "task")
+	c.Edges = maps.Clone(c.Edges)
+	c.Edges["tracked_in"] = Edge{To: []string{"requirement"}}
+	want := "types.yaml: task has old_ack_field `issue_fp`, but its tracked_by edge leads to `requirement`, which declares no ack_field"
+	if err := r.checkOldAck(&c); err == nil || err.Error() != want {
+		t.Errorf("got %v, want %q", err, want)
+	}
+	if err := r.checkOldAck(typ(t, "task")); err != nil {
+		t.Errorf("task's own: %v", err)
+	}
+}
+
+func TestRegistryCheckWatchesRefusals(t *testing.T) {
+	r := Load()
+	if err := r.checkWatches(typ(t, "part")); err != nil {
+		t.Fatalf("part's own: %v", err)
+	}
+	for _, c := range []struct {
+		name string
+		set  func(*Type)
+		want string
+	}{
+		{"to any", func(x *Type) { x.Edges["datasheets"] = Edge{To: []string{"any"}, Watches: true} }, "types.yaml: the datasheets edge of part watches `any`, but it isn't a type that holds a file or declares ack_field"},
+		{"to document", func(x *Type) { x.Edges["datasheets"] = Edge{To: []string{"document"}, Watches: true} }, "types.yaml: the datasheets edge of part watches `document`, but it isn't a type that holds a file or declares ack_field"},
+		{"to a type with neither key", func(x *Type) { x.Edges["datasheets"] = Edge{To: []string{"actor"}, Watches: true} }, "types.yaml: the datasheets edge of part watches `actor`, but it isn't a type that holds a file or declares ack_field"},
+		{"fixed source", func(x *Type) { x.Fixed = true }, "types.yaml: the datasheets edge of part watches, but part is fixed"},
+		{"field in meaning", func(x *Type) { x.Meaning = append(slices.Clone(x.Meaning), "datasheets") }, "types.yaml: the datasheets edge of part watches, but its field is one of the meaning fields"},
+	} {
+		c2 := *typ(t, "part")
+		c2.Edges = maps.Clone(c2.Edges)
+		c.set(&c2)
+		if err := r.checkWatches(&c2); err == nil || err.Error() != c.want {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
 	}
 }
 

@@ -60,7 +60,7 @@ CREATE TABLE produced (
 	id TEXT NOT NULL,
 	PRIMARY KEY (initiative, id)
 );
-CREATE TABLE tracked (id TEXT PRIMARY KEY, url TEXT NOT NULL, acked TEXT NOT NULL);
+CREATE TABLE tracked (id TEXT PRIMARY KEY, url TEXT NOT NULL, artifact TEXT NOT NULL, acked TEXT NOT NULL, changed INTEGER NOT NULL);
 CREATE TABLE initiatives (
 	id TEXT PRIMARY KEY,
 	slug TEXT NOT NULL,
@@ -96,7 +96,8 @@ const Containment = "subrecord_of"
 // whether it settles its target or is a pending answer, and its role. Each initiative gets a row in initiatives and a row
 // in members for each record in it, and a row in produced for each record
 // produced in its activities. Each tracked record gets a row in tracked, with
-// its url and the fingerprint last acknowledged. When a tracked
+// its url, the ID of the artifact that names the url, the fingerprint last
+// acknowledged, and whether a change to it is pending. When a tracked
 // record's url has a copy in snap, its row in nodes_fts also holds the copy's
 // title and body. A second file with an ID the graph
 // already has is left out.
@@ -283,10 +284,10 @@ func (w *writer) edges() error {
 		}
 		var rev any
 		fp := ""
-		if e.Pin != nil {
-			rev = e.Pin.Rev
-			if !e.Pin.FP.IsZero() {
-				fp = e.Pin.FP.String()
+		if e.State.Pin != nil {
+			rev = e.State.Pin.Rev
+			if !e.State.Pin.FP.IsZero() {
+				fp = e.State.Pin.FP.String()
 			}
 		}
 		if _, err := ins.Exec(e.From.ID, e.Target.ID, e.Name, rev, fp, e.Def.Propagates, uint8(e.Concerns()), e.Settles(), e.Pending(), e.Attr("role")); err != nil {
@@ -309,10 +310,11 @@ func (w *writer) edges() error {
 	return nil
 }
 
-// tracked writes each tracked record's url and the fingerprint last
-// acknowledged.
+// tracked writes each tracked record's url, the ID of its tracking artifact
+// ("" when none), the fingerprint last acknowledged and whether a change is
+// pending, as Outside reports them.
 func (w *writer) tracked() error {
-	ins, err := w.tx.Prepare(`INSERT INTO tracked VALUES (?, ?, ?)`)
+	ins, err := w.tx.Prepare(`INSERT INTO tracked VALUES (?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
@@ -322,7 +324,12 @@ func (w *writer) tracked() error {
 		if !w.canonical(n) || n.IsSubrecord() || !n.Tracked() {
 			continue
 		}
-		if _, err := ins.Exec(n.ID, n.TrackedURL(), n.Acknowledged().String()); err != nil {
+		o, _ := n.Outside()
+		artifact := ""
+		if o.Artifact != nil {
+			artifact = o.Artifact.ID
+		}
+		if _, err := ins.Exec(n.ID, n.TrackedURL(), artifact, o.Acked.String(), o.Changed()); err != nil {
 			return err
 		}
 	}

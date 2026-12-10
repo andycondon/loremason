@@ -207,7 +207,7 @@ func TestWhereListsPromotedTasksInTheirOwnSection(t *testing.T) {
 	if rel := v.Settle(Known{}); len(v.InProgress) != 0 || len(rel.Blocked) != 0 {
 		t.Errorf("in progress %+v, blocked %+v, want none", v.InProgress, rel.Blocked)
 	}
-	want := []Tracked{{Task: Summary{ID: "task_p1p1p1", Type: "task", Title: "Promoted", Status: "accepted", Path: "graph/task/task_p1p1p1.md"}, URL: "https://github.com/o/r/issues/1"}}
+	want := []Tracked{{Task: Summary{ID: "task_p1p1p1", Type: "task", Title: "Promoted", Status: "accepted", Path: "graph/task/task_p1p1p1.md"}, URL: "https://github.com/o/r/issues/1", Artifact: "art_a1a1a1"}}
 	if !reflect.DeepEqual(v.Tracked, want) {
 		t.Errorf("promoted = %+v, want %+v", v.Tracked, want)
 	}
@@ -752,8 +752,8 @@ func TestOverviewListsPromotedTasksApart(t *testing.T) {
 		t.Errorf("tasks = %v, want only the local task", tasks)
 	}
 	want := []Tracked{
-		{Task: Summary{ID: "task_p2p2p2", Type: "task", Title: "Alpha", Status: "accepted", Path: "graph/task/task_p2p2p2.md"}, URL: "https://github.com/o/r/issues/2"},
-		{Task: Summary{ID: "task_p1p1p1", Type: "task", Title: "Zeta", Status: "accepted", Path: "graph/task/task_p1p1p1.md"}, URL: "https://github.com/o/r/issues/1"},
+		{Task: Summary{ID: "task_p2p2p2", Type: "task", Title: "Alpha", Status: "accepted", Path: "graph/task/task_p2p2p2.md"}, URL: "https://github.com/o/r/issues/2", Artifact: "art_a2a2a2"},
+		{Task: Summary{ID: "task_p1p1p1", Type: "task", Title: "Zeta", Status: "accepted", Path: "graph/task/task_p1p1p1.md"}, URL: "https://github.com/o/r/issues/1", Artifact: "art_a1a1a1"},
 	}
 	if !reflect.DeepEqual(o.Tracked, want) {
 		t.Errorf("promoted = %+v, want %+v", o.Tracked, want)
@@ -1042,35 +1042,47 @@ func TestPromotedWithNoTrackingTypeHasNoUrl(t *testing.T) {
 	}
 }
 
-func TestTrackedGivesTheTaskItsUrlAndAcknowledgedFingerprint(t *testing.T) {
+func TestTrackedGivesTheTaskItsUrlAndItsArtifactsAcknowledgedFingerprint(t *testing.T) {
 	const url = "https://github.com/o/r/issues/1"
+	const url2 = "https://github.com/o/r/issues/2"
 	ack := observetest.FP("T", "A")
 	w := newWS(t, map[string]string{
 		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
 		"initiative/" + iniB + ".md": initiative(iniB, "beta"),
-		"artifact/art_a1a1a1.md":     issue("art_a1a1a1", url),
-		"task/task_p1p1p1.md":        promotedTask("task_p1p1p1", "Promoted", iniA, "art_a1a1a1", `issue_fp: "`+ack.String()+`"`),
+		"artifact/art_a1a1a1.md":     record("art_a1a1a1", "Issue", "kind: issue", "url: "+url, `acked_fp: "`+ack.String()+`"`),
+		"artifact/art_b2b2b2.md":     record("art_b2b2b2", "Other issue", "kind: issue", "url: "+url2, `acked_fp: "`+ack.String()+`"`),
+		"task/task_p1p1p1.md":        promotedTask("task_p1p1p1", "Promoted", iniA, "art_a1a1a1"),
 		"task/task_p2p2p2.md":        promotedTask("task_p2p2p2", "Other", iniB, "art_a1a1a1"),
 		"task/task_p3p3p3.md":        strings.Replace(promotedTask("task_p3p3p3", "Gone", iniA, "art_a1a1a1"), "status: accepted", "status: rejected", 1),
+		"task/task_p4p4p4.md":        promotedTask("task_p4p4p4", "Changed", iniA, "art_b2b2b2"),
 		"task/task_t1t1t1.md":        task("task_t1t1t1", "Local", iniA, "progress: todo"),
 	})
-	x := open(t, w)
+	f := observetest.New()
+	f.Set(url, "T", "A", "open")  // matches the acknowledgement
+	f.Set(url2, "T", "B", "open") // differs from it: a change is pending
+	x := openFake(t, w, f)
 	all, err := x.Tracked("")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(all) != 2 || all[0].Task.ID != "task_p1p1p1" || all[1].Task.ID != "task_p2p2p2" {
-		t.Fatalf("Tracked(\"\") = %+v, want the two in force, by ID", all)
+	if len(all) != 3 || all[0].Task.ID != "task_p1p1p1" || all[1].Task.ID != "task_p2p2p2" || all[2].Task.ID != "task_p4p4p4" {
+		t.Fatalf("Tracked(\"\") = %+v, want the three in force, by ID", all)
 	}
-	if all[0].URL != url || all[0].Acknowledged != ack || !all[1].Acknowledged.IsZero() {
+	if all[0].URL != url || all[0].Acknowledged != ack || all[1].Acknowledged != ack {
 		t.Errorf("url and acked = %+v", all)
 	}
+	if all[0].Artifact != "art_a1a1a1" || all[1].Artifact != "art_a1a1a1" || all[2].Artifact != "art_b2b2b2" {
+		t.Errorf("artifacts = %q, %q, %q", all[0].Artifact, all[1].Artifact, all[2].Artifact)
+	}
+	if all[0].Changed || all[1].Changed || !all[2].Changed {
+		t.Errorf("changed = %v, %v, %v; want false, false, true", all[0].Changed, all[1].Changed, all[2].Changed)
+	}
 	got, err := x.Tracked(iniA)
-	if err != nil || len(got) != 1 || got[0].Task.ID != "task_p1p1p1" {
+	if err != nil || len(got) != 2 || got[0].Task.ID != "task_p1p1p1" || got[1].Task.ID != "task_p4p4p4" {
 		t.Errorf("Tracked(alpha) = %+v, %v", got, err)
 	}
 	gone, ok, err := x.TrackedTask("task_p3p3p3")
-	if err != nil || !ok || gone.URL != url {
+	if err != nil || !ok || gone.URL != url || gone.Artifact != "art_a1a1a1" || gone.Changed {
 		t.Errorf("TrackedTask of a task not in force = %+v, %v, %v", gone, ok, err)
 	}
 	if _, ok, err := x.TrackedTask("task_t1t1t1"); err != nil || ok {

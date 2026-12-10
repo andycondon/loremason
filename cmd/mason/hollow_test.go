@@ -127,3 +127,14 @@ func TestHollowSucceedsWithAnUnrelatedBrokenRecord(t *testing.T) {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
 	}
 }
+
+func TestHollowReportsAConflict(t *testing.T) {
+	files := conflictingAcks()
+	files["task/task_9w4hzd.md"] = readyTaskFile("")
+	newWorkspace(t, files)
+	t.Setenv("LOREMASON_ISSUES_FETCH", "off")
+	code, out, _ := mason("hollow", "task_9w4hzd", "--tracked-in", "art_a1a1a1")
+	if code != 1 || !strings.Contains(out, conflictLine) {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+}

@@ -465,23 +465,28 @@ func mustFP(t *testing.T, s string) fingerprint.FP {
 }
 
 // driftGraph is a plan, with the given status, derived from a promoted task
-// whose issue_fp is ack ("" for none).
-func driftGraph(t *testing.T, status, ack string) *Graph {
+// whose artifact's acked_fp is ack ("" for none). The link's acked is linkAck
+// ("" for none).
+func driftGraph(t *testing.T, status, ack, linkAck string) *Graph {
 	t.Helper()
-	task := []string{"tracked_in: [" + promotedIssue + "]"}
+	art := []string{"kind: issue", "url: " + issueURL}
 	if ack != "" {
-		task = append(task, `issue_fp: "`+ack+`"`)
+		art = append(art, `acked_fp: "`+ack+`"`)
+	}
+	link := "derived_from: task_x1x1x1"
+	if linkAck != "" {
+		link = `derived_from: {to: task_x1x1x1, acked: "` + linkAck + `"}`
 	}
 	return load(t,
-		file("plan_k2x8wd", "status: "+status, "derived_from: task_x1x1x1"),
-		file("task_x1x1x1", task...),
-		issueFile(),
+		file("plan_k2x8wd", "status: "+status, link),
+		file("task_x1x1x1", "tracked_in: ["+promotedIssue+"]"),
+		file(promotedIssue, art...),
 	)
 }
 
-func drifted(t *testing.T, g *Graph) bool {
+func reacknowledged(t *testing.T, g *Graph) bool {
 	t.Helper()
-	return edge(t, g, "plan_k2x8wd", "derived_from").Concerns().Has(Drifted)
+	return edge(t, g, "plan_k2x8wd", "derived_from").Concerns().Has(Reacknowledged)
 }
 
 func TestNodeTrackedURL(t *testing.T) {
@@ -494,74 +499,42 @@ func TestNodeTrackedURL(t *testing.T) {
 	}
 }
 
-func TestNodeAcknowledged(t *testing.T) {
-	g := load(t,
-		file("task_p4n2xa", "tracked_in: ["+promotedIssue+"]", `issue_fp: "`+fpA+`"`),
-		file("task_k3m9qr"),
-		issueFile(),
-	)
-	if got := g.Node("task_p4n2xa").Acknowledged(); got != mustFP(t, fpA) {
-		t.Errorf("Acknowledged = %v", got)
+func TestReacknowledgedWhenTheAcknowledgementChanged(t *testing.T) {
+	g := driftGraph(t, "accepted", fpB, fpA)
+	if !reacknowledged(t, g) {
+		t.Error("not reacknowledged though the link's acked differs from the source's")
 	}
-	if got := g.Node("task_k3m9qr").Acknowledged(); !got.IsZero() {
-		t.Errorf("task with no issue_fp: Acknowledged = %v", got)
+	g = driftGraph(t, "accepted", fpA, fpA)
+	if reacknowledged(t, g) {
+		t.Error("reacknowledged though the link's acked is the source's")
 	}
 }
 
-// TestAcknowledgedReadsTheFieldTheTypeNames makes the task type name another
-// field, one the schema allows, and expects that field, not issue_fp, read.
-func TestAcknowledgedReadsTheFieldTheTypeNames(t *testing.T) {
-	ty, err := registry.Load().Find("task")
-	if err != nil {
-		t.Fatal(err)
+func TestReacknowledgedNeedsANewerAcknowledgement(t *testing.T) {
+	if reacknowledged(t, driftGraph(t, "accepted", fpB, "")) {
+		t.Error("reacknowledged by a link with no acked")
 	}
-	old := ty.TrackedFP
-	ty.TrackedFP = "title"
-	t.Cleanup(func() { ty.TrackedFP = old })
-	g := load(t, "---\nid: task_p4n2xa\ntitle: \""+fpA+"\"\nissue_fp: \""+fpB+"\"\ncreated: 2026-11-22\n---\n\nBody.\n")
-	if got := g.Node("task_p4n2xa").Acknowledged(); got != mustFP(t, fpA) {
-		t.Errorf("Acknowledged = %v, want the title's value", got)
+	if reacknowledged(t, driftGraph(t, "accepted", "", fpA)) {
+		t.Error("reacknowledged by a source with no acknowledgement")
 	}
 }
 
-func TestEdgeDriftsWhenTheIssueChanged(t *testing.T) {
-	g := driftGraph(t, "accepted", fpA)
-	if drifted(t, g) {
-		t.Error("drifted before any observation")
-	}
+func TestAnUnacknowledgedChangeFlagsNoLink(t *testing.T) {
+	g := driftGraph(t, "accepted", fpA, fpA)
 	g.Observe(map[string]fingerprint.FP{issueURL: mustFP(t, fpB)})
-	if !drifted(t, g) {
-		t.Error("not drifted though the issue's fingerprint differs")
-	}
-	g.Observe(map[string]fingerprint.FP{issueURL: mustFP(t, fpA)})
-	if drifted(t, g) {
-		t.Error("drifted though the fingerprint is the acknowledged one (labels or comments)")
-	}
-	g.Observe(map[string]fingerprint.FP{issueURL: mustFP(t, fpB)})
-	g.Observe(nil)
-	if drifted(t, g) {
-		t.Error("a second Observe didn't replace the first")
+	if c := edge(t, g, "plan_k2x8wd", "derived_from").Concerns(); c != 0 {
+		t.Errorf("Concerns = %q, want none", c)
 	}
 }
 
-func TestEdgeDoesNotDriftWithoutAcknowledgement(t *testing.T) {
-	g := driftGraph(t, "accepted", "")
-	g.Observe(map[string]fingerprint.FP{issueURL: mustFP(t, fpB)})
-	if drifted(t, g) {
-		t.Error("drifted with no issue_fp")
+func TestReacknowledgedFromARejectedPlanIsNot(t *testing.T) {
+	if reacknowledged(t, driftGraph(t, "rejected", fpB, fpA)) {
+		t.Error("a rejected plan's link was reacknowledged")
 	}
 }
 
-func TestEdgeFromARejectedPlanDoesNotDrift(t *testing.T) {
-	g := driftGraph(t, "rejected", fpA)
-	g.Observe(map[string]fingerprint.FP{issueURL: mustFP(t, fpB)})
-	if drifted(t, g) {
-		t.Error("a rejected plan's link drifted")
-	}
-}
-
-func TestConcernStringNamesDrifted(t *testing.T) {
-	if got := (Stale | Drifted).String(); got != "stale, drifted" {
+func TestReacknowledgedConcernString(t *testing.T) {
+	if got := (Stale | Reacknowledged).String(); got != "stale, reacknowledged" {
 		t.Errorf("String = %q", got)
 	}
 }

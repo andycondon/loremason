@@ -26,10 +26,10 @@ func (e *Edge) Change() Change {
 		ch.DoubtedBy = e.Target.DoubtedBy()
 	}
 	cur := e.Target.Current()
-	if e.Pin == nil || cur == nil {
+	if e.State.Pin == nil || cur == nil {
 		return ch
 	}
-	ch.From, ch.To = e.Pin.Rev, cur.Rev
+	ch.From, ch.To = e.State.Pin.Rev, cur.Rev
 	if ch.From >= ch.To {
 		return ch
 	}

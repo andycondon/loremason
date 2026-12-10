@@ -1,0 +1,84 @@
+$ mason sync
+exit 1
+--- stdout
+graph/decision/dec_c3c3c3.md: write revision 1
+graph/question/q_a1b2c3.md: write revision 1
+graph/task/task_a1a1a1.md: write revision 1
+graph/task/task_b2b2b2.md: write revision 1
+graph/task/task_c3c3c3.md: write revision 1
+graph/task/task_p1p1p1.md: write revision 1
+graph/task/task_p2p2p2.md: write revision 1
+graph/task/task_p3p3p3.md: write revision 1
+graph/task/task_p3p3p3.md: move issue_fp to art_a2a2a2 as acked_fp
+initiatives/.gitattributes: update the lines that mark the pages as generated
+initiatives/search/README.md: write the page
+task_p1p1p1 (fp1:17157ceeca9e) and task_p2p2p2 (fp1:0291d5cabbb9) hold different acknowledgements of art_a1a1a1; remove the wrong issue_fp, then run mason sync
+--- stderr
+=== graph/task/task_p1p1p1.md
+---
+id: task_p1p1p1
+title: Promoted task_p1p1p1
+status: accepted
+part_of: ini_a1b2c3
+tracked_in: [art_a1a1a1]
+issue_fp: "fp1:17157ceeca9e"
+revisions:
+  - rev: 1
+    date: <date>
+    fp: "fp1:ddbf898a3b57"
+created: <date>
+---
+
+See the issue.
+=== graph/task/task_p2p2p2.md
+---
+id: task_p2p2p2
+title: Promoted task_p2p2p2
+status: accepted
+part_of: ini_a1b2c3
+tracked_in: [art_a1a1a1]
+issue_fp: "fp1:0291d5cabbb9"
+revisions:
+  - rev: 1
+    date: <date>
+    fp: "fp1:b71e01093f7f"
+created: <date>
+---
+
+See the issue.
+=== graph/task/task_p3p3p3.md
+---
+id: task_p3p3p3
+title: Promoted task_p3p3p3
+status: accepted
+part_of: ini_a1b2c3
+tracked_in: [art_a2a2a2]
+revisions:
+  - rev: 1
+    date: <date>
+    fp: "fp1:ac566505245e"
+created: <date>
+---
+
+See the issue.
+=== graph/artifact/art_a1a1a1.md
+---
+id: art_a1a1a1
+title: Issue one
+kind: issue
+url: https://github.com/o/r/issues/1
+created: <date>
+---
+
+Body.
+=== graph/artifact/art_a2a2a2.md
+---
+id: art_a2a2a2
+title: Issue two
+kind: issue
+url: https://github.com/o/r/issues/2
+acked_fp: "fp1:17157ceeca9e"
+created: <date>
+---
+
+Body.

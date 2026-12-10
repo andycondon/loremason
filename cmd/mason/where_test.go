@@ -860,3 +860,27 @@ func TestBlockerNote(t *testing.T) {
 		})
 	}
 }
+
+func TestWhereShowsAPendingIssueChange(t *testing.T) {
+	const line = "    its issue changed since it was last acknowledged; acknowledge it with mason rehash art_a1a1a1\n"
+	for _, c := range []struct {
+		name  string
+		acked tracker.Issue
+		want  bool
+	}{
+		{"changed", tracker.Issue{Title: "Issue title", Body: "Before."}, true},
+		{"unchanged", tracker.Issue{Title: "Issue title", Body: "Body."}, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			files := promotedFiles(t)
+			files["artifact/art_a1a1a1.md"] = rec("art_a1a1a1", "Issue one", "kind: issue", "url: "+issueURL, "acked_fp: \""+c.acked.Fingerprint().String()+"\"")
+			newWorkspace(t, files)
+			useTracker(t, issueFake("Issue title", "Body."))
+			mason("sync")
+			_, out, _ := mason("where", "search")
+			if got := strings.Contains(out, line); got != c.want {
+				t.Errorf("line shown = %v, want %v:\n%s", got, c.want, out)
+			}
+		})
+	}
+}

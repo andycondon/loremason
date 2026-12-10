@@ -422,9 +422,9 @@ func driftedIssue(t *testing.T, keepA bool) (w *testws.Workspace, fpB string) {
 	a := tracker.Issue{Title: "Issue title", Body: "one\nsame\n"}
 	b := tracker.Issue{Title: "Issue title", Body: "two\nsame\n"}
 	w = sessionWorkspaceWith(t, map[string]string{
-		"artifact/art_a1a1a1.md": rec("art_a1a1a1", "Issue one", "kind: issue", "url: "+issueURL),
+		"artifact/art_a1a1a1.md": rec("art_a1a1a1", "Issue one", "kind: issue", "url: "+issueURL, "acked_fp: \""+a.Fingerprint().String()+"\""),
 		"task/task_p1p1p1.md": "---\nid: task_p1p1p1\ntitle: Promoted one\nstatus: accepted\npart_of: " + sessionIni +
-			"\ntracked_in: [art_a1a1a1]\nissue_fp: \"" + a.Fingerprint().String() + "\"\ncreated: 2026-11-22\n---\n\nSee the issue.\n",
+			"\ntracked_in: [art_a1a1a1]\ncreated: 2026-11-22\n---\n\nSee the issue.\n",
 		"plan/plan_p1p1p1.md": rec("plan_p1p1p1", "Plan", "status: accepted", "derived_from: [task_p1p1p1]"),
 	})
 	mustMason(t, "sync")
@@ -436,46 +436,64 @@ func driftedIssue(t *testing.T, keepA bool) (w *testws.Workspace, fpB string) {
 	return w, b.Fingerprint().String()
 }
 
-func TestRecheckShowsADriftedIssue(t *testing.T) {
+func TestRecheckOfAnUnacknowledgedChangeNamesRehash(t *testing.T) {
+	t.Run("an issue", func(t *testing.T) {
+		w, _ := driftedIssue(t, true)
+		before := snapshot(t, w)
+		for _, args := range [][]string{{"recheck", "plan_p1p1p1", "task_p1p1p1"}, {"recheck", "plan_p1p1p1", "task_p1p1p1", "-m", "still holds"}} {
+			code, _, errOut := mason(args...)
+			if code != 1 || !strings.Contains(errOut, "mason rehash art_a1a1a1") {
+				t.Errorf("%v: exit %d, stderr %q", args, code, errOut)
+			}
+		}
+		sameFiles(t, w, before)
+	})
+	t.Run("a file", func(t *testing.T) {
+		w := sessionWorkspaceWith(t, map[string]string{
+			"part/part_a1b2c3.md":    strings.Replace(heldPart, "%s", "art_aaaaaa", 1),
+			"artifact/art_aaaaaa.md": fileArtifact("art_aaaaaa", "datasheets/a.pdf", testws.SumHex([]byte("sheet v1"))),
+		})
+		if err := os.MkdirAll(filepath.Join(w.Root, "datasheets"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(w.Root, "datasheets", "a.pdf"), []byte("sheet v2"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		mustMason(t, "sync")
+		before := snapshot(t, w)
+		code, _, errOut := mason("recheck", "part_a1b2c3", "art_aaaaaa", "-m", "still holds")
+		if code != 1 || !strings.Contains(errOut, "mason rehash art_aaaaaa") {
+			t.Errorf("exit %d, stderr %q", code, errOut)
+		}
+		sameFiles(t, w, before)
+	})
+}
+
+func TestRecheckShowsAReacknowledgedSource(t *testing.T) {
 	w, _ := driftedIssue(t, true)
+	mustMason(t, "rehash", "art_a1a1a1", "-m", "the issue changed")
+	mustMason(t, "sync")
 	before := snapshot(t, w)
 	code, out, errOut := mason("recheck", "plan_p1p1p1", "task_p1p1p1")
-	if code != 0 || !strings.HasPrefix(out, "plan_p1p1p1 derived_from task_p1p1p1: drifted") {
-		t.Fatalf("exit %d, stderr %q, stdout:\n%s", code, errOut, out)
-	}
-	for _, want := range []string{"fetched 12m ago", "    two\n", "    - one\n", "    + two\n"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("missing %q in:\n%s", want, out)
-		}
+	if code != 0 || errOut != "" || !strings.Contains(out, "art_a1a1a1 was acknowledged again") || !strings.Contains(out, "the latest change is in ev_") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
 	}
 	sameFiles(t, w, before)
 }
 
-func TestRecheckInAFreshCheckoutSaysTheEarlierTextIsMissing(t *testing.T) {
-	driftedIssue(t, false)
-	out := mustMason(t, "recheck", "plan_p1p1p1", "task_p1p1p1")
-	if want := "isn't in this checkout's cache; see the issue's edit history at " + issueURL; !strings.Contains(out, want) {
-		t.Errorf("missing %q in:\n%s", want, out)
+func TestRecheckWithAReasonClearsAReacknowledgedLink(t *testing.T) {
+	w, _ := driftedIssue(t, true)
+	mustMason(t, "rehash", "art_a1a1a1", "-m", "the issue changed")
+	mustMason(t, "sync")
+	art := w.Read("artifact/art_a1a1a1.md")
+	if out := mustMason(t, "stale"); !strings.Contains(out, "plan_p1p1p1") {
+		t.Fatalf("stale before:\n%s", out)
 	}
-}
-
-func TestRecheckWithAReasonClearsADriftedIssue(t *testing.T) {
-	w, fpB := driftedIssue(t, true)
 	mustMason(t, "recheck", "plan_p1p1p1", "task_p1p1p1", "-m", "still holds")
-	if got := w.Read("task/task_p1p1p1.md"); !strings.Contains(got, `issue_fp: "`+fpB+`"`) {
-		t.Errorf("issue_fp should be %s:\n%s", fpB, got)
+	if out := mustMason(t, "stale"); strings.Contains(out, "plan_p1p1p1") {
+		t.Errorf("stale after:\n%s", out)
 	}
-	if out := mustMason(t, "stale"); out != "" {
-		t.Errorf("stale:\n%s", out)
-	}
-	if err := os.RemoveAll(filepath.Join(w.Root, ".loremason", "cache")); err != nil {
-		t.Fatal(err)
-	}
-	if out := mustMason(t, "stale"); out != "" {
-		t.Errorf("stale without the cache:\n%s", out)
-	}
-	cachetest.Issue(t, w, issueURL, "Issue title", "two\nsame\n")
-	if out := mustMason(t, "stale"); out != "" {
-		t.Errorf("stale with the cache back:\n%s", out)
+	if got := w.Read("artifact/art_a1a1a1.md"); got != art {
+		t.Errorf("the artifact changed:\n%s", got)
 	}
 }

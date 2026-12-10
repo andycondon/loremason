@@ -1,70 +1,50 @@
 package graph
 
 import (
-	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/record"
 )
 
-func TestReadPin(t *testing.T) {
-	g := load(t,
-		file("bel_7k3m9q"),
-		file("ev_m3q8vb"),
-		file("task_9w4hzd",
-			"relies_on:",
-			"  - bel_7k3m9q",
-			"  - {to: bel_7k3m9q}",
-			"  - {to: bel_7k3m9q, rev: 2}",
-			"  - {to: bel_7k3m9q, fp: \"fp1:536221e3130c\"}",
-			"  - {to: bel_7k3m9q, rev: 2, fp: \"fp1:536221e3130c\", via: ev_m3q8vb}",
-			"  - {to: bel_7k3m9q, rev: 2, fp: \"fp1:536221e3130c\", via: not a ref}",
-		),
-	)
-	var pins []*Pin
-	for _, e := range g.Edges {
-		if e.Name == "relies_on" {
-			pins = append(pins, e.Pin)
-		}
-	}
-	str := func(p *Pin) string {
-		if p == nil {
-			return "none"
-		}
-		via := "-"
-		if p.Via != nil {
-			via = p.Via.String()
-		}
-		return fmt.Sprintf("%d %s %s", p.Rev, p.FP, via)
-	}
-	zero := fingerprint.FP{}.String()
-	for i, want := range []string{
-		"none", // a bare reference
-		"none", // {to} alone, like an initiative's {to, role}
-		"2 " + zero + " -",
-		"0 fp1:536221e3130c -",
-		"2 fp1:536221e3130c ev_m3q8vb",
-		"2 fp1:536221e3130c -", // a bad via is the schema check's to report
-	} {
-		if got := str(pins[i]); got != want {
-			t.Errorf("relies_on[%d]: got %q, want %q", i, got, want)
-		}
-	}
-}
-
-func TestPinOut(t *testing.T) {
-	fp, _ := fingerprint.Parse("fp1:536221e3130c")
-	via := Ref{Name: "ev_m3q8vb"}
+// TestLinkStateRoundTrip reads each link form with readLink and writes it
+// back with Out; key order is fixed: to, rev, fp, acked, via.
+func TestLinkStateRoundTrip(t *testing.T) {
+	const fp = `"fp1:536221e3130c"`
 	for _, c := range []struct {
-		pin  Pin
-		want string
+		name, in, want string
+		pinned         bool
 	}{
-		{Pin{Rev: 2, FP: fp}, `{to: old/B-1, rev: 2, fp: "fp1:536221e3130c"}`},
-		{Pin{Rev: 2, FP: fp, Via: &via}, `{to: old/B-1, rev: 2, fp: "fp1:536221e3130c", via: ev_m3q8vb}`},
+		{"bare", `old/B-1`, `old/B-1`, false},
+		{"to alone", `{to: old/B-1}`, `old/B-1`, false},
+		{"pin", `{to: old/B-1, rev: 2, fp: ` + fp + `}`, `{to: old/B-1, rev: 2, fp: ` + fp + `}`, true},
+		{"pin and via", `{to: old/B-1, rev: 2, fp: ` + fp + `, via: ev_m3q8vb}`, `{to: old/B-1, rev: 2, fp: ` + fp + `, via: ev_m3q8vb}`, true},
+		{"acked", `{to: old/B-1, acked: ` + fp + `}`, `{to: old/B-1, acked: ` + fp + `}`, false},
+		{"acked and via", `{to: old/B-1, acked: ` + fp + `, via: ev_m3q8vb}`, `{to: old/B-1, acked: ` + fp + `, via: ev_m3q8vb}`, false},
+		{"pin, acked and via", `{to: old/B-1, rev: 2, fp: ` + fp + `, via: ev_m3q8vb, acked: ` + fp + `}`, `{to: old/B-1, rev: 2, fp: ` + fp + `, acked: ` + fp + `, via: ev_m3q8vb}`, true},
+		{"via alone", `{to: old/B-1, via: ev_m3q8vb}`, `old/B-1`, false},
+		{"bad via is dropped", `{to: old/B-1, rev: 2, fp: ` + fp + `, via: not a ref}`, `{to: old/B-1, rev: 2, fp: ` + fp + `}`, true},
+		{"rev alone", `{to: old/B-1, rev: 2}`, `{to: old/B-1, rev: 2, fp: "` + fingerprint.FP{}.String() + `"}`, true},
 	} {
-		if got := record.Render("x", c.pin.Out("old/B-1")); got != "x: "+c.want+"\n" {
-			t.Errorf("got %q, want %q", got, c.want)
-		}
+		t.Run(c.name, func(t *testing.T) {
+			g := load(t,
+				file("bel_7k3m9q"),
+				file("ev_m3q8vb"),
+				file("task_9w4hzd", "relies_on:", "  - "+strings.ReplaceAll(c.in, "old/B-1", "bel_7k3m9q")),
+			)
+			var s LinkState
+			for _, e := range g.Edges {
+				if e.Name == "relies_on" {
+					s = e.State
+				}
+			}
+			if (s.Pin != nil) != c.pinned {
+				t.Errorf("pin set = %v, want %v", s.Pin != nil, c.pinned)
+			}
+			if got := record.Render("x", s.Out("old/B-1")); got != "x: "+c.want+"\n" {
+				t.Errorf("got %q, want %q", got, "x: "+c.want+"\n")
+			}
+		})
 	}
 }

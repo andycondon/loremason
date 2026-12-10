@@ -42,7 +42,7 @@ func rehash(t *testing.T, w *testws.Workspace, id string) (*Plan, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Rehash(n, res.Broken(), diskOf(w).Sum)
+	return Rehash(n, res.Broken(), diskOf(w).Sum, graph.Ref{})
 }
 
 func TestRehashReplacesOnlyTheChecksumLine(t *testing.T) {
@@ -112,7 +112,7 @@ func TestRehashRefusesABrokenFileWithoutReadingTheSum(t *testing.T) {
 	_, err := Rehash(n, res.Broken(), func(graph.HeldFile) (string, error) {
 		t.Fatal("sum was called")
 		return "", nil
-	})
+	}, graph.Ref{})
 	if want := "graph/artifact/art_aaaaaa.md has errors; fix them first (see `mason validate`)"; err == nil || err.Error() != want {
 		t.Errorf("err = %v, want %q", err, want)
 	}
@@ -124,7 +124,7 @@ func TestRehashRefusesARecordThatHoldsNoFile(t *testing.T) {
 	_, err := Rehash(res.Graph.Node("art_aaaaaa"), res.Broken(), func(graph.HeldFile) (string, error) {
 		t.Fatal("sum was called")
 		return "", nil
-	})
+	}, graph.Ref{})
 	if err == nil || err.Error() != "art_aaaaaa holds no file" {
 		t.Errorf("err = %v", err)
 	}
@@ -145,7 +145,7 @@ func TestRehashRefusesAFixedRecord(t *testing.T) {
 	_, err := Rehash(n, nil, func(graph.HeldFile) (string, error) {
 		t.Fatal("sum was called")
 		return "", nil
-	})
+	}, graph.Ref{})
 	if err == nil || err.Error() != "ev_m3q8vb is a fixed record, which never changes once written" {
 		t.Errorf("err = %v", err)
 	}
@@ -159,7 +159,7 @@ func TestRehashRefusesASealedRevision(t *testing.T) {
 	_, err := Rehash(n, nil, func(graph.HeldFile) (string, error) {
 		t.Fatal("sum was called")
 		return "", nil
-	})
+	}, graph.Ref{})
 	if err == nil || err.Error() != "revision 1 of dec_9w4hzd is sealed; run mason revise dec_9w4hzd first" {
 		t.Errorf("err = %v", err)
 	}
@@ -177,7 +177,7 @@ func TestRehashReturnsTheSumErrorUnchanged(t *testing.T) {
 	w := heldWorkspace(t, "sha256: \""+strings.Repeat("0", 64)+"\"\n")
 	res := checked(t, w)
 	boom := errors.New("boom")
-	if _, err := Rehash(res.Graph.Node("art_aaaaaa"), res.Broken(), func(graph.HeldFile) (string, error) { return "", boom }); err != boom {
+	if _, err := Rehash(res.Graph.Node("art_aaaaaa"), res.Broken(), func(graph.HeldFile) (string, error) { return "", boom }, graph.Ref{}); err != boom {
 		t.Errorf("err = %v", err)
 	}
 }

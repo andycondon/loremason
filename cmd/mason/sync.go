@@ -49,6 +49,10 @@ func newSyncCmd(between func()) *cli.Command {
 				if err != nil {
 					return err
 				}
+				if res.Conflicts != nil {
+					fmt.Fprintln(env.Stdout, res.Conflicts)
+					return cli.ErrFailed
+				}
 				if res.Skipped {
 					return cli.ErrFailed
 				}
@@ -83,6 +87,9 @@ type syncResult struct {
 	// pages that aren't generated ones, can't be written over, or share a
 	// slug with another initiative's. Duplicate-slug skips count.
 	LeftPages []page.Action
+	// Conflicts, when not nil, are artifacts whose tracked records hold
+	// different old acknowledgements; they were left alone. The caller says so.
+	Conflicts *pinning.AckConflictError
 }
 
 // syncWorkspace pins links, records fingerprints and regenerates the pages,
@@ -155,7 +162,11 @@ func syncWorkspace(env *cli.Env, w *workspace.Workspace, o syncOpts) (syncResult
 		}
 	}
 	skipped := len(plan.Skipped) > 0 || len(pages.Skipped) > 0
-	return syncResult{Nothing: !skipped && plan.Empty() && pages.Empty(), Skipped: skipped, LeftPages: left}, nil
+	var conflicts *pinning.AckConflictError
+	if len(plan.Conflicts) > 0 {
+		conflicts = &pinning.AckConflictError{Conflicts: plan.Conflicts}
+	}
+	return syncResult{Nothing: conflicts == nil && !skipped && plan.Empty() && pages.Empty(), Skipped: skipped, LeftPages: left, Conflicts: conflicts}, nil
 }
 
 // commit prepares the plan's edits, calls between if it isn't nil, then

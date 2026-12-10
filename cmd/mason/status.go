@@ -126,6 +126,10 @@ func newStatusCmd(between, syncBetween func()) *cli.Command {
 						fmt.Fprintln(env.Stdout, a)
 						failed = true
 					}
+					if sr.Conflicts != nil {
+						fmt.Fprintln(env.Stdout, sr.Conflicts)
+						failed = true
+					}
 				}
 				after, err := check.Run(w.Root, reg, w.Config.Allow)
 				if err != nil {

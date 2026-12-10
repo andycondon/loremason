@@ -42,15 +42,19 @@ func (p *Provider) Refresh(ctx context.Context, ts []observe.Target, force bool)
 // Held shows ts from the cache (see Refresher.Held) and asks no one.
 func (p *Provider) Held(ts []observe.Target) *observe.Report { return p.r.Held(ts).Report() }
 
-// Drift returns what a re-check shows of the issue at url against the acknowledged fingerprint, or nil when the cache holds no found copy of it. It asks no one.
+// Drift returns what a re-check shows of the issue at url against the acknowledged fingerprint. When the cache holds no found copy of it, it returns a *observe.NoCopyError saying why: the issue couldn't be found, or it isn't in this checkout's cache. It asks no one.
 func (p *Provider) Drift(url string, acked fingerprint.FP) (*observe.Drift, error) {
 	snap, err := issuecache.Read(p.r.Root)
 	if err != nil {
 		return nil, err
 	}
 	e, ok := snap.Entry(url)
-	if !ok || e.Result != issuecache.Found {
-		return nil, nil
+	if !ok || (e.Result != issuecache.Found && e.Result != issuecache.NotFound) {
+		return nil, &observe.NoCopyError{URL: url, Words: "the issue isn't in this checkout's cache"}
+	}
+	if e.Result == issuecache.NotFound {
+		words := Notice{Kind: NotFound, Age: time.Since(e.CheckedAt)}.String()
+		return nil, &observe.NoCopyError{URL: url, NotFound: true, Words: words}
 	}
 	d := &observe.Drift{URL: e.CurrentURL, Age: time.Since(e.CheckedAt), Current: toCopy(e.Current())}
 	if d.URL == "" {

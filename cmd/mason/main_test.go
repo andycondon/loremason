@@ -65,12 +65,12 @@ const help = "mason creates and checks the records of a context graph, keeps the
 	"  sync         pin links, record fingerprints and regenerate the pages\n" +
 	"  revise       open a new revision before changing a record's meaning\n" +
 	"  status       set the status of one or more records, leaving a trail on each\n" +
-	"  recheck      show what changed in a link's target, or with -m record that it still holds, moving every link that needs a re-check; a closed or fallen target is refused\n" +
-	"  rehash       show a held file's recorded and current checksums, or with -m record the current one, with the reason as evidence\n" +
+	"  recheck      show what changed in a link's target, or with -m record that it still holds: re-pins each pinned link and records the current acknowledgement on each link that follows an outside source; a closed or fallen target is refused\n" +
+	"  rehash       show how the source an artifact names changed since it was acknowledged, or with -m acknowledge the change, with the reason as evidence: a held file or an issue\n" +
 	"  find         list the records whose title or body has all of the words\n" +
 	"  show         print a record's text and its links in both directions\n" +
 	"  dependents   list the records that rely on a record, directly or through others\n" +
-	"  stale        list the links that need a re-check, grouped by the record that changed: stale pins, reopened or orphaned commitments, doubted beliefs\n" +
+	"  stale        list the links that need a re-check, grouped by the record that changed: stale pins, reopened or orphaned commitments, doubted beliefs, sources acknowledged again\n" +
 	"  reopened     list the commitments resting on a belief that has fallen\n" +
 	"  where        show where an initiative stands\n" +
 	"  margin       compute a chain's voltage and current margins, from the supply to each load\n" +

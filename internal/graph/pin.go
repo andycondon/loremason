@@ -5,43 +5,63 @@ import (
 	"github.com/andycondon/loremason/internal/record"
 )
 
-// Pin is what a pinned link records about its target. readPin and Out are
-// the one place the form {to, rev, fp, via} is known.
+// Pin is what a pinned link records about its target: the revision and
+// fingerprint it was pinned at.
 type Pin struct {
 	Rev int
 	FP  fingerprint.FP
-	Via *Ref // the evidence for the last re-check, if there is one
 }
 
-// readPin reads the pin in a {to, rev, fp, via} link, or returns nil when
-// the link has neither rev nor fp, as an initiative's {to, role} entries
+// LinkState is everything a link records beyond its target: a pin, an
+// acknowledgement, and the evidence for the last re-check or acknowledgement.
+// readLink and Out are the one place the map form {to, rev, fp, acked, via}
+// is known.
+type LinkState struct {
+	Pin   *Pin           // set when the link records the target's revision
+	Acked fingerprint.FP // what the link acknowledges of an outside source; zero when nothing
+	Via   *Ref           // the evidence for the last re-check or acknowledgement, if there is one
+}
+
+// readLink reads the state in a {to, rev, fp, acked, via} link. The pin is
+// set when the link has rev or fp, as an initiative's {to, role} entries
 // don't. Bad values are the schema check's to report.
-func readPin(m record.Map) *Pin {
+func readLink(m record.Map) LinkState {
+	var s LinkState
 	rev, hasRev := m.Get("rev")
 	_, hasFP := m.Get("fp")
-	if !hasRev && !hasFP {
-		return nil
+	if hasRev || hasFP {
+		s.Pin = &Pin{}
+		s.Pin.FP, _ = fingerprint.Parse(m.Text("fp"))
+		if hasRev {
+			rev.Decode(&s.Pin.Rev)
+		}
 	}
-	p := &Pin{}
-	p.FP, _ = fingerprint.Parse(m.Text("fp"))
-	if hasRev {
-		rev.Decode(&p.Rev)
-	}
+	s.Acked, _ = fingerprint.Parse(m.Text("acked"))
 	if via, err := ParseRef(m.Text("via")); err == nil {
-		p.Via = &via
+		s.Via = &via
 	}
-	return p
+	return s
 }
 
-// Out writes a link pinned. to is the target as the link names it.
-func (p Pin) Out(to string) record.Out {
-	fields := []record.KV{
-		{Key: "to", Val: record.Str(to)},
-		{Key: "rev", Val: record.Int(p.Rev)},
-		{Key: "fp", Val: record.Quoted(p.FP.String())},
+// Out writes a link with its state. to is the target as the link names it.
+// A link with no pin and no acknowledgement is written as the bare reference,
+// since a via alone says nothing.
+func (s LinkState) Out(to string) record.Out {
+	if s.Pin == nil && s.Acked.IsZero() {
+		return record.Str(to)
 	}
-	if p.Via != nil {
-		fields = append(fields, record.KV{Key: "via", Val: record.Str(p.Via.String())})
+	fields := []record.KV{{Key: "to", Val: record.Str(to)}}
+	if s.Pin != nil {
+		fields = append(fields,
+			record.KV{Key: "rev", Val: record.Int(s.Pin.Rev)},
+			record.KV{Key: "fp", Val: record.Quoted(s.Pin.FP.String())},
+		)
+	}
+	if !s.Acked.IsZero() {
+		fields = append(fields, record.KV{Key: "acked", Val: record.Quoted(s.Acked.String())})
+	}
+	if s.Via != nil {
+		fields = append(fields, record.KV{Key: "via", Val: record.Str(s.Via.String())})
 	}
 	return record.FlowMap(fields...)
 }

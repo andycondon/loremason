@@ -131,7 +131,9 @@ type Type struct {
 	OptionalSections []string            `yaml:"optional_sections"` // the level-2 headings the template says to delete when empty
 	Progress         *ProgressSpec       `yaml:"progress"`          // the header field holding how far the work has got, and the values meaning it is finished
 	TrackedBy        string              `yaml:"tracked_by"`        // the edge that, when a record has a link by it, means the record's content and state live elsewhere
-	TrackedFP        string              `yaml:"tracked_fp"`        // the header field holding the fingerprint of the tracked issue's content as last acknowledged; outside the meaning, so writing it opens no revision
+	AckField         string              `yaml:"ack_field"`         // the header field holding the acknowledged fingerprint of the content tracked at the record's url (an issue's artifact: acked_fp); outside the meaning, so writing it opens no revision; mason writes it on first fetch, with rehash -m, and in sync's one-time move
+	AckViaField      string              `yaml:"ack_via_field"`     // the header field holding the evidence for the current acknowledgement (acked_via); outside the meaning; rehash -m writes it in the same plan as the acknowledgement; needs held_file or ack_field
+	OldAckField      string              `yaml:"old_ack_field"`     // the header field, outside the meaning, where older workspaces held the acknowledgement on the tracked record (a task's issue_fp); needs tracked_by, and every type that edge leads to declares ack_field; only sync's move and validate read it
 	StatusSetField   string              `yaml:"status_set_field"`  // the header field where mason status writes what it set: the status, and the session and actor
 	DropField        string              `yaml:"drop_field"`        // the header field whose presence means the record was given up on
 	SessionAttached  bool                `yaml:"session_attached"`  // mason new attaches records of this type to the session's activity
@@ -167,6 +169,10 @@ type Edge struct {
 	OneInForce   bool     `yaml:"one_in_force"`  // at most one source in force (and, for an edge that settles, settling) per target
 	// WarnOtherTypes makes a link to a type outside To a warning, not an error.
 	WarnOtherTypes bool `yaml:"warn_other_types"`
+	// Watches makes a link record its target's acknowledgement and need a
+	// re-check when a newer one is recorded. Every type in To holds a file or
+	// declares AckField; the source type isn't fixed.
+	Watches bool `yaml:"watches"`
 }
 
 // ShouldPin reports whether a link of this edge to a node of kind target
@@ -455,7 +461,9 @@ func (t *Type) checkSessionAttached() error {
 // checkBehaviour reports a progress field or drop field the type's schema
 // lacks, a progress field with no enum, a done value outside it, an empty or
 // repeated done list, a tracked_by that isn't one of the type's edges, and a
-// tracked_fp with no tracked_by, no schema field, or a place in the meaning.
+// ack_field, ack_via_field or old_ack_field with no schema field or a place in
+// the meaning, an old_ack_field with no tracked_by, and an ack_via_field with
+// neither held_file nor ack_field.
 func (t *Type) checkBehaviour() error {
 	if t.DropField != "" && t.Kind.field(t.DropField) == nil {
 		return fmt.Errorf("types.yaml: %s has drop_field `%s`, but its schema has no such field", t.Name, t.DropField)
@@ -465,16 +473,25 @@ func (t *Type) checkBehaviour() error {
 			return fmt.Errorf("types.yaml: %s has tracked_by `%s`, but it isn't one of its edges", t.Name, t.TrackedBy)
 		}
 	}
-	if t.TrackedFP != "" {
-		if t.TrackedBy == "" {
-			return fmt.Errorf("types.yaml: %s has tracked_fp `%s`, but no tracked_by", t.Name, t.TrackedFP)
+	for _, k := range []struct{ key, field string }{{"ack_field", t.AckField}, {"ack_via_field", t.AckViaField}, {"old_ack_field", t.OldAckField}} {
+		if k.field == "" {
+			continue
 		}
-		if t.Kind.field(t.TrackedFP) == nil {
-			return fmt.Errorf("types.yaml: %s has tracked_fp `%s`, but its schema has no such field", t.Name, t.TrackedFP)
+		if k.key == "old_ack_field" && t.TrackedBy == "" {
+			return fmt.Errorf("types.yaml: %s has old_ack_field `%s`, but no tracked_by", t.Name, k.field)
 		}
-		if slices.Contains(t.Meaning, t.TrackedFP) {
-			return fmt.Errorf("types.yaml: %s has tracked_fp `%s`, but it is one of its meaning fields", t.Name, t.TrackedFP)
+		if t.Kind.field(k.field) == nil {
+			return fmt.Errorf("types.yaml: %s has %s `%s`, but its schema has no such field", t.Name, k.key, k.field)
 		}
+		if slices.Contains(t.Meaning, k.field) {
+			return fmt.Errorf("types.yaml: %s has %s `%s`, but it is one of its meaning fields", t.Name, k.key, k.field)
+		}
+	}
+	if _, ok := t.Edges[t.AckViaField]; t.AckViaField != "" && ok {
+		return fmt.Errorf("types.yaml: %s has ack_via_field `%s`, but it is one of its edges", t.Name, t.AckViaField)
+	}
+	if t.AckViaField != "" && t.HeldFile == nil && t.AckField == "" {
+		return fmt.Errorf("types.yaml: %s has ack_via_field `%s`, but neither held_file nor ack_field", t.Name, t.AckViaField)
 	}
 	p := t.Progress
 	if p == nil {
@@ -589,6 +606,58 @@ func (r *Registry) checkSealed(t *Type) error {
 	return nil
 }
 
+// checkOldAck reports an old_ack_field whose tracked_by edge leads to a type
+// that declares no ack_field: the move has nowhere to put the acknowledgement.
+func (r *Registry) checkOldAck(t *Type) error {
+	if t.OldAckField == "" || t.TrackedBy == "" {
+		return nil
+	}
+	for _, to := range t.Edges[t.TrackedBy].To {
+		if target := r.Types[to]; target == nil || target.AckField == "" {
+			return fmt.Errorf("types.yaml: %s has old_ack_field `%s`, but its tracked_by edge leads to `%s`, which declares no ack_field", t.Name, t.OldAckField, to)
+		}
+	}
+	return nil
+}
+
+// checkWatches reports a watches edge that leads to any, document, or a type
+// holding no file and declaring no ack_field, a watches edge on a fixed type,
+// and a watches edge whose field, or the sub-record list holding it, is in the
+// meaning.
+func (r *Registry) checkWatches(t *Type) error {
+	kinds := []struct {
+		list string // the sub-record list holding the edges; "" for the type's own
+		kind *Kind
+	}{{"", &t.Kind}}
+	for _, list := range slices.Sorted(maps.Keys(t.Subrecords)) {
+		kinds = append(kinds, struct {
+			list string
+			kind *Kind
+		}{list, &t.Subrecords[list].Kind})
+	}
+	for _, k := range kinds {
+		for _, name := range slices.Sorted(maps.Keys(k.kind.Edges)) {
+			e := k.kind.Edges[name]
+			if !e.Watches {
+				continue
+			}
+			for _, to := range e.To {
+				target := r.Types[to]
+				if target == nil || (target.HeldFile == nil && target.AckField == "") {
+					return fmt.Errorf("types.yaml: the %s edge of %s watches `%s`, but it isn't a type that holds a file or declares ack_field", name, t.Name, to)
+				}
+			}
+			if t.Fixed {
+				return fmt.Errorf("types.yaml: the %s edge of %s watches, but %s is fixed", name, t.Name, t.Name)
+			}
+			if slices.Contains(t.Meaning, name) || (k.list != "" && slices.Contains(t.Meaning, k.list)) {
+				return fmt.Errorf("types.yaml: the %s edge of %s watches, but its field is one of the meaning fields", name, t.Name)
+			}
+		}
+	}
+	return nil
+}
+
 // checkConstraints reports a within that isn't another edge of the type, and
 // a target_status that a target type's schema doesn't allow.
 func (r *Registry) checkConstraints(t *Type) error {
@@ -621,7 +690,9 @@ func (r *Registry) checkConstraints(t *Type) error {
 
 // checkPropagation reports a propagating edge on a type outside the committing
 // layer, or on one of its sub-records. The graph's concerns assume that every
-// source of a propagating edge is committing.
+// source of a propagating edge is committing. Reacknowledged is the one
+// concern a knowing record can have, since a watching link raises it from any
+// in-force record.
 func (t *Type) checkPropagation() error {
 	if t.Layer == Committing {
 		return nil
@@ -1018,6 +1089,12 @@ func Parse(fsys fs.FS) (*Registry, error) {
 	}
 	for _, name := range r.Names() {
 		if err := r.checkSealed(r.Types[name]); err != nil {
+			return nil, err
+		}
+		if err := r.checkOldAck(r.Types[name]); err != nil {
+			return nil, err
+		}
+		if err := r.checkWatches(r.Types[name]); err != nil {
 			return nil, err
 		}
 		if err := r.checkConstraints(r.Types[name]); err != nil {

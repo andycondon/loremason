@@ -1,0 +1,74 @@
+$ mason sync
+exit 0
+--- stdout
+graph/decision/dec_c3c3c3.md: write revision 1
+graph/finding/fnd_a1a1a1.md: write revision 1
+graph/part/part_a1a1a1.md: write revision 1
+graph/part/part_b1b1b1.md: write revision 1
+graph/question/q_a1b2c3.md: write revision 1
+graph/task/task_a1a1a1.md: write revision 1
+graph/task/task_b2b2b2.md: write revision 1
+graph/task/task_c3c3c3.md: write revision 1
+graph/task/task_p1p1p1.md: write revision 1
+graph/part/part_a1a1a1.md: record `datasheets[0]` as checked against art_d1d1d1's acknowledgement
+graph/part/part_b1b1b1.md: record `datasheets[0]` as checked against art_d1d1d1's acknowledgement
+initiatives/.gitattributes: update the lines that mark the pages as generated
+initiatives/search/README.md: write the page
+--- stderr
+$ mason validate
+exit 0
+--- stdout
+graph/artifact/art_d1d1d1.md:6: warning: datasheets/a.pdf has changed since its checksum was recorded (recorded 3359b0adc540…, now a1bf03eee744…); re-read fnd_a1a1a1, part_a1a1a1, part_b1b1b1, then run mason rehash art_d1d1d1 -m "<why>"
+graph/part/part_b1b1b1.md:4: warning: same manufacturer and part_number as part_a1a1a1; if they're the same thing, use that record instead
+12 records: 0 errors, 2 warnings
+--- stderr
+$ mason recheck part_a1a1a1 art_d1d1d1
+exit 1
+--- stdout
+--- stderr
+mason: art_d1d1d1's file changed since its checksum was recorded; acknowledge it with mason rehash art_d1d1d1
+$ mason rehash art_d1d1d1
+exit 0
+--- stdout
+graph/artifact/art_d1d1d1.md: set sha256 to a1bf03eee744c498291fe8b207474cffdcb72dafb678691e85a9df0426ea7357 (recorded: 3359b0adc5404e867a5144513518a0f5db44bba7db62e2a17a8ef65f53eff217)
+--- stderr
+$ mason rehash art_d1d1d1 -m the sheet was revised
+exit 0
+--- stdout
+<ws>/graph/evidence/ev_<id>.md
+graph/artifact/art_d1d1d1.md: set sha256 to a1bf03eee744c498291fe8b207474cffdcb72dafb678691e85a9df0426ea7357 (recorded: 3359b0adc5404e867a5144513518a0f5db44bba7db62e2a17a8ef65f53eff217)
+--- stderr
+note: this evidence isn't attached to a session; set LOREMASON_SESSION (inside Claude Code, CLAUDE_CODE_SESSION_ID names it) to attach records you write
+$ mason stale
+exit 0
+--- stdout
+art_d1d1d1  artifact  -  Sheet art_d1d1d1
+  datasheets  part_a1a1a1  part  active  AC100 part_a1a1a1  (art_d1d1d1's source changed and was acknowledged since this link was checked)
+  datasheets  part_b1b1b1  part  active  AC100 part_b1b1b1  (art_d1d1d1's source changed and was acknowledged since this link was checked)
+--- stderr
+$ mason validate
+exit 0
+--- stdout
+graph/evidence/ev_<id>.md:1: warning: the fingerprint of ev_<id> isn't written down yet; run `mason sync`
+graph/part/part_b1b1b1.md:4: warning: same manufacturer and part_number as part_a1a1a1; if they're the same thing, use that record instead
+13 records: 0 errors, 2 warnings
+--- stderr
+$ mason recheck part_a1a1a1 art_d1d1d1
+exit 0
+--- stdout
+part_a1a1a1 datasheets art_d1d1d1: reacknowledged
+  art_d1d1d1 was acknowledged again (fp1:a69bc36cd300 → fp1:23a7c797c9e8); the latest change is in ev_<id>
+--- stderr
+$ mason recheck part_a1a1a1 art_d1d1d1 -m still holds
+exit 0
+--- stdout
+<ws>/graph/evidence/ev_<id>.md
+graph/part/part_a1a1a1.md: record `datasheets[0]` as checked against art_d1d1d1's acknowledgement fp1:23a7c797c9e8: it still holds, as ev_<id> says
+--- stderr
+note: this evidence isn't attached to a session; set LOREMASON_SESSION (inside Claude Code, CLAUDE_CODE_SESSION_ID names it) to attach records you write
+$ mason stale
+exit 0
+--- stdout
+art_d1d1d1  artifact  -  Sheet art_d1d1d1
+  datasheets  part_b1b1b1  part  active  AC100 part_b1b1b1  (art_d1d1d1's source changed and was acknowledged since this link was checked)
+--- stderr

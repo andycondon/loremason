@@ -25,7 +25,7 @@ func TestRecheckRefusesAFallenTarget(t *testing.T) {
 	sync(t, w)
 	w.Edit("belief/bel_7k3m9q.md", "status: held", "status: incorrect")
 	edges, broken := recheckLinks(t, w, "task_9w4hzd", "bel_7k3m9q")
-	_, err := NewRecheck(edges, broken, recheckAt)
+	_, err := NewRecheck(edges, broken, recheckAt, nil)
 	var closed *ClosedTargetError
 	if !errors.As(err, &closed) || closed.Status != "incorrect" {
 		t.Errorf("err = %v, want a ClosedTargetError for incorrect", err)
@@ -54,10 +54,10 @@ func doubtedWorkspace(t *testing.T) *testws.Workspace {
 func TestRecheckRepinsADoubtedLinkToTheSameRevision(t *testing.T) {
 	w := doubtedWorkspace(t)
 	edges, broken := recheckLinks(t, w, "dec_d1d1d1", "bel_b1b1b1")
-	if _, err := NewRecheck(edges, broken, time.Date(2026, 11, 23, 9, 0, 0, 0, time.UTC)); err == nil || !strings.Contains(err.Error(), "ev_e2e2e2") {
+	if _, err := NewRecheck(edges, broken, time.Date(2026, 11, 23, 9, 0, 0, 0, time.UTC), nil); err == nil || !strings.Contains(err.Error(), "ev_e2e2e2") {
 		t.Errorf("a re-check before the doubt: err = %v", err)
 	}
-	re, err := NewRecheck(edges, broken, recheckAt)
+	re, err := NewRecheck(edges, broken, recheckAt, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,13 +79,13 @@ func TestRecheckRefusesATargetEditedWithoutARevision(t *testing.T) {
 	w.Edit("belief/bel_b1b1b1.md", "claim: it is so", "claim: it is not so")
 	edges, broken := recheckLinks(t, w, "dec_d1d1d1", "bel_b1b1b1")
 	// With the file's error ignored, the reason comes through.
-	_, err := NewRecheck(edges, Broken{}, recheckAt)
+	_, err := NewRecheck(edges, Broken{}, recheckAt, nil)
 	var nc *NotClearedError
 	if !errors.As(err, &nc) || !strings.Contains(err.Error(), "changed without a new revision") {
 		t.Errorf("err = %v, want a NotClearedError naming the unrevised change", err)
 	}
 	// As the commands call it, the file's errors refuse it first.
-	if _, err := NewRecheck(edges, broken, recheckAt); err == nil || !strings.Contains(err.Error(), "has errors") {
+	if _, err := NewRecheck(edges, broken, recheckAt, nil); err == nil || !strings.Contains(err.Error(), "has errors") {
 		t.Errorf("with the file broken: err = %v", err)
 	}
 }
@@ -100,17 +100,17 @@ func TestRecheckRefusesLinksFromTwoRecords(t *testing.T) {
 	if len(edges) != 2 {
 		t.Fatalf("edges = %d", len(edges))
 	}
-	if _, err := NewRecheck(edges, res.Broken(), recheckAt); err == nil || !strings.Contains(err.Error(), "one record to one target") {
+	if _, err := NewRecheck(edges, res.Broken(), recheckAt, nil); err == nil || !strings.Contains(err.Error(), "one record to one target") {
 		t.Errorf("err = %v", err)
 	}
 }
 
 func driftWorkspace(t *testing.T, extraPlan bool) *testws.Workspace {
 	t.Helper()
-	task := strings.Replace(hollowedTask(), "created: 2026-11-22\n", "issue_fp: \"fp1:aaaaaaaaaaaa\"\ncreated: 2026-11-22\n", 1)
+	art := strings.Replace(promotedIssue, "created: 2026-11-22\n", "acked_fp: \"fp1:aaaaaaaaaaaa\"\ncreated: 2026-11-22\n", 1)
 	files := map[string]string{
-		"artifact/art_a1a1a1.md": promotedIssue,
-		"task/task_9w4hzd.md":    task,
+		"artifact/art_a1a1a1.md": art,
+		"task/task_9w4hzd.md":    hollowedTask(),
 		"plan/plan_k2x8wd.md":    promotedPlan,
 	}
 	if extraPlan {
@@ -141,66 +141,139 @@ func concerned(g *graph.Graph, from string) bool {
 	return false
 }
 
-func TestRecheckAcknowledgesADriftedIssue(t *testing.T) {
-	w := driftWorkspace(t, false)
-	g := observeB(t, w)
-	if !concerned(g, "plan_k2x8wd") {
-		t.Fatal("the link isn't drifted")
-	}
-	edges := g.Node("plan_k2x8wd").LinksTo(g.Node("task_9w4hzd"))
-	re, err := NewRecheck(edges, checked(t, w).Broken(), recheckAt)
+// acknowledgedAgain is driftWorkspace after the issue's change was
+// acknowledged: the artifact holds fp1:bbbbbbbbbbbb, the plan's link
+// fp1:aaaaaaaaaaaa.
+func acknowledgedAgain(t *testing.T, extraPlan bool) *testws.Workspace {
+	t.Helper()
+	w := driftWorkspace(t, extraPlan)
+	res := checked(t, w)
+	p, err := AcknowledgeChange(res.Graph.Node("art_a1a1a1"), fp(t, "fp1:bbbbbbbbbbbb"), res.Broken(), graph.Ref{})
 	if err != nil {
 		t.Fatal(err)
-	}
-	if err := Apply(w.Root, re.Plan(graph.Ref{Name: "ev_f3f3f3"})); err != nil {
-		t.Fatal(err)
-	}
-	if got := w.Read("task/task_9w4hzd.md"); !strings.Contains(got, `issue_fp: "fp1:bbbbbbbbbbbb"`) {
-		t.Errorf("issue_fp not moved:\n%s", got)
-	}
-	got := w.Read("plan/plan_k2x8wd.md")
-	if !strings.Contains(got, "rev: 1") || !strings.Contains(got, "via: ev_f3f3f3") {
-		t.Errorf("pin after the re-check:\n%s", got)
-	}
-	if concerned(observeB(t, w), "plan_k2x8wd") {
-		t.Error("still a concern after Observe of B")
-	}
-	if g := checked(t, w).Graph; concerned(g, "plan_k2x8wd") {
-		t.Error("a concern in a fresh checkout")
-	}
-	if concerned(observeB(t, w), "plan_k2x8wd") {
-		t.Error("a concern after observing again")
-	}
-}
-
-func TestRecheckNamesTheOtherRecordsItClears(t *testing.T) {
-	w := driftWorkspace(t, true)
-	if b := checked(t, w).Broken(); len(b) != 0 {
-		t.Fatalf("broken: %v", b)
-	}
-	g := observeB(t, w)
-	if !concerned(g, "plan_k2x8wd") || !concerned(g, "plan_k3y9xe") {
-		t.Fatal("both links should be drifted")
-	}
-	re, err := NewRecheck(g.Node("plan_k2x8wd").LinksTo(g.Node("task_9w4hzd")), checked(t, w).Broken(), recheckAt)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := re.Plan(graph.Ref{Name: "ev_f3f3f3"})
-	found := false
-	for _, a := range p.Actions {
-		if strings.HasSuffix(a.Path, "task_9w4hzd.md") {
-			found = strings.HasSuffix(a.What, "; this also clears the issue change for plan_k3y9xe")
-		}
-	}
-	if !found {
-		t.Errorf("actions = %v", p.Actions)
 	}
 	if err := Apply(w.Root, p); err != nil {
 		t.Fatal(err)
 	}
-	g = observeB(t, w)
-	if concerned(g, "plan_k2x8wd") || concerned(g, "plan_k3y9xe") {
-		t.Error("a link still has a concern")
+	return w
+}
+
+func TestRecheckWritesOnlyTheLink(t *testing.T) {
+	w := acknowledgedAgain(t, true)
+	g := checked(t, w).Graph
+	if !concerned(g, "plan_k2x8wd") || !concerned(g, "plan_k3y9xe") {
+		t.Fatal("both links should be reacknowledged")
 	}
+	art, other := w.Read("artifact/art_a1a1a1.md"), w.Read("plan/plan_k3y9xe.md")
+	re, err := NewRecheck(g.Node("plan_k2x8wd").LinksTo(g.Node("task_9w4hzd")), checked(t, w).Broken(), recheckAt, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := re.Plan(graph.Ref{Name: "ev_f3f3f3"})
+	for _, a := range p.Actions {
+		if !strings.HasSuffix(a.Path, "plan_k2x8wd.md") {
+			t.Errorf("an action outside the link: %v", a)
+		}
+	}
+	if err := Apply(w.Root, p); err != nil {
+		t.Fatal(err)
+	}
+	got := w.Read("plan/plan_k2x8wd.md")
+	if !strings.Contains(got, "rev: 1") || !strings.Contains(got, "via: ev_f3f3f3") || !strings.Contains(got, "acked: \"fp1:bbbbbbbbbbbb\"") {
+		t.Errorf("link after the re-check:\n%s", got)
+	}
+	if w.Read("artifact/art_a1a1a1.md") != art || w.Read("plan/plan_k3y9xe.md") != other {
+		t.Error("the re-check wrote outside the link")
+	}
+	g = checked(t, w).Graph
+	if concerned(g, "plan_k2x8wd") {
+		t.Error("a concern left on the re-checked link")
+	}
+	if !concerned(g, "plan_k3y9xe") {
+		t.Error("the other record's link cleared with this one")
+	}
+}
+
+func TestRecheckOfAnUnpinnedWatchingLink(t *testing.T) {
+	w := sheetWithPart(t, "sha256: \""+strings.Repeat("0", 64)+"\"\n")
+	p, err := rehash(t, w, "art_aaaaaa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Apply(w.Root, p); err != nil {
+		t.Fatal(err)
+	}
+	edges, broken := recheckLinks(t, w, "part_h4n7kq", "art_aaaaaa")
+	if edges[0].Concerns() != graph.Reacknowledged {
+		t.Fatalf("concerns = %v", edges[0].Concerns())
+	}
+	o, _ := edges[0].Target.Outside()
+	re, err := NewRecheck(edges, broken, recheckAt, diskOf(w).Sum)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := re.Plan(graph.Ref{Name: "ev_f3f3f3"})
+	want := "record `datasheets[0]` as checked against art_aaaaaa's acknowledgement " + o.Acked.String() + ": it still holds, as ev_f3f3f3 says"
+	if len(plan.Actions) != 1 || plan.Actions[0].What != want {
+		t.Errorf("actions = %v, want %q", plan.Actions, want)
+	}
+	sheet := w.Read("artifact/art_aaaaaa.md")
+	if err := Apply(w.Root, plan); err != nil {
+		t.Fatal(err)
+	}
+	if got := ackedOf(t, w, "part_h4n7kq"); len(got) != 1 || got[0] != o.Acked {
+		t.Errorf("acked = %v, want %s", got, o.Acked)
+	}
+	if !strings.Contains(w.Read("part/part_h4n7kq.md"), "via: ev_f3f3f3") || w.Read("artifact/art_aaaaaa.md") != sheet {
+		t.Error("the link has no via, or the sheet changed")
+	}
+	if edges, _ := recheckLinks(t, w, "part_h4n7kq", "art_aaaaaa"); edges[0].Concerns() != 0 {
+		t.Error("a concern after the re-check")
+	}
+}
+
+func TestNewRecheckRefusesAnUnacknowledgedChange(t *testing.T) {
+	t.Run("an issue", func(t *testing.T) {
+		w := driftWorkspace(t, false)
+		g := observeB(t, w)
+		_, err := NewRecheck(g.Node("plan_k2x8wd").LinksTo(g.Node("task_9w4hzd")), checked(t, w).Broken(), recheckAt, nil)
+		var ue *UnacknowledgedError
+		if !errors.As(err, &ue) {
+			t.Fatalf("err = %v", err)
+		}
+		want := "the issue art_a1a1a1 names (tracked by task_9w4hzd) changed since it was last acknowledged; acknowledge it with mason rehash art_a1a1a1"
+		if err.Error() != want {
+			t.Errorf("err = %q, want %q", err, want)
+		}
+	})
+	t.Run("a file", func(t *testing.T) {
+		w := sheetWithPart(t, "sha256: \""+strings.Repeat("0", 64)+"\"\n")
+		edges, broken := recheckLinks(t, w, "part_h4n7kq", "art_aaaaaa")
+		_, err := NewRecheck(edges, broken, recheckAt, diskOf(w).Sum)
+		want := "art_aaaaaa's file changed since its checksum was recorded; acknowledge it with mason rehash art_aaaaaa"
+		if err == nil || err.Error() != want {
+			t.Errorf("err = %v, want %q", err, want)
+		}
+	})
+	t.Run("a reacknowledged link is still refused while a change is unacknowledged", func(t *testing.T) {
+		w := acknowledgedAgain(t, false)
+		res := checked(t, w)
+		c, err := fingerprint.Parse("fp1:cccccccccccc")
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Graph.Observe(map[string]fingerprint.FP{"https://github.com/o/r/issues/1": c})
+		edges := res.Graph.Node("plan_k2x8wd").LinksTo(res.Graph.Node("task_9w4hzd"))
+		if _, err := NewRecheck(edges, res.Broken(), recheckAt, nil); !errors.As(err, new(*UnacknowledgedError)) {
+			t.Errorf("err = %v", err)
+		}
+	})
+	t.Run("a sum error doesn't refuse", func(t *testing.T) {
+		w := sheetWithPart(t, "sha256: \""+strings.Repeat("0", 64)+"\"\n")
+		edges, broken := recheckLinks(t, w, "part_h4n7kq", "art_aaaaaa")
+		sumErr := func(graph.HeldFile) (string, error) { return "", errors.New("unreadable") }
+		if _, err := NewRecheck(edges, broken, recheckAt, sumErr); errors.As(err, new(*UnacknowledgedError)) {
+			t.Errorf("err = %v", err)
+		}
+	})
 }

@@ -58,8 +58,13 @@ var hollowCmd = &cli.Command{
 			finish := func(err error) error {
 				return fmt.Errorf("%s is hollow, but pinning its links or writing the pages failed: %v; run `mason sync` to finish", task.ID, err)
 			}
-			if _, err := syncWorkspace(env, w, syncOpts{}); err != nil {
+			sr, err := syncWorkspace(env, w, syncOpts{})
+			if err != nil {
 				return finish(err)
+			}
+			if sr.Conflicts != nil {
+				fmt.Fprintln(env.Stdout, sr.Conflicts)
+				return cli.ErrFailed
 			}
 			return nil
 		}

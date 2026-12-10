@@ -73,7 +73,7 @@ func TestBeliefChangeStopsAtTheTaskThatStillHolds(t *testing.T) {
 	// evidence saying why, and moves the pin with via pointing at it.
 	w.Write("evidence/ev_m3q8vb.md", "---\nid: ev_m3q8vb\ntitle: The task still holds\nobserved_at: 2026-11-29\nabout: task_9w4hzd\ncreated: 2026-11-29\n---\n\nStill holds: the outcome doesn't depend on which encodings fail.\n")
 	res := checked(t, w)
-	re, err := NewRecheck(res.Graph.Node("task_9w4hzd").LinksTo(res.Graph.Node("bel_7k3m9q")), res.Broken(), time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC))
+	re, err := NewRecheck(res.Graph.Node("task_9w4hzd").LinksTo(res.Graph.Node("bel_7k3m9q")), res.Broken(), time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

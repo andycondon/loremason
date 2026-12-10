@@ -190,3 +190,42 @@ func TestSyncWorkspaceActionsOnly(t *testing.T) {
 		t.Errorf("stdout:\n%s\nstderr: %q", out.String(), errb.String())
 	}
 }
+
+// conflictingAcks is a workspace whose two promoted tasks hold different old
+// acknowledgements of one issue.
+func conflictingAcks() map[string]string {
+	task := func(id, fp string) string {
+		return "---\nid: " + id + "\ntitle: Promoted " + id + "\nstatus: accepted\ntracked_in: [art_a1a1a1]\nissue_fp: \"" + fp + "\"\ncreated: 2026-11-22\n---\n\nSee the issue.\n"
+	}
+	return map[string]string{
+		"artifact/art_a1a1a1.md": issueArtifact,
+		"task/task_p1p1p1.md":    task("task_p1p1p1", "fp1:aaaaaaaaaaaa"),
+		"task/task_p2p2p2.md":    task("task_p2p2p2", "fp1:bbbbbbbbbbbb"),
+	}
+}
+
+const conflictLine = "task_p1p1p1 (fp1:aaaaaaaaaaaa) and task_p2p2p2 (fp1:bbbbbbbbbbbb) hold different acknowledgements of art_a1a1a1; remove the wrong issue_fp, then run mason sync\n"
+
+func TestSyncReportsAConflictAndExitsOne(t *testing.T) {
+	newWorkspace(t, conflictingAcks())
+	t.Setenv("LOREMASON_ISSUES_FETCH", "off")
+	code, out, _ := mason("sync")
+	if code != 1 || !strings.Contains(out, conflictLine) || strings.Contains(out, "nothing to sync") {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+}
+
+func TestStatusReportsAConflict(t *testing.T) {
+	files := conflictingAcks()
+	files["initiative/ini_a1a1a1.md"] = iniRec("ini_a1a1a1", "one")
+	files["decision/dec_a1a1a1.md"] = statusDecision("dec_a1a1a1", "proposed", "part_of: ini_a1a1a1")
+	w := newWorkspace(t, files)
+	t.Setenv("LOREMASON_ISSUES_FETCH", "off")
+	code, out, _ := mason("status", "accepted", "dec_a1a1a1")
+	if code != 1 || !strings.Contains(out, conflictLine) {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+	if got := w.Read("decision/dec_a1a1a1.md"); !strings.Contains(got, "status: accepted") {
+		t.Errorf("the decision wasn't written:\n%s", got)
+	}
+}

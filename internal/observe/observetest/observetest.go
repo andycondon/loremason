@@ -5,6 +5,7 @@ package observetest
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/observe"
@@ -23,13 +24,17 @@ type Fake struct {
 	dirty     bool
 
 	heldNotices map[string]string
+	held        map[string][]observe.Copy // every distinct copy Set held for a url, oldest first
+	ages        map[string]time.Duration
+	notFound    map[string]bool
 }
 
 var _ observe.Provider = (*Fake)(nil)
 
 // New returns a Fake holding nothing.
 func New() *Fake {
-	return &Fake{copies: map[string]observe.Copy{}, states: map[string]string{}, heldNotices: map[string]string{}}
+	return &Fake{copies: map[string]observe.Copy{}, states: map[string]string{}, heldNotices: map[string]string{},
+		held: map[string][]observe.Copy{}, ages: map[string]time.Duration{}, notFound: map[string]bool{}}
 }
 
 // FP returns the fingerprint Set gives title and body; a test writes it as
@@ -49,7 +54,32 @@ func (f *Fake) Set(url, title, body, state string) fingerprint.FP {
 	}
 	f.copies[url] = c
 	f.states[url] = state
+	if h := f.held[url]; len(h) == 0 || h[len(h)-1] != c {
+		f.held[url] = append(h, c)
+	}
 	return c.FP
+}
+
+// SetNotFound marks url as looked for and not found: Refresh and Held show it
+// with the not-found notice, and Drift returns a *observe.NoCopyError.
+func (f *Fake) SetNotFound(url string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.notFound[url] = true
+	f.dirty = true
+}
+
+// SetAge sets how old the copy at url is: Drift's Age, and the age in the
+// not-found notice.
+func (f *Fake) SetAge(url string, d time.Duration) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ages[url] = d
+}
+
+// notFoundWords is the notice for a not-found url, as issues.Notice's NotFound.
+func (f *Fake) notFoundWords(url string) string {
+	return "the issue couldn't be found or read (checked " + observe.Ago(f.ages[url]) + ")"
 }
 
 // Snapshot returns the copies held, and Err.
@@ -70,6 +100,10 @@ func (f *Fake) Refresh(ctx context.Context, ts []observe.Target, force bool) *ob
 	shown := map[string]observe.Shown{}
 	for _, t := range ts {
 		f.refreshed = append(f.refreshed, t.ID)
+		if f.notFound[t.URL] {
+			shown[t.ID] = observe.Shown{Title: t.Title, URL: t.URL, NotFound: true, Notice: f.notFoundWords(t.URL)}
+			continue
+		}
 		c, ok := f.copies[t.URL]
 		if !ok {
 			shown[t.ID] = observe.Shown{Title: t.Title, URL: t.URL}
@@ -81,18 +115,33 @@ func (f *Fake) Refresh(ctx context.Context, ts []observe.Target, force bool) *ob
 	return &observe.Report{Shown: shown, FirstAcks: f.FirstAcks, Changed: f.dirty}
 }
 
-// Drift returns the copy held at url against acked, and Err; nil when
-// nothing is held there.
+// Drift returns the copy held at url against acked, and Err. An unheld url
+// or a not-found url returns a *observe.NoCopyError (Err wins when set).
+// Acknowledged is the held copy, current or earlier, whose fingerprint is
+// acked.
 func (f *Fake) Drift(url string, acked fingerprint.FP) (*observe.Drift, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.notFound[url] {
+		if f.Err != nil {
+			return nil, f.Err
+		}
+		return nil, &observe.NoCopyError{URL: url, NotFound: true, Words: f.notFoundWords(url)}
+	}
 	c, ok := f.copies[url]
 	if !ok {
-		return nil, f.Err
+		if f.Err != nil {
+			return nil, f.Err
+		}
+		return nil, &observe.NoCopyError{URL: url, Words: "the issue isn't in this checkout's cache"}
 	}
-	d := &observe.Drift{URL: url, Current: c}
-	if c.FP == acked {
-		d.Acknowledged = &c
+	d := &observe.Drift{URL: url, Age: f.ages[url], Current: c}
+	for _, h := range f.held[url] {
+		if h.FP == acked {
+			h := h
+			d.Acknowledged = &h
+			break
+		}
 	}
 	return d, f.Err
 }
@@ -119,6 +168,10 @@ func (f *Fake) Held(ts []observe.Target) *observe.Report {
 	defer f.mu.Unlock()
 	shown := map[string]observe.Shown{}
 	for _, t := range ts {
+		if f.notFound[t.URL] {
+			shown[t.ID] = observe.Shown{Title: t.Title, URL: t.URL, NotFound: true, Notice: f.notFoundWords(t.URL)}
+			continue
+		}
 		c, ok := f.copies[t.URL]
 		if !ok {
 			shown[t.ID] = observe.Shown{Title: t.Title, URL: t.URL}
