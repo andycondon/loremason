@@ -380,3 +380,94 @@ func TestOptionalHelpShowsBrackets(t *testing.T) {
 		t.Errorf("call help:\n%s", out)
 	}
 }
+
+// ---- a command that checks it is ready ----
+
+// ready has a command that checks something before it sets up, and one that
+// doesn't. calls records what ran, in order.
+func ready(broken bool, calls *[]string) *App {
+	return &App{
+		Name:    "ready",
+		Version: "1",
+		Summary: "ready checks.",
+		Commands: []*Command{
+			{
+				Name:    "mix",
+				Summary: "mix a colour",
+				Args:    []string{"colour"},
+				Ready: func() error {
+					*calls = append(*calls, "ready")
+					if broken {
+						return errors.New("the paint is dry")
+					}
+					return nil
+				},
+				SetupFor: func(fs *flag.FlagSet, first string) Action {
+					*calls = append(*calls, "setup")
+					fs.String("name", "", "the `name`")
+					return func(_ *Env, args []string) error {
+						*calls = append(*calls, "run "+args[0])
+						return nil
+					}
+				},
+			},
+			{
+				Name:    "wipe",
+				Summary: "wipe the palette",
+				Setup: func(*flag.FlagSet) Action {
+					*calls = append(*calls, "setup wipe")
+					return func(*Env, []string) error {
+						*calls = append(*calls, "run wipe")
+						return nil
+					}
+				},
+			},
+		},
+	}
+}
+
+func runReady(broken bool, args ...string) (code int, calls []string, stdout, stderr string) {
+	var out, errb bytes.Buffer
+	code = ready(broken, &calls).Run(args, &out, &errb)
+	return code, calls, out.String(), errb.String()
+}
+
+func TestReadyRunsBeforeSetup(t *testing.T) {
+	code, calls, _, stderr := runReady(false, "mix", "red", "--name", "n")
+	if code != 0 || stderr != "" {
+		t.Fatalf("exit %d, stderr %q", code, stderr)
+	}
+	if len(calls) < 2 || calls[0] != "ready" || calls[len(calls)-1] != "run red" {
+		t.Fatalf("calls %v", calls)
+	}
+	for _, c := range calls[1 : len(calls)-1] {
+		if c != "setup" {
+			t.Errorf("between ready and the action, want only setup: %v", calls)
+		}
+	}
+}
+
+func TestReadyStopsTheCommand(t *testing.T) {
+	for _, args := range [][]string{
+		{"mix", "red"},
+		{"mix", "red", "--name", "n"},
+		{"mix", "--help"},
+		{"mix"}, // too few arguments: Ready still wins over the usage error
+	} {
+		code, calls, out, stderr := runReady(true, args...)
+		if code != 1 || out != "" || stderr != "ready: the paint is dry\n" || !slices.Equal(calls, []string{"ready"}) {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q, calls %v", args, code, out, stderr, calls)
+		}
+	}
+}
+
+func TestReadyIsPerCommand(t *testing.T) {
+	code, calls, _, stderr := runReady(true, "wipe")
+	if code != 0 || stderr != "" || !slices.Equal(calls, []string{"setup wipe", "run wipe"}) {
+		t.Errorf("wipe: exit %d, stderr %q, calls %v", code, stderr, calls)
+	}
+	code, calls, out, _ := runReady(true, "--help")
+	if code != 0 || calls != nil || !strings.Contains(out, "mix") || !strings.Contains(out, "wipe") {
+		t.Errorf("app help: exit %d, calls %v, stdout %q", code, calls, out)
+	}
+}

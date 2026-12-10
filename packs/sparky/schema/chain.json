@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/andycondon/loremason/schema/chain.json",
+  "$id": "https://github.com/andycondon/loremason/packs/sparky/schema/chain.json",
   "title": "chain",
   "description": "A current path through a design: the supply, the parts in series and the load, each with its numbers, so the margin check can compare them with the ratings on the part records. A chain is always in force; it has no status.",
   "type": "object",
@@ -11,10 +11,10 @@
   ],
   "properties": {
     "id": {
-      "$ref": "common.json#/$defs/id"
+      "$ref": "https://github.com/andycondon/loremason/schema/common.json#/$defs/id"
     },
     "title": {
-      "$ref": "common.json#/$defs/line"
+      "$ref": "https://github.com/andycondon/loremason/schema/common.json#/$defs/line"
     },
     "current": {
       "type": "string",
@@ -24,11 +24,11 @@
       "description": "the rating conditions the design accepts as met",
       "type": "array",
       "items": {
-        "$ref": "common.json#/$defs/line"
+        "$ref": "https://github.com/andycondon/loremason/schema/common.json#/$defs/line"
       }
     },
     "part_of": {
-      "$ref": "common.json#/$defs/links"
+      "$ref": "https://github.com/andycondon/loremason/schema/common.json#/$defs/links"
     },
     "elements": {
       "description": "a list of the chain's elements",
@@ -43,10 +43,10 @@
         ],
         "properties": {
           "id": {
-            "$ref": "common.json#/$defs/local_id"
+            "$ref": "https://github.com/andycondon/loremason/schema/common.json#/$defs/local_id"
           },
           "title": {
-            "$ref": "common.json#/$defs/line"
+            "$ref": "https://github.com/andycondon/loremason/schema/common.json#/$defs/line"
           },
           "role": {
             "enum": [
@@ -56,7 +56,7 @@
             ]
           },
           "part": {
-            "$ref": "common.json#/$defs/ref"
+            "$ref": "https://github.com/andycondon/loremason/schema/common.json#/$defs/ref"
           },
           "voltage": {
             "$ref": "#/$defs/value"
@@ -75,13 +75,13 @@
       }
     },
     "mentions": {
-      "$ref": "common.json#/$defs/links"
+      "$ref": "https://github.com/andycondon/loremason/schema/common.json#/$defs/links"
     },
     "created": {
-      "$ref": "common.json#/$defs/date"
+      "$ref": "https://github.com/andycondon/loremason/schema/common.json#/$defs/date"
     },
     "aliases": {
-      "$ref": "common.json#/$defs/aliases"
+      "$ref": "https://github.com/andycondon/loremason/schema/common.json#/$defs/aliases"
     },
     "revisions": {
       "description": "a list of revisions",
@@ -98,23 +98,23 @@
             "minimum": 1
           },
           "date": {
-            "$ref": "common.json#/$defs/date"
+            "$ref": "https://github.com/andycondon/loremason/schema/common.json#/$defs/date"
           },
           "fp": {
-            "$ref": "common.json#/$defs/fingerprint"
+            "$ref": "https://github.com/andycondon/loremason/schema/common.json#/$defs/fingerprint"
           },
           "change": {
-            "$ref": "common.json#/$defs/change"
+            "$ref": "https://github.com/andycondon/loremason/schema/common.json#/$defs/change"
           },
           "commit": {
-            "$ref": "common.json#/$defs/commit"
+            "$ref": "https://github.com/andycondon/loremason/schema/common.json#/$defs/commit"
           }
         },
         "additionalProperties": false
       }
     },
     "extra": {
-      "$ref": "common.json#/$defs/extra"
+      "$ref": "https://github.com/andycondon/loremason/schema/common.json#/$defs/extra"
     }
   },
   "additionalProperties": false,
@@ -127,19 +127,19 @@
       ],
       "properties": {
         "value": {
-          "$ref": "common.json#/$defs/line",
+          "$ref": "https://github.com/andycondon/loremason/schema/common.json#/$defs/line",
           "description": "the number and its unit, such as 30 mohm"
         },
         "rating": {
-          "$ref": "common.json#/$defs/line",
+          "$ref": "https://github.com/andycondon/loremason/schema/common.json#/$defs/line",
           "description": "the Item of the row in the part's Ratings table this value is copied from"
         },
         "condition": {
-          "$ref": "common.json#/$defs/line",
+          "$ref": "https://github.com/andycondon/loremason/schema/common.json#/$defs/line",
           "description": "that row's Condition, as written; leave out when it is empty"
         },
         "source": {
-          "$ref": "common.json#/$defs/line",
+          "$ref": "https://github.com/andycondon/loremason/schema/common.json#/$defs/line",
           "description": "where a value no part record holds comes from"
         }
       },

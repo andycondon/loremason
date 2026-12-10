@@ -9,11 +9,12 @@ import (
 	"github.com/andycondon/loremason/internal/check"
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/registry"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 )
 
 func generated(t *testing.T, n int, seed int64) (string, *registry.Registry) {
 	t.Helper()
-	reg := registry.Load()
+	reg := coretypes.Registry()
 	dir := t.TempDir()
 	if err := Generate(dir, n, seed); err != nil {
 		t.Fatal(err)

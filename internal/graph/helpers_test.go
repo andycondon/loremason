@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/andycondon/loremason/internal/diag"
-	"github.com/andycondon/loremason/internal/registry"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 )
 
 // The tests are in one file per source file, in the same order as the code.
@@ -33,7 +33,7 @@ func load(t *testing.T, records ...string) *Graph {
 	files := map[string]string{}
 	for _, text := range records {
 		id := idLine.FindStringSubmatch(text)[1]
-		files[strings.TrimPrefix(RecordPath(registry.Load().TypeOfID(id), id), Dir+"/")] = text
+		files[strings.TrimPrefix(RecordPath(coretypes.Registry().TypeOfID(id), id), Dir+"/")] = text
 	}
 	g, ds := loadFiles(t, files)
 	if len(ds) > 0 {
@@ -55,7 +55,7 @@ func loadFiles(t *testing.T, files map[string]string) (*Graph, diag.List) {
 
 func loadRoot(t *testing.T, root string) (*Graph, diag.List) {
 	t.Helper()
-	g, ds, err := Load(root, registry.Load(), nil)
+	g, ds, err := Load(root, coretypes.Registry(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

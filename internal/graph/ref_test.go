@@ -3,7 +3,7 @@ package graph
 import (
 	"testing"
 
-	"github.com/andycondon/loremason/internal/registry"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 	"github.com/andycondon/loremason/schema"
 )
 
@@ -31,7 +31,7 @@ func TestParseRef(t *testing.T) {
 // ParseRef and the schemas' ref pattern must agree, or a link could be
 // skipped by the loader without the schema check reporting it.
 func TestParseRefAgreesWithTheSchema(t *testing.T) {
-	refSchema := registry.Load().SubschemaAt(schema.BaseURL + "common.json#/$defs/ref")
+	refSchema := coretypes.Registry().SubschemaAt(schema.BaseURL + "common.json#/$defs/ref")
 	for _, s := range append(badRefs, "bel_7k3m9q", "old/B-1@r3", "x y", "bel_7k3m9q/s1@r12") {
 		_, err := ParseRef(s)
 		if schemaOK := refSchema.Validate(s) == nil; schemaOK != (err == nil) {

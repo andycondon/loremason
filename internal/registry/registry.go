@@ -3,13 +3,15 @@ package registry
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"hash"
 	"io/fs"
 	"maps"
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -39,6 +41,11 @@ type Registry struct {
 	byPrefix map[string]*Type
 	byFolder map[string]*Type
 	compiler *jsonschema.Compiler
+
+	owners    map[string]Owner // every type and sub-record kind name
+	byAddress map[string]Owner // the address of each pack schema
+	hasher    hash.Hash        // takes every file Parse reads
+	hash      string
 }
 
 // Kind is what a node in the graph can be: a record type, or a kind of
@@ -124,7 +131,7 @@ type Type struct {
 	Closed           []string            `yaml:"closed"`            // statuses meaning the record is no longer in force; each is one of the schema's statuses
 	Fallen           []string            `yaml:"fallen"`            // statuses meaning the record no longer holds; each is one of the schema's statuses
 	Subrecords       map[string]*SubKind `yaml:"subrecords"`        // by the field that lists them
-	TemplateText     string              `yaml:"template"`          // the template as types.yaml writes it; Load parses it into Template, and nothing else reads it
+	TemplateText     string              `yaml:"template"`          // the template as types.yaml writes it; Parse parses it into Template, and nothing else reads it
 	Body             string              `yaml:"body"`              // the body `mason new` writes
 	Sections         []string            `yaml:"sections"`          // the level-2 headings a record's body must have, such as Intent for a task
 	ReadySections    []string            `yaml:"ready_sections"`    // the level-2 headings that must hold written text before the record's content can leave the graph; each is one of Sections
@@ -140,6 +147,8 @@ type Type struct {
 	HeldFile         *HeldFileSpec       `yaml:"held_file"`         // the header fields holding the path (workspace-relative or <product>:<path>) and SHA-256 of the file the record describes
 	Where            string              `yaml:"where"`             // the heading mason where lists the type's records under, with their status; "" for none
 
+	// Origin is who declared the type; Parse sets it.
+	Origin   Origin             `yaml:"-"`
 	Template []TemplateField    `yaml:"-"` // the header fields mason new writes after id and title, in order
 	Schema   *jsonschema.Schema `yaml:"-"`
 	// Settleable is set when a link can settle the type's records: some edge
@@ -964,27 +973,22 @@ func (r *Registry) SubschemaAt(url string) *jsonschema.Schema {
 	return s
 }
 
-// Load returns the registry built into the program. It panics if the
-// embedded schemas don't compile, which the tests rule out.
-func Load() *Registry { return load() }
-
-var load = sync.OnceValue(func() *Registry {
-	r, err := Parse(schema.FS)
-	if err != nil {
-		panic("the embedded schemas are broken: " + err.Error())
-	}
-	return r
-})
-
-// Parse builds the registry from the schema files in fsys. It is exported for
-// tests that load an edited schema (see testws.SchemaWith); the program reads
-// the shipped one through Load.
-func Parse(fsys fs.FS) (*Registry, error) {
-	data, err := fs.ReadFile(fsys, "types.yaml")
+// Parse builds the registry from the core's schema files in core and then each
+// pack's, in order. cmd/mason builds the program's registry with it; tests use
+// it for edited schemas (testws.SchemaWith). A pack that breaks a rule is refused with a
+// *SchemaError, or a *Clash when it shares a name, prefix, folder, where
+// heading or schema address with a type that came first.
+func Parse(core fs.FS, packs ...Pack) (*Registry, error) {
+	data, err := fs.ReadFile(core, "types.yaml")
 	if err != nil {
 		return nil, err
 	}
-	r := &Registry{byPrefix: map[string]*Type{}, byFolder: map[string]*Type{}, compiler: jsonschema.NewCompiler()}
+	r := &Registry{byPrefix: map[string]*Type{}, byFolder: map[string]*Type{}, compiler: jsonschema.NewCompiler(),
+		owners: map[string]Owner{}, byAddress: map[string]Owner{}, hasher: sha256.New()}
+	if err := hashFS(r.hasher, core); err != nil {
+		return nil, err
+	}
+	fsys := core
 	r.compiler.RegisterFormat(&jsonschema.Format{Name: "calendar-date", Validate: calendarDate})
 	r.compiler.AssertFormat()
 	dec := yaml.NewDecoder(bytes.NewReader(data))
@@ -1011,6 +1015,9 @@ func Parse(fsys fs.FS) (*Registry, error) {
 	}
 	for name, t := range r.Types {
 		t.Name = name
+		if err := t.checkDeclared(); err != nil {
+			return nil, fmt.Errorf("types.yaml: %s: %w", name, err)
+		}
 		if t.Edges == nil {
 			t.Edges = map[string]Edge{}
 		}
@@ -1024,46 +1031,25 @@ func Parse(fsys fs.FS) (*Registry, error) {
 		if t.Schema, err = r.compiler.Compile(schema.BaseURL + t.Folder() + ".json"); err != nil {
 			return nil, err
 		}
-		t.Kind.schema = t.Schema
-		for list, sub := range t.Subrecords {
-			sub.schema = itemsSchema(t.Schema, list)
-		}
-		if err := t.Kind.checkStatusField(t.Name); err != nil {
+		if err := t.checkAll(); err != nil {
 			return nil, err
 		}
-		if err := t.checkStatuses(); err != nil {
+	}
+	for _, name := range r.Names() {
+		t := r.Types[name]
+		r.owners[name] = Owner{Type: name}
+		for _, list := range slices.Sorted(maps.Keys(t.Subrecords)) {
+			if _, ok := r.owners[t.Subrecords[list].Name]; !ok {
+				r.owners[t.Subrecords[list].Name] = Owner{Type: name}
+			}
+		}
+	}
+	var added []string
+	for _, p := range packs {
+		if err := r.addPack(p, added); err != nil {
 			return nil, err
 		}
-		if err := t.checkSections(); err != nil {
-			return nil, err
-		}
-		if err := t.checkBehaviour(); err != nil {
-			return nil, err
-		}
-		if err := t.checkStatusSet(); err != nil {
-			return nil, err
-		}
-		if err := t.checkSessionAttached(); err != nil {
-			return nil, err
-		}
-		if err := t.Kind.checkShown(t.Name); err != nil {
-			return nil, err
-		}
-		if err := t.checkSubrecords(); err != nil {
-			return nil, err
-		}
-		if err := t.checkHeldFile(); err != nil {
-			return nil, err
-		}
-		if err := t.checkDocument(); err != nil {
-			return nil, err
-		}
-		if err := t.checkFixed(); err != nil {
-			return nil, err
-		}
-		if err := t.loadTemplate(); err != nil {
-			return nil, err
-		}
+		added = append(added, p.Name)
 	}
 	for _, t := range r.Types {
 		for _, e := range t.Edges {
@@ -1077,34 +1063,86 @@ func Parse(fsys fs.FS) (*Registry, error) {
 			}
 		}
 	}
-	headings := map[string]string{}
-	for _, t := range r.WhereTypes() {
-		if slices.Contains(FixedWhereHeadings.All(), t.Where) {
-			return nil, fmt.Errorf("types.yaml: %s has the where heading `%s`, which is one of mason where's fixed headings (%s)", t.Name, t.Where, strings.Join(FixedWhereHeadings.All(), ", "))
-		}
-		if other, ok := headings[t.Where]; ok {
-			return nil, fmt.Errorf("types.yaml: %s and %s both use the where heading `%s`", other, t.Name, t.Where)
-		}
-		headings[t.Where] = t.Name
+	if err := r.checkWhere(added); err != nil {
+		return nil, err
 	}
 	for _, name := range r.Names() {
-		if err := r.checkSealed(r.Types[name]); err != nil {
-			return nil, err
-		}
-		if err := r.checkOldAck(r.Types[name]); err != nil {
-			return nil, err
-		}
-		if err := r.checkWatches(r.Types[name]); err != nil {
-			return nil, err
-		}
-		if err := r.checkConstraints(r.Types[name]); err != nil {
-			return nil, err
-		}
-		if err := r.Types[name].checkPropagation(); err != nil {
-			return nil, err
+		t := r.Types[name]
+		for _, check := range []func() error{
+			func() error { return r.checkSealed(t) },
+			func() error { return r.checkOldAck(t) },
+			func() error { return r.checkWatches(t) },
+			func() error { return r.checkConstraints(t) },
+			t.checkPropagation,
+		} {
+			if err := check(); err != nil {
+				if t.Origin.Core() {
+					return nil, err
+				}
+				return nil, &SchemaError{Origin: t.Origin, File: "types.yaml", Type: name, Rule: RuleTypeCheck, Err: err}
+			}
 		}
 	}
+	r.hash = hex.EncodeToString(r.hasher.Sum(nil))
 	return r, nil
+}
+
+// checkAll runs the checks every type passes, once its schema is set.
+func (t *Type) checkAll() error {
+	t.Kind.schema = t.Schema
+	for list, sub := range t.Subrecords {
+		sub.schema = itemsSchema(t.Schema, list)
+	}
+	for _, check := range []func() error{
+		func() error { return t.Kind.checkStatusField(t.Name) },
+		t.checkStatuses,
+		t.checkSections,
+		t.checkBehaviour,
+		t.checkStatusSet,
+		t.checkSessionAttached,
+		func() error { return t.Kind.checkShown(t.Name) },
+		t.checkSubrecords,
+		t.checkHeldFile,
+		t.checkDocument,
+		t.checkFixed,
+		t.loadTemplate,
+	} {
+		if err := check(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkWhere refuses a where heading that is one of mason where's own or that
+// two types share, ignoring case. The core's types come first, then each pack's in order.
+func (r *Registry) checkWhere(packs []string) error {
+	headings := map[string]*Type{}
+	var order []*Type
+	for _, origin := range append([]string{""}, packs...) {
+		for _, t := range r.WhereTypes() {
+			if t.Origin.Pack == origin {
+				order = append(order, t)
+			}
+		}
+	}
+	for _, t := range order {
+		if slices.ContainsFunc(FixedWhereHeadings.All(), func(h string) bool { return strings.EqualFold(h, t.Where) }) {
+			err := fmt.Errorf("types.yaml: %s has the where heading `%s`, which is one of mason where's fixed headings (%s)", t.Name, t.Where, strings.Join(FixedWhereHeadings.All(), ", "))
+			if t.Origin.Core() {
+				return err
+			}
+			return &SchemaError{Origin: t.Origin, Type: t.Name, Rule: RuleFixedHeading, Err: fmt.Errorf("where heading `%s` is one of mason where's own", t.Where)}
+		}
+		if other, ok := headings[strings.ToLower(t.Where)]; ok {
+			if other.Origin.Core() && t.Origin.Core() {
+				return fmt.Errorf("types.yaml: %s and %s both use the where heading `%s`", other.Name, t.Name, t.Where)
+			}
+			return &Clash{ClashWhere, t.Where, Owner{other.Origin, other.Name}, Owner{t.Origin, t.Name}}
+		}
+		headings[strings.ToLower(t.Where)] = t
+	}
+	return nil
 }
 
 // ParseTime parses a date or a time as common.json's time allows: a date

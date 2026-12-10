@@ -1,0 +1,15 @@
+$ mason session search
+exit 0
+--- stdout
+search
+--- stderr
+$ mason validate
+exit 1
+--- stdout
+graph/artifact/art_aaaaaa.md:5: warning: no file at datasheets/a.pdf; restore it, or correct `path`
+graph/chain/chain_c2c2c2.md:6: error: `accepts[0]` is a map; it must be one line of text; if it's meant as text, put it in quotes: a `: ` in it makes YAML read a map
+graph/chain/chain_c2c2c2.md:9: error: `role` is missing in `elements[0]`
+initiatives/.gitattributes:1: error: should have the line `search/README.md linguist-generated=true`, to mark `initiatives/search/README.md` as generated; run `mason sync`
+initiatives/search/README.md:1: error: is missing; run `mason sync`
+10 records: 4 errors, 1 warning
+--- stderr

@@ -13,8 +13,8 @@ import (
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/observe/observetest"
-	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 )
 
 // ---- records ----
@@ -841,7 +841,7 @@ func TestWhereAndOverviewAreEqualAcrossTwoBuilds(t *testing.T) {
 // test can't pass by reading records the schema rejects.
 func valid(t *testing.T, w *testws.Workspace) {
 	t.Helper()
-	res, err := check.Run(w.Root, registry.Load(), nil)
+	res, err := check.Run(w.Root, coretypes.Registry(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -998,7 +998,7 @@ func TestPromotedAgreesWithTheGraphWhenTheLinkLeadsNowhere(t *testing.T) {
 func withTrackedBy(t *testing.T, edges map[string]string) {
 	t.Helper()
 	for name, edge := range edges {
-		ty, err := registry.Load().Find(name)
+		ty, err := coretypes.Registry().Find(name)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -56,7 +56,7 @@ An ID is a short type prefix, an underscore, and six random characters. The char
 | `finding` | `fnd_` | `task` | `task_` |
 | `question` | `q_` | `plan` / `step` | `plan_` / `step_` |
 | `part` | `part_` | `bom_line` | `bom_` |
-| `chain` | `chain_` | | |
+| `chain` (sparky pack) | `chain_` | | |
 
 Sub-records add a slash and a local part: `bel_7k3m9q/s1` is a support link and `q_3fz8km/o1` an option. A revision adds `@`, as in `plan_k2x8wd@r2`.
 
@@ -140,7 +140,7 @@ Some types put their main content in the body:
 | `belief`, `decision`, `question` | Optional reasoning. The claim, choice and wording are header fields. |
 | `initiative` | Purpose and goals. |
 | `part` | The datasheet facts: ratings with pages, package and pinout, errata, what wasn't read. |
-| `chain` | What the chain is for and anything the elements can't say: what is left out, and why the full-load current is what it is. |
+| `chain` (sparky pack) | What the chain is for and anything the elements can't say: what is left out, and why the full-load current is what it is. |
 | `bom_line` | This design's own numbers for the line (drops, margins, currents), and what a candidate's one-line reason can't hold. |
 
 ## 3. Schemas
@@ -415,7 +415,7 @@ Following links is done in Go, not in SQL. `mason dependents` loads the links th
 |---|---|
 | `mason find <words>` | Which records match these words? Takes one or more words, unquoted if you like. Shows each record's ID, type, status and title. With `--links`, each record is a Markdown link to its file: `[title](file:///path) (id)  type  status`. |
 | `mason show <id>` | One record's text, with its shown fields, its entries (sub-records, each with its shown fields and its own links), its links out and the links pointing at it, each showing the record at the other end by ID, type, status and title. A link from an entry names the record holding it and the entry's local ID. `--links` writes each record as a Markdown link to its file. `--review` prints the command, set by `review` in the config, that opens the record for review, and nothing else. A promoted task is shown from its issue. When `mason status` set the current status, a `set by` line names the session and actor. `--refresh` asks GitHub about its issue now, ignoring the expiry. |
-| `mason margin <chain>` | Compute a chain's voltage and current margins, from the supply to each load, and print each step and the result. It opens the workspace and runs the checks, then reads the chain and the part records its elements link to: no index, no tracker, no datasheet files. It exits 0 only when the result is `pass`; a short or unchecked chain exits 1, and so does a name that isn't a chain, or a chain with errors. |
+| `mason margin <chain>` (sparky pack) | Compute a chain's voltage and current margins, from the supply to each load, and print each step and the result. It opens the workspace and runs the checks, then reads the chain and the part records its elements link to: no index, no tracker, no datasheet files. It exits 0 only when the result is `pass`; a short or unchecked chain exits 1, and so does a name that isn't a chain, or a chain with errors. |
 | `mason dependents <id>` | What is built on this, directly and further down? Follows links that propagate, with each record's depth; a record that only mentions this one isn't listed. |
 | `mason stale` | Which links need a re-check (stale pin, reopened, orphaned, doubted or reacknowledged), and why, grouped by the record that changed? `mason reopened` lists only the reopened ones. |
 | `mason reopened` | Which commitments rely on a belief that has fallen? |

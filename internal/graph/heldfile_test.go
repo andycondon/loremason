@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/andycondon/loremason/internal/registry"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 	"github.com/andycondon/loremason/schema"
 )
 
@@ -159,7 +160,7 @@ func TestHeldFilePathProblem(t *testing.T) {
 // SumWellFormed and the schema's sha256 pattern must agree, or a sum could be
 // accepted here that the schema rejects, or the other way round.
 func TestSumWellFormedAgreesWithTheSchema(t *testing.T) {
-	sumSchema := registry.Load().SubschemaAt(schema.BaseURL + "common.json#/$defs/sha256")
+	sumSchema := coretypes.Registry().SubschemaAt(schema.BaseURL + "common.json#/$defs/sha256")
 	for _, s := range []string{
 		"",
 		goodSum[:63],
@@ -185,7 +186,7 @@ func TestSumWellFormedAgreesWithTheSchema(t *testing.T) {
 // HeldFile's judgement of a blank path and the schema's line rule must agree,
 // or a whitespace-only path could be neither held nor reported.
 func TestBlankPathAgreesWithTheSchema(t *testing.T) {
-	lineSchema := registry.Load().SubschemaAt(schema.BaseURL + "common.json#/$defs/line")
+	lineSchema := coretypes.Registry().SubschemaAt(schema.BaseURL + "common.json#/$defs/line")
 	for _, p := range []string{"", " ", "\t", "\u00a0", "\u2003", "\v", "\u0085", "a.pdf"} {
 		g, _ := loadFiles(t, map[string]string{"artifact/art_2b4cdf.md": file("art_2b4cdf", "kind: file", "path: "+strconv.Quote(p))})
 		_, held := g.Node("art_2b4cdf").HeldFile()

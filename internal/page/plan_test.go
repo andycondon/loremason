@@ -9,7 +9,7 @@ import (
 
 	"github.com/andycondon/loremason/internal/diag"
 	"github.com/andycondon/loremason/internal/index"
-	"github.com/andycondon/loremason/internal/registry"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 )
 
 // ---- Plan and Apply ----
@@ -291,7 +291,7 @@ func TestPlanKeepsTheOldWideLineWhileARecordCannotBeLoaded(t *testing.T) {
 	write(t, w, AttributesPath, "*/README.md linguist-generated=true\nalpha/README.md linguist-generated=true\n")
 	w.Write("initiative/"+iniB+".md", "---\nid: [\n---\n")
 	stamp(t, w, "initiative/"+iniB+".md")
-	x, err := index.Open(w.Root, registry.Load(), nil, nil)
+	x, err := index.Open(w.Root, coretypes.Registry(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -535,7 +535,7 @@ func TestPlanLeavesPagesAloneWhileARecordCannotBeLoaded(t *testing.T) {
 	w.Write("initiative/"+iniA+".md", "---\nid: [\n---\n")
 	stamp(t, w, "initiative/"+iniA+".md")
 
-	x, err := index.Open(w.Root, registry.Load(), nil, nil)
+	x, err := index.Open(w.Root, coretypes.Registry(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

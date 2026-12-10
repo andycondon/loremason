@@ -5,7 +5,6 @@ import (
 
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/graph"
-	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/workspace"
 )
 
@@ -15,7 +14,7 @@ import (
 // when it had to make one, so a caller whose own write fails can remove both. When it fails, it leaves
 // nothing behind.
 func writeEvidence(env *cli.Env, w *workspace.Workspace, title, about, reason string, now time.Time) (ev graph.Created, madeActv string, err error) {
-	typ, err := registry.Load().Find("evidence")
+	typ, err := types().Find("evidence")
 	if err != nil {
 		return graph.Created{}, "", err
 	}

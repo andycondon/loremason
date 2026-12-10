@@ -11,7 +11,6 @@ import (
 	"github.com/andycondon/loremason/internal/check"
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/index"
-	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/workspace"
 )
 
@@ -59,6 +58,9 @@ func open(env *cli.Env) (*workspace.Workspace, error) {
 	} else if err != nil {
 		return nil, err
 	}
+	if _, err := loadTypes(); err != nil {
+		return nil, fmt.Errorf("the built-in schemas are broken: %w", err)
+	}
 	if _, err := issueSettings(w); err != nil {
 		return nil, err
 	}
@@ -89,11 +91,11 @@ func load(w *workspace.Workspace) (*check.Result, *index.Index, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	res, err := check.Run(root, registry.Load(), allowed)
+	res, err := check.Run(root, types(), allowed)
 	if err != nil {
 		return nil, nil, err
 	}
-	x, err := index.FromCheck(root, registry.Load(), res, sig, p)
+	x, err := index.FromCheck(root, types(), res, sig, p)
 	if err != nil {
 		return nil, nil, err
 	}

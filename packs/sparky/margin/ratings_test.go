@@ -7,15 +7,15 @@ import (
 	"time"
 
 	"github.com/andycondon/loremason/internal/graph"
-	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/packs/sparky/sparkytest"
 )
 
 // A part made from the part template has a Ratings table with the columns
 // ratings.go reads, so a new part can be cited at once.
 func TestRatingsAgreeWithThePartTemplate(t *testing.T) {
 	w := testws.New(t, nil)
-	typ, err := registry.Load().Find("part")
+	typ, err := sparkytest.Registry(t).Find("part")
 	if err != nil {
 		t.Fatal(err)
 	}

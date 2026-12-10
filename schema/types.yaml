@@ -115,6 +115,14 @@
 #                   validate also reads the file, and warns when it is missing, unreadable, has no
 #                   checksum recorded, or has changed; mason rehash reads it to record its
 #                   checksum. Optional.
+#
+# Packs. A pack adds record types as data: packs/<name>/schema holds its own types.yaml, with
+# only a `types:` key and the keys above, and one <type-in-kebab-case>.json per type at the
+# pack's address (registry.PackBaseURL), whose $refs to common.json are absolute. A pack never
+# changes a core type. registry.Parse reads this file, then each pack, and refuses a pack that
+# declares a type named like a core type, `any` or `document`; a document type; an edge named
+# like a common edge; an edge that settles, or is pending on, a core type; or a name, ID prefix,
+# folder, where heading or schema address the core or an earlier pack already has.
 
 common_edges:
   mentions: {to: [any], propagates: false}
@@ -470,29 +478,6 @@ types:
       candidates: []
     body: |
       _This design's own numbers for the line (drops, margins, currents), and anything a candidate's one-line reason can't hold. Facts that hold for any board go on the part record._
-
-  chain:
-    prefix: chain
-    layer: committing
-    revisable: true
-    revisions_inline: false
-    meaning: [title, current, accepts, elements, body]
-    shown: [current]
-    edges:
-      part_of: {to: [initiative], propagates: false}
-    subrecords:
-      elements:
-        type: element
-        shown: [role]
-        edges:
-          part: {to: [part], propagates: false, warn_other_types: true}
-    template: |
-      current: ""
-      accepts: []
-      part_of: []
-      elements: []
-    body: |
-      _What the chain is for and anything about it the elements can't say: what is left out (board traces, connectors not listed), and why the full-load current is what it is. Cite the worst-case number: the check reads its label (min, typ, nom or max), refuses another label and warns on a number with none. To use a typical value on purpose, write a stated value with `source:` saying why._
 
   plan:
     prefix: plan

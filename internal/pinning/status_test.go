@@ -9,8 +9,8 @@ import (
 	"github.com/andycondon/loremason/internal/check"
 	"github.com/andycondon/loremason/internal/diag"
 	"github.com/andycondon/loremason/internal/graph"
-	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 	"github.com/andycondon/loremason/internal/textdiff"
 )
 
@@ -33,7 +33,7 @@ func judgeFrom(t *testing.T, w *testws.Workspace, before *check.Result) Judge {
 		if err != nil {
 			return nil, nil, err
 		}
-		d, err := check.Added(w.Root, registry.Load(), nil, before, pr.Overlay())
+		d, err := check.Added(w.Root, coretypes.Registry(), nil, before, pr.Overlay())
 		if err != nil {
 			return nil, nil, err
 		}
@@ -44,7 +44,7 @@ func judgeFrom(t *testing.T, w *testws.Workspace, before *check.Result) Judge {
 func setStatus(t *testing.T, w *testws.Workspace, names []string, to string) *StatusPlan {
 	t.Helper()
 	res := checked(t, w)
-	sp, err := SetStatus(res.Graph, names, to, Trail{"s1", "ann"}, registry.Load().StatusSetTypes(), res.Broken(), judgeFrom(t, w, res))
+	sp, err := SetStatus(res.Graph, names, to, Trail{"s1", "ann"}, coretypes.Registry().StatusSetTypes(), res.Broken(), judgeFrom(t, w, res))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +154,7 @@ func TestSetStatusJudgesTheBatchTogether(t *testing.T) {
 	w, res := twoTasks(t)
 	// Trouble only when exactly one of the two is planned.
 	j := fakeJudge("finding/fnd_bbbbbb.md", func(p *Plan) bool { return len(p.edits) == 1 })
-	sp, err := SetStatus(res.Graph, []string{"task_aaaaa1", "task_aaaaa2"}, "accepted", Trail{"s1", "ann"}, registry.Load().StatusSetTypes(), res.Broken(), j)
+	sp, err := SetStatus(res.Graph, []string{"task_aaaaa1", "task_aaaaa2"}, "accepted", Trail{"s1", "ann"}, coretypes.Registry().StatusSetTypes(), res.Broken(), j)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestSetStatusJudgesTheBatchTogether(t *testing.T) {
 func TestSetStatusBreaksTogetherWhenNeitherBreaksAlone(t *testing.T) {
 	_, res := twoTasks(t)
 	j := fakeJudge("finding/fnd_bbbbbb.md", func(p *Plan) bool { return len(p.edits) == 2 })
-	sp, err := SetStatus(res.Graph, []string{"task_aaaaa1", "task_aaaaa2"}, "accepted", Trail{"s1", "ann"}, registry.Load().StatusSetTypes(), res.Broken(), j)
+	sp, err := SetStatus(res.Graph, []string{"task_aaaaa1", "task_aaaaa2"}, "accepted", Trail{"s1", "ann"}, coretypes.Registry().StatusSetTypes(), res.Broken(), j)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +190,7 @@ func TestSetStatusBreaksOnlyTheRecordThatAddsTheError(t *testing.T) {
 	_, res := twoTasks(t)
 	x := res.Graph.Node("task_aaaaa1").File
 	j := fakeJudge("finding/fnd_bbbbbb.md", func(p *Plan) bool { _, ok := p.edits[x]; return ok })
-	sp, err := SetStatus(res.Graph, []string{"task_aaaaa1", "task_aaaaa2"}, "accepted", Trail{"s1", "ann"}, registry.Load().StatusSetTypes(), res.Broken(), j)
+	sp, err := SetStatus(res.Graph, []string{"task_aaaaa1", "task_aaaaa2"}, "accepted", Trail{"s1", "ann"}, coretypes.Registry().StatusSetTypes(), res.Broken(), j)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +228,7 @@ func TestSetStatusChangedMeanwhile(t *testing.T) {
 	}
 	for name, j := range cases {
 		t.Run(name, func(t *testing.T) {
-			sp, err := SetStatus(res.Graph, names, "accepted", Trail{"s1", "ann"}, registry.Load().StatusSetTypes(), res.Broken(), j)
+			sp, err := SetStatus(res.Graph, names, "accepted", Trail{"s1", "ann"}, coretypes.Registry().StatusSetTypes(), res.Broken(), j)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -243,7 +243,7 @@ func TestSetStatusChangedMeanwhile(t *testing.T) {
 	}
 	t.Run("other judge error", func(t *testing.T) {
 		boom := errors.New("boom")
-		_, err := SetStatus(res.Graph, names, "accepted", Trail{"s1", "ann"}, registry.Load().StatusSetTypes(), res.Broken(), func(*Plan) (diag.List, []string, error) { return nil, nil, boom })
+		_, err := SetStatus(res.Graph, names, "accepted", Trail{"s1", "ann"}, coretypes.Registry().StatusSetTypes(), res.Broken(), func(*Plan) (diag.List, []string, error) { return nil, nil, boom })
 		if err != boom {
 			t.Errorf("err = %v", err)
 		}
@@ -403,7 +403,7 @@ func TestSetStatusOnAPromotedTaskChangesOnlyTheStatusLines(t *testing.T) {
 }
 
 func TestSetStatusWritesTheTrailInTheTypesField(t *testing.T) {
-	reg := registry.Load()
+	reg := coretypes.Registry()
 	copied := *reg.Types["task"]
 	copied.StatusSetField = "trail"
 	_ = copied
@@ -412,7 +412,7 @@ func TestSetStatusWritesTheTrailInTheTypesField(t *testing.T) {
 	n := res.Graph.Node("task_aaaaa1")
 	n.File.Type = &copied
 	pass := func(*Plan) (diag.List, []string, error) { return nil, nil, nil }
-	sp, err := SetStatus(res.Graph, []string{"task_aaaaa1"}, "accepted", Trail{"s1", "ann"}, registry.Load().StatusSetTypes(), res.Broken(), pass)
+	sp, err := SetStatus(res.Graph, []string{"task_aaaaa1"}, "accepted", Trail{"s1", "ann"}, coretypes.Registry().StatusSetTypes(), res.Broken(), pass)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -424,7 +424,7 @@ func TestSetStatusWritesTheTrailInTheTypesField(t *testing.T) {
 		t.Errorf("no trail:\n%s", got)
 	}
 	copied.StatusSetField = ""
-	sp, err = SetStatus(res.Graph, []string{"task_aaaaa1"}, "accepted", Trail{"s1", "ann"}, registry.Load().StatusSetTypes(), res.Broken(), pass)
+	sp, err = SetStatus(res.Graph, []string{"task_aaaaa1"}, "accepted", Trail{"s1", "ann"}, coretypes.Registry().StatusSetTypes(), res.Broken(), pass)
 	if err != nil {
 		t.Fatal(err)
 	}

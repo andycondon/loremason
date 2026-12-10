@@ -1,0 +1,19 @@
+$ mason session search
+exit 0
+--- stdout
+search
+--- stderr
+$ mason new step --title Reading files: safely --part-of plan_p9p9p9
+exit 0
+--- stdout
+<ws>/graph/step/<new-id>.md
+--- stderr
+=== graph/step/<new-id>.md
+---
+id: <new-id>
+title: 'Reading files: safely'
+part_of: plan_p9p9p9
+created: <date>
+---
+
+Exact files, the pattern to copy, and the one check that shows it worked.

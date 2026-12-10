@@ -11,8 +11,8 @@ import (
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/observe/observetest"
-	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 )
 
 // ---- Build ----
@@ -229,7 +229,7 @@ func TestOpenBuildsOutsideAWorkspaceItCannotWriteTo(t *testing.T) {
 	}
 	t.Cleanup(func() { os.Chmod(dir, 0o755) })
 
-	x, err := Open(w.Root, registry.Load(), nil, nil)
+	x, err := Open(w.Root, coretypes.Registry(), nil, nil)
 	if err != nil {
 		t.Fatalf("Open in a read-only workspace: %v", err)
 	}

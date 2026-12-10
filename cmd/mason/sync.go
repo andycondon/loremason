@@ -11,7 +11,6 @@ import (
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/page"
 	"github.com/andycondon/loremason/internal/pinning"
-	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/vcs"
 	"github.com/andycondon/loremason/internal/workspace"
 )
@@ -202,7 +201,7 @@ var reviseCmd = &cli.Command{
 				return err
 			}
 			defer unlock()
-			res, err := check.Run(w.Root, registry.Load(), w.Config.Allow)
+			res, err := check.Run(w.Root, types(), w.Config.Allow)
 			if err != nil {
 				return err
 			}

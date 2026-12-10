@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/andycondon/loremason/internal/check"
-	"github.com/andycondon/loremason/internal/registry"
-	"github.com/andycondon/loremason/schema"
+	sparkyschema "github.com/andycondon/loremason/packs/sparky/schema"
+	"github.com/andycondon/loremason/packs/sparky/sparkytest"
 )
 
 func TestFindReadsAWholeChain(t *testing.T) {
@@ -126,7 +126,7 @@ func TestFindRefusesAChainWithErrors(t *testing.T) {
 	records := testChain("4.75 V")
 	records["chain/"+testChainID+".md"] = strings.Replace(records["chain/"+testChainID+".md"], "role: load", "role: sideways", 1)
 	w, g := loadChain(t, records)
-	res, err := check.Run(w.Root, registry.Load(), nil)
+	res, err := check.Run(w.Root, sparkytest.Registry(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestFindRefusesAChainWithErrors(t *testing.T) {
 // has: the roles, the fields of an element that hold a value, and the keys of
 // a value.
 func TestFieldsAgreeWithTheSchema(t *testing.T) {
-	raw, err := fs.ReadFile(schema.FS, "chain.json")
+	raw, err := fs.ReadFile(sparkyschema.Pack.FS, "chain.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func TestFieldsAgreeWithTheSchema(t *testing.T) {
 			t.Errorf("chain.json has no top-level property %q", name)
 		}
 	}
-	sub := registry.Load().Types["chain"].Subrecords[fieldElements]
+	sub := sparkytest.Registry(t).Types["chain"].Subrecords[fieldElements]
 	if sub == nil {
 		t.Fatal("the chain type has no `elements` sub-record kind")
 	}

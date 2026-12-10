@@ -5,9 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 	"gopkg.in/yaml.v3"
-
-	"github.com/andycondon/loremason/internal/registry"
 )
 
 func TestAllowedHas(t *testing.T) {
@@ -44,7 +43,7 @@ func TestLoadSkipsAllowedFilesAndReadsTheRecord(t *testing.T) {
 	write(t, root+"/graph/belief/bel_7k3m9q.md", file("bel_7k3m9q"))
 	write(t, root+"/graph/belief/bel_7k3m9q.md.comments.json", "{}")
 	write(t, root+"/graph/belief/notes.txt", "notes")
-	g, ds, err := Load(root, registry.Load(), Allowed{"*.comments.json"})
+	g, ds, err := Load(root, coretypes.Registry(), Allowed{"*.comments.json"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +79,7 @@ func TestLoadWithAnAllowEverythingPatternStillReadsRecords(t *testing.T) {
 	root := t.TempDir()
 	write(t, root+"/graph/belief/bel_7k3m9q.md", file("bel_7k3m9q"))
 	write(t, root+"/graph/belief/notes.txt", "x")
-	g, ds, err := Load(root, registry.Load(), Allowed{"*"})
+	g, ds, err := Load(root, coretypes.Registry(), Allowed{"*"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +92,7 @@ func TestAllowedFilesOutsideATypeFolderAndFoldersAreStillReported(t *testing.T) 
 	root := t.TempDir()
 	write(t, root+"/graph/x.comments.json", "{}")
 	write(t, root+"/graph/belief/x.comments.json/inner.txt", "x")
-	_, ds, err := Load(root, registry.Load(), Allowed{"*.comments.json"})
+	_, ds, err := Load(root, coretypes.Registry(), Allowed{"*.comments.json"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +110,7 @@ func TestAllowedDanglingSymlinkIsStillReported(t *testing.T) {
 	if err := os.Symlink(root+"/nowhere", root+"/graph/belief/x.comments.json"); err != nil {
 		t.Skip(err)
 	}
-	_, ds, err := Load(root, registry.Load(), Allowed{"*.comments.json"})
+	_, ds, err := Load(root, coretypes.Registry(), Allowed{"*.comments.json"})
 	if err != nil {
 		t.Fatal(err)
 	}

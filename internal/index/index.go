@@ -3,7 +3,7 @@
 // holds the graph, what the checks found (as a count), and a signature of
 // the files it was built from. It is rebuilt from graph/ whenever the files,
 // the loremason version, the fingerprint method, the index's own table layout
-// (SchemaVersion), the record types (every embedded schema file) or the
+// (SchemaVersion), the record types (every schema file the registry read) or the
 // content the provider holds (a tracked record's title or body) have changed, so
 // there is no incremental update to get wrong. What the provider holds is read once
 // per open: the graph is observed against it before the index is built, so
@@ -44,7 +44,6 @@ import (
 	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/workspace"
-	"github.com/andycondon/loremason/schema"
 )
 
 const (
@@ -73,7 +72,7 @@ type Index struct {
 type Meta struct {
 	Version           string // the workspace config's loremason version
 	Schema            int    // SchemaVersion, the version of the index's tables
-	Types             string // a hash of every embedded schema file, types.yaml and the JSON schemas
+	Types             string // a hash of every schema file the registry read (Registry.Hash)
 	FingerprintMethod int    // fingerprint.Method
 	Signature         string // of the files under graph/; see Signature
 	Observed          string // what the provider holds (observe.Snapshot.Hash); "" when it holds no fetched copy
@@ -83,8 +82,7 @@ type Meta struct {
 // Open returns the index of the workspace at root, building it first when
 // there is none, it can't be read, or what it was built from differs from
 // what is there now: the files under graph/, the loremason version, the
-// fingerprint method, SchemaVersion, the record types (any embedded schema
-// file) or what the provider holds. It also writes .loremason/.gitignore when that is missing, so the
+// fingerprint method, SchemaVersion, the record types (any schema file the registry read, a pack's included) or what the provider holds. It also writes .loremason/.gitignore when that is missing, so the
 // index isn't committed. When that file or the index can't be written in
 // .loremason, the index is built in a temporary file outside the workspace
 // instead, and Close removes it.
@@ -130,7 +128,7 @@ func openWith(root string, reg *registry.Registry, sig string, src observe.Sourc
 	if res != nil {
 		snap.Observe(res.Graph)
 	}
-	want := Meta{Version: ws.Config.Version, Schema: SchemaVersion, Types: typesHash(), FingerprintMethod: fingerprint.Method, Signature: sig, Observed: snap.Hash()}
+	want := Meta{Version: ws.Config.Version, Schema: SchemaVersion, Types: reg.Hash(), FingerprintMethod: fingerprint.Method, Signature: sig, Observed: snap.Hash()}
 	path := filepath.Join(root, dir, fileName)
 
 	rebuilt, temp := false, ""
@@ -194,34 +192,6 @@ func buildOutside(res *check.Result, m Meta, snap observe.Snapshot) (string, err
 func (m Meta) sameBuild(want Meta) bool {
 	m.Problems, want.Problems = 0, 0
 	return m == want
-}
-
-// schemaFiles is where the record types are read from; a test stands in
-// others.
-var schemaFiles fs.FS = schema.FS
-
-// typesHash returns a hash of the embedded record types: the name and bytes
-// of every file in the schema folder (types.yaml and the JSON schemas), in
-// name order. A field added to one record type's schema changes it as much
-// as an edit to types.yaml.
-func typesHash() string {
-	h := sha256.New()
-	err := fs.WalkDir(schemaFiles, ".", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		data, err := fs.ReadFile(schemaFiles, p)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(h, "%s\t%d\n", p, len(data))
-		h.Write(data)
-		return nil
-	})
-	if err != nil {
-		panic("the embedded schema can't be read: " + err.Error()) // the tests rule this out
-	}
-	return hex.EncodeToString(h.Sum(nil))
 }
 
 // Close closes the index, and removes it when it was built outside the

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/andycondon/loremason/internal/registry"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 )
 
 // ---- What Load reads ----
@@ -233,7 +233,7 @@ func TestLoadWithReadsTheOverlay(t *testing.T) {
 	write(t, filepath.Join(root, Dir, "question", "bel_7k3m9q.md"), file("bel_7k3m9q"))
 	write(t, filepath.Join(root, Dir, "question", "bel_2ab4cd.md"), file("bel_2ab4cd"))
 	overlay := []byte(strings.Replace(file("bel_7k3m9q"), "title: Record bel_7k3m9q", "title: Overlaid", 1))
-	g, ds, err := LoadWith(root, registry.Load(), nil, Overlay{"graph/question/bel_7k3m9q.md": overlay})
+	g, ds, err := LoadWith(root, coretypes.Registry(), nil, Overlay{"graph/question/bel_7k3m9q.md": overlay})
 	if err != nil || len(ds) > 0 {
 		t.Fatalf("err %v:\n%s", err, lines(ds))
 	}
@@ -251,7 +251,7 @@ func TestLoadWithReadsTheOverlay(t *testing.T) {
 func TestLoadWithDoesNotAddAPathNotOnDisk(t *testing.T) {
 	root := t.TempDir()
 	write(t, filepath.Join(root, Dir, "question", "bel_7k3m9q.md"), file("bel_7k3m9q"))
-	g, ds, err := LoadWith(root, registry.Load(), nil, Overlay{"graph/question/bel_9zz9zz.md": []byte(file("bel_9zz9zz"))})
+	g, ds, err := LoadWith(root, coretypes.Registry(), nil, Overlay{"graph/question/bel_9zz9zz.md": []byte(file("bel_9zz9zz"))})
 	if err != nil || len(ds) > 0 {
 		t.Fatalf("err %v:\n%s", err, lines(ds))
 	}

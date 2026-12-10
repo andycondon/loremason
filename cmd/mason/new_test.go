@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
 	"github.com/andycondon/loremason/internal/workspace"
 )
@@ -635,7 +634,7 @@ func TestNewHelpListsOnlyTheTypesFlags(t *testing.T) {
 
 func TestNewGeneratedFlagsNeverCollideWithItsOwn(t *testing.T) {
 	own := map[string]bool{"title": true, "initiative": true, "help": true, "h": true}
-	reg := registry.Load()
+	reg := types()
 	for _, typ := range reg.Types {
 		seen := map[string]string{}
 		for name := range typ.Edges {

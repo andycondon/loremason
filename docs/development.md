@@ -12,14 +12,13 @@ internal/check/     rules over a loaded graph, and the disk pass over held files
 internal/words/     wording helpers shared across packages, check included
 internal/index/     a SQLite index of the graph, rebuilt when the files change, and the queries over it
 internal/vcs/       asks git about a workspace's files and finds the main checkout
-internal/margin/    the chain type's code: reading a chain and computing its margins; reads only records
 internal/pinning/  sync, revise, recheck and rehash: plan the changes, then apply them
 internal/page/     the generated initiative pages: render them, check them against disk, plan what sync writes
 internal/fingerprint/ the fp1 method, pure functions
 internal/splice/   rewrite the header fields tools own; leave every other byte
 internal/record/    reading a record file (Parse; ParseFields for a template's fields; Map, Value and Path over the header)
                     and writing YAML in the one form tools use (Out, Render, Rewrite)
-internal/registry/  the record types (schema/types.yaml) and their JSON Schemas
+internal/registry/  the core's record types (schema/types.yaml) and every pack's, given to Parse, and their JSON Schemas
 internal/diag/      errors and warnings, each at a place in a file
 internal/workspace/ finding or creating the workspace, and reading its config
 internal/id/        making and recognising IDs
@@ -30,11 +29,15 @@ internal/issuecache/ the local cache of fetched issues, one file per issue
 internal/issues/    refreshes the cache for promoted tasks and says how each stands; implements `observe.Provider` and imports no core package but `observe`, `workspace` and `fingerprint`
 internal/observe/   what the core knows of records tracked elsewhere, through a provider; the core reads tracked content only through it
 internal/observe/observetest/ an in-memory stand-in provider for tests
-internal/layout/    tests of the module's layout: which packages may import tracker code, and the core's own names
+internal/layout/    the module's layout rules: which packages may import tracker or pack code, that only cmd/mason builds the types from the core schema, the core's own names, and TestSupport
 internal/textdiff/  a line diff
 internal/testws/    workspaces for tests
+internal/testws/coretypes/ the core's types alone, for core tests
 internal/issuecache/cachetest/ puts issues in a test workspace's issue cache
-schema/             types.yaml and one JSON Schema per record type, embedded
+schema/             the core's types: types.yaml and one JSON Schema per record type, embedded
+packs/sparky/schema/ the sparky pack's record types, as data mason carries: types.yaml and chain.json, embedded
+packs/sparky/margin/ the chain type's code: reading a chain and computing its margins; reads only records
+packs/sparky/sparkytest/ the core's types and the sparky pack's, for sparky's tests
 testdata/           workspaces the tests load
 ```
 
@@ -55,7 +58,7 @@ Start reading at `internal/graph/graph.go`, then `load.go`, then `internal/check
 - Field paths (`support[0].direction`) are written only by `record.Path`.
 - A revision entry is read and written only in `graph/revision.go`, and a pinned link (`{to, rev, fp, via}`) only in `graph/pin.go`. Tools decide what they say; those files decide how it's written.
 - A markdown table in a body section is read only in graph/table.go (Node.Table).
-- A quantity with its unit, and the quantities and labels a rating cell holds, are read only in margin/quantity.go.
+- A quantity with its unit, and the quantities and labels a rating cell holds, are read only in `packs/sparky/margin/quantity.go`.
 - Product ids and held paths (`iot:docs/a.pdf`) are read only in `internal/graph/heldfile.go`.
 - Whether a file is safe to write is decided once, by `check` (`Result.Broken`), and every writing tool takes that set.
 - The status trail (`{status, session, actor}`) is read and written only in `internal/graph/statusset.go`.
@@ -77,11 +80,13 @@ Line numbers are hints; search for the name.
 
 **The graph holds facts about records, not workflows.** That a record is tracked elsewhere is a graph fact. Promoting a task (preview, confirm, filing the issue, hollowing) is a workflow; issue behaviour goes through `internal/tracker`, which never imports `graph`. Tracker code (`internal/tracker`, `internal/issuecache`, `internal/issues`) is reached only from `cmd/mason`; `internal/layout` owns that list and fails otherwise.
 
+**Packs add types as data.** A pack lives in `packs/<name>/`: its record types in `packs/<name>/schema/` (a `types.yaml` that declares only `types:`, and a JSON Schema per type at the pack's own address), and its code beside them. A pack only adds types and never changes a core type: `registry.Parse` refuses a pack that declares a type named like a core type, a document type, a common edge, or a link that settles a core type, and a name, ID prefix, folder, where heading (case ignored) or schema address another type already has. Only `cmd/mason` builds the full registry, the core's types and every built-in pack's (`cmd/mason/types.go`); a core package uses the registry it is given, and core tests take the core's types from `internal/testws/coretypes`. `internal/layout` fails a core file, or another pack's, that imports a pack, test files included, and a non-test core file that parses the core schema itself. The sparky pack (`chain` and the margin check) is the first.
+
 **Loading and checking have a fixed boundary.** `graph.Load` reports only what keeps a file, name or link out of the graph: a folder no type has, a second record with the same ID, an alias already taken. Everything that made it into the graph but is wrong (a link to the wrong type, a field the schema rejects) is found by a rule in `check`. When the schema can report a bad value, the loader skips that value silently rather than reporting it twice.
 
 **The command stays thin.** A command is a `cli.Command`: it declares its arguments and flags, calls the domain, prints the result, and returns an error. Package `cli` does the parsing, the help and the exit codes, and imports nothing from loremason, so it stays general. Domain rules, such as what counts as a valid title or which type a name means, live in the domain packages, so a later caller (a skill, a server) gets the same rules.
 
-**The environment is read in `cmd/mason`.** Environment variables and the clock are the program's inputs. `cmd/mason` reads them and passes plain values down: a session key, a workspace path, a `time.Time` or a `func() time.Time`, the environment a subprocess runs with (`github.New(repo, env)`). Packages under `internal/` never call `os.Getenv`, `os.LookupEnv`, `os.Environ` or `time.Now`, and don't name the variables: a variable's name is part of the command's interface, so `cmd/mason` owns it, and so does any rule about which variable wins (one over another, or over the config). A package checks the value it is given (a session key must be one line), and its tests pass values; only `cmd/mason`'s tests set loremason's variables (a test may still set `PATH` to find a stand-in program). `internal/testws`, its sub-packages and `internal/issuecache/cachetest` are test support and exempt. `TestInternalPackagesReadNoEnvironment` keeps this true. `internal/vcs` runs `git` with the environment the program inherited, as `Commit` does. Inside a git hook `GIT_DIR` is set, and git then treats the folder given with `-C` as the top of the worktree, so from a linked worktree `MainCheckout` resolves a workspace in a subfolder from the main checkout's top; with `GIT_DIR` naming the main repository's `.git`, a linked worktree is taken as the main checkout. A workspace at the repository's top is unaffected.
+**The environment is read in `cmd/mason`.** Environment variables and the clock are the program's inputs. `cmd/mason` reads them and passes plain values down: a session key, a workspace path, a `time.Time` or a `func() time.Time`, the environment a subprocess runs with (`github.New(repo, env)`). Packages under `internal/` and `packs/` never call `os.Getenv`, `os.LookupEnv`, `os.Environ` or `time.Now`, and don't name the variables: a variable's name is part of the command's interface, so `cmd/mason` owns it, and so does any rule about which variable wins (one over another, or over the config). A package checks the value it is given (a session key must be one line), and its tests pass values; only `cmd/mason`'s tests set loremason's variables (a test may still set `PATH` to find a stand-in program). Test support is exempt: `internal/testws` and its sub-packages, `internal/issuecache/cachetest`, and each pack's `packs/<name>/<name>test`, as `layout.TestSupport` names them. `TestInternalPackagesReadNoEnvironment` keeps this true. `internal/vcs` runs `git` with the environment the program inherited, as `Commit` does. Inside a git hook `GIT_DIR` is set, and git then treats the folder given with `-C` as the top of the worktree, so from a linked worktree `MainCheckout` resolves a workspace in a subfolder from the main checkout's top; with `GIT_DIR` naming the main repository's `.git`, a linked worktree is taken as the main checkout. A workspace at the repository's top is unaffected.
 
 **Tools that write plan first.** A writing command decides everything it will change, as a list of actions said in plain words, before it touches a file. Then it applies them. That gives `--dry-run` for free, and lets tests check the plan without writing files. Writes go through `splice`, so only the fields a tool owns are rewritten, and each file is replaced in one step.
 

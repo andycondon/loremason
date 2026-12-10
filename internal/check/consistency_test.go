@@ -6,6 +6,7 @@ import (
 
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 )
 
 // taskSections are the four headings a task must carry, so test tasks pass the intent-first rules.
@@ -157,7 +158,7 @@ func TestTimeWithoutOffsetWarns(t *testing.T) {
 // A type that tracks by another edge and keeps its progress in another field
 // has the promoted rule read those, not the shipped task's names.
 func TestTrackedRuleReadsTheTypesOwnProgressFieldAndTrackingEdge(t *testing.T) {
-	task, err := registry.Load().Find("task")
+	task, err := coretypes.Registry().Find("task")
 	if err != nil {
 		t.Fatal(err)
 	}

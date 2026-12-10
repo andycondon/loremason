@@ -3,11 +3,11 @@ package graph
 import (
 	"testing"
 
-	"github.com/andycondon/loremason/internal/registry"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 )
 
 func TestRecordPath(t *testing.T) {
-	doc, _ := registry.Load().Find("design_doc")
+	doc, _ := coretypes.Registry().Find("design_doc")
 	if got := RecordPath(doc, "dd_c5r1tw"); got != "graph/design-doc/dd_c5r1tw.md" {
 		t.Errorf("RecordPath = %q", got)
 	}

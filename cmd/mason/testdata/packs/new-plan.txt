@@ -1,0 +1,21 @@
+$ mason session search
+exit 0
+--- stdout
+search
+--- stderr
+$ mason new plan --title Reading files: safely
+exit 0
+--- stdout
+<ws>/graph/plan/<new-id>.md
+--- stderr
+note: part_of is search, the session's initiative
+=== graph/plan/<new-id>.md
+---
+id: <new-id>
+title: 'Reading files: safely'
+status: proposed
+part_of:
+  - ini_a1b2c3
+derived_from: []
+created: <date>
+---
