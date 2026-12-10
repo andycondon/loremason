@@ -4,9 +4,11 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/observe/observetest"
 	"github.com/andycondon/loremason/internal/registry"
@@ -180,6 +182,34 @@ func TestBuildStoresWhetherARecordIsInForce(t *testing.T) {
 	for id, want := range map[string]string{"task_t1t1t1": "1", "task_t2t2t2": "0"} {
 		if got := rows(t, w, `SELECT in_force FROM nodes WHERE id = ?`, id); len(got) != 1 || got[0] != want {
 			t.Errorf("in_force of %s = %v, want [%s]", id, got, want)
+		}
+	}
+}
+
+func TestBuildStoresWork(t *testing.T) {
+	const url = "https://github.com/o/r/issues/1"
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"task/task_t1t1t1.md":        task("task_t1t1t1", "Finished", iniA, "progress: done"),
+		"task/task_t2t2t2.md":        task("task_t2t2t2", "Todo", iniA, "progress: todo"),
+		"task/task_t3t3t3.md":        record("task_t3t3t3", "Rejected", "status: rejected", "part_of: "+iniA),
+		"question/q_c2c2c2.md":       question("q_c2c2c2", iniA),
+		"decision/dec_d2d2d2.md":     decision("dec_d2d2d2", iniA, "accepted", "q_c2c2c2"),
+		"artifact/art_a1a1a1.md":     issue("art_a1a1a1", url),
+		"task/task_p1p1p1.md":        promotedTask("task_p1p1p1", "Promoted", iniA, "art_a1a1a1"),
+	})
+	valid(t, w)
+	open(t, w).Close()
+
+	for id, want := range map[string]graph.Work{
+		"task_t1t1t1": graph.WorkFinished,
+		"task_t2t2t2": graph.WorkUnfinished,
+		"task_t3t3t3": graph.WorkGone,
+		"dec_d2d2d2":  graph.WorkNone,
+		"task_p1p1p1": graph.WorkTracked,
+	} {
+		if got := rows(t, w, `SELECT work FROM nodes WHERE id = ?`, id); len(got) != 1 || got[0] != strconv.Itoa(int(want)) {
+			t.Errorf("work of %s = %v, want [%d] (%s)", id, got, int(want), want)
 		}
 	}
 }

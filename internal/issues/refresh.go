@@ -66,28 +66,7 @@ func (r *Refresher) Refresh(ctx context.Context, ts []observe.Target, force bool
 	}
 	f.snap = snap
 
-	ts = append([]observe.Target(nil), ts...)
-	sort.SliceStable(ts, func(i, j int) bool { return ts[i].ID < ts[j].ID })
-
-	var members []*member
-	byURL := map[string]*member{}
-	refs := map[string]tracker.Ref{}
-	for _, t := range ts {
-		ref, err := r.Tracker.Parse(t.URL)
-		if err != nil {
-			f.run.Shown[t.ID] = Shown{Title: t.Title, URL: t.URL, Notice: Notice{Kind: NotAnAddress}}
-			continue
-		}
-		m := byURL[t.URL]
-		if m == nil {
-			m = &member{url: t.URL}
-			m.e, m.have = snap.Entry(t.URL)
-			byURL[t.URL] = m
-			refs[t.URL] = ref
-			members = append(members, m)
-		}
-		m.tasks = append(m.tasks, t)
-	}
+	members, refs := f.gather(ts)
 
 	var asks []*ask
 	byAsk := map[string]*ask{}
@@ -132,6 +111,63 @@ func (r *Refresher) Refresh(ctx context.Context, ts []observe.Target, force bool
 	ctx, cancel := context.WithTimeout(ctx, r.Settings.timeout())
 	defer cancel()
 	f.resolve(ctx, asks)
+	return f.run
+}
+
+// gather groups ts by address into members, in task ID order, with what the
+// cache held for each and the tracker's parse of its address. A link that
+// isn't an address is shown with NotAnAddress and left out.
+func (f *refresh) gather(ts []observe.Target) (members []*member, refs map[string]tracker.Ref) {
+	ts = append([]observe.Target(nil), ts...)
+	sort.SliceStable(ts, func(i, j int) bool { return ts[i].ID < ts[j].ID })
+
+	byURL := map[string]*member{}
+	refs = map[string]tracker.Ref{}
+	for _, t := range ts {
+		ref, err := f.r.Tracker.Parse(t.URL)
+		if err != nil {
+			f.run.Shown[t.ID] = Shown{Title: t.Title, URL: t.URL, Notice: Notice{Kind: NotAnAddress}}
+			continue
+		}
+		m := byURL[t.URL]
+		if m == nil {
+			m = &member{url: t.URL}
+			m.e, m.have = f.snap.Entry(t.URL)
+			byURL[t.URL] = m
+			refs[t.URL] = ref
+			members = append(members, m)
+		}
+		m.tasks = append(m.tasks, t)
+	}
+	return members, refs
+}
+
+// Held shows ts from the cache and asks no one: a found entry with a Held
+// notice and its age, a not-found entry with NotFound, a link that isn't an
+// address with NotAnAddress, and nothing held with no notice. It never calls
+// the tracker or writes, and ignores Off, Expiry and force. An unreadable
+// cache counts as empty, without a warning.
+func (r *Refresher) Held(ts []observe.Target) *Run {
+	if r.Settings.Now == nil {
+		panic("issues: Settings.Now is not set")
+	}
+	f := &refresh{r: r, now: r.Settings.Now(), run: &Run{Shown: map[string]Shown{}, timeout: r.Settings.timeout()}, seen: map[tracker.ErrorKind]bool{}}
+	snap, err := issuecache.Read(r.Root)
+	if err != nil {
+		snap = &issuecache.Snapshot{}
+	}
+	f.snap = snap
+	members, _ := f.gather(ts)
+	for _, m := range members {
+		switch {
+		case !m.have:
+			f.showCached(m, Notice{})
+		case m.e.Result == issuecache.NotFound:
+			f.showCached(m, Notice{Kind: NotFound, Age: f.age(m.e)})
+		default:
+			f.showCached(m, Notice{Kind: Held, Age: f.age(m.e)})
+		}
+	}
 	return f.run
 }
 

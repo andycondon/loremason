@@ -56,6 +56,7 @@ func TestNoticeString(t *testing.T) {
 		{Notice{Kind: Off, Age: 2 * 24 * time.Hour, Why: "X"}, "not fetched: fetching is off (X); shown from the copy fetched 2d ago"},
 		{Notice{Kind: Off, Why: "X"}, "not fetched: fetching is off (X); shown with the title it was promoted with"},
 		{Notice{Kind: NotAnAddress}, "its issue link isn't an issue address, so it wasn't fetched"},
+		{Notice{Kind: Held, Age: 3 * time.Hour}, "shown from the copy fetched 3h ago"},
 	}
 	for _, tt := range tests {
 		if got := tt.n.String(); got != tt.want {

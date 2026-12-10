@@ -7,9 +7,11 @@ import (
 	"strings"
 
 	"github.com/andycondon/loremason/internal/cli"
+	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/index"
 	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/registry"
+	"github.com/andycondon/loremason/internal/words"
 	"github.com/andycondon/loremason/internal/workspace"
 )
 
@@ -53,7 +55,12 @@ var whereCmd = &cli.Command{
 						return err
 					}
 				}
-				printView(out, recordFormat{ws: w, links: *links}, v, trackedSection(v, rep))
+				held := p.Held(targets(v.HeldTargets()))
+				for _, l := range held.Warnings {
+					env.Warnf("%s", l)
+				}
+				rel := v.Settle(index.Known{Refreshed: rep.Shown, Held: held.Shown})
+				printView(out, recordFormat{ws: w, links: *links}, v, rel, trackedSection(v, rep))
 				return nil
 			})(env, args)
 		}
@@ -95,24 +102,41 @@ func trackedSection(v *index.View, r *observe.Report) []listed {
 // in place of v.Tracked: each task, then its issue's link, state and notice.
 // A section with nothing in it says "none". Records print
 // as f formats them, and what belongs to a record is indented under it.
-func printView(w io.Writer, f recordFormat, v *index.View, ls []listed) {
+// Next up and blocked print rel (see index.View.Settle): each next-up task
+// with the blockers that released it, each blocked task with the blockers it
+// still waits on.
+func printView(w io.Writer, f recordFormat, v *index.View, rel index.Release, ls []listed) {
 	fmt.Fprintln(w, f.line(v.Initiative))
+	judged := func(label string, j index.Judgement) {
+		line := "    " + label + "  " + f.line(j.Summary)
+		suffix, notice := blockerNote(j)
+		if suffix != "" {
+			line += "  " + suffix
+		}
+		fmt.Fprintln(w, line)
+		if notice != "" {
+			fmt.Fprintf(w, "      %s\n", notice)
+		}
+	}
 
 	section(w, registry.FixedWhereHeadings.InProgress, len(v.InProgress), func() {
 		for _, s := range v.InProgress {
 			fmt.Fprintf(w, "  %s\n", f.line(s))
 		}
 	})
-	section(w, registry.FixedWhereHeadings.Next, len(v.Next), func() {
-		for _, s := range v.Next {
-			fmt.Fprintf(w, "  %s\n", f.line(s))
+	section(w, registry.FixedWhereHeadings.Next, len(rel.Next), func() {
+		for _, n := range rel.Next {
+			fmt.Fprintf(w, "  %s\n", f.line(n.Task))
+			for _, j := range n.ReleasedBy {
+				judged("released by", j)
+			}
 		}
 	})
-	section(w, registry.FixedWhereHeadings.Blocked, len(v.Blocked), func() {
-		for _, b := range v.Blocked {
+	section(w, registry.FixedWhereHeadings.Blocked, len(rel.Blocked), func() {
+		for _, b := range rel.Blocked {
 			fmt.Fprintf(w, "  %s\n", f.line(b.Task))
-			for _, by := range b.By {
-				fmt.Fprintf(w, "    waiting on  %s\n", f.line(by))
+			for _, j := range b.By {
+				judged("waiting on", j)
 			}
 		}
 	})
@@ -175,4 +199,57 @@ func section(w io.Writer, heading string, n int, fill func()) {
 		return
 	}
 	fill()
+}
+
+// blockerNote words a judged blocker for a released-by or waiting-on line: the suffix after the record and the notice line under it, each "" when there is none.
+func blockerNote(j index.Judgement) (suffix, notice string) {
+	switch j.Work {
+	case graph.WorkGone:
+		return "(no longer in force, so it never releases this task)", ""
+	case graph.WorkNone:
+		return "(" + words.Article(j.Type) + " has no progress, so it never releases this task)", ""
+	case graph.WorkTracked:
+		if !j.Member {
+			return elsewhereNote(j)
+		}
+		suffix = "(promoted)"
+		if j.Shown != nil {
+			if j.Shown.State != "" {
+				suffix = "(promoted, issue " + j.Shown.State + ")"
+			}
+			notice = j.Shown.Notice
+		}
+		return suffix, notice
+	}
+	return "", ""
+}
+
+// elsewhereNote words a tracked blocker that isn't a member of the initiative: it was judged on what the provider holds and never refreshed.
+func elsewhereNote(j index.Judgement) (suffix, notice string) {
+	var s observe.Shown
+	if j.Shown != nil {
+		s = *j.Shown
+	}
+	elsewhere := "it isn't part of this initiative"
+	if len(j.Initiatives) > 0 {
+		names := make([]string, len(j.Initiatives))
+		for i, ini := range j.Initiatives {
+			names[i] = ini.ID
+			if ini.Slug != "" {
+				names[i] += " (" + ini.Slug + ")"
+			}
+		}
+		elsewhere = "it belongs to " + strings.Join(names, ", ")
+	}
+	if s.State == "" && s.Notice == "" {
+		return "(promoted, issue state not known)", "not refreshed: " + elsewhere
+	}
+	suffix = "(promoted)"
+	if s.State != "" {
+		suffix = "(promoted, issue " + s.State + ")"
+	}
+	if s.Notice != "" {
+		notice = s.Notice + "; "
+	}
+	return suffix, notice + "not refreshed: " + elsewhere
 }

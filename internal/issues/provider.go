@@ -39,6 +39,9 @@ func (p *Provider) Refresh(ctx context.Context, ts []observe.Target, force bool)
 	return p.r.Refresh(ctx, ts, force).Report()
 }
 
+// Held shows ts from the cache (see Refresher.Held) and asks no one.
+func (p *Provider) Held(ts []observe.Target) *observe.Report { return p.r.Held(ts).Report() }
+
 // Drift returns what a re-check shows of the issue at url against the acknowledged fingerprint, or nil when the cache holds no found copy of it. It asks no one.
 func (p *Provider) Drift(url string, acked fingerprint.FP) (*observe.Drift, error) {
 	snap, err := issuecache.Read(p.r.Root)

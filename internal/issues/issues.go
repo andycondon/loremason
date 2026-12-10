@@ -95,12 +95,14 @@ const (
 	Off
 	// NotAnAddress means the task's link isn't an issue address.
 	NotAnAddress
+	// Held means a held copy is shown without asking anyone (Provider.Held).
+	Held
 )
 
 // Notice is a view's remark about a task's issue.
 type Notice struct {
 	Kind NoticeKind
-	Age  time.Duration // how old the cached copy is: Stale, NotFound, Off (zero when never fetched)
+	Age  time.Duration // how old the cached copy is: Stale, NotFound, Off, Held (zero when never fetched)
 	Why  string        // Stale and NeverFetched: why GitHub couldn't be asked (a tracker.ErrorKind's phrase, with the deadline for NotReached, as in "GitHub couldn't be reached in time (5s)"); Off: Settings.OffWhy
 }
 
@@ -120,6 +122,8 @@ func (n Notice) String() string {
 		return "not fetched: fetching is off (" + n.Why + "); shown with the title it was promoted with"
 	case NotAnAddress:
 		return "its issue link isn't an issue address, so it wasn't fetched"
+	case Held:
+		return "shown from the copy fetched " + observe.Ago(n.Age)
 	}
 	return ""
 }

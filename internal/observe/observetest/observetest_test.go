@@ -26,8 +26,8 @@ func TestRefreshShowsAHeldCopyAndFallsBackToTheTarget(t *testing.T) {
 	if b.Title != "Other" || b.URL != ts[1].URL || b.HasContent() {
 		t.Errorf("fallback shown = %+v", b)
 	}
-	if f.Refreshes() != 1 {
-		t.Errorf("Refreshes = %d", f.Refreshes())
+	if len(f.Refreshed()) != 2 {
+		t.Errorf("Refreshed = %v", f.Refreshed())
 	}
 }
 
@@ -80,5 +80,51 @@ func TestDriftHoldsTheAcknowledgedCopyOnlyWhenItMatches(t *testing.T) {
 	}
 	if d, _ := f.Drift("https://github.com/o/r/issues/9", FP("T", "B")); d != nil {
 		t.Errorf("Drift of an unheld url = %+v", d)
+	}
+}
+
+func TestHeldShowsTheCopyWithItsNoticeAndRecordsNothing(t *testing.T) {
+	f := New()
+	other := "https://github.com/o/r/issues/2"
+	f.Set(url, "Held", "Body.", "closed")
+	f.Set(other, "Other", "B", "open")
+	f.SetHeldNotice(other, "shown from the copy fetched 3h ago")
+	ts := []observe.Target{
+		{ID: "task_a1a1a1", Title: "Frozen", URL: url},
+		{ID: "task_b2b2b2", Title: "Frozen b", URL: other},
+		{ID: "task_c3c3c3", Title: "Own", URL: "https://github.com/o/r/issues/3"},
+	}
+	rep := f.Held(ts)
+	a := rep.Shown["task_a1a1a1"]
+	if a.Title != "Held" || a.Body != "Body." || a.State != "closed" || !a.Closed || a.URL != url || a.Notice != "shown from the held copy" {
+		t.Errorf("default notice shown = %+v", a)
+	}
+	if b := rep.Shown["task_b2b2b2"]; b.Notice != "shown from the copy fetched 3h ago" || b.State != "open" {
+		t.Errorf("set notice shown = %+v", b)
+	}
+	if c := rep.Shown["task_c3c3c3"]; c.Title != "Own" || c.URL != ts[2].URL || c.Notice != "" || c.HasContent() {
+		t.Errorf("fallback shown = %+v", c)
+	}
+	if len(rep.FirstAcks) != 0 || rep.Changed {
+		t.Errorf("report %+v", rep)
+	}
+	if got := f.Refreshed(); len(got) != 0 {
+		t.Errorf("Refreshed = %v", got)
+	}
+}
+
+func TestRefreshedListsEachTargetInOrder(t *testing.T) {
+	f := New()
+	f.Refresh(context.Background(), []observe.Target{{ID: "task_b2b2b2", URL: url}, {ID: "task_a1a1a1", URL: url}}, false)
+	f.Refresh(context.Background(), []observe.Target{{ID: "task_c3c3c3", URL: url}}, true)
+	got := f.Refreshed()
+	want := []string{"task_b2b2b2", "task_a1a1a1", "task_c3c3c3"}
+	if len(got) != len(want) {
+		t.Fatalf("Refreshed = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("Refreshed = %v, want %v", got, want)
+		}
 	}
 }

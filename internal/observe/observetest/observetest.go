@@ -19,15 +19,17 @@ type Fake struct {
 	mu        sync.Mutex
 	copies    map[string]observe.Copy
 	states    map[string]string
-	refreshes int
+	refreshed []string
 	dirty     bool
+
+	heldNotices map[string]string
 }
 
 var _ observe.Provider = (*Fake)(nil)
 
 // New returns a Fake holding nothing.
 func New() *Fake {
-	return &Fake{copies: map[string]observe.Copy{}, states: map[string]string{}}
+	return &Fake{copies: map[string]observe.Copy{}, states: map[string]string{}, heldNotices: map[string]string{}}
 }
 
 // FP returns the fingerprint Set gives title and body; a test writes it as
@@ -65,9 +67,9 @@ func (f *Fake) Snapshot() (observe.Snapshot, error) {
 func (f *Fake) Refresh(ctx context.Context, ts []observe.Target, force bool) *observe.Report {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.refreshes++
 	shown := map[string]observe.Shown{}
 	for _, t := range ts {
+		f.refreshed = append(f.refreshed, t.ID)
 		c, ok := f.copies[t.URL]
 		if !ok {
 			shown[t.ID] = observe.Shown{Title: t.Title, URL: t.URL}
@@ -95,9 +97,39 @@ func (f *Fake) Drift(url string, acked fingerprint.FP) (*observe.Drift, error) {
 	return d, f.Err
 }
 
-// Refreshes returns how many times Refresh ran.
-func (f *Fake) Refreshes() int {
+// Refreshed returns the ID of each target Refresh was given, in order, across calls.
+func (f *Fake) Refreshed() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.refreshes
+	return append([]string(nil), f.refreshed...)
+}
+
+// SetHeldNotice sets the notice Held shows with the copy held for url; by default it is "shown from the held copy".
+func (f *Fake) SetHeldNotice(url, notice string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.heldNotices[url] = notice
+}
+
+// Held shows each target from its held copy, as Refresh does, with the notice
+// set for its url (SetHeldNotice), or with its own title and url when none is
+// held. It records nothing in Refreshed.
+func (f *Fake) Held(ts []observe.Target) *observe.Report {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	shown := map[string]observe.Shown{}
+	for _, t := range ts {
+		c, ok := f.copies[t.URL]
+		if !ok {
+			shown[t.ID] = observe.Shown{Title: t.Title, URL: t.URL}
+			continue
+		}
+		notice, set := f.heldNotices[t.URL]
+		if !set {
+			notice = "shown from the held copy"
+		}
+		st := f.states[t.URL]
+		shown[t.ID] = observe.Shown{Title: c.Title, Body: c.Body, State: st, Closed: st == "closed", URL: t.URL, Notice: notice}
+	}
+	return &observe.Report{Shown: shown}
 }
