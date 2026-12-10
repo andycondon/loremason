@@ -304,7 +304,7 @@ type Tracked struct {
 	Artifact     string         // the ID of the artifact that names the url (graph.Node.Outside().Artifact); "" when none
 	Acknowledged fingerprint.FP // the tracked content as last acknowledged (graph.Node.Outside().Acked); zero when none
 	Changed      bool           // a change to the tracked content is not yet acknowledged (graph.Node.Outside().Changed), as the index was built
-	Gone         bool           // the task is no longer in force (rejected or superseded); only TrackedTask returns such a task
+	Gone         bool           // the task is no longer in force (rejected or superseded); only TrackedTask and TrackedAll return such a task
 }
 
 // Target is t as a view asks the provider about it.
@@ -318,6 +318,9 @@ func (t Tracked) Target() observe.Target {
 func (x *Index) Tracked(initiative string) ([]Tracked, error) {
 	return x.tracked(initiative, true)
 }
+
+// TrackedAll returns every promoted task, in force or not, by ID.
+func (x *Index) TrackedAll() ([]Tracked, error) { return x.tracked("", false) }
 
 // tracked returns the promoted tasks (the tracked table) that are members of
 // the initiative with ID initiative, or every one when it is "", by ID. With

@@ -1213,6 +1213,71 @@ func TestTrackedGivesTheTaskItsUrlAndItsArtifactsAcknowledgedFingerprint(t *test
 	}
 }
 
+func TestTrackedAllHoldsTasksOutOfForce(t *testing.T) {
+	const url = "https://github.com/o/r/issues/1"
+	const url2 = "https://github.com/o/r/issues/2"
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"initiative/" + iniB + ".md": initiative(iniB, "beta"),
+		"artifact/art_a1a1a1.md":     issue("art_a1a1a1", url),
+		"artifact/art_b2b2b2.md":     issue("art_b2b2b2", url2),
+		"task/task_p1p1p1.md":        promotedTask("task_p1p1p1", "Accepted", iniA, "art_a1a1a1"),
+		"task/task_p2p2p2.md":        promotedTask("task_p2p2p2", "Other initiative", iniB, "art_b2b2b2"),
+		"task/task_p3p3p3.md":        strings.Replace(promotedTask("task_p3p3p3", "Rejected", iniA, "art_a1a1a1"), "status: accepted", "status: rejected", 1),
+		"task/task_p4p4p4.md":        strings.Replace(promotedTask("task_p4p4p4", "Superseded", iniB, "art_b2b2b2"), "status: accepted", "status: superseded", 1),
+		"task/task_p5p5p5.md":        strings.Replace(promotedTask("task_p5p5p5", "Proposed", iniA, "art_a1a1a1"), "status: accepted", "status: proposed", 1),
+		"task/task_t1t1t1.md":        task("task_t1t1t1", "Local", iniA, "progress: todo"),
+	})
+	x := open(t, w)
+	all, err := x.TrackedAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := promotedIDs(all); got != "task_p1p1p1 task_p2p2p2 task_p3p3p3 task_p4p4p4 task_p5p5p5" {
+		t.Fatalf("TrackedAll = %q, want the five promoted tasks by ID", got)
+	}
+	var gone []bool
+	for _, p := range all {
+		gone = append(gone, p.Gone)
+	}
+	if want := []bool{false, false, true, true, false}; !reflect.DeepEqual(gone, want) {
+		t.Errorf("Gone = %v, want %v", gone, want)
+	}
+	var urls, artifacts []string
+	for _, p := range all {
+		urls = append(urls, p.URL)
+		artifacts = append(artifacts, p.Artifact)
+	}
+	if want := []string{url, url2, url, url2, url}; !reflect.DeepEqual(urls, want) {
+		t.Errorf("URLs = %v, want %v", urls, want)
+	}
+	if want := []string{"art_a1a1a1", "art_b2b2b2", "art_a1a1a1", "art_b2b2b2", "art_a1a1a1"}; !reflect.DeepEqual(artifacts, want) {
+		t.Errorf("artifacts = %v, want %v", artifacts, want)
+	}
+	var kept []Tracked
+	for _, p := range all {
+		if !p.Gone {
+			kept = append(kept, p)
+		}
+	}
+	inForce, err := x.Tracked("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(kept, inForce) {
+		t.Errorf("entries not Gone = %+v, Tracked(\"\") = %+v", kept, inForce)
+	}
+	for _, p := range all {
+		if !p.Gone {
+			continue
+		}
+		got, ok, err := x.TrackedTask(p.Task.ID)
+		if err != nil || !ok || !reflect.DeepEqual(got, p) {
+			t.Errorf("TrackedTask(%s) = %+v, %v, %v; want %+v", p.Task.ID, got, ok, err, p)
+		}
+	}
+}
+
 func TestOverviewKeepsTheFrozenTitlesWithAnIssueCached(t *testing.T) {
 	const url = "https://github.com/o/r/issues/1"
 	w := newWS(t, map[string]string{

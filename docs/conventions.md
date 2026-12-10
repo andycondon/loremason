@@ -147,6 +147,7 @@ Run `go run ./cmd/mason --help` (or `mason --help` once installed) for the full 
 | `sync` | pin links, record fingerprints, regenerate pages; a file still the bare template `mason new` wrote is left alone until first written |
 | `validate` | check every record, or only the one named (`validate <record>`) |
 | `find`, `show` | look a record up by words or ID; promoted tasks are read from their issues (`show --refresh` fetches now). `show` also lists a record's entries (a line's candidates), each with its own links; a link in from an entry names the record that holds it and the entry's local ID |
+| `gate` | check that a task may be planned or built: exit 0 prints an accepted task's content (a promoted task's from its issue), exit 1 says why not; it writes nothing |
 | `dependents` | see what is built on a record |
 | `stale`, `reopened` | see what needs a re-check, including links following a newer acknowledgement of an issue or file |
 | `where` | see where an initiative stands (the session's, if you name none), with a section for each record type that has a heading, such as the bill of materials; `--refresh` asks GitHub about its promoted tasks now |
@@ -177,6 +178,6 @@ A file is skipped, and `mason` doesn't mention it, only when it is a regular fil
 
 `--links` on `show`, `where` and `find` writes each record as `[title](file:///path) (id)  type  status`, so a terminal or editor can open the file. The path is absolute, and the title and path are escaped so they can't end the link.
 
-`issues.expiry` is how long a fetched issue is used before GitHub is asked again, a Go duration above zero such as `5m` (the default) or `1h`. `issues.fetch` is `on` (the default) or `off`; `off` stops `where`, `show` and `find` asking GitHub. `LOREMASON_ISSUES_FETCH=on|off` wins over `issues.fetch` for one run; every command refuses any other value. A cache that can't be read is treated as empty, with a warning. With fetching off, or when GitHub can't be reached, they print the cached copy or the title the task was promoted with, with a notice.
+`issues.expiry` is how long a fetched issue is used before GitHub is asked again, a Go duration above zero such as `5m` (the default) or `1h`. `issues.fetch` is `on` (the default) or `off`; `off` stops `where`, `show`, `find` and `gate` asking GitHub. `LOREMASON_ISSUES_FETCH=on|off` wins over `issues.fetch` for one run; every command refuses any other value. A cache that can't be read is treated as empty, with a warning. With fetching off, or when GitHub can't be reached, they print the cached copy or the title the task was promoted with, with a notice. `gate` prints only a cached copy, with a note, and exits 1 when none is held.
 
 An older `mason` rejects a config with the `review` or `products` key, because it reads the config strictly and refuses a key it doesn't know. Install the new `mason` before setting either.

@@ -118,7 +118,7 @@ func trackedSection(v *index.View, r *observe.Report) []listed {
 func printView(w io.Writer, f recordFormat, v *index.View, rel index.Release, st *index.StageReport, ls []listed) {
 	fmt.Fprintln(w, f.line(v.Initiative))
 	if st != nil {
-		printStage(w, f, st)
+		printStage(w, f, st, v.InProgress)
 	}
 	judged := func(label string, j index.Judgement) {
 		line := "    " + label + "  " + f.line(j.Summary)
@@ -218,12 +218,35 @@ func section(w io.Writer, heading string, n int, fill func()) {
 }
 
 // printStage prints the spec stage section: the stage, then each missing
-// item, or each record the stage rests on. printView calls it first, when
+// item, or each record the stage rests on. Works not done that aren't tracked
+// print as one summary line, counting those in inProgress (the initiative's
+// tasks in progress); the task list names them. printView calls it first, when
 // st isn't nil.
-func printStage(w io.Writer, f recordFormat, st *index.StageReport) {
+func printStage(w io.Writer, f recordFormat, st *index.StageReport, inProgress []index.Summary) {
 	fmt.Fprintf(w, "\n%s\n", registry.FixedWhereHeadings.Stage)
 	fmt.Fprintf(w, "  %s\n", st.Stage)
+	active := make(map[string]bool, len(inProgress))
+	for _, s := range inProgress {
+		active[s.ID] = true
+	}
+	var notDone, doing int
 	for _, m := range st.Missing {
+		if m.Kind == index.NotDone && m.Shown == nil {
+			notDone++
+			if active[m.Record.ID] {
+				doing++
+			}
+		}
+	}
+	summarised := false
+	for _, m := range st.Missing {
+		if m.Kind == index.NotDone && m.Shown == nil {
+			if !summarised {
+				summarised = true
+				fmt.Fprintln(w, "    missing  "+notDoneLine(notDone, doing))
+			}
+			continue
+		}
 		line, notice := missingLine(f, m)
 		fmt.Fprintln(w, "    missing  "+line)
 		if notice != "" {
@@ -236,6 +259,19 @@ func printStage(w io.Writer, f recordFormat, st *index.StageReport) {
 			fmt.Fprintln(w, "      "+r.Shown.Notice)
 		}
 	}
+}
+
+// notDoneLine words the summary of n works not done, doing of them in progress.
+func notDoneLine(n, doing int) string {
+	noun := types().Spec.Work
+	if n != 1 {
+		noun += "s"
+	}
+	line := fmt.Sprintf("%d %s not done", n, noun)
+	if doing > 0 {
+		line += fmt.Sprintf(" (%d in progress)", doing)
+	}
+	return line
 }
 
 // missingLine words one missing item: the line after "missing  ", and the
@@ -258,7 +294,7 @@ func missingLine(f recordFormat, m index.Missing) (line, notice string) {
 		if m.Shown != nil {
 			return f.line(m.Record) + "  " + trackedSuffix(m.Shown), m.Shown.Notice
 		}
-		return f.line(m.Record) + "  (not done)", ""
+		return f.line(m.Record), ""
 	}
 	return f.line(m.Record), ""
 }

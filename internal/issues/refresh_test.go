@@ -460,9 +460,16 @@ func TestRefreshOff(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	u4 := issueURL("o/r", 4)
+	if err := issuecache.Write(g.root, issuecache.Entry{
+		URL: u4, Result: issuecache.NotFound, CheckedAt: g.clock.Add(-2 * time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
 	ts := []observe.Target{
 		target("task_a1", u1, fingerprint.FP{}), target("task_a2", u2, fingerprint.FP{}),
 		target("task_a3", "https://example.com/nope", fingerprint.FP{}),
+		target("task_a4", u4, fingerprint.FP{}),
 	}
 	run := g.refresh(true, ts...)
 	wantCalls(t, g)
@@ -474,6 +481,9 @@ func TestRefreshOff(t *testing.T) {
 	}
 	if run.Shown["task_a3"].Notice.Kind != NotAnAddress {
 		t.Fatalf("a3 %+v", run.Shown["task_a3"])
+	}
+	if s := run.Shown["task_a4"]; s.Notice.Kind != NotFound || !s.NotFound || s.Notice.Age != 2*time.Hour {
+		t.Fatalf("a4 %+v", s)
 	}
 }
 

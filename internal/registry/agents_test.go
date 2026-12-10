@@ -95,3 +95,74 @@ func TestPartAgentsStateTheRatingsLabelRule(t *testing.T) {
 		})
 	}
 }
+
+// agentFile returns the description and the body of agents/<name>.md. The
+// frontmatter is the lines between the first two `---` lines.
+func agentFile(t *testing.T, name string) (description, body string) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "agents", name+".md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	if !strings.HasPrefix(text, "---\n") {
+		t.Fatalf("agents/%s.md has no frontmatter", name)
+	}
+	front, body, ok := strings.Cut(text[len("---\n"):], "\n---\n")
+	if !ok {
+		t.Fatalf("agents/%s.md has no end to its frontmatter", name)
+	}
+	for _, line := range strings.Split(front, "\n") {
+		if value, ok := strings.CutPrefix(line, "description:"); ok {
+			return strings.TrimSpace(value), body
+		}
+	}
+	t.Fatalf("agents/%s.md has no description line", name)
+	return "", ""
+}
+
+// TestAgentsGateOnTheTaskStatus fails if the planner or implementer stops checking the task's status with mason gate before it plans or builds.
+func TestAgentsGateOnTheTaskStatus(t *testing.T) {
+	const noReread = "Don't read the task with `mason show` or `gh issue view`."
+	for _, name := range []string{"planner", "implementer"} {
+		t.Run(name, func(t *testing.T) {
+			description, body := agentFile(t, name)
+			for _, want := range []string{"mason gate", "### Refused"} {
+				if !strings.Contains(body, want) {
+					t.Errorf("agents/%s.md doesn't contain %q", name, want)
+				}
+			}
+			for _, want := range []string{"Refuses a task that isn't accepted", "task record"} {
+				if !strings.Contains(description, want) {
+					t.Errorf("agents/%s.md description doesn't contain %q", name, want)
+				}
+			}
+			rest := strings.ReplaceAll(description+"\n"+body, noReread, "")
+			if strings.Contains(rest, "gh issue view") {
+				t.Errorf("agents/%s.md tells the agent to read the task with gh issue view", name)
+			}
+			if strings.Contains(body, "holds only a stub") {
+				t.Errorf("agents/%s.md still has the promoted-task stub rule", name)
+			}
+			if name != "planner" {
+				return
+			}
+			// The brief block: from the B1 id line to the next line of three backticks.
+			lines := strings.Split(body, "\n")
+			start := slices.Index(lines, "id:          B1")
+			if start < 0 {
+				t.Fatalf("agents/%s.md has no brief block starting at its id: B1 line", name)
+			}
+			end := slices.Index(lines[start:], "```")
+			if end < 0 {
+				t.Fatalf("agents/%s.md has no end to its brief block", name)
+			}
+			block := lines[start : start+end]
+			for _, prefix := range []string{"task:", "workspace:"} {
+				if !slices.ContainsFunc(block, func(line string) bool { return strings.HasPrefix(line, prefix) }) {
+					t.Errorf("agents/%s.md brief block has no %q line", name, prefix)
+				}
+			}
+		})
+	}
+}
