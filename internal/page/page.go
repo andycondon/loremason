@@ -67,9 +67,9 @@ func README(o *index.Overview) []byte {
 	section(&b, "Design docs", dir, o.DesignDocs)
 	section(&b, "PRDs", dir, o.PRDs)
 	section(&b, "Tasks", dir, o.Tasks)
-	if len(o.Promoted) > 0 {
+	if len(o.Tracked) > 0 {
 		b.WriteString("\n## Promoted tasks\n\n")
-		for _, p := range o.Promoted {
+		for _, p := range o.Tracked {
 			title := mdlink.Text(p.Task.Title)
 			if p.URL != "" {
 				title = "[" + title + "](" + p.URL + ")"

@@ -9,11 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/graph"
+	"github.com/andycondon/loremason/internal/observe/observetest"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
-	"github.com/andycondon/loremason/internal/tracker"
 )
 
 // The tests are in one file per source file, in the same order as the code.
@@ -42,10 +41,18 @@ func newWS(t *testing.T, records map[string]string) *testws.Workspace {
 	return testws.New(t, records)
 }
 
-// open opens the index of a workspace, closing it when the test ends.
+// open opens the index of a workspace with a stand-in provider that holds
+// nothing, closing the index when the test ends.
 func open(t *testing.T, w *testws.Workspace) *Index {
 	t.Helper()
-	x, err := Open(w.Root, registry.Load(), nil)
+	return openFake(t, w, observetest.New())
+}
+
+// openFake opens the index of a workspace against f, closing it when the
+// test ends.
+func openFake(t *testing.T, w *testws.Workspace, f *observetest.Fake) *Index {
+	t.Helper()
+	x, err := Open(w.Root, registry.Load(), nil, f)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,9 +208,4 @@ func scaleDir() string {
 		panic(err)
 	}
 	return d
-}
-
-// issueFP returns the fingerprint of an issue with the title and body.
-func issueFP(title, body string) fingerprint.FP {
-	return tracker.Issue{Title: title, Body: body}.Fingerprint()
 }

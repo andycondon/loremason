@@ -6,7 +6,7 @@ import (
 	"github.com/andycondon/loremason/internal/graph"
 )
 
-// promoted reports what a promoted record (Node.Promoted) holds beyond its
+// tracked reports what a tracked record (Node.Tracked) holds beyond its
 // title, its links and its issue link: a body of more than one line, the
 // header field its type declares for progress (Type.Progress.Field), or a link
 // by its type's tracking edge (Type.TrackedBy) to an artifact that isn't of
@@ -15,8 +15,8 @@ import (
 //
 // These are content errors, not errors that break the file: the fix is an edit
 // to a record that may be sealed, so revise and sync must still work on it.
-func (c *checker) promoted(f *graph.File) {
-	if f.Misplaced() || f.Record == nil || !f.Node.Promoted() {
+func (c *checker) tracked(f *graph.File) {
+	if f.Misplaced() || f.Record == nil || !f.Node.Tracked() {
 		return
 	}
 	const lead = "a promoted task holds only its title, its links and its issue link; "

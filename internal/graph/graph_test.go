@@ -432,7 +432,7 @@ func issueFile() string {
 	return file(promotedIssue, "kind: issue", "url: https://github.com/o/r/issues/1")
 }
 
-func TestNodePromoted(t *testing.T) {
+func TestNodeTracked(t *testing.T) {
 	g := load(t,
 		file("task_p4n2xa", "tracked_in: ["+promotedIssue+"]"),
 		issueFile(),
@@ -440,8 +440,8 @@ func TestNodePromoted(t *testing.T) {
 		file("bel_7k3m9q", "support:\n  - {id: s1}"),
 	)
 	for id, want := range map[string]bool{"task_p4n2xa": true, "task_k3m9qr": false, "bel_7k3m9q/s1": false} {
-		if got := g.Node(id).Promoted(); got != want {
-			t.Errorf("Promoted of %s = %v, want %v", id, got, want)
+		if got := g.Node(id).Tracked(); got != want {
+			t.Errorf("Tracked of %s = %v, want %v", id, got, want)
 		}
 	}
 }
@@ -566,7 +566,7 @@ func TestConcernStringNamesDrifted(t *testing.T) {
 	}
 }
 
-func TestPromotedNodeIsNotUnfinished(t *testing.T) {
+func TestTrackedNodeIsNotUnfinished(t *testing.T) {
 	g := load(t, file("task_p4n2xa", "status: accepted", "tracked_in: ["+promotedIssue+"]"), issueFile())
 	if g.Node("task_p4n2xa").Unfinished() {
 		t.Error("a promoted, accepted task is unfinished")
@@ -623,8 +623,8 @@ func TestProgressTrackingAndDropComeFromTheType(t *testing.T) {
 		}
 	}
 	for id, want := range map[string]bool{"task_p4n2xa": false, "task_m5n6p7": true, "task_j8w2cv": false} {
-		if got := g.Node(id).Promoted(); got != want {
-			t.Errorf("Promoted of %s = %v, want %v", id, got, want)
+		if got := g.Node(id).Tracked(); got != want {
+			t.Errorf("Tracked of %s = %v, want %v", id, got, want)
 		}
 	}
 	if got := g.Node("task_m5n6p7").Progress(); got != "" {

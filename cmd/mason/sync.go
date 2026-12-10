@@ -91,7 +91,7 @@ type syncResult struct {
 // *pinning.ChangedError from committing the records, or any other error from
 // the plan, the commit or writing the pages.
 func syncWorkspace(env *cli.Env, w *workspace.Workspace, o syncOpts) (syncResult, error) {
-	res, x, err := load(w.Root, w.Config.Allow)
+	res, x, err := load(w)
 	if err != nil {
 		return syncResult{}, err
 	}

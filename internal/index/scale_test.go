@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
 )
@@ -49,7 +50,7 @@ func scaleFacts(tb testing.TB, x *Index) (id, word string) {
 
 func openScale(tb testing.TB) *Index {
 	tb.Helper()
-	x, err := Open(scaleWorkspace(tb), registry.Load(), nil)
+	x, err := Open(scaleWorkspace(tb), registry.Load(), nil, nil)
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -62,7 +63,7 @@ func BenchmarkOpenCurrent(b *testing.B) {
 	openScale(b).Close()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		x, err := Open(scaleRoot, registry.Load(), nil)
+		x, err := Open(scaleRoot, registry.Load(), nil, nil)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -76,7 +77,7 @@ func BenchmarkBuild(b *testing.B) {
 	path := root + "/.loremason/bench.db"
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if err := Build(path, g, Meta{}, nil); err != nil {
+		if err := Build(path, g, Meta{}, observe.Snapshot{}); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -161,7 +162,7 @@ func TestScale(t *testing.T) {
 
 	var x *Index
 	within("Open with a rebuild", func() (err error) {
-		x, err = Open(root, registry.Load(), nil)
+		x, err = Open(root, registry.Load(), nil, nil)
 		return err
 	})
 	t.Cleanup(func() { x.Close() })

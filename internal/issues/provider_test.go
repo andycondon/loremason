@@ -1,0 +1,223 @@
+package issues
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/andycondon/loremason/internal/fingerprint"
+	"github.com/andycondon/loremason/internal/issuecache"
+	"github.com/andycondon/loremason/internal/observe"
+	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/tracker"
+)
+
+func TestProviderSnapshotHoldsOnlyFoundEntries(t *testing.T) {
+	g := newRig(t)
+	p := &Provider{r: g.r}
+	found := issuecache.Entry{URL: issueURL("o/r", 1), CurrentURL: issueURL("o/r", 1), Result: issuecache.Found, CheckedAt: t0, Title: "T", Body: "B", State: tracker.Open, FP: fpIssue("T", "B")}
+	gone := issuecache.Entry{URL: issueURL("o/r", 2), Result: issuecache.NotFound, CheckedAt: t0}
+	for _, e := range []issuecache.Entry{found, gone} {
+		if err := issuecache.Write(g.root, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snap, err := p.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, ok := snap.Copy(found.URL)
+	if !ok || c.FP != found.FP || c.Title != "T" || c.Body != "B" {
+		t.Errorf("copy = %+v, %v", c, ok)
+	}
+	if _, ok := snap.Copy(gone.URL); ok {
+		t.Error("a NotFound entry is in the snapshot")
+	}
+}
+
+func TestProviderSnapshotOfAnUnreadableCacheIsEmptyWithTheError(t *testing.T) {
+	g := newRig(t)
+	if err := os.MkdirAll(filepath.Join(g.root, ".loremason", "cache"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(g.root, ".loremason", "cache", "issues"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := (&Provider{r: g.r}).Snapshot()
+	if err == nil {
+		t.Fatal("no error")
+	}
+	if snap.Hash() != "" {
+		t.Errorf("snapshot not empty: %q", snap.Hash())
+	}
+}
+
+func TestRunReportWordsEachNoticeAsNoticeStringDoes(t *testing.T) {
+	notices := []Notice{
+		{Kind: Stale, Age: 3 * time.Hour, Why: "gh isn't logged in"},
+		{Kind: NeverFetched, Why: "why"},
+		{Kind: NotFound, Age: time.Hour},
+		{Kind: Off, Age: time.Hour, Why: "off"},
+		{Kind: NotAnAddress},
+	}
+	run := &Run{Shown: map[string]Shown{}}
+	for i, n := range notices {
+		run.Shown[string(rune('a'+i))] = Shown{Title: "T", Notice: n}
+	}
+	rep := run.Report()
+	for i, n := range notices {
+		if got := rep.Shown[string(rune('a'+i))].Notice; got != n.String() || got == "" {
+			t.Errorf("notice %d = %q, want %q", i, got, n.String())
+		}
+	}
+}
+
+func TestRunReportSetsClosedOnlyForClosed(t *testing.T) {
+	run := &Run{Shown: map[string]Shown{
+		"o": {Title: "O", State: tracker.Open, URL: "u", MovedFrom: "m", Body: "b"},
+		"c": {State: tracker.Closed},
+		"n": {},
+	}, Wrote: true}
+	rep := run.Report()
+	if rep.Shown["o"].Closed || !rep.Shown["c"].Closed || rep.Shown["n"].Closed {
+		t.Errorf("Closed: %+v", rep.Shown)
+	}
+	o := rep.Shown["o"]
+	if o.State != "open" || o.Title != "O" || o.URL != "u" || o.MovedFrom != "m" || o.Body != "b" || o.Notice != "" {
+		t.Errorf("open shown = %+v", o)
+	}
+	if !rep.Changed {
+		t.Error("Changed not set from Wrote")
+	}
+}
+
+func TestRunReportKeepsFailureLinesBeforeWarnings(t *testing.T) {
+	run := &Run{
+		Shown:    map[string]Shown{},
+		Failures: []*tracker.Error{{Kind: tracker.NotLoggedIn}},
+		Warnings: []string{"the cache warning"},
+		timeout:  time.Second,
+	}
+	rep := run.Report()
+	lines := run.FailureLines()
+	if len(rep.Warnings) != 2 || rep.Warnings[0] != lines[0] || rep.Warnings[1] != "the cache warning" {
+		t.Errorf("Warnings = %q", rep.Warnings)
+	}
+}
+
+func TestProviderDriftOfAnEmptyCacheIsNil(t *testing.T) {
+	g := newRig(t)
+	d, err := (&Provider{r: g.r}).Drift(issueURL("o/r", 1), fingerprint.FP{})
+	if d != nil || err != nil {
+		t.Errorf("Drift = %+v, %v", d, err)
+	}
+}
+
+func TestProviderDriftMapsTheCopies(t *testing.T) {
+	g := newRig(t)
+	acked := fpIssue("Old", "o")
+	e := issuecache.Entry{URL: issueURL("o/r", 1), CurrentURL: issueURL("o/r", 1), Result: issuecache.Found, CheckedAt: time.Now().Add(-time.Hour), Title: "New", Body: "n", State: tracker.Open, FP: fpIssue("New", "n"),
+		Acknowledged: &issuecache.Copy{FP: acked, Title: "Old", Body: "o", FetchedAt: t0}}
+	if err := issuecache.Write(g.root, e); err != nil {
+		t.Fatal(err)
+	}
+	d, err := (&Provider{r: g.r}).Drift(e.URL, acked)
+	if err != nil || d == nil {
+		t.Fatalf("Drift = %+v, %v", d, err)
+	}
+	if d.URL != e.URL || d.Current.Title != "New" || d.Current.FP != e.FP || d.Acknowledged == nil || d.Acknowledged.Title != "Old" || d.Age < time.Hour {
+		t.Errorf("Drift = %+v", d)
+	}
+}
+
+const driftURL = "https://github.com/o/r/issues/1"
+
+func fpOf(t *testing.T, hex string) fingerprint.FP {
+	t.Helper()
+	f, err := fingerprint.Parse("fp1:" + hex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func put(t *testing.T, root string, e issuecache.Entry) {
+	t.Helper()
+	if err := issuecache.Write(root, e); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func foundCopy(t *testing.T, hex string) issuecache.Entry {
+	return issuecache.Entry{
+		URL: driftURL, CurrentURL: driftURL, Result: issuecache.Found,
+		CheckedAt: time.Now().Add(-time.Hour), Title: "T " + hex, Body: "B " + hex,
+		State: tracker.Open, FP: fpOf(t, hex),
+	}
+}
+
+func TestProviderDrift(t *testing.T) {
+	a, b := "aaaaaaaaaaaa", "bbbbbbbbbbbb"
+	drift := func(t *testing.T, root string) (*observe.Drift, error) {
+		return NewProvider(root, nil, Settings{}).Drift(driftURL, fpOf(t, a))
+	}
+	t.Run("changed since acknowledged", func(t *testing.T) {
+		root := testws.New(t, nil).Root
+		e := foundCopy(t, b)
+		e.Acknowledged = &issuecache.Copy{FP: fpOf(t, a), Title: "T " + a, Body: "B " + a}
+		put(t, root, e)
+		got, err := drift(t, root)
+		if err != nil || got == nil {
+			t.Fatal(got, err)
+		}
+		if got.Current.FP != fpOf(t, b) || got.Acknowledged == nil || got.Acknowledged.FP != fpOf(t, a) {
+			t.Errorf("got %+v", got)
+		}
+		if got.Age < time.Hour || got.URL != driftURL {
+			t.Errorf("age/url = %v %q", got.Age, got.URL)
+		}
+	})
+	t.Run("fresh checkout", func(t *testing.T) {
+		root := testws.New(t, nil).Root
+		put(t, root, foundCopy(t, b))
+		got, err := drift(t, root)
+		if err != nil || got == nil || got.Acknowledged != nil {
+			t.Errorf("got %+v, %v", got, err)
+		}
+	})
+	t.Run("current is acknowledged", func(t *testing.T) {
+		root := testws.New(t, nil).Root
+		put(t, root, foundCopy(t, a))
+		got, err := drift(t, root)
+		if err != nil || got == nil || got.Acknowledged == nil || got.Acknowledged.Title != "T "+a {
+			t.Errorf("got %+v, %v", got, err)
+		}
+	})
+	t.Run("moved issue uses current url", func(t *testing.T) {
+		root := testws.New(t, nil).Root
+		e := foundCopy(t, a)
+		e.CurrentURL = "https://github.com/o/r2/issues/9"
+		put(t, root, e)
+		got, _ := drift(t, root)
+		if got == nil || got.URL != e.CurrentURL {
+			t.Errorf("got %+v", got)
+		}
+	})
+	t.Run("no entry", func(t *testing.T) {
+		got, err := drift(t, testws.New(t, nil).Root)
+		if got != nil || err != nil {
+			t.Errorf("got %+v, %v", got, err)
+		}
+	})
+	t.Run("not found entry", func(t *testing.T) {
+		root := testws.New(t, nil).Root
+		e := foundCopy(t, a)
+		e.Result = issuecache.NotFound
+		put(t, root, e)
+		got, err := drift(t, root)
+		if got != nil || err != nil {
+			t.Errorf("got %+v, %v", got, err)
+		}
+	})
+}

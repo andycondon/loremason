@@ -16,9 +16,10 @@ import (
 	"github.com/andycondon/loremason/internal/check"
 	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/graph"
+	"github.com/andycondon/loremason/internal/observe"
+	"github.com/andycondon/loremason/internal/observe/observetest"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
-	"github.com/andycondon/loremason/internal/testws/wscache"
 	"github.com/andycondon/loremason/schema"
 )
 
@@ -116,7 +117,7 @@ func buildWith(t *testing.T, w *testws.Workspace, method int) error {
 	if err != nil {
 		return err
 	}
-	return Build(indexPath(w), w.Load(), Meta{Version: "other", FingerprintMethod: method, Signature: sig}, nil)
+	return Build(indexPath(w), w.Load(), Meta{Version: "other", FingerprintMethod: method, Signature: sig}, observe.Snapshot{})
 }
 
 func TestOpenRebuildsForAnOlderIndexSchemaOrChangedTypes(t *testing.T) {
@@ -139,7 +140,7 @@ func TestOpenRebuildsForAnOlderIndexSchemaOrChangedTypes(t *testing.T) {
 	} {
 		m := current()
 		change(&m)
-		if err := Build(indexPath(w), w.Load(), m, nil); err != nil {
+		if err := Build(indexPath(w), w.Load(), m, observe.Snapshot{}); err != nil {
 			t.Fatal(err)
 		}
 		x := open(t, w)
@@ -238,7 +239,7 @@ func TestFromCheckBuildsOnceThenReusesACurrentIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	x, err := FromCheck(w.Root, registry.Load(), res, sig)
+	x, err := FromCheck(w.Root, registry.Load(), res, sig, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +255,7 @@ func TestFromCheckBuildsOnceThenReusesACurrentIndex(t *testing.T) {
 	}
 
 	// The index is current, so the result isn't read: nil would panic if it were.
-	x, err = FromCheck(w.Root, registry.Load(), nil, sig)
+	x, err = FromCheck(w.Root, registry.Load(), nil, sig, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +276,8 @@ func TestFromCheckObservesTheGraphEvenWhenTheIndexIsCurrent(t *testing.T) {
 		"artifact/art_a1a1a1.md":     issue("art_a1a1a1", url),
 		"task/task_p1p1p1.md":        promotedTask("task_p1p1p1", "Promoted", iniA, "art_a1a1a1"),
 	})
-	wscache.Issue(t, w, url, "T", "B")
+	f := observetest.New()
+	f.Set(url, "T", "B", "open")
 	sig, err := Signature(w.Root, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -286,7 +288,7 @@ func TestFromCheckObservesTheGraphEvenWhenTheIndexIsCurrent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		x, err := FromCheck(w.Root, registry.Load(), res, sig)
+		x, err := FromCheck(w.Root, registry.Load(), res, sig, f)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -299,22 +301,19 @@ func TestFromCheckObservesTheGraphEvenWhenTheIndexIsCurrent(t *testing.T) {
 	if x.Rebuilt() {
 		t.Fatal("the second FromCheck should reuse the index")
 	}
-	if got := res.Graph.Node("task_p1p1p1").Observed(); got != issueFP("T", "B") {
+	if got := res.Graph.Node("task_p1p1p1").Observed(); got != observetest.FP("T", "B") {
 		t.Errorf("observed = %v, want the cached issue's fingerprint", got)
 	}
 }
 
-func TestAnUnreadableIssueCacheCountsAsEmpty(t *testing.T) {
+func TestASnapshotErrorCountsAsEmpty(t *testing.T) {
 	w := newWS(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief})
-	if err := os.MkdirAll(filepath.Join(w.Root, ".loremason", "cache"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(w.Root, ".loremason", "cache", "issues"), []byte("x"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	x := open(t, w)
-	if x.CacheErr() == nil {
-		t.Error("no CacheErr for an unreadable cache")
+	f := observetest.New()
+	f.Set("https://github.com/o/r/issues/1", "T", "B", "open")
+	f.Err = errors.New("unreadable")
+	x := openFake(t, w, f)
+	if x.ObserveErr() == nil {
+		t.Error("no ObserveErr for a snapshot that failed")
 	}
 	if got, err := x.Show("bel_7k3m9q"); err != nil || got.Title != "validate and encodings" {
 		t.Errorf("index unusable: %+v, %v", got, err)
@@ -333,7 +332,7 @@ func TestFromCheckWithAnOldSignatureMakesTheNextOpenRebuild(t *testing.T) {
 	}
 	// A file edited while the command ran.
 	edit(t, w, "belief/bel_7k3m9q.md", "validate and encodings", "validate and encoding")
-	x, err := FromCheck(w.Root, registry.Load(), res, sig)
+	x, err := FromCheck(w.Root, registry.Load(), res, sig, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -361,7 +360,7 @@ func TestOpenInParallelOnAStaleIndex(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			x, err := Open(w.Root, registry.Load(), nil)
+			x, err := Open(w.Root, registry.Load(), nil, nil)
 			if err != nil {
 				errs[i] = err
 				return
@@ -462,7 +461,7 @@ func TestOpenWritesGitignoreOnce(t *testing.T) {
 }
 
 func TestOpenWithoutWorkspace(t *testing.T) {
-	if _, err := Open(t.TempDir(), registry.Load(), nil); err == nil {
+	if _, err := Open(t.TempDir(), registry.Load(), nil, nil); err == nil {
 		t.Error("a folder with no workspace opened")
 	}
 }
@@ -481,7 +480,7 @@ func TestOpenWithoutFTS5(t *testing.T) {
 	probeFTS5 = func(db *sql.DB) error { return errors.New("no such module: fts5") }
 
 	w := newWS(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief})
-	_, err := Open(w.Root, registry.Load(), nil)
+	_, err := Open(w.Root, registry.Load(), nil, nil)
 	if err == nil {
 		t.Fatal("Open succeeded without FTS5")
 	}
@@ -501,7 +500,7 @@ func TestOpenReportsABusyProbeAsItIs(t *testing.T) {
 	probeFTS5 = func(db *sql.DB) error { return errors.New("database is locked") }
 
 	w := newWS(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief})
-	_, err := Open(w.Root, registry.Load(), nil)
+	_, err := Open(w.Root, registry.Load(), nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "database is locked") || strings.Contains(err.Error(), "FTS5") {
 		t.Errorf("Open = %v; want the busy error, not a missing-FTS5 one", err)
 	}
@@ -662,7 +661,7 @@ func TestOpenWithAllowedFilesHasNoProblemsAndDoesNotRebuildOnTheirEdit(t *testin
 	put(t, w, "belief/bel_7k3m9q.md.comments.json", "{}")
 	openAllowed := func() *Index {
 		t.Helper()
-		x, err := Open(w.Root, registry.Load(), allowed)
+		x, err := Open(w.Root, registry.Load(), allowed, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -680,44 +679,45 @@ func TestOpenWithAllowedFilesHasNoProblemsAndDoesNotRebuildOnTheirEdit(t *testin
 	}
 }
 
-func TestOpenRebuildsWhenTheIssueCacheContentChanges(t *testing.T) {
+func TestOpenRebuildsWhenWhatIsObservedChanges(t *testing.T) {
 	const url = "https://github.com/o/r/issues/1"
 	w := newWS(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief})
-	if !open(t, w).Rebuilt() {
+	f := observetest.New()
+	if !openFake(t, w, f).Rebuilt() {
 		t.Fatal("the first open didn't build")
 	}
-	wscache.Issue(t, w, url, "T", "B")
-	if !open(t, w).Rebuilt() {
-		t.Error("a new cache entry didn't rebuild the index")
+	f.Set(url, "T", "B", "open")
+	if !openFake(t, w, f).Rebuilt() {
+		t.Error("a new copy didn't rebuild the index")
 	}
-	if open(t, w).Rebuilt() {
+	if openFake(t, w, f).Rebuilt() {
 		t.Error("an open with no change rebuilt the index")
 	}
-	wscache.Issue(t, w, url, "T", "B") // only CheckedAt is new
-	if open(t, w).Rebuilt() {
-		t.Error("an entry with only a new CheckedAt rebuilt the index")
+	f.Set(url, "T", "B", "open") // the same copy set again
+	if openFake(t, w, f).Rebuilt() {
+		t.Error("the same copy set again rebuilt the index")
 	}
-	wscache.Issue(t, w, url, "T2", "B")
-	if !open(t, w).Rebuilt() {
+	f.Set(url, "T2", "B", "open")
+	if !openFake(t, w, f).Rebuilt() {
 		t.Error("an edited issue didn't rebuild the index")
 	}
 }
 
-func TestReadMetaWithoutTheIssuesRowIsNotOK(t *testing.T) {
+func TestReadMetaWithoutTheObservedRowIsNotOK(t *testing.T) {
 	w := newWS(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief})
 	open(t, w).Close()
 	db, err := sql.Open("sqlite", indexPath(w))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`DELETE FROM meta WHERE key = 'issues'`); err != nil {
+	if _, err := db.Exec(`DELETE FROM meta WHERE key = 'observed'`); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
 	if _, ok := readMeta(indexPath(w)); ok {
-		t.Error("readMeta accepted an index with no issues row")
+		t.Error("readMeta accepted an index with no observed row")
 	}
 	if !open(t, w).Rebuilt() {
-		t.Error("an index with no issues row wasn't rebuilt")
+		t.Error("an index with no observed row wasn't rebuilt")
 	}
 }

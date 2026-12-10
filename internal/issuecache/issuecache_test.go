@@ -10,8 +10,6 @@ import (
 	"time"
 
 	"github.com/andycondon/loremason/internal/fingerprint"
-	"github.com/andycondon/loremason/internal/graph"
-	"github.com/andycondon/loremason/internal/testws"
 	"github.com/andycondon/loremason/internal/tracker"
 )
 
@@ -98,14 +96,11 @@ func TestNilSnapshotIsEmpty(t *testing.T) {
 	if _, ok := s.Entry("x"); ok {
 		t.Error("nil snapshot has an entry")
 	}
-	if len(s.Observed()) != 0 || s.ContentHash() != "" {
-		t.Error("nil snapshot isn't empty")
-	}
 }
 
 func TestReadMissingDirIsEmpty(t *testing.T) {
 	s := mustRead(t, t.TempDir())
-	if len(s.Observed()) != 0 {
+	if len(s.Found()) != 0 {
 		t.Error("expected empty snapshot")
 	}
 }
@@ -122,7 +117,7 @@ func TestReadOfAnUnreadableCacheIsEmptyWithTheError(t *testing.T) {
 	if err == nil {
 		t.Error("no error for a cache that is a plain file")
 	}
-	if s == nil || len(s.Observed()) != 0 || s.ContentHash() != "" {
+	if s == nil || len(s.Found()) != 0 {
 		t.Errorf("snapshot isn't empty: %+v", s)
 	}
 }
@@ -154,99 +149,6 @@ func TestReadSkipsFilesThatCountAsNeverFetched(t *testing.T) {
 	}
 	if _, ok := s.Entry(good.URL); !ok {
 		t.Error("good entry missing")
-	}
-}
-
-func TestObservedHasFoundEntriesOnly(t *testing.T) {
-	root := t.TempDir()
-	f := entry(t, "https://github.com/o/r/issues/1", "aaaaaaaaaaaa")
-	nf := entry(t, "https://github.com/o/r/issues/2", "bbbbbbbbbbbb")
-	nf.Result = NotFound
-	mustWrite(t, root, f)
-	mustWrite(t, root, nf)
-	obs := mustRead(t, root).Observed()
-	if len(obs) != 1 || obs[f.URL] != f.FP {
-		t.Errorf("Observed = %v", obs)
-	}
-}
-
-func TestContentHash(t *testing.T) {
-	root := t.TempDir()
-	if h := mustRead(t, root).ContentHash(); h != "" {
-		t.Errorf("empty cache hash = %q", h)
-	}
-	e := entry(t, "https://github.com/o/r/issues/1", "aaaaaaaaaaaa")
-	mustWrite(t, root, e)
-	h1 := mustRead(t, root).ContentHash()
-	if h1 == "" {
-		t.Fatal("hash empty with a Found entry")
-	}
-	e.Title, e.Body, e.CheckedAt = "other", "other", e.CheckedAt.Add(time.Hour)
-	mustWrite(t, root, e)
-	if h := mustRead(t, root).ContentHash(); h != h1 {
-		t.Error("hash changed with the same FP")
-	}
-	nf := entry(t, "https://github.com/o/r/issues/2", "bbbbbbbbbbbb")
-	nf.Result = NotFound
-	mustWrite(t, root, nf)
-	if h := mustRead(t, root).ContentHash(); h != h1 {
-		t.Error("hash changed with a NotFound entry")
-	}
-	e.FP = fp(t, "fp1:dddddddddddd")
-	mustWrite(t, root, e)
-	if h := mustRead(t, root).ContentHash(); h == h1 {
-		t.Error("hash didn't change with a new FP")
-	}
-}
-
-const issueURL = "https://github.com/o/r/issues/1"
-
-func driftWorkspace(t *testing.T) *testws.Workspace {
-	rec := func(id, title string, lines ...string) string {
-		s := "---\nid: " + id + "\ntitle: " + title + "\n"
-		for _, l := range lines {
-			s += l + "\n"
-		}
-		return s + "created: 2026-11-22\n---\n\nBody.\n"
-	}
-	return testws.New(t, map[string]string{
-		"artifact/art_a1a1a1.md": rec("art_a1a1a1", "Issue", "kind: issue", "url: "+issueURL),
-		"task/task_x1x1x1.md":    rec("task_x1x1x1", "Task", "tracked_in: [art_a1a1a1]", `issue_fp: "fp1:aaaaaaaaaaaa"`),
-		"plan/plan_k2x8wd.md":    rec("plan_k2x8wd", "Plan", "status: accepted", "derived_from: task_x1x1x1"),
-	})
-}
-
-func planDrifted(t *testing.T, g *graph.Graph) bool {
-	t.Helper()
-	for _, e := range g.Node("plan_k2x8wd").Outgoing {
-		if e.Name == "derived_from" {
-			return e.Concerns().Has(graph.Drifted)
-		}
-	}
-	t.Fatal("no derived_from edge")
-	return false
-}
-
-func TestObserveMakesALinkDrifted(t *testing.T) {
-	w := driftWorkspace(t)
-	g := w.Load()
-	if planDrifted(t, g) {
-		t.Fatal("drifted before anything was observed")
-	}
-	mustWrite(t, w.Root, entry(t, issueURL, "bbbbbbbbbbbb"))
-	snap, err := Observe(w.Root, g)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if snap == nil || !planDrifted(t, g) {
-		t.Error("link isn't drifted after observing another FP")
-	}
-	mustWrite(t, w.Root, entry(t, issueURL, "aaaaaaaaaaaa"))
-	if _, err := Observe(w.Root, g); err != nil {
-		t.Fatal(err)
-	}
-	if planDrifted(t, g) {
-		t.Error("link still drifted after observing the acknowledged FP")
 	}
 }
 
@@ -350,5 +252,20 @@ func TestEntryLocation(t *testing.T) {
 	e.Result = NotFound
 	if u, from := e.Location(old, canon); u != old || from != "" {
 		t.Errorf("NotFound: got %q, %q", u, from)
+	}
+}
+
+func TestFound(t *testing.T) {
+	root := t.TempDir()
+	mustWrite(t, root, entry(t, "https://github.com/o/r/issues/2", "bbbbbbbbbbbb"))
+	gone := entry(t, "https://github.com/o/r/issues/1", "aaaaaaaaaaaa")
+	gone.Result = NotFound
+	mustWrite(t, root, gone)
+	got := mustRead(t, root).Found()
+	if len(got) != 1 || got[0].URL != "https://github.com/o/r/issues/2" {
+		t.Fatalf("Found = %+v", got)
+	}
+	if (*Snapshot)(nil).Found() != nil {
+		t.Error("nil snapshot has found entries")
 	}
 }

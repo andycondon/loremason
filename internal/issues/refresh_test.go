@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/andycondon/loremason/internal/fingerprint"
-	"github.com/andycondon/loremason/internal/index"
 	"github.com/andycondon/loremason/internal/issuecache"
+	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/tracker"
 	"github.com/andycondon/loremason/internal/tracker/trackertest"
 )
@@ -45,11 +45,11 @@ func (g *rig) issue(u, title, body string) tracker.Issue {
 	return i
 }
 
-func target(id, u string, acked fingerprint.FP) index.Tracked {
-	return index.Tracked{Task: index.Summary{ID: id, Type: "task", Title: "Frozen " + id}, URL: u, Acked: acked}
+func target(id, u string, acked fingerprint.FP) observe.Target {
+	return observe.Target{ID: id, Title: "Frozen " + id, URL: u, Acknowledged: acked}
 }
 
-func (g *rig) refresh(force bool, ts ...index.Tracked) *Run {
+func (g *rig) refresh(force bool, ts ...observe.Target) *Run {
 	return g.r.Refresh(context.Background(), ts, force)
 }
 
@@ -101,12 +101,12 @@ func TestRefreshFreshAndForce(t *testing.T) {
 	g.fake.Issues[u] = edited
 	run := g.refresh(false, tk)
 	wantCalls(t, g)
-	if got := run.Shown[tk.Task.ID]; got.Title != "One" || got.Notice.Kind != NoNotice {
+	if got := run.Shown[tk.ID]; got.Title != "One" || got.Notice.Kind != NoNotice {
 		t.Fatalf("shown %+v", got)
 	}
 
 	run = g.refresh(true, tk)
-	if got := run.Shown[tk.Task.ID].Title; got != "Edited" {
+	if got := run.Shown[tk.ID].Title; got != "Edited" {
 		t.Fatalf("forced title %q", got)
 	}
 	if len(g.fake.Calls) == 0 {
@@ -129,7 +129,7 @@ func TestRefreshLongerExpiry(t *testing.T) {
 
 func TestRefreshOnlyChangedAreFetched(t *testing.T) {
 	g := newRig(t)
-	var ts []index.Tracked
+	var ts []observe.Target
 	for i := 1; i <= 3; i++ {
 		u := issueURL("o/r", i)
 		g.issue(u, fmt.Sprintf("T%d", i), "b")
@@ -156,7 +156,7 @@ func TestRefreshAcknowledgedCopy(t *testing.T) {
 	tk := target("task_a1a1a1", u, fingerprint.FP{})
 	run := g.refresh(false, tk)
 	first := fpIssue("First", "b")
-	if len(run.FirstAcks) != 1 || run.FirstAcks[0].Task != tk.Task.ID || run.FirstAcks[0].FP != first {
+	if len(run.FirstAcks) != 1 || run.FirstAcks[0].ID != tk.ID || run.FirstAcks[0].FP != first {
 		t.Fatalf("FirstAcks %+v", run.FirstAcks)
 	}
 	if a := g.entry(u).Acknowledged; a == nil || a.FP != first || a.Title != "First" {
@@ -164,7 +164,7 @@ func TestRefreshAcknowledgedCopy(t *testing.T) {
 	}
 
 	// An unchanged check keeps the acknowledged copy.
-	tk.Acked = first
+	tk.Acknowledged = first
 	g.clock = g.clock.Add(time.Hour)
 	run = g.refresh(false, tk)
 	if len(run.FirstAcks) != 0 {
@@ -187,7 +187,7 @@ func TestRefreshAcknowledgedCopy(t *testing.T) {
 
 	// recheck -m moves the acknowledged FP to B while the cache holds B as current;
 	// a later edit to C keeps B as the acknowledged copy.
-	tk.Acked = fpIssue("Second", "b")
+	tk.Acknowledged = fpIssue("Second", "b")
 	g.clock = g.clock.Add(time.Hour)
 	g.refresh(false, tk)
 	if a := g.entry(u).Acknowledged; a == nil || a.Title != "Second" {
@@ -202,13 +202,13 @@ func TestRefreshAcknowledgedCopy(t *testing.T) {
 	if e.Title != "Third" || e.Acknowledged == nil || e.Acknowledged.Title != "Second" {
 		t.Fatalf("entry %+v", e)
 	}
-	ack, err := Acknowledgement(g.root, u, tk.Acked)
+	ack, err := NewProvider(g.root, g.fake, g.r.Settings).Drift(u, tk.Acknowledged)
 	if err != nil || ack == nil || ack.Acknowledged == nil || ack.Acknowledged.Title != "Second" || ack.Current.Title != "Third" {
 		t.Fatalf("ack %+v err %v", ack, err)
 	}
 
 	// A different acknowledged FP than anything held drops the copy.
-	tk.Acked = fpIssue("Other", "b")
+	tk.Acknowledged = fpIssue("Other", "b")
 	g.clock = g.clock.Add(time.Hour)
 	g.refresh(false, tk)
 	if a := g.entry(u).Acknowledged; a != nil {
@@ -227,7 +227,7 @@ func TestRefreshLabelsOrCommentsFlagNothing(t *testing.T) {
 	i := g.fake.Issues[u]
 	i.Updated = t0.Add(time.Hour)
 	g.fake.Issues[u] = i
-	tk.Acked = fpIssue("T", "b")
+	tk.Acknowledged = fpIssue("T", "b")
 	run := g.refresh(false, tk)
 	wantCalls(t, g, "Updated1", "Get1")
 	if g.entry(u).FP != fpIssue("T", "b") {
@@ -254,7 +254,7 @@ func TestRefreshTransferIsFollowed(t *testing.T) {
 	if e := g.entry(oldU); e.CurrentURL != newU {
 		t.Fatalf("entry %+v", e)
 	}
-	if s := run.Shown[tk.Task.ID]; s.URL != newU || s.MovedFrom != oldU {
+	if s := run.Shown[tk.ID]; s.URL != newU || s.MovedFrom != oldU {
 		t.Fatalf("shown %+v", s)
 	}
 	g.fake.Reset()
@@ -274,7 +274,7 @@ func TestRefreshNotFound(t *testing.T) {
 	delete(g.fake.Issues, u)
 	g.clock = g.clock.Add(time.Hour)
 	run := g.refresh(false, tk)
-	if s := run.Shown[tk.Task.ID]; s.Notice.Kind != NotFound || s.Title != "Title" || s.State != "" || s.HasContent() {
+	if s := run.Shown[tk.ID]; s.Notice.Kind != NotFound || s.Title != "Title" || s.State != "" || s.HasContent() {
 		t.Fatalf("shown %+v", s)
 	}
 	if g.entry(u).Result != issuecache.NotFound {
@@ -284,7 +284,7 @@ func TestRefreshNotFound(t *testing.T) {
 	g.clock = g.clock.Add(time.Minute)
 	run = g.refresh(false, tk)
 	wantCalls(t, g)
-	if s := run.Shown[tk.Task.ID]; s.Notice.Kind != NotFound || s.Title != "Title" {
+	if s := run.Shown[tk.ID]; s.Notice.Kind != NotFound || s.Title != "Title" {
 		t.Fatalf("shown %+v", s)
 	}
 
@@ -296,7 +296,7 @@ func TestRefreshNotFound(t *testing.T) {
 	if e := g.entry(u); e.Result != issuecache.Found || e.Title != "Title" {
 		t.Fatalf("entry %+v", e)
 	}
-	if run.Shown[tk.Task.ID].Notice.Kind != NoNotice {
+	if run.Shown[tk.ID].Notice.Kind != NoNotice {
 		t.Fatalf("run %+v", run)
 	}
 }
@@ -307,7 +307,7 @@ func TestRefreshNotFoundNeverFetched(t *testing.T) {
 	g.fake.Errs[u] = nil
 	tk := target("task_a1a1a1", u, fingerprint.FP{})
 	run := g.refresh(false, tk)
-	s := run.Shown[tk.Task.ID]
+	s := run.Shown[tk.ID]
 	if s.Notice.Kind != NotFound || s.Title != "Frozen task_a1a1a1" || len(run.FirstAcks) != 0 {
 		t.Fatalf("run %+v", run)
 	}
@@ -320,7 +320,7 @@ func TestRefreshFailuresShowStale(t *testing.T) {
 			u1, u2 := issueURL("o/r", 1), issueURL("o/r", 2)
 			g.issue(u1, "One", "b")
 			g.issue(u2, "Two", "b")
-			ts := []index.Tracked{target("task_a1", u1, fingerprint.FP{}), target("task_a2", u2, fingerprint.FP{})}
+			ts := []observe.Target{target("task_a1", u1, fingerprint.FP{}), target("task_a2", u2, fingerprint.FP{})}
 			g.refresh(false, ts...)
 			before := g.entry(u1)
 			g.fake.Reset()
@@ -347,7 +347,7 @@ func TestRefreshRateLimitStopsGets(t *testing.T) {
 	u1, u2 := issueURL("o/r", 1), issueURL("o/r", 2)
 	g.issue(u1, "One", "b")
 	g.issue(u2, "Two", "b")
-	ts := []index.Tracked{target("task_a1", u1, fingerprint.FP{}), target("task_a2", u2, fingerprint.FP{})}
+	ts := []observe.Target{target("task_a1", u1, fingerprint.FP{}), target("task_a2", u2, fingerprint.FP{})}
 	g.refresh(false, ts...)
 	g.fake.Reset()
 	g.clock = g.clock.Add(time.Hour)
@@ -370,7 +370,7 @@ func TestRefreshTwoReposOneFails(t *testing.T) {
 	a, b := issueURL("o/a", 1), issueURL("o/b", 1)
 	g.issue(a, "A", "b")
 	g.issue(b, "B", "b")
-	ts := []index.Tracked{target("task_a1", a, fingerprint.FP{}), target("task_a2", b, fingerprint.FP{})}
+	ts := []observe.Target{target("task_a1", a, fingerprint.FP{}), target("task_a2", b, fingerprint.FP{})}
 	g.refresh(false, ts...)
 	g.fake.Reset()
 	g.clock = g.clock.Add(time.Hour)
@@ -398,7 +398,7 @@ func TestRefreshTwoReposDifferentKinds(t *testing.T) {
 	a, b := issueURL("o/a", 1), issueURL("o/b", 1)
 	g.issue(a, "A", "b")
 	g.issue(b, "B", "b")
-	ts := []index.Tracked{target("task_a1", a, fingerprint.FP{}), target("task_a2", b, fingerprint.FP{})}
+	ts := []observe.Target{target("task_a1", a, fingerprint.FP{}), target("task_a2", b, fingerprint.FP{})}
 	g.refresh(false, ts...)
 	g.clock = g.clock.Add(time.Hour)
 	g.fake.Errs[a] = &tracker.Error{Kind: tracker.Unreachable}
@@ -421,7 +421,7 @@ func TestRefreshNeverFetchedUnreachable(t *testing.T) {
 	g.fake.Errs["Updated"] = &tracker.Error{Kind: tracker.Unreachable}
 	tk := target("task_a1a1a1", u, fingerprint.FP{})
 	run := g.refresh(false, tk)
-	s := run.Shown[tk.Task.ID]
+	s := run.Shown[tk.ID]
 	if s.Notice.Kind != NeverFetched || s.Title != "Frozen task_a1a1a1" || s.URL != u || s.Notice.Why != tracker.Unreachable.String() {
 		t.Fatalf("shown %+v", s)
 	}
@@ -433,7 +433,7 @@ func TestRefreshDeadline(t *testing.T) {
 	u1, u2 := issueURL("o/r", 1), issueURL("o/r", 2)
 	g.issue(u1, "One", "b")
 	g.issue(u2, "Two", "b")
-	ts := []index.Tracked{target("task_a1", u1, fingerprint.FP{}), target("task_a2", u2, fingerprint.FP{})}
+	ts := []observe.Target{target("task_a1", u1, fingerprint.FP{}), target("task_a2", u2, fingerprint.FP{})}
 	g.fake.Block = true
 	start := time.Now()
 	run := g.refresh(false, ts...)
@@ -460,7 +460,7 @@ func TestRefreshOff(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	ts := []index.Tracked{
+	ts := []observe.Target{
 		target("task_a1", u1, fingerprint.FP{}), target("task_a2", u2, fingerprint.FP{}),
 		target("task_a3", "https://example.com/nope", fingerprint.FP{}),
 	}
@@ -509,7 +509,7 @@ func TestRefreshNotLoggedIn(t *testing.T) {
 
 func TestRefreshOverlapping(t *testing.T) {
 	g := newRig(t)
-	var ts []index.Tracked
+	var ts []observe.Target
 	for i := 1; i <= 3; i++ {
 		u := issueURL("o/r", i)
 		g.issue(u, fmt.Sprintf("T%d", i), "b")
@@ -542,7 +542,7 @@ func TestRefreshGraphURLVariantsAreNotMoves(t *testing.T) {
 		tk := target("task_a1a1a1", u, fingerprint.FP{})
 		g.clock = g.clock.Add(time.Hour)
 		run := g.refresh(true, tk)
-		if s := run.Shown[tk.Task.ID]; s.MovedFrom != "" || !s.HasContent() {
+		if s := run.Shown[tk.ID]; s.MovedFrom != "" || !s.HasContent() {
 			t.Fatalf("%s: shown %+v", u, s)
 		}
 	}
@@ -555,7 +555,7 @@ func TestRefreshTimeoutZeroUsesDefault(t *testing.T) {
 	g.fake.Errs["Updated"] = &tracker.Error{Kind: tracker.NotReached}
 	tk := target("task_a1a1a1", u, fingerprint.FP{})
 	run := g.refresh(false, tk)
-	if why := run.Shown[tk.Task.ID].Notice.Why; !strings.HasSuffix(why, "(5s)") {
+	if why := run.Shown[tk.ID].Notice.Why; !strings.HasSuffix(why, "(5s)") {
 		t.Fatalf("why %q", why)
 	}
 	lines := run.FailureLines()

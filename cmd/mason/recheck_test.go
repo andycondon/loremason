@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andycondon/loremason/internal/issuecache/cachetest"
 	"github.com/andycondon/loremason/internal/testws"
-	"github.com/andycondon/loremason/internal/testws/wscache"
 	"github.com/andycondon/loremason/internal/tracker"
 )
 
@@ -428,11 +428,11 @@ func driftedIssue(t *testing.T, keepA bool) (w *testws.Workspace, fpB string) {
 		"plan/plan_p1p1p1.md": rec("plan_p1p1p1", "Plan", "status: accepted", "derived_from: [task_p1p1p1]"),
 	})
 	mustMason(t, "sync")
-	opts := []wscache.Option{wscache.CheckedAt(time.Now().Add(-12 * time.Minute))}
+	opts := []cachetest.Option{cachetest.CheckedAt(time.Now().Add(-12 * time.Minute))}
 	if keepA {
-		opts = append(opts, wscache.Acknowledged(a.Title, a.Body))
+		opts = append(opts, cachetest.Acknowledged(a.Title, a.Body))
 	}
-	wscache.Issue(t, w, issueURL, b.Title, b.Body, opts...)
+	cachetest.Issue(t, w, issueURL, b.Title, b.Body, opts...)
 	return w, b.Fingerprint().String()
 }
 
@@ -474,7 +474,7 @@ func TestRecheckWithAReasonClearsADriftedIssue(t *testing.T) {
 	if out := mustMason(t, "stale"); out != "" {
 		t.Errorf("stale without the cache:\n%s", out)
 	}
-	wscache.Issue(t, w, issueURL, "Issue title", "two\nsame\n")
+	cachetest.Issue(t, w, issueURL, "Issue title", "two\nsame\n")
 	if out := mustMason(t, "stale"); out != "" {
 		t.Errorf("stale with the cache back:\n%s", out)
 	}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/graph"
+	"github.com/andycondon/loremason/internal/observe"
 )
 
 // View is where an initiative stands: the answer to mason where. The records
@@ -22,7 +23,7 @@ type View struct {
 	InProgress []Summary  // member tasks in force with progress in_progress
 	Next       []Summary  // member tasks in force with progress todo, by ID
 	Blocked    []Blocked  // member tasks in force with progress blocked
-	Promoted   []Tracked  // member tasks in force with a tracking link, by ID
+	Tracked    []Tracked  // member tasks in force with a tracking link, by ID
 	Open       []Question // member questions nothing settles
 	Recheck    []Change   // records that changed under the members' links, by record
 	ByType     []TypeList // one per type that declares a where heading and has member records in force, in the order of Registry.WhereTypes
@@ -73,7 +74,7 @@ type Overview struct {
 	DesignDocs []PageEntry
 	PRDs       []PageEntry
 	Tasks      []PageEntry
-	Promoted   []Tracked   // member tasks with a tracking link, by title (see sortByTitle)
+	Tracked    []Tracked   // member tasks with a tracking link, by title (see sortByTitle)
 	Findings   []PageEntry // findings produced in the initiative's activities; not members, and with no status
 }
 
@@ -279,7 +280,7 @@ func (x *Index) Where(name string) (*View, error) {
 	if v.Blocked, err = x.blocked(id); err != nil {
 		return nil, err
 	}
-	if v.Promoted, err = x.Tracked(id); err != nil {
+	if v.Tracked, err = x.Tracked(id); err != nil {
 		return nil, err
 	}
 	if v.Open, err = x.openQuestions(id); err != nil {
@@ -308,10 +309,15 @@ func (x *Index) Where(name string) (*View, error) {
 
 // Tracked is a promoted task and the issue it is tracked in: what a refresh of the issue needs.
 type Tracked struct {
-	Task  Summary
-	URL   string         // the url of the artifact its tracking link leads to (graph.Node.TrackedURL); "" when none
-	Acked fingerprint.FP // the issue's content as last acknowledged (graph.Node.Acknowledged); zero when none
-	Gone  bool           // the task is no longer in force (rejected or superseded); only TrackedTask returns such a task
+	Task         Summary
+	URL          string         // the url of the artifact its tracking link leads to (graph.Node.TrackedURL); "" when none
+	Acknowledged fingerprint.FP // the tracked content as last acknowledged (graph.Node.Acknowledged); zero when none
+	Gone         bool           // the task is no longer in force (rejected or superseded); only TrackedTask returns such a task
+}
+
+// Target is t as a view asks the provider about it.
+func (t Tracked) Target() observe.Target {
+	return observe.Target{ID: t.Task.ID, Title: t.Task.Title, URL: t.URL, Acknowledged: t.Acknowledged, Gone: t.Gone}
 }
 
 // Tracked returns the promoted tasks in force that are members of the
@@ -380,7 +386,7 @@ func scanTracked(r interface{ Scan(...any) error }) (Tracked, error) {
 			return Tracked{}, err
 		}
 	}
-	return Tracked{Task: s, URL: url, Acked: fp, Gone: inForce == 0}, nil
+	return Tracked{Task: s, URL: url, Acknowledged: fp, Gone: inForce == 0}, nil
 }
 
 // blocked returns the initiative's blocked tasks, with what each waits on.
@@ -458,10 +464,10 @@ func (x *Index) Overview(slug string) (*Overview, error) {
 			return nil, err
 		}
 	}
-	if o.Promoted, err = x.tracked(id, false); err != nil {
+	if o.Tracked, err = x.tracked(id, false); err != nil {
 		return nil, err
 	}
-	slices.SortStableFunc(o.Promoted, func(a, b Tracked) int { return byTitle(a.Task, b.Task) })
+	slices.SortStableFunc(o.Tracked, func(a, b Tracked) int { return byTitle(a.Task, b.Task) })
 	if o.Findings, err = x.findings(id); err != nil {
 		return nil, err
 	}
@@ -535,7 +541,7 @@ func (x *Index) people(ini string) ([]Person, error) {
 func (x *Index) entries(ini, typ string) ([]PageEntry, error) {
 	rows, err := x.db.Query(`SELECT `+summaryCols+`, n.progress FROM nodes n JOIN members m ON m.id = n.id
 		WHERE m.initiative = ? AND n.type = ?
-		AND n.promoted = 0 ORDER BY n.id`, ini, typ)
+		AND n.tracked = 0 ORDER BY n.id`, ini, typ)
 	if err != nil {
 		return nil, err
 	}

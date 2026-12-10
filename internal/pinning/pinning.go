@@ -346,7 +346,7 @@ func planHollowRevision(task *graph.Node, broken Broken, today, commit string) (
 		return nil, 0, fmt.Errorf("%s is of type %s, which can't be tracked in an issue", task.ID, task.Kind.Name)
 	case task.File.Record == nil || broken[task.File.Path]:
 		return nil, 0, fmt.Errorf("%s has errors; fix them first (see `mason validate`)", task.File.Path)
-	case task.Promoted():
+	case task.Tracked():
 		return nil, 0, fmt.Errorf("%s is already promoted", task.ID)
 	}
 	if un := task.Unready(); len(un) > 0 {
@@ -423,7 +423,7 @@ func Acknowledge(task *graph.Node, fp fingerprint.FP, broken Broken) (*Plan, err
 		return nil, fmt.Errorf("%s has errors; fix them first (see `mason validate`)", f.Path)
 	}
 	field := task.Type().TrackedFP
-	if !task.Promoted() || field == "" || fp.IsZero() {
+	if !task.Tracked() || field == "" || fp.IsZero() {
 		return nil, fmt.Errorf("%s isn't a promoted task whose type records an acknowledged issue", task.ID)
 	}
 	if !task.Acknowledged().IsZero() {
@@ -515,7 +515,7 @@ type Recheck struct {
 // evidence observed at at. Only links with a concern are re-pinned: each
 // one's pin moves to the target's current revision. A doubted link whose pin
 // is current is re-pinned to the same revision and fingerprint, and so is a
-// drifted link: Plan also records the target's observed issue fingerprint.
+// drifted link: Plan also records the target's observed fingerprint.
 // The errors
 // are:
 //

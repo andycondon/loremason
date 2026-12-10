@@ -93,7 +93,11 @@ var sessionCmd = &cli.Command{
 				return err
 			}
 			defer unlock()
-			if _, err := sess.Bind(w.Root, registry.Load(), w.Config.Allow, args[0], time.Now()); err != nil {
+			p, err := newProvider(w)
+			if err != nil {
+				return err
+			}
+			if _, err := sess.Bind(w.Root, registry.Load(), w.Config.Allow, args[0], time.Now(), p); err != nil {
 				return initiativeUsage(err)
 			}
 			ini, ok, err := sess.DefaultInitiative(w.Root, registry.Load())

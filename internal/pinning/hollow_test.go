@@ -99,8 +99,8 @@ func TestHollowEditsAnUnpinnedTaskInPlace(t *testing.T) {
 		t.Errorf("not clean:\n%s", p)
 	}
 	res := checked(t, w)
-	if n := res.Graph.Node("task_9w4hzd"); n.Progress() != "" || !n.Promoted() {
-		t.Errorf("progress %q, promoted %v", n.Progress(), n.Promoted())
+	if n := res.Graph.Node("task_9w4hzd"); n.Progress() != "" || !n.Tracked() {
+		t.Errorf("progress %q, promoted %v", n.Progress(), n.Tracked())
 	}
 }
 

@@ -61,7 +61,7 @@ type Node struct {
 	// Outgoing are the edges whose link this node holds.
 	Outgoing []*Edge
 
-	observed fingerprint.FP // what the tracked issue's content was last seen as in this checkout (Graph.Observe); zero when none
+	observed fingerprint.FP // what the tracked content was last seen as in this checkout (Graph.Observe); zero when none
 }
 
 // Edge is one link, from the node whose field holds it. A pin on it is a
@@ -478,7 +478,7 @@ func (e *Edge) Concerns() Concern {
 	if e.doubts() {
 		c |= Doubted
 	}
-	if t := e.Target; t.Promoted() {
+	if t := e.Target; t.Tracked() {
 		if obs, ack := t.Observed(), t.Acknowledged(); !obs.IsZero() && !ack.IsZero() && obs != ack {
 			c |= Drifted
 		}
@@ -631,10 +631,10 @@ func (e *Edge) Attr(name string) string {
 	return m.Text(name)
 }
 
-// Promoted reports whether the node is a record whose type declares a tracking
-// edge (TrackedBy) and which has a link by it: a task promoted to an issue. It
-// is the one home for that question.
-func (n *Node) Promoted() bool {
+// Tracked reports whether the node is a record whose type declares a tracking
+// edge (TrackedBy) and which has a link by it: its content and state live
+// elsewhere. It is the one home for that question.
+func (n *Node) Tracked() bool {
 	t := n.Type().TrackedBy
 	return !n.IsSubrecord() && t != "" && len(n.Links(t)) > 0
 }
@@ -644,7 +644,7 @@ func (n *Node) Promoted() bool {
 // resolves. It reads the artifact's `url` field, an excepted name awaiting the
 // initiative-concept design task; it is the one home of this question.
 func (n *Node) TrackedURL() string {
-	if !n.Promoted() {
+	if !n.Tracked() {
 		return ""
 	}
 	for _, e := range n.Links(n.Type().TrackedBy) {
@@ -675,13 +675,13 @@ func (n *Node) Acknowledged() fingerprint.FP {
 // (see Graph.Observe), or the zero fingerprint when it hasn't been.
 func (n *Node) Observed() fingerprint.FP { return n.observed }
 
-// Observe sets what each promoted node's issue was last seen as, from byURL,
-// keyed by the issue's url; a node whose url is absent is left with none, so a
+// Observe sets what each tracked node's content was last seen as, from byURL,
+// keyed by its tracking url; a node whose url is absent is left with none, so a
 // second Observe replaces the first. It changes the graph it is given;
-// issuecache is the only caller outside tests.
+// observe.Snapshot.Observe is the only caller outside tests.
 func (g *Graph) Observe(byURL map[string]fingerprint.FP) {
 	for _, f := range g.Files {
-		if n := f.Node; n.Promoted() {
+		if n := f.Node; n.Tracked() {
 			n.observed = byURL[n.TrackedURL()]
 		}
 	}
@@ -691,10 +691,10 @@ func (g *Graph) Observe(byURL map[string]fingerprint.FP) {
 // type declares (Type.Progress), or else the default its type's schema declares
 // for that field (todo for a task). It's "" for a sub-record, which gets no
 // default, for a node whose type declares no progress, and for a promoted node
-// (Promoted), whose progress lives in its issue.
+// (Tracked), whose progress lives in the tracked content.
 func (n *Node) Progress() string {
 	spec := n.Type().Progress
-	if spec == nil || n.Promoted() {
+	if spec == nil || n.Tracked() {
 		return ""
 	}
 	if p := n.Fields.Text(spec.Field); p != "" {
@@ -709,10 +709,10 @@ func (n *Node) Progress() string {
 // Unfinished reports whether the node is in force (InForce) and its work isn't
 // done: its type declares progress and its Progress isn't one of the values
 // the type says mean finished. A type that declares no progress is unfinished
-// whenever it is in force. A promoted node (Promoted) is never unfinished: its
+// whenever it is in force. A tracked node (Tracked) is never unfinished: its
 // issue tracks the work.
 func (n *Node) Unfinished() bool {
-	if n.Promoted() || !n.InForce() {
+	if n.Tracked() || !n.InForce() {
 		return false
 	}
 	spec := n.Type().Progress

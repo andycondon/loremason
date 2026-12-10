@@ -9,7 +9,7 @@ import (
 	"strconv"
 
 	"github.com/andycondon/loremason/internal/graph"
-	"github.com/andycondon/loremason/internal/issuecache"
+	"github.com/andycondon/loremason/internal/observe"
 )
 
 const tables = `
@@ -22,7 +22,7 @@ CREATE TABLE nodes (
 	progress TEXT NOT NULL,
 	open INTEGER NOT NULL,
 	in_force INTEGER NOT NULL,
-	promoted INTEGER NOT NULL,
+	tracked INTEGER NOT NULL,
 	revision INTEGER,
 	fingerprint TEXT NOT NULL,
 	path TEXT NOT NULL,
@@ -94,12 +94,12 @@ const Containment = "subrecord_of"
 // its concerns (graph.Concern: why it needs a re-check, if it does),
 // whether it settles its target or is a pending answer, and its role. Each initiative gets a row in initiatives and a row
 // in members for each record in it, and a row in produced for each record
-// produced in its activities. Each promoted task gets a row in tracked, with
-// its issue's url and the fingerprint last acknowledged. When issues is not
-// nil, a promoted task's row in nodes_fts also holds the title and body of
-// its issue, as the snapshot has them. A second file with an ID the graph
+// produced in its activities. Each tracked record gets a row in tracked, with
+// its url and the fingerprint last acknowledged. When a tracked
+// record's url has a copy in snap, its row in nodes_fts also holds the copy's
+// title and body. A second file with an ID the graph
 // already has is left out.
-func Build(path string, g *graph.Graph, m Meta, issues *issuecache.Snapshot) (err error) {
+func Build(path string, g *graph.Graph, m Meta, snap observe.Snapshot) (err error) {
 	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
 	if err != nil {
 		return err
@@ -118,7 +118,7 @@ func Build(path string, g *graph.Graph, m Meta, issues *issuecache.Snapshot) (er
 	if err != nil {
 		return err
 	}
-	if err = write(db, g, m, issues); err != nil {
+	if err = write(db, g, m, snap); err != nil {
 		db.Close()
 		return err
 	}
@@ -130,7 +130,7 @@ func Build(path string, g *graph.Graph, m Meta, issues *issuecache.Snapshot) (er
 
 // write puts the tables, the meta rows and everything in g into db, in one
 // transaction.
-func write(db *sql.DB, g *graph.Graph, m Meta, issues *issuecache.Snapshot) error {
+func write(db *sql.DB, g *graph.Graph, m Meta, snap observe.Snapshot) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err
@@ -145,7 +145,7 @@ func write(db *sql.DB, g *graph.Graph, m Meta, issues *issuecache.Snapshot) erro
 		{"types", m.Types},
 		{"fingerprint_method", strconv.Itoa(m.FingerprintMethod)},
 		{"signature", m.Signature},
-		{"issues", m.Issues},
+		{"observed", m.Observed},
 		{"problems", strconv.Itoa(m.Problems)},
 	}
 	for _, kv := range meta {
@@ -153,7 +153,7 @@ func write(db *sql.DB, g *graph.Graph, m Meta, issues *issuecache.Snapshot) erro
 			return err
 		}
 	}
-	w := &writer{g: g, tx: tx, issues: issues}
+	w := &writer{g: g, tx: tx, snap: snap}
 	if err := w.nodes(); err != nil {
 		return err
 	}
@@ -173,9 +173,9 @@ func write(db *sql.DB, g *graph.Graph, m Meta, issues *issuecache.Snapshot) erro
 }
 
 type writer struct {
-	g      *graph.Graph
-	tx     *sql.Tx
-	issues *issuecache.Snapshot // the issues' text; nil for none
+	g    *graph.Graph
+	tx   *sql.Tx
+	snap observe.Snapshot // the copies the provider holds
 }
 
 // canonical reports whether n is the node the graph knows by its ID. A
@@ -228,7 +228,7 @@ func (w *writer) nodes() error {
 				}
 				statusSet = string(data)
 			}
-			if _, err := node.Exec(n.ID, n.Kind.Name, title, n.Status(), n.Progress(), n.Open(), n.InForce(), n.Promoted(), rev, fp, n.File.Path, header, body,
+			if _, err := node.Exec(n.ID, n.Kind.Name, title, n.Status(), n.Progress(), n.Open(), n.InForce(), n.Tracked(), rev, fp, n.File.Path, header, body,
 				n.ListField(), n.Seq(), string(shown), n.Local, n.Record().ID, statusSet); err != nil {
 				return err
 			}
@@ -237,9 +237,9 @@ func (w *writer) nodes() error {
 					title = n.ID
 				}
 				ftsTitle, ftsBody := title, body
-				if n.Promoted() {
-					if e, ok := w.issues.Entry(n.TrackedURL()); ok && e.Result == issuecache.Found {
-						ftsTitle, ftsBody = title+"\n"+e.Title, body+"\n\n"+e.Body
+				if n.Tracked() {
+					if c, ok := w.snap.Copy(n.TrackedURL()); ok {
+						ftsTitle, ftsBody = title+"\n"+c.Title, body+"\n\n"+c.Body
 					}
 				}
 				if _, err := fts.Exec(n.ID, ftsTitle, ftsBody); err != nil {
@@ -308,7 +308,7 @@ func (w *writer) edges() error {
 	return nil
 }
 
-// tracked writes each promoted task's issue url and the fingerprint last
+// tracked writes each tracked record's url and the fingerprint last
 // acknowledged.
 func (w *writer) tracked() error {
 	ins, err := w.tx.Prepare(`INSERT INTO tracked VALUES (?, ?, ?)`)
@@ -318,7 +318,7 @@ func (w *writer) tracked() error {
 	defer ins.Close()
 	for _, f := range w.g.Files {
 		n := f.Node
-		if !w.canonical(n) || n.IsSubrecord() || !n.Promoted() {
+		if !w.canonical(n) || n.IsSubrecord() || !n.Tracked() {
 			continue
 		}
 		if _, err := ins.Exec(n.ID, n.TrackedURL(), n.Acknowledged().String()); err != nil {
