@@ -75,6 +75,7 @@ func Graph(g *graph.Graph, loaded diag.List, reg *registry.Registry) *Result {
 	c.oneInForce()
 	c.duplicates()
 	c.sameHeldFile()
+	c.acks()
 	c.ds.Sort()
 	return &Result{Graph: g, Records: len(g.Files), Diagnostics: c.ds}
 }

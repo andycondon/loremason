@@ -159,7 +159,7 @@ func TestRecheckRepinsEveryLinkToTheBeliefTogether(t *testing.T) {
 
 	w.Write("evidence/ev_m3q8vb.md", "---\nid: ev_m3q8vb\ntitle: The task still holds\nobserved_at: 2026-11-29\nabout: task_9w4hzd\ncreated: 2026-11-29\n---\n\nStill holds: the outcome doesn't depend on which encodings fail.\n")
 	edges, broken := recheckLinks(t, w, "task_9w4hzd", "bel_7k3m9q")
-	re, err := NewRecheck(edges, broken, recheckAt)
+	re, err := NewRecheck(edges, broken, recheckAt, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestRecheckRefusesATargetThatIsNoLongerInForce(t *testing.T) {
 		"plan/plan_k2x8wd.md":  beliefChangePlan,
 	})
 	edges, broken := recheckLinks(t, w, "plan_k2x8wd", "task_9w4hzd")
-	re, err := NewRecheck(edges, broken, recheckAt)
+	re, err := NewRecheck(edges, broken, recheckAt, nil)
 	var closed *ClosedTargetError
 	if !errors.As(err, &closed) {
 		t.Fatalf("want a *ClosedTargetError, got %v", err)
@@ -204,7 +204,7 @@ func TestRecheckRefusesATargetThatIsNoLongerInForce(t *testing.T) {
 func TestRecheckNeedsAConcern(t *testing.T) {
 	w := beliefChangeBefore(t)
 	edges, broken := recheckLinks(t, w, "task_9w4hzd", "bel_7k3m9q")
-	re, err := NewRecheck(edges, broken, recheckAt)
+	re, err := NewRecheck(edges, broken, recheckAt, nil)
 	if !errors.Is(err, ErrNoConcern) {
 		t.Errorf("want ErrNoConcern, got %v", err)
 	}

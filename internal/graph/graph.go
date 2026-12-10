@@ -61,7 +61,8 @@ type Node struct {
 	// Outgoing are the edges whose link this node holds.
 	Outgoing []*Edge
 
-	observed fingerprint.FP // what the tracked content was last seen as in this checkout (Graph.Observe); zero when none
+	observed fingerprint.FP // what the artifact's tracked content was last seen as in this checkout (Graph.Observe); zero when none
+	ackedVia *Node          // the evidence the type's AckViaField names; nil when unset, unresolved, or not evidence (see Outside)
 }
 
 // Edge is one link, from the node whose field holds it. A pin on it is a
@@ -72,8 +73,8 @@ type Edge struct {
 	Name   string // the field, such as relies_on, or via for a pin's evidence
 	Def    registry.Edge
 	To     Ref
-	Target *Node // what To resolves to; nil when it doesn't
-	Pin    *Pin  // set when the link records the target's revision
+	Target *Node     // what To resolves to; nil when it doesn't
+	State  LinkState // the pin, acknowledgement and via the link records
 	// Via is the link in the pin's via, to the evidence for its last re-check;
 	// nil when the pin has none.
 	Via  *Edge
@@ -199,11 +200,11 @@ func (n *Node) Revision(rev int) *Revision {
 // Seals reports whether the link seals the revision it pins: it is pinned and
 // its edge propagates. A quote is pinned but doesn't propagate, so it records
 // a revision without freezing it.
-func (e *Edge) Seals() bool { return e.Pin != nil && e.Def.Propagates }
+func (e *Edge) Seals() bool { return e.State.Pin != nil && e.Def.Propagates }
 
 // Quotes reports whether the link quotes its target: it is pinned, but its
 // edge doesn't propagate, so it records a revision without freezing it.
-func (e *Edge) Quotes() bool { return e.Pin != nil && !e.Def.Propagates }
+func (e *Edge) Quotes() bool { return e.State.Pin != nil && !e.Def.Propagates }
 
 // A Seal is one reason a revision can't change its meaning in place. Exactly
 // one of By, Holder and Answered says which: a propagating link pinned the
@@ -249,7 +250,7 @@ func (s Seal) Inherited() bool {
 func (n *Node) Seals(rev int) (active, pending []Seal) {
 	var seen []string
 	for _, e := range n.Incoming {
-		if id := e.From.Record().ID; e.Seals() && e.Pin.Rev == rev && !slices.Contains(seen, id) {
+		if id := e.From.Record().ID; e.Seals() && e.State.Pin.Rev == rev && !slices.Contains(seen, id) {
 			seen = append(seen, id)
 			active = append(active, Seal{By: e})
 		}
@@ -301,7 +302,7 @@ func sealStrings(seals []Seal) []string {
 // the quoted wording is kept.
 func (n *Node) Quoted(rev int) bool {
 	for _, e := range n.Incoming {
-		if e.Quotes() && e.Pin.Rev == rev {
+		if e.Quotes() && e.State.Pin.Rev == rev {
 			return true
 		}
 	}
@@ -419,14 +420,13 @@ const (
 	// Doubted: the target is a belief whose support is undercut or whose
 	// evidence is undermined, and no re-check since says otherwise.
 	Doubted
-	// Drifted: the target is promoted and its issue's content, as last
-	// fetched in this checkout, differs from the fingerprint the target
-	// records as acknowledged.
-	Drifted
+	// Reacknowledged: the target's outside source was acknowledged again
+	// since the link was checked.
+	Reacknowledged
 )
 
 // concerns is every concern, in the order String lists them.
-var concerns = []Concern{Stale, Reopens, Orphaned, Doubted, Drifted}
+var concerns = []Concern{Stale, Reopens, Orphaned, Doubted, Reacknowledged}
 
 // Each returns the concerns c includes, one flag apiece, in the order String
 // lists them.
@@ -454,19 +454,26 @@ func (c Concern) String() string {
 	return strings.Join(parts, ", ")
 }
 
-var concernNames = map[Concern]string{Stale: "stale", Reopens: "reopens", Orphaned: "orphaned", Doubted: "doubted", Drifted: "drifted"}
+var concernNames = map[Concern]string{Stale: "stale", Reopens: "reopens", Orphaned: "orphaned", Doubted: "doubted", Reacknowledged: "reacknowledged"}
 
-// Concerns says why the link needs a re-check, or 0 when it doesn't. Only a
-// link that propagates to a target, from a record in the committing layer that
-// is still in force (not closed or fallen, as a rejected or superseded one
-// is), is ever a concern: every source of a propagating edge is committing.
+// Concerns says why the link needs a re-check, or 0 when it doesn't. A link
+// is a concern when it propagates to a target from a record in the committing
+// layer that is still in force (not closed or fallen, as a rejected or
+// superseded one is). Reacknowledged is the exception: a link that watches
+// the target's outside source has it from any in-force record.
 func (e *Edge) Concerns() Concern {
-	if !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {
-		return 0
+	var reack Concern
+	if e.Watches() && e.From.InForce() && !e.State.Acked.IsZero() {
+		if o, ok := e.Target.Outside(); ok && !o.Acked.IsZero() && e.State.Acked != o.Acked {
+			reack = Reacknowledged
+		}
 	}
-	var c Concern
-	if e.Pin != nil && e.Target.Current() != nil &&
-		(e.Pin.Rev != e.Target.Current().Rev || e.Pin.FP != e.Target.Fingerprint()) {
+	if !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {
+		return reack
+	}
+	c := reack
+	if e.State.Pin != nil && e.Target.Current() != nil &&
+		(e.State.Pin.Rev != e.Target.Current().Rev || e.State.Pin.FP != e.Target.Fingerprint()) {
 		c |= Stale
 	}
 	switch {
@@ -477,11 +484,6 @@ func (e *Edge) Concerns() Concern {
 	}
 	if e.doubts() {
 		c |= Doubted
-	}
-	if t := e.Target; t.Tracked() {
-		if obs, ack := t.Observed(), t.Acknowledged(); !obs.IsZero() && !ack.IsZero() && obs != ack {
-			c |= Drifted
-		}
 	}
 	return c
 }
@@ -588,8 +590,9 @@ func (e *Edge) ClearedBy(pin Pin, at time.Time) bool { return e.NotClearedBy(pin
 // fingerprint, so a target edited without a revision doesn't clear. A target
 // that has fallen or is out of force never clears. Doubted clears when at is
 // not before any of the evidence that doubts the target (see
-// doubtNotCleared). Drifted is cleared by the re-check itself, since
-// Recheck.Plan records the observed fingerprint as acknowledged.
+// doubtNotCleared). Reacknowledged is cleared by the re-check
+// itself, since a re-check sets the link's acked to the current
+// acknowledgement.
 func (e *Edge) NotClearedBy(pin Pin, at time.Time) string {
 	t := e.Target
 	if t == nil {
@@ -641,48 +644,31 @@ func (n *Node) Tracked() bool {
 
 // TrackedURL returns the url of the artifact the node's tracking link
 // (Type.TrackedBy) leads to, or "" when the node isn't promoted or no such link
-// resolves. It reads the artifact's `url` field, an excepted name awaiting the
-// initiative-concept design task; it is the one home of this question.
+// resolves. It reads the artifact's Outside().URL.
 func (n *Node) TrackedURL() string {
 	if !n.Tracked() {
 		return ""
 	}
 	for _, e := range n.Links(n.Type().TrackedBy) {
 		if e.Target != nil {
-			return e.Target.Fields.Text("url")
+			if o, ok := e.Target.Outside(); ok {
+				return o.URL
+			}
 		}
 	}
 	return ""
 }
 
-// Acknowledged returns the fingerprint of the node's issue as last
-// acknowledged: the header field its type declares (Type.TrackedFP), or the
-// zero fingerprint when the type declares none, the field is missing or it
-// doesn't parse.
-func (n *Node) Acknowledged() fingerprint.FP {
-	name := n.Type().TrackedFP
-	if name == "" {
-		return fingerprint.FP{}
-	}
-	fp, err := fingerprint.Parse(n.Fields.Text(name))
-	if err != nil {
-		return fingerprint.FP{}
-	}
-	return fp
-}
-
-// Observed returns what the node's issue was last seen as in this checkout
-// (see Graph.Observe), or the zero fingerprint when it hasn't been.
-func (n *Node) Observed() fingerprint.FP { return n.observed }
-
-// Observe sets what each tracked node's content was last seen as, from byURL,
-// keyed by its tracking url; a node whose url is absent is left with none, so a
-// second Observe replaces the first. It changes the graph it is given;
+// Observe sets what each tracking artifact's content was last seen as, from
+// byURL, keyed by the artifact's url: each file node whose Outside is a
+// TrackedSource of its own. An artifact whose url is absent is left with none,
+// so a second Observe replaces the first. It changes the graph it is given;
 // observe.Snapshot.Observe is the only caller outside tests.
 func (g *Graph) Observe(byURL map[string]fingerprint.FP) {
 	for _, f := range g.Files {
-		if n := f.Node; n.Tracked() {
-			n.observed = byURL[n.TrackedURL()]
+		n := f.Node
+		if o, ok := n.Outside(); ok && o.Kind == TrackedSource && o.Artifact == n {
+			n.observed = byURL[o.URL]
 		}
 	}
 }
@@ -817,12 +803,12 @@ func (g *Graph) Produced(ini *Node) []*Node {
 
 // behind returns the target's revisions after the one the link pins.
 func (e *Edge) behind() []Revision {
-	if e.Pin == nil || e.Target == nil {
+	if e.State.Pin == nil || e.Target == nil {
 		return nil
 	}
 	var revs []Revision
 	for _, r := range e.Target.Revisions {
-		if r.Rev > e.Pin.Rev {
+		if r.Rev > e.State.Pin.Rev {
 			revs = append(revs, r)
 		}
 	}

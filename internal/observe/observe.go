@@ -81,7 +81,7 @@ type Source interface {
 type Target struct {
 	ID, Title    string         // the record, and the title it was tracked with
 	URL          string         // where its tracking link leads (graph.Node.TrackedURL)
-	Acknowledged fingerprint.FP // graph.Node.Acknowledged; zero when none
+	Acknowledged fingerprint.FP // graph.Node.Outside().Acked; zero when none
 	Gone         bool           // no longer in force; recordFirstAcks leaves it alone
 }
 
@@ -93,6 +93,7 @@ type Shown struct {
 	URL         string // where it is now
 	MovedFrom   string // the graph's url, when it moved; "" otherwise
 	Notice      string // a remark the provider has worded for people; "" when current
+	NotFound    bool   // the provider looked for it and found nothing
 }
 
 // HasContent reports whether s shows fetched content: State is set.
@@ -122,6 +123,17 @@ type Drift struct {
 	Acknowledged *Copy // the copy whose FP was acknowledged, when held; nil otherwise
 }
 
+// NoCopyError says a provider holds no found copy of url: NotFound when it was
+// looked for and not found (observe's one word for that, as in Shown.NotFound).
+type NoCopyError struct {
+	URL      string
+	NotFound bool
+	Words    string // NotFound: what where prints for it; else that it isn't held
+}
+
+// Error returns Words.
+func (e *NoCopyError) Error() string { return e.Words }
+
 // Provider holds copies of tracked content and refreshes them.
 type Provider interface {
 	Source
@@ -136,8 +148,8 @@ type Provider interface {
 	// has something to say (an age, a deleted issue, a link it can't read).
 	Held(ts []Target) *Report
 	// Drift returns what a re-check shows of the record at url against
-	// the fingerprint acknowledged, or nil when nothing found is held. It
-	// asks no one.
+	// the fingerprint acknowledged. When no found copy is held it returns
+	// a *NoCopyError saying why. It asks no one.
 	Drift(url string, acknowledged fingerprint.FP) (*Drift, error)
 }
 

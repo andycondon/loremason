@@ -57,3 +57,14 @@ exit 0
 --- stdout
 task_p1p1p1  task  accepted  Moved
 --- stderr
+=== graph/artifact/art_a1a1a1.md
+---
+id: art_a1a1a1
+title: Issue one
+kind: issue
+url: https://github.com/o/r/issues/1
+acked_fp: "fp1:02ec431a9dd4"
+created: <date>
+---
+
+Body.

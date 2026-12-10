@@ -40,8 +40,11 @@ func TestWhereAcknowledgesTheFirstFetchOnce(t *testing.T) {
 	if code != 0 || errOut != ackLine(f) {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
-	if got := w.Read("task/task_p1p1p1.md"); !strings.Contains(got, `issue_fp: "fp1:`) {
-		t.Errorf("no issue_fp in:\n%s", got)
+	if got := w.Read("artifact/art_a1a1a1.md"); !strings.Contains(got, `acked_fp: "fp1:`) {
+		t.Errorf("no acked_fp in:\n%s", got)
+	}
+	if got := w.Read("task/task_p1p1p1.md"); strings.Contains(got, "issue_fp") {
+		t.Errorf("issue_fp on the task:\n%s", got)
 	}
 	if code, out, e := mason("stale"); code != 0 || out != "" {
 		t.Errorf("stale: exit %d, %q %q", code, out, e)
@@ -56,6 +59,10 @@ func TestWhereAcknowledgesTheFirstFetchOnce(t *testing.T) {
 	if code, _, e := mason("where", "search", "--refresh"); code != 0 {
 		t.Fatalf("refresh: exit %d, %s", code, e)
 	}
+	if code, out, _ := mason("stale"); code != 0 || out != "" {
+		t.Errorf("stale before the change is acknowledged: exit %d, %q", code, out)
+	}
+	mustMason(t, "rehash", "art_a1a1a1", "-m", "the issue changed")
 	if code, out, _ := mason("stale"); code != 0 || !strings.Contains(out, "plan_k2x8wd") {
 		t.Errorf("stale: exit %d, %q", code, out)
 	}
@@ -173,6 +180,9 @@ func TestShowOfAPromotedTaskNotInForceRecordsNoAcknowledgement(t *testing.T) {
 	if code != 0 || strings.Contains(errOut, "acknowledged") {
 		t.Errorf("exit %d, stderr %q", code, errOut)
 	}
+	if got := w.Read("artifact/art_a1a1a1.md"); strings.Contains(got, "acked_fp") {
+		t.Errorf("acked_fp recorded:\n%s", got)
+	}
 	if got := w.Read("task/task_p1p1p1.md"); strings.Contains(got, "issue_fp") {
 		t.Errorf("issue_fp recorded:\n%s", got)
 	}
@@ -255,16 +265,62 @@ func TestRecordFirstAcks(t *testing.T) {
 	if len(got) != 1 || got[0].ID != "task_9w4hzd" {
 		t.Fatalf("recorded %+v", got)
 	}
-	if !strings.Contains(w.Read("task/task_9w4hzd.md"), `issue_fp: "fp1:aaaaaaaaaaaa"`) {
-		t.Fatal("issue_fp not written")
+	if !strings.Contains(w.Read("artifact/art_a1a1a1.md"), `acked_fp: "fp1:aaaaaaaaaaaa"`) {
+		t.Fatal("acked_fp not written on the artifact")
 	}
-	if strings.Contains(w.Read("task/task_8v3gyc.md"), "issue_fp") {
-		t.Fatal("a task not in force was edited")
+	if strings.Contains(w.Read("task/task_9w4hzd.md"), "issue_fp") {
+		t.Fatal("the task was edited")
 	}
 
 	got, err = recordFirstAcks(ws, acks)
 	if err != nil || len(got) != 0 {
 		t.Fatalf("second call recorded %+v, err %v", got, err)
+	}
+}
+
+func TestRecordFirstAcksRecordsOncePerArtifact(t *testing.T) {
+	w := testws.New(t, map[string]string{
+		"artifact/art_a1a1a1.md": firstAckIssue,
+		"task/task_9w4hzd.md":    firstAckTask("task_9w4hzd", "accepted"),
+		"task/task_8v3gyc.md":    firstAckTask("task_8v3gyc", "accepted"),
+	})
+	ws, err := workspace.Find(w.Root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _ := fingerprint.Parse("fp1:aaaaaaaaaaaa")
+	b, _ := fingerprint.Parse("fp1:bbbbbbbbbbbb")
+	got, err := recordFirstAcks(ws, []observe.FirstAck{{ID: "task_9w4hzd", FP: a}, {ID: "task_8v3gyc", FP: b}})
+	if err != nil || len(got) != 1 || got[0].ID != "task_9w4hzd" {
+		t.Fatalf("recorded %+v, err %v", got, err)
+	}
+	if !strings.Contains(w.Read("artifact/art_a1a1a1.md"), `acked_fp: "fp1:aaaaaaaaaaaa"`) {
+		t.Error("the first acknowledgement didn't win")
+	}
+}
+
+func TestWhereBeforeTheUpgradeRecordsNothing(t *testing.T) {
+	files := promotedFiles(t)
+	f := issueFake("Issue title", "Body.")
+	w := newWorkspace(t, files)
+	useTracker(t, f)
+	// Sync first, so the records are pinned; then the task takes the old field,
+	// as one from before the upgrade does, and sync hasn't moved it yet.
+	if code, _, e := mason("sync"); code != 0 {
+		t.Fatalf("sync: %d %s", code, e)
+	}
+	old := fingerprint.Of(map[string]any{"title": "Older", "body": "Body."}, "", false)
+	task := w.Read("task/task_p1p1p1.md")
+	w.Write("task/task_p1p1p1.md", strings.Replace(task, "tracked_in: [art_a1a1a1]", "tracked_in: [art_a1a1a1]\nissue_fp: \""+old.String()+"\"", 1))
+	code, _, errOut := mason("where", "search")
+	if code != 0 || strings.Contains(errOut, "recorded") {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if got := w.Read("artifact/art_a1a1a1.md"); strings.Contains(got, "acked_fp") {
+		t.Errorf("acked_fp recorded:\n%s", got)
+	}
+	if got := w.Read("task/task_p1p1p1.md"); !strings.Contains(got, "issue_fp: \""+old.String()+"\"") {
+		t.Errorf("issue_fp changed:\n%s", got)
 	}
 }
 

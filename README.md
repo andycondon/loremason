@@ -144,9 +144,9 @@ The skills run these for you, but every record is a plain file and `mason` works
 | `mason where [initiative]` | Show what's in progress, next, blocked and open in an initiative, a section for each type with a heading (such as a bill of materials), and its notes. With no argument, it uses the session's initiative. `--links` writes each record as a Markdown link to its file. Promoted tasks are listed from their issues; `--refresh` asks GitHub about all of them now, ignoring the expiry |
 | `mason margin <chain>` | Compute a chain's voltage and current margins from the supply to each load, from its elements and the part records they cite, and print each step and the result. Exits 0 only when every step passes |
 | `mason dependents <id>` | List what relies on a record, directly or through others |
-| `mason stale` | List links that need a re-check because their target changed |
-| `mason recheck <id> <target>` | Show what changed in a link's target, or with `-m` record that it still holds |
-| `mason rehash <artifact>` | Show a held file's recorded and current checksums, or with `-m` record the current one |
+| `mason stale` | List links that need a re-check because their target changed or a newer acknowledgement of it was recorded |
+| `mason recheck <id> <target>` | Show what changed in a link's target, or with `-m` record that it still holds (an issue or file change is acknowledged with `rehash` first) |
+| `mason rehash <artifact>` | Show a held file's checksums or an issue's change, or with `-m` acknowledge it; the records that follow it are then flagged for `recheck` |
 | `mason revise <id>` | Open a new revision before changing a record's meaning |
 | `mason status <status> <id>...` | Set the status of one or more tasks and decisions. A change validate would call an error is refused and the rest go through. Each record changed carries a trail (the status, session and actor) that `mason show` names, and the command then syncs |
 | `mason issue-body <task>` | Print a task's body to file as an issue, warning about links that won't work there. Refuses a task that is promoted or not ready |

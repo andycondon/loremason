@@ -676,35 +676,39 @@ func TestQueriesOnAClosedIndex(t *testing.T) {
 	}
 }
 
-// driftWS is a plan derived from a promoted task whose issue_fp is ack.
-func driftWS(t *testing.T, ack fingerprint.FP) *testws.Workspace {
+// ackWS is a plan derived from a promoted task whose issue's artifact
+// acknowledges ack; the plan's link last saw the issue as seen.
+func ackWS(t *testing.T, ack, seen fingerprint.FP) *testws.Workspace {
 	t.Helper()
 	return newWS(t, map[string]string{
-		"artifact/art_a1a1a1.md": issue("art_a1a1a1", "https://github.com/o/r/issues/1"),
-		"task/task_p1p1p1.md":    promotedTask("task_p1p1p1", "Promoted", iniA, "art_a1a1a1", "issue_fp: \""+ack.String()+"\""),
-		"plan/plan_k2x8wd.md":    record("plan_k2x8wd", "Plan", "status: proposed", "derived_from: task_p1p1p1"),
+		"artifact/art_a1a1a1.md": record("art_a1a1a1", "Issue", "kind: issue", "url: https://github.com/o/r/issues/1", `acked_fp: "`+ack.String()+`"`),
+		"task/task_p1p1p1.md":    promotedTask("task_p1p1p1", "Promoted", iniA, "art_a1a1a1"),
+		"plan/plan_k2x8wd.md":    record("plan_k2x8wd", "Plan", "status: proposed", `derived_from: [{to: task_p1p1p1, acked: "`+seen.String()+`"}]`),
 	})
 }
 
-func TestStaleListsALinkToAnIssueThatChanged(t *testing.T) {
+func TestStaleListsALinkToAnIssueWhoseChangeWasAcknowledged(t *testing.T) {
 	const url = "https://github.com/o/r/issues/1"
 	a := observetest.FP("T", "A")
+	b := observetest.FP("T", "B")
 	f := observetest.New()
-	w := driftWS(t, a)
-	if got, err := openFake(t, w, f).Stale(); err != nil || len(got) != 0 {
-		t.Fatalf("a fresh checkout with an empty cache: Stale = %+v, %v", got, err)
-	}
 	f.Set(url, "T", "B", "open")
+	// The change is fetched but not acknowledged: nothing is flagged.
+	if got, err := openFake(t, ackWS(t, a, a), f).Stale(); err != nil || len(got) != 0 {
+		t.Fatalf("an unacknowledged change: Stale = %+v, %v", got, err)
+	}
+	// The artifact acknowledged it since the plan's link was checked.
+	w := ackWS(t, b, a)
 	got, err := openFake(t, w, f).Stale()
 	if err != nil || len(got) != 1 || len(got[0].Links) != 1 {
-		t.Fatalf("after an edited issue: Stale = %+v, %v", got, err)
+		t.Fatalf("after the acknowledgement: Stale = %+v, %v", got, err)
 	}
-	if l := got[0].Links[0]; l.Other.ID != "plan_k2x8wd" || !l.Concerns.Has(graph.Drifted) {
-		t.Errorf("link = %+v, want the plan's, drifted", l)
+	if l := got[0].Links[0]; l.Other.ID != "plan_k2x8wd" || !l.Concerns.Has(graph.Reacknowledged) {
+		t.Errorf("link = %+v, want the plan's, reacknowledged", l)
 	}
-	f.Set(url, "T", "A", "open")
-	if got, err := openFake(t, w, f).Stale(); err != nil || len(got) != 0 {
-		t.Errorf("after the issue went back to the acknowledged content: Stale = %+v, %v", got, err)
+	// A link that saw the acknowledged copy is current.
+	if got, err := openFake(t, ackWS(t, b, b), f).Stale(); err != nil || len(got) != 0 {
+		t.Errorf("a link that saw the acknowledged copy: Stale = %+v, %v", got, err)
 	}
 }
 

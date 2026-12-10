@@ -98,8 +98,8 @@ func (c *checker) revisionRefs(e *graph.Edge) {
 	}
 	rec, at := e.Target.Record(), e.Item.Path
 	rev, how := e.To.Rev, fmt.Sprintf("`%s`", e.To)
-	if e.Pin != nil {
-		rev, how = e.Pin.Rev, "the pin"
+	if e.State.Pin != nil {
+		rev, how = e.State.Pin.Rev, "the pin"
 	}
 	switch {
 	case rev == 0:
@@ -112,14 +112,14 @@ func (c *checker) revisionRefs(e *graph.Edge) {
 	}
 	if e.Seals() && rev > 0 {
 		// A quote's target may change freely, so only a sealing pin is held to this.
-		if r := rec.Revision(rev); !r.FP.IsZero() && e.Pin.FP != r.FP {
+		if r := rec.Revision(rev); !r.FP.IsZero() && e.State.Pin.FP != r.FP {
 			c.ds.Errorf(e.At.Pos, "`%s`: the pin's fingerprint isn't the one recorded for revision %d of %s; write the link as just `%s` and run `mason sync` to pin it again", at, rev, rec.ID, e.To.Name)
 		}
 	}
-	if e.Quotes() && !e.Pin.FP.IsZero() {
+	if e.Quotes() && !e.State.Pin.FP.IsZero() {
 		c.quoteDrift(e, rev)
 	}
-	if e.Pin != nil && !e.Def.ShouldPin(e.Target.Kind) {
+	if e.State.Pin != nil && !e.Def.ShouldPin(e.Target.Kind) {
 		c.ds.Errorf(e.At.Pos, "`%s` isn't pinned, since a change in %s doesn't call for a re-check here; write just `%s`", at, e.Target.ID, e.To.Name)
 	}
 }
@@ -141,7 +141,7 @@ func (c *checker) quoteDrift(e *graph.Edge, rev int) {
 		}
 		quoted = r.FP
 	}
-	if quoted.IsZero() || quoted == e.Pin.FP {
+	if quoted.IsZero() || quoted == e.State.Pin.FP {
 		return
 	}
 	if cur := rec.Current(); cur != nil && cur.Rev == rev {

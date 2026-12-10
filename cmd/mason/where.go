@@ -69,8 +69,10 @@ var whereCmd = &cli.Command{
 
 // listed is a promoted task with what to print for its issue.
 type listed struct {
-	Task  index.Summary
-	Shown observe.Shown
+	Task     index.Summary
+	Shown    observe.Shown
+	Artifact string // the artifact that names the issue
+	Changed  bool   // a change to the issue is not yet acknowledged
 }
 
 // trackedSection returns the promoted section of v with each task's issue shown: its
@@ -91,7 +93,7 @@ func trackedSection(v *index.View, r *observe.Report) []listed {
 		if s.Closed {
 			continue
 		}
-		out = append(out, listed{Task: p.Task, Shown: s})
+		out = append(out, listed{Task: p.Task, Shown: s, Artifact: p.Artifact, Changed: p.Changed})
 	}
 	return out
 }
@@ -159,6 +161,9 @@ func printView(w io.Writer, f recordFormat, v *index.View, rel index.Release, ls
 			fmt.Fprintln(w, line)
 			if l.Shown.Notice != "" {
 				fmt.Fprintf(w, "    %s\n", l.Shown.Notice)
+			}
+			if l.Changed {
+				fmt.Fprintf(w, "    its issue changed since it was last acknowledged; acknowledge it with mason rehash %s\n", l.Artifact)
 			}
 		}
 	})

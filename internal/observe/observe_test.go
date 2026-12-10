@@ -77,18 +77,18 @@ func TestObserveSetsWhatTheGraphObservedForHeldUrlsOnly(t *testing.T) {
 		return s + "created: 2026-11-22\n---\n\nBody.\n"
 	}
 	w := testws.New(t, map[string]string{
-		"artifact/art_a1a1a1.md": rec("art_a1a1a1", "Issue", "kind: issue", "url: "+url1),
-		"task/task_x1x1x1.md":    rec("task_x1x1x1", "Task", "tracked_in: [art_a1a1a1]", `issue_fp: "fp1:aaaaaaaaaaaa"`),
+		"artifact/art_a1a1a1.md": rec("art_a1a1a1", "Issue", "kind: issue", "url: "+url1, `acked_fp: "fp1:aaaaaaaaaaaa"`),
+		"task/task_x1x1x1.md":    rec("task_x1x1x1", "Task", "tracked_in: [art_a1a1a1]"),
 	})
 	g := w.Load()
 	want := fp(t, "fp1:bbbbbbbbbbbb")
 	NewSnapshot(map[string]Copy{url1: {FP: want}}).Observe(g)
-	if got := g.Node("task_x1x1x1").Observed(); got != want {
-		t.Errorf("Observed = %v, want %v", got, want)
+	if o, _ := g.Node("task_x1x1x1").Outside(); o.Observed != want {
+		t.Errorf("Observed = %v, want %v", o.Observed, want)
 	}
 	NewSnapshot(map[string]Copy{url2: {FP: want}}).Observe(g)
-	if got := g.Node("task_x1x1x1").Observed(); !got.IsZero() {
-		t.Errorf("Observed = %v after the url was no longer held", got)
+	if o, _ := g.Node("task_x1x1x1").Outside(); !o.Observed.IsZero() {
+		t.Errorf("Observed = %v after the url was no longer held", o.Observed)
 	}
 }
 
@@ -110,5 +110,12 @@ func TestAgo(t *testing.T) {
 		if got := Ago(tt.d); got != tt.want {
 			t.Errorf("Ago(%v) = %q, want %q", tt.d, got, tt.want)
 		}
+	}
+}
+
+func TestNoCopyErrorErrorIsItsWords(t *testing.T) {
+	var err error = &NoCopyError{URL: url1, NotFound: true, Words: "gone for good"}
+	if err.Error() != "gone for good" {
+		t.Errorf("Error = %q", err.Error())
 	}
 }

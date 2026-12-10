@@ -52,6 +52,10 @@
 #                   source is in force and sealed by its status (for a decision, accepted). Optional.
 # one_in_force      On an edge: at most one source in force (neither closed nor fallen; for an edge
 #                   that settles, one that settles) per target. Validate warns on a second. Optional.
+# watches           On an edge: the link records its target's acknowledgement and needs a re-check when
+#                   a newer one is recorded. Every type in `to` is concrete and holds a file (held_file)
+#                   or declares ack_field; the source type isn't fixed, and the edge's field isn't in
+#                   its meaning. Optional.
 # status_field      A type's header field, or a sub-record kind's entry field, that holds its status,
 #                   when it isn't `status` (a part's `lifecycle`). It needs an enum in the schema, and
 #                   the schema must not also have a `status` field. Closed, fallen, sealed and the
@@ -88,8 +92,16 @@
 #                   that mean the work is finished. Optional.
 # tracked_by        An edge of the type: a record with a link by it has its content and state
 #                   somewhere else (a task tracked in an issue). Optional.
-# tracked_fp        A header field of the type, outside its meaning: the fingerprint of the tracked issue's title and
-#                   body as last acknowledged. Needs tracked_by. Optional.
+# ack_field         A header field of the type, outside its meaning: the acknowledged fingerprint of the
+#                   content tracked at the record's url (an issue's artifact). mason writes it on first
+#                   fetch, with `rehash -m`, and in sync's one-time move. Optional.
+# ack_via_field     A header field of the type, outside its meaning: the evidence for the current
+#                   acknowledgement. `rehash -m` writes it with the acknowledgement. Needs held_file or
+#                   ack_field. Optional.
+# old_ack_field     A header field of the type, outside its meaning: where older workspaces held the
+#                   acknowledgement on the tracked record (a task's issue_fp). Needs tracked_by, and every
+#                   type that edge leads to must declare ack_field. Only sync's move and validate read it.
+#                   Optional.
 # drop_field        A header field of the type: a record that has it was given up on (a question
 #                   with `dropped`). Optional.
 # session_attached  true: `mason new` attaches a record of this type to the session's activity.
@@ -126,6 +138,8 @@ types:
     meaning: [title, kind, url, commit, path, sha256]
     identity: [url]
     held_file: {path: path, sha256: sha256}
+    ack_field: acked_fp
+    ack_via_field: acked_via
     edges:
       attributed_to: {to: [actor], propagates: false}
     template: |
@@ -230,7 +244,7 @@ types:
     status_field: lifecycle
     identity: [manufacturer, part_number]
     edges:
-      datasheets: {to: [artifact], propagates: false}
+      datasheets: {to: [artifact], propagates: false, watches: true}
     template: |
       manufacturer: ""
       part_number: ""
@@ -381,7 +395,7 @@ types:
     optional_sections: [Notes]
     progress: {field: progress, done: [done]}
     tracked_by: tracked_in
-    tracked_fp: issue_fp
+    old_ack_field: issue_fp
     session_attached: true
     edges:
       part_of: {to: [initiative], propagates: false}

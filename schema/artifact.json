@@ -38,6 +38,14 @@
     "sha256": {
       "$ref": "common.json#/$defs/sha256"
     },
+    "acked_fp": {
+      "description": "the fingerprint of the content tracked at url as last acknowledged; written by mason",
+      "$ref": "common.json#/$defs/fingerprint"
+    },
+    "acked_via": {
+      "description": "the evidence for the current acknowledgement; written by mason rehash -m",
+      "$ref": "common.json#/$defs/ref"
+    },
     "attributed_to": {
       "$ref": "common.json#/$defs/links"
     },

@@ -154,7 +154,7 @@ var dependentsCmd = &cli.Command{
 
 var staleCmd = &cli.Command{
 	Name:    "stale",
-	Summary: "list the links that need a re-check, grouped by the record that changed: stale pins, reopened or orphaned commitments, doubted beliefs",
+	Summary: "list the links that need a re-check, grouped by the record that changed: stale pins, reopened or orphaned commitments, doubted beliefs, sources acknowledged again",
 	Setup: func(*flag.FlagSet) cli.Action {
 		return query(func(x *index.Index, _ []string, w io.Writer) error {
 			changes, err := x.Stale()
@@ -168,7 +168,11 @@ var staleCmd = &cli.Command{
 // needs a re-check, indented by indent. Records print as f says.
 func printRechecks(w io.Writer, f recordFormat, changes []index.Change, indent string) {
 	for _, c := range changes {
-		fmt.Fprintf(w, "%s%s  r%d\n", indent, f.line(c.Target), c.Revision)
+		rev := ""
+		if c.Revision > 0 {
+			rev = fmt.Sprintf("  r%d", c.Revision)
+		}
+		fmt.Fprintf(w, "%s%s%s\n", indent, f.line(c.Target), rev)
 		for _, l := range c.Links {
 			fmt.Fprintf(w, "%s  %s  %s  (%s)\n", indent, l.Field, f.linkLine(l.Link), concernReasons(l.Concerns, c.Target))
 		}
@@ -185,8 +189,8 @@ func concernReasons(c graph.Concern, target index.Summary) string {
 			why = append(why, fmt.Sprintf("rests on %s, which is %s", target.ID, target.Status))
 		case graph.Doubted:
 			why = append(why, fmt.Sprintf("%s's support is undercut or undermined", target.ID))
-		case graph.Drifted:
-			why = append(why, fmt.Sprintf("%s's issue changed since it was last acknowledged", target.ID))
+		case graph.Reacknowledged:
+			why = append(why, fmt.Sprintf("%s's source changed and was acknowledged since this link was checked", target.ID))
 		default:
 			why = append(why, f.String())
 		}

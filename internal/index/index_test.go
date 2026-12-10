@@ -301,8 +301,8 @@ func TestFromCheckObservesTheGraphEvenWhenTheIndexIsCurrent(t *testing.T) {
 	if x.Rebuilt() {
 		t.Fatal("the second FromCheck should reuse the index")
 	}
-	if got := res.Graph.Node("task_p1p1p1").Observed(); got != observetest.FP("T", "B") {
-		t.Errorf("observed = %v, want the cached issue's fingerprint", got)
+	if o, _ := res.Graph.Node("task_p1p1p1").Outside(); o.Observed != observetest.FP("T", "B") {
+		t.Errorf("observed = %v, want the cached issue's fingerprint", o.Observed)
 	}
 }
 

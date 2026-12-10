@@ -242,8 +242,11 @@ func TestShowRefreshFillsTheCache(t *testing.T) {
 	if _, ok := snap.Entry(issueURL); !ok {
 		t.Errorf("no cache entry for %s", issueURL)
 	}
-	if got := w.Read("task/task_p1p1p1.md"); !strings.Contains(got, `issue_fp: "fp1:`) {
-		t.Errorf("no issue_fp in:\n%s", got)
+	if got := w.Read("artifact/art_a1a1a1.md"); !strings.Contains(got, `acked_fp: "fp1:`) {
+		t.Errorf("no acked_fp in:\n%s", got)
+	}
+	if got := w.Read("task/task_p1p1p1.md"); strings.Contains(got, "issue_fp") {
+		t.Errorf("issue_fp on the task:\n%s", got)
 	}
 	strict := trackertest.NewStrict(t)
 	useTracker(t, strict)
@@ -317,10 +320,36 @@ func TestShowHelpListsRefresh(t *testing.T) {
 	}
 }
 
-func TestStaleWordsADriftedIssue(t *testing.T) {
-	driftedIssue(t, true)
+func TestStaleWordsAReacknowledgedSource(t *testing.T) {
+	a := tracker.Issue{Title: "Issue title", Body: "one\n"}.Fingerprint().String()
+	b := tracker.Issue{Title: "Issue title", Body: "two\n"}.Fingerprint().String()
+	sessionWorkspaceWith(t, map[string]string{
+		"artifact/art_a1a1a1.md": rec("art_a1a1a1", "Issue one", "kind: issue", "url: "+issueURL, "acked_fp: \""+b+"\""),
+		"task/task_p1p1p1.md": "---\nid: task_p1p1p1\ntitle: Promoted one\nstatus: accepted\npart_of: " + sessionIni +
+			"\ntracked_in: [art_a1a1a1]\ncreated: 2026-11-22\n---\n\nSee the issue.\n",
+		"plan/plan_p1p1p1.md": rec("plan_p1p1p1", "Plan", "status: accepted", "derived_from: [{to: task_p1p1p1, rev: 1, fp: \"fp1:000000000000\", acked: \""+a+"\"}]"),
+	})
 	out := mustMason(t, "stale")
-	if want := "(task_p1p1p1's issue changed since it was last acknowledged)"; !strings.Contains(out, want) || !strings.Contains(out, "plan_p1p1p1") {
+	if want := "task_p1p1p1's source changed and was acknowledged since this link was checked"; !strings.Contains(out, want) || !strings.Contains(out, "plan_p1p1p1") {
+		t.Errorf("stale:\n%s", out)
+	}
+}
+
+func TestStaleOfAnArtifactPrintsNoRevision(t *testing.T) {
+	sum := testws.SumHex([]byte("sheet"))
+	w := newWorkspace(t, map[string]string{
+		"artifact/art_aaaaaa.md": fileArtifact("art_aaaaaa", "datasheets/a.pdf", sum),
+		"part/part_a1b2c3.md":    strings.Replace(heldPart, "datasheets: [%s]", "datasheets: [{to: art_aaaaaa, acked: \"fp1:000000000000\"}]", 1),
+	})
+	if err := os.MkdirAll(filepath.Join(w.Root, "datasheets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(w.Root, "datasheets", "a.pdf"), []byte("sheet"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mustMason(t, "sync")
+	out := mustMason(t, "stale")
+	if !strings.Contains(out, "art_aaaaaa") || strings.Contains(out, " r0") {
 		t.Errorf("stale:\n%s", out)
 	}
 }

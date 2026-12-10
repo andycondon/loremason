@@ -8,6 +8,7 @@ import (
 
 	"github.com/andycondon/loremason/internal/check"
 	"github.com/andycondon/loremason/internal/cli"
+	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/index"
 	"github.com/andycondon/loremason/internal/issues"
 	"github.com/andycondon/loremason/internal/observe"
@@ -81,13 +82,15 @@ func acknowledge(env *cli.Env, w *workspace.Workspace, acks []observe.FirstAck) 
 	return len(recorded)
 }
 
-// recordFirstAcks records each first acknowledgement in its task, under the
-// workspace lock, from a fresh load of the graph. It skips a task that already
-// records one or that isn't in the graph, and, before taking the lock, one that
-// is no longer in force (FirstAck.Gone): a read command doesn't edit a rejected
-// or superseded record. It returns the acknowledgements it recorded. A task it
-// couldn't record is left out and named in the joined error; the others are
-// still recorded.
+// recordFirstAcks records each first acknowledgement on its task's artifact,
+// under the workspace lock, from a fresh load of the graph. Tasks tracked in
+// one issue share its artifact: the first of them records, the rest are
+// skipped. It skips a task that isn't in the graph, whose artifact already
+// records one or still has it in an old task field (mason sync moves that),
+// and, before taking the lock, one that is no longer in force (FirstAck.Gone):
+// a read command doesn't edit a rejected or superseded record. It returns the
+// acknowledgements it recorded. A task it couldn't record is left out and
+// named in the joined error; the others are still recorded.
 func recordFirstAcks(w *workspace.Workspace, acks []observe.FirstAck) (recorded []observe.FirstAck, err error) {
 	var live []observe.FirstAck
 	for _, ack := range acks {
@@ -109,13 +112,20 @@ func recordFirstAcks(w *workspace.Workspace, acks []observe.FirstAck) (recorded 
 		return nil, err
 	}
 	var errs []error
+	seen := map[*graph.Node]bool{}
 	for _, ack := range acks {
 		n := res.Graph.Node(ack.ID)
 		if n == nil || !n.InForce() {
 			continue
 		}
-		p, err := pinning.Acknowledge(n, ack.FP, res.Broken())
-		if errors.Is(err, pinning.ErrAlreadyAcknowledged) {
+		o, ok := n.Outside()
+		if !ok || seen[o.Artifact] {
+			continue
+		}
+		seen[o.Artifact] = true
+		p, err := pinning.Acknowledge(o.Artifact, ack.FP, res.Broken())
+		var old *pinning.OldAckError
+		if errors.Is(err, pinning.ErrAlreadyAcknowledged) || errors.As(err, &old) {
 			continue
 		}
 		if err == nil {

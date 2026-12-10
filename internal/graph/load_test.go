@@ -221,7 +221,7 @@ func TestLoadEdges(t *testing.T) {
 	if bel := g.Node("bel_7k3m9q"); len(bel.Incoming) != 2 {
 		t.Errorf("incoming: %d", len(bel.Incoming))
 	}
-	if via := edge(t, g, "task_9w4hzd", "via"); via.Pin != nil || !via.Def.Allows(g.Node("ev_m3q8vb").Kind) || via.Def.Allows(g.Node("bel_7k3m9q").Kind) {
+	if via := edge(t, g, "task_9w4hzd", "via"); via.State.Pin != nil || !via.Def.Allows(g.Node("ev_m3q8vb").Kind) || via.Def.Allows(g.Node("bel_7k3m9q").Kind) {
 		t.Errorf("a pin's via is an unpinned edge to evidence: %+v", via)
 	}
 }

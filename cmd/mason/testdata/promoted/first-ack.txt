@@ -51,8 +51,18 @@ revisions:
   - rev: 1
     date: <date>
     fp: "fp1:95b3e7e8d6e2"
-issue_fp: "fp1:64c200f4dab8"
 created: <date>
 ---
 
 See the issue.
+=== graph/artifact/art_a1a1a1.md
+---
+id: art_a1a1a1
+title: Issue one
+kind: issue
+url: https://github.com/o/r/issues/1
+acked_fp: "fp1:64c200f4dab8"
+created: <date>
+---
+
+Body.

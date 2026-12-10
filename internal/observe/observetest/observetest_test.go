@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
+	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/observe"
 )
 
@@ -78,8 +80,10 @@ func TestDriftHoldsTheAcknowledgedCopyOnlyWhenItMatches(t *testing.T) {
 	if err != nil || d == nil || d.Acknowledged != nil || d.URL != url {
 		t.Errorf("Drift = %+v, %v", d, err)
 	}
-	if d, _ := f.Drift("https://github.com/o/r/issues/9", FP("T", "B")); d != nil {
-		t.Errorf("Drift of an unheld url = %+v", d)
+	d, err = f.Drift("https://github.com/o/r/issues/9", FP("T", "B"))
+	var nc *observe.NoCopyError
+	if d != nil || !errors.As(err, &nc) || nc.NotFound || nc.Words != "the issue isn't in this checkout's cache" {
+		t.Errorf("Drift of an unheld url = %+v, %v", d, err)
 	}
 }
 
@@ -126,5 +130,56 @@ func TestRefreshedListsEachTargetInOrder(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("Refreshed = %v, want %v", got, want)
 		}
+	}
+}
+
+func TestSetNotFoundShowsTheNoticeAndDriftSaysWhy(t *testing.T) {
+	f := New()
+	f.SetNotFound("u")
+	f.SetAge("u", 3*time.Hour)
+	ts := []observe.Target{{ID: "t", Title: "T", URL: "u"}}
+	want := "the issue couldn't be found or read (checked 3h ago)"
+	for name, r := range map[string]*observe.Report{"Refresh": f.Refresh(context.Background(), ts, false), "Held": f.Held(ts)} {
+		s := r.Shown["t"]
+		if !s.NotFound || s.Notice != want || s.Title != "T" || s.URL != "u" || s.HasContent() {
+			t.Errorf("%s shown %+v", name, s)
+		}
+	}
+	if got := f.Refreshed(); len(got) != 1 || got[0] != "t" {
+		t.Errorf("Refreshed = %v", got)
+	}
+	_, err := f.Drift("u", fingerprint.FP{})
+	var nc *observe.NoCopyError
+	if !errors.As(err, &nc) || !nc.NotFound || nc.URL != "u" || nc.Words != want {
+		t.Errorf("Drift err = %v", err)
+	}
+	f.Err = errors.New("boom")
+	if _, err := f.Drift("u", fingerprint.FP{}); err != f.Err {
+		t.Errorf("Err should win, got %v", err)
+	}
+}
+
+func TestDriftFindsTheAcknowledgedCopyAfterASecondSet(t *testing.T) {
+	f := New()
+	a := f.Set("u", "T", "one", "open")
+	f.Set("u", "T", "two", "open")
+	f.Set("u", "T", "two", "open")
+	d, err := f.Drift("u", a)
+	if err != nil || d.Acknowledged == nil || d.Acknowledged.Body != "one" || d.Current.Body != "two" {
+		t.Errorf("drift %+v err %v", d, err)
+	}
+	d, _ = f.Drift("u", FP("T", "other"))
+	if d.Acknowledged != nil {
+		t.Errorf("Acknowledged = %+v", d.Acknowledged)
+	}
+}
+
+func TestSetAgeIsDriftsAge(t *testing.T) {
+	f := New()
+	f.Set("u", "T", "b", "open")
+	f.SetAge("u", 90*time.Minute)
+	d, _ := f.Drift("u", FP("T", "b"))
+	if d.Age != 90*time.Minute {
+		t.Errorf("Age = %v", d.Age)
 	}
 }

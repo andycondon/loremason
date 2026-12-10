@@ -52,7 +52,7 @@
       "$ref": "common.json#/$defs/links"
     },
     "issue_fp": {
-      "description": "the fingerprint of the issue's title and body as last acknowledged; written by mason",
+      "description": "where older workspaces held the acknowledgement; mason sync moves it to the issue's artifact",
       "$ref": "common.json#/$defs/fingerprint"
     },
     "mentions": {

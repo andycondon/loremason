@@ -55,7 +55,7 @@ Record "still holds" only after reading the record against the change. If you're
 
 Never re-bare a stale pin to clear it: sync would quietly re-pin it with no evidence.
 
-A change to a promoted task's issue shows as "<task>'s issue changed since it was last acknowledged". It is cleared the same way: `mason recheck <record> <task>` shows the issue as this checkout last fetched it and, when the cache holds the acknowledged copy, a diff; `mason recheck <record> <task> -m "<why>"` records that the link still holds and acknowledges the new text. If the cache doesn't hold the issue, run `mason show <task> --refresh` first.
+A change to a promoted task's issue shows as "<task>'s issue changed since it was last acknowledged". Acknowledge it first on the issue's artifact: `mason rehash <artifact>` shows the issue as this checkout last fetched it and, when the cache holds the acknowledged copy, a diff; `mason rehash <artifact> -m "<why>"` acknowledges the new text and writes the diff into the evidence. Each record that follows the issue is then flagged as following a newer acknowledgement, and clears with its own `mason recheck <record> <task> -m "<why>"`. Until the change is acknowledged, `mason recheck` refuses and names `rehash`. If the cache doesn't hold the issue, run `mason show <task> --refresh` first.
 
 ## Tasks
 
@@ -75,7 +75,7 @@ How a task was shaped goes in a decision or finding it links to, not in the body
 
 A task made with `mason new` in a named session is `generated_by` the session's activity, as a finding is, even when `--part-of` files it under another initiative. So a task leads back to the session, and the conversation or review, that drafted it. With no session, or a session with no initiative yet, the task is made without the link and `mason new` prints a note; `--initiative <slug>` (the session's initiative; it makes the activity) attaches this task, and `mason session <slug>` attaches the next one. `--initiative` names only the session's activity, never the task's `part_of`. Tasks written before this have no link, and none is added.
 
-A promoted task's `issue_fp` is the fingerprint of its issue's title and body as last acknowledged. The first fetch of the issue writes it (the `promote-task` skill does that with `mason show <task> --refresh`), unless the task is no longer in force, and `mason recheck -m` writes it after that. Never edit it by hand. A task blocked by a promoted task is released once the issue is closed, as `mason where` shows it; leave the `blocked_by` link in place as history.
+An issue's acknowledged fingerprint, of its title and body as last acknowledged, is kept on its artifact as `acked_fp`, not on the task. The first fetch of the issue writes it (the `promote-task` skill does that with `mason show <task> --refresh`), unless the task is no longer in force. After that `mason rehash <artifact> -m "<why>"` acknowledges a change, and each record built on the promoted task, such as a plan derived from it, then needs its own `mason recheck <record> <task> -m`; the task's own `tracked_in` link needs none. `mason recheck` never acknowledges an issue change itself. Never edit `acked_fp` by hand. Workspaces that held the value as the task's `issue_fp` have it moved to the artifact by `mason sync`. A task blocked by a promoted task is released once the issue is closed, as `mason where` shows it; leave the `blocked_by` link in place as history.
 
 ## Parts and held files
 
@@ -90,8 +90,8 @@ A promoted task's `issue_fp` is the fingerprint of its issue's title and body as
 - A held file may be in a product's checkout instead of the workspace: write its `path` as `<product>:<path inside the checkout>`, such as `firmware:docs/pinout.pdf`. The product id is configured under `products` (see "Config keys and command flags"). A colon before the first `/` reads as a product: a path whose text before the colon is a valid product id is checked as that product (an unknown one warns), and any other colon there is an error.
 - A product file's artifact keeps `url: ""`. Artifacts with the same `url` draw the "same url" warning, and files in one repository would share its address.
 - `mason validate` also warns when a path names a product the workspace doesn't configure, and when a product's checkout can't be opened (missing, not a folder, no permission). A file it couldn't check is never reported as unchanged. Two records with one checksum are warned about only when they are in the same place: the same file in two products isn't. A changed file's warning lists the records that cite the file, leaving out evidence and other fixed records. When `products` can't be resolved from git (not a git repository, bare, a separate git dir, or git older than 2.31), relative folders are taken from the workspace root.
-- Record a new file, or a revised one, with `mason rehash <artifact> -m "<why>"`, after the records that cite it are re-read. It writes evidence saying why and sets the artifact's `sha256` to the file's current checksum. Without `-m` it shows the recorded and current checksums and changes nothing. Don't compute the sum by hand.
-- A revised sheet replaces the held one. Run `mason rehash` after those records are re-read.
+- Record a new file, or a revised one, with `mason rehash <artifact> -m "<why>"`. It writes evidence saying why and sets the artifact's `sha256` to the file's current checksum. Without `-m` it shows the recorded and current checksums and changes nothing. Don't compute the sum by hand.
+- A revised sheet replaces the held one. Rehash it first; each part that cites it is then flagged, and is re-checked with `mason recheck <part> <artifact> -m "<why>"` once its values are re-read.
 
 ## Bills of materials
 
@@ -137,14 +137,14 @@ Run `go run ./cmd/mason --help` (or `mason --help` once installed) for the full 
 | Command | Use it to |
 |---|---|
 | `new` | create a record with a fresh ID |
-| `recheck` | see what changed in a link's target, or record that the link still holds |
-| `rehash` | see a held file's recorded and current checksums, or with `-m` record the current one, with the reason as evidence |
+| `recheck` | see what changed in a link's target, or record that the link still holds (an issue or file change is acknowledged with `rehash` first) |
+| `rehash` | see a held file's checksums, or an issue's change with a diff, or with `-m` acknowledge it, with the reason as evidence; the records that follow it are then flagged for `recheck` |
 | `revise` | open a new revision before changing a sealed record's meaning |
 | `sync` | pin links, record fingerprints, regenerate pages; a file still the bare template `mason new` wrote is left alone until first written |
 | `validate` | check every record, or only the one named (`validate <record>`) |
 | `find`, `show` | look a record up by words or ID; promoted tasks are read from their issues (`show --refresh` fetches now). `show` also lists a record's entries (a line's candidates), each with its own links; a link in from an entry names the record that holds it and the entry's local ID |
 | `dependents` | see what is built on a record |
-| `stale`, `reopened` | see what needs a re-check |
+| `stale`, `reopened` | see what needs a re-check, including links following a newer acknowledgement of an issue or file |
 | `where` | see where an initiative stands (the session's, if you name none), with a section for each record type that has a heading, such as the bill of materials; `--refresh` asks GitHub about its promoted tasks now |
 | `margin` | compute a chain's voltage and current margins, from the supply to each load; exits 0 only when every step passes |
 | `session` | name the session's initiative, or show it |
