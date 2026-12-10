@@ -35,7 +35,7 @@ var app = &cli.App{
 		"part_of from it when the type's part_of is only an initiative and --part-of is left\n" +
 		"out, `new initiative` makes the new initiative the session's if it has none, and\n" +
 		"`where` with no argument shows it. With no session, pass --part-of.",
-	Commands: []*cli.Command{initCmd, validateCmd, newCmd, issueBodyCmd, hollowCmd, syncCmd, reviseCmd, recheckCmd, rehashCmd, findCmd, showCmd, dependentsCmd, staleCmd, reopenedCmd, whereCmd, marginCmd, sessionCmd},
+	Commands: []*cli.Command{initCmd, validateCmd, newCmd, issueBodyCmd, hollowCmd, syncCmd, reviseCmd, statusCmd, recheckCmd, rehashCmd, findCmd, showCmd, dependentsCmd, staleCmd, reopenedCmd, whereCmd, marginCmd, sessionCmd},
 }
 
 func main() {

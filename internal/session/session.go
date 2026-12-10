@@ -98,12 +98,20 @@ func New(key, actor string) (*Session, error) {
 	if strings.ContainsAny(key, "\r\n") {
 		return nil, ErrKeyLines
 	}
-	if actor != "" {
-		if _, err := graph.ParseRef(actor); err != nil {
-			return nil, err
-		}
+	if err := CheckActor(actor); err != nil {
+		return nil, err
 	}
 	return &Session{Key: key, Actor: actor}, nil
+}
+
+// CheckActor returns why actor can't be written as the actor of a session or
+// a status trail: it must be a reference. An empty actor is fine.
+func CheckActor(actor string) error {
+	if actor == "" {
+		return nil
+	}
+	_, err := graph.ParseRef(actor)
+	return err
 }
 
 // ActivityID is the ID of the session's activity. It comes from the key

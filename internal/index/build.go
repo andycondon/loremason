@@ -32,7 +32,8 @@ CREATE TABLE nodes (
 	seq INTEGER NOT NULL,
 	shown TEXT NOT NULL,
 	local TEXT NOT NULL,
-	record TEXT NOT NULL
+	record TEXT NOT NULL,
+	status_set TEXT NOT NULL
 );
 CREATE TABLE aliases (alias TEXT PRIMARY KEY, id TEXT NOT NULL);
 CREATE TABLE edges (
@@ -183,7 +184,7 @@ type writer struct {
 func (w *writer) canonical(n *graph.Node) bool { return w.g.Node(n.ID) == n }
 
 func (w *writer) nodes() error {
-	node, err := w.tx.Prepare(`INSERT INTO nodes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	node, err := w.tx.Prepare(`INSERT INTO nodes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
@@ -219,8 +220,16 @@ func (w *writer) nodes() error {
 			if err != nil {
 				return fmt.Errorf("%s: %w", n.File.Path, err)
 			}
+			statusSet := ""
+			if ss, ok := n.StatusSet(); ok {
+				data, err := json.Marshal(ss)
+				if err != nil {
+					return fmt.Errorf("%s: %w", n.File.Path, err)
+				}
+				statusSet = string(data)
+			}
 			if _, err := node.Exec(n.ID, n.Kind.Name, title, n.Status(), n.Progress(), n.Open(), n.InForce(), n.Promoted(), rev, fp, n.File.Path, header, body,
-				n.ListField(), n.Seq(), string(shown), n.Local, n.Record().ID); err != nil {
+				n.ListField(), n.Seq(), string(shown), n.Local, n.Record().ID, statusSet); err != nil {
 				return err
 			}
 			if !n.IsSubrecord() {

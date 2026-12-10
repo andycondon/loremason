@@ -299,3 +299,80 @@ func TestSyncLeavesATemplateStepAlone(t *testing.T) {
 		t.Errorf("warnings: %v", p.Warnings)
 	}
 }
+
+func TestRefreshUnsealed(t *testing.T) {
+	proposed := strings.Replace(acceptedDecision, "accepted", "proposed", 1)
+	w := testws.New(t, map[string]string{"decision/dec_9w4hzd.md": proposed})
+	sync(t, w)
+	g := w.Load()
+	f := g.Node("dec_9w4hzd").File
+	if p := (&Plan{}); p.refreshUnsealed(f) {
+		t.Error("an unedited record was refreshed")
+	}
+	w.Edit("decision/dec_9w4hzd.md", "Body.", "Another body.")
+	g = w.Load()
+	n := g.Node("dec_9w4hzd")
+	p := &Plan{edits: map[*graph.File]*fileEdit{}}
+	if !p.refreshUnsealed(n.File) {
+		t.Fatal("an edited, unsealed record wasn't refreshed")
+	}
+	rs := p.edit(n.File).revisions
+	if rs[len(rs)-1].FP != n.Fingerprint() {
+		t.Errorf("fingerprint %v, want %v", rs[len(rs)-1].FP, n.Fingerprint())
+	}
+
+	w = testws.New(t, map[string]string{"decision/dec_9w4hzd.md": acceptedDecision})
+	sync(t, w)
+	w.Edit("decision/dec_9w4hzd.md", "Body.", "Another body.")
+	n = w.Load().Node("dec_9w4hzd")
+	if (&Plan{edits: map[*graph.File]*fileEdit{}}).refreshUnsealed(n.File) {
+		t.Error("a sealed revision was refreshed")
+	}
+}
+
+func TestPreparedOverlay(t *testing.T) {
+	w := testws.New(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief, "task/task_9w4hzd.md": testws.Task})
+	pr, err := Prepare(w.Root, Sync(w.Load(), nil, today))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := pr.Overlay()["graph/task/task_9w4hzd.md"]
+	if len(got) == 0 {
+		t.Fatalf("no entry: %v", pr.Overlay())
+	}
+	if err := pr.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if want := w.Read("task/task_9w4hzd.md"); string(got) != want {
+		t.Errorf("overlay differs from the written file:\n%s\nvs\n%s", got, want)
+	}
+}
+
+func TestSyncKeepsACommentAboveAPinnedLinkOnce(t *testing.T) {
+	commented := strings.Replace(testws.Task, "relies_on:", "# keep this note\nrelies_on:", 1)
+	w := testws.New(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief, "task/task_9w4hzd.md": commented})
+	sync(t, w)
+	got := w.Read("task/task_9w4hzd.md")
+	if !strings.Contains(got, "{to: bel_7k3m9q, rev: 1") {
+		t.Fatalf("the link wasn't pinned:\n%s", got)
+	}
+	if n := strings.Count(got, "# keep this note\n"); n != 1 {
+		t.Errorf("the comment appears %d times:\n%s", n, got)
+	}
+}
+
+func TestSyncKeepsACommentBelowAPinnedBlockListLinkOnce(t *testing.T) {
+	commented := strings.Replace(testws.Task, "relies_on: [bel_7k3m9q]   # the one belief this rests on\n", "relies_on:\n  - bel_7k3m9q\n# keep this note\n\n", 1)
+	if commented == testws.Task {
+		t.Fatal("the task has no relies_on line to replace")
+	}
+	w := testws.New(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief, "task/task_9w4hzd.md": commented})
+	sync(t, w)
+	got := w.Read("task/task_9w4hzd.md")
+	if !strings.Contains(got, "{to: bel_7k3m9q, rev: 1") {
+		t.Fatalf("the link wasn't pinned:\n%s", got)
+	}
+	if n := strings.Count(got, "# keep this note\n"); n != 1 {
+		t.Errorf("the comment appears %d times:\n%s", n, got)
+	}
+}

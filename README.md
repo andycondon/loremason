@@ -148,6 +148,7 @@ The skills run these for you, but every record is a plain file and `mason` works
 | `mason recheck <id> <target>` | Show what changed in a link's target, or with `-m` record that it still holds |
 | `mason rehash <artifact>` | Show a held file's recorded and current checksums, or with `-m` record the current one |
 | `mason revise <id>` | Open a new revision before changing a record's meaning |
+| `mason status <status> <id>...` | Set the status of one or more tasks and decisions. A change validate would call an error is refused and the rest go through. Each record changed carries a trail (the status, session and actor) that `mason show` names, and the command then syncs |
 | `mason issue-body <task>` | Print a task's body to file as an issue, warning about links that won't work there. Refuses a task that is promoted or not ready |
 | `mason hollow <task> --tracked-in <artifact>` | Promote a task: replace its content with a link to the issue artifact. The issue becomes the source of truth. `mason new task --tracked-in` is refused; use this |
 | `mason reopened` | List the work resting on an assumption that has turned out wrong |

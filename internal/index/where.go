@@ -223,6 +223,35 @@ func (x *Index) Initiatives() ([]Initiative, error) {
 	return out, rows.Err()
 }
 
+// SlugsOf returns the slugs of the initiatives the records are part of: those
+// they are members of or produced for, and the record itself if it is an
+// initiative. An initiative with no slug is left out. Unknown IDs add nothing.
+func (x *Index) SlugsOf(ids []string) ([]string, error) {
+	var out []string
+	for _, id := range ids {
+		rows, err := x.db.Query(`SELECT i.slug FROM initiatives i WHERE i.slug != '' AND (i.id = ?1
+			OR i.id IN (SELECT initiative FROM members WHERE id = ?1)
+			OR i.id IN (SELECT initiative FROM produced WHERE id = ?1))`, id)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var slug string
+			if err := rows.Scan(&slug); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			out = append(out, slug)
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 // Where returns where the initiative stands, as View says. name is its slug,
 // its ID or an alias. An unknown name gives a *NotFoundError, the name of another kind of
 // record a *NotInitiativeError, and a slug two initiatives share a

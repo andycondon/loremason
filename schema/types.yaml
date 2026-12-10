@@ -56,6 +56,9 @@
 #                   when it isn't `status` (a part's `lifecycle`). It needs an enum in the schema, and
 #                   the schema must not also have a `status` field. Closed, fallen, sealed and the
 #                   edges' status lists read it. Optional.
+# status_set_field  A header field of the type. `mason status` sets the status of the type's records,
+#                   and writes there the status it set and the session and actor it ran under.
+#                   Only types that declare it can be set with `mason status`. Optional.
 # at_most_one       On a sub-record kind only: statuses (from the entries' schema), counted together:
 #                   at most one entry of a record has any of them (a bill-of-materials line's
 #                   `selected` candidate). Validate warns on a second. A type can't declare it. Optional.
@@ -327,6 +330,7 @@ types:
     revisable: true
     revisions_inline: false
     meaning: [title, criteria, confirmation, body]
+    status_set_field: status_set
     edges:
       part_of: {to: [initiative], propagates: false}
       answers: {to: [question], propagates: false, settles: [accepted], pending: [proposed, leaning], one_in_force: true}
@@ -370,6 +374,7 @@ types:
     revisable: true
     revisions_inline: false
     meaning: [title, body]
+    status_set_field: status_set
     sections: [Intent, Value, Scope, Acceptance criteria]
     ready_sections: [Intent, Acceptance criteria]
     optional_sections: [Notes]

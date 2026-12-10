@@ -161,3 +161,32 @@ func TestPartIsEditedInPlaceUntilPinned(t *testing.T) {
 		t.Errorf("validate: exit %d, stderr %q\n%s", code, errOut, out)
 	}
 }
+
+// ActionsOnly prints the actions and nothing else, and a skipped file is a
+// result, not an error.
+func TestSyncWorkspaceActionsOnly(t *testing.T) {
+	newWorkspace(t, map[string]string{
+		"belief/bel_7k3m9q.md": testws.Belief,
+		"task/task_9w4hzd.md":  testws.Task,
+		"task/task_5m2qxe.md":  strings.Replace(strings.Replace(testws.Task, "task_9w4hzd", "task_5m2qxe", 1), "status: accepted", "status: acepted", 1),
+	})
+	var out, errb bytes.Buffer
+	env := &cli.Env{Stdout: &out, Stderr: &errb}
+	w, err := open(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := syncWorkspace(env, w, syncOpts{ActionsOnly: true})
+	if err != nil {
+		t.Fatalf("error: %v", err)
+	}
+	if !res.Skipped || res.Nothing {
+		t.Errorf("result %+v, want Skipped", res)
+	}
+	if !strings.Contains(out.String(), "graph/task/task_9w4hzd.md: ") {
+		t.Errorf("the pin action wasn't printed:\n%s", out.String())
+	}
+	if strings.Contains(out.String(), "skipped") || errb.Len() != 0 {
+		t.Errorf("stdout:\n%s\nstderr: %q", out.String(), errb.String())
+	}
+}

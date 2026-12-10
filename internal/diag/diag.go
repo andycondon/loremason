@@ -82,3 +82,30 @@ func (l List) Count() (errs, warnings int) {
 	}
 	return
 }
+
+// Since returns the diagnostics in l that aren't in before, matched by
+// path, severity and message, each match used once. Lines are ignored,
+// since a written field can move the lines below it. Because it matches by
+// message, a diagnostic whose text names the status (such as "dec_a is
+// proposed") shows as new when only the status changed.
+func (l List) Since(before List) List {
+	type key struct {
+		Path     string
+		Severity Severity
+		Msg      string
+	}
+	seen := map[key]int{}
+	for _, d := range before {
+		seen[key{d.Path, d.Severity, d.Msg}]++
+	}
+	var out List
+	for _, d := range l {
+		k := key{d.Path, d.Severity, d.Msg}
+		if seen[k] > 0 {
+			seen[k]--
+			continue
+		}
+		out = append(out, d)
+	}
+	return out
+}

@@ -91,6 +91,9 @@
         "additionalProperties": false
       }
     },
+    "status_set": {
+      "$ref": "common.json#/$defs/status_set"
+    },
     "extra": {
       "$ref": "common.json#/$defs/extra"
     }

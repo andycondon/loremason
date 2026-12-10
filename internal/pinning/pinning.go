@@ -150,6 +150,24 @@ func (p *Plan) unlist(f *graph.File) {
 	}
 }
 
+// refreshUnsealed plans refreshing the current revision's recorded fingerprint
+// when one is recorded (not Implicit, not zero), it no longer matches
+// n.Fingerprint(), and nothing seals the revision, as sync does. It reports
+// whether it did.
+func (p *Plan) refreshUnsealed(f *graph.File) bool {
+	n := f.Node
+	cur := n.Revisions[len(n.Revisions)-1]
+	fp := n.Fingerprint()
+	if cur.Implicit || cur.FP.IsZero() || cur.FP == fp || n.Sealed(cur.Rev) {
+		return false
+	}
+	rs := slices.Clone(n.Revisions)
+	rs[len(rs)-1].FP = fp
+	p.edit(f).revisions = rs
+	p.say(f, "refresh the fingerprint of revision %d, which nothing seals", cur.Rev)
+	return true
+}
+
 // recordRevision does steps 1 and 2 for one record, and returns its
 // revisions as they will be.
 func (p *Plan) recordRevision(f *graph.File, today string) []graph.Revision {
@@ -164,9 +182,8 @@ func (p *Plan) recordRevision(f *graph.File, today string) []graph.Revision {
 	case cur.FP.IsZero():
 		cur.FP = fp
 		p.say(f, "record the fingerprint of revision %d", cur.Rev)
-	case cur.FP != fp && !n.Sealed(cur.Rev):
-		cur.FP = fp
-		p.say(f, "refresh the fingerprint of revision %d, which nothing seals", cur.Rev)
+	case p.refreshUnsealed(f):
+		return p.edit(f).revisions
 	default:
 		return rs
 	}
@@ -619,6 +636,16 @@ type output struct {
 
 // Prepared is a plan's files, edited in memory and not yet written.
 type Prepared struct{ outs []output }
+
+// Overlay is the prepared files' new contents, by path, for checking before
+// they are written.
+func (pr *Prepared) Overlay() graph.Overlay {
+	o := graph.Overlay{}
+	for _, out := range pr.outs {
+		o[out.file.Path] = out.data
+	}
+	return o
+}
 
 // Apply writes a plan's changes under root, all or none: Prepare, then
 // Commit. A file that changed since the plan read it, at either step, makes

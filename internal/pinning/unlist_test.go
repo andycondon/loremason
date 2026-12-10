@@ -73,3 +73,19 @@ func TestSyncLeavesAListOfAMapAlone(t *testing.T) {
 		t.Errorf("file:\n%s", got)
 	}
 }
+
+// A comment below a one-item block list stays in the file once.
+func TestSyncKeepsACommentBelowAnUnlistedLinkOnce(t *testing.T) {
+	w := testws.New(t, map[string]string{
+		"activity/actv_3h7npc.md": activityRecord("actv_3h7npc", "a"),
+		"evidence/ev_p4n2xa.md":   evidenceGeneratedBy("ev_p4n2xa", "generated_by:\n  - actv_3h7npc\n  # keep this note\n"),
+	})
+	sync(t, w)
+	got := w.Read("evidence/ev_p4n2xa.md")
+	if !strings.Contains(got, "\ngenerated_by: actv_3h7npc\n") {
+		t.Fatalf("the list wasn't unlisted:\n%s", got)
+	}
+	if n := strings.Count(got, "# keep this note\n"); n != 1 {
+		t.Errorf("the comment appears %d times:\n%s", n, got)
+	}
+}

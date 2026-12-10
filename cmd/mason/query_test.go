@@ -355,3 +355,25 @@ func TestShowListsAPartsDatasheetsAndWhatMentionsIt(t *testing.T) {
 		t.Errorf("validate: exit %d\n%s", code, out)
 	}
 }
+
+func TestShowSetByLine(t *testing.T) {
+	for _, c := range []struct{ name, line, want string }{
+		{"session and actor", "status_set: {status: accepted, session: k1, actor: who_a1a1a1}", "set by  mason status, session k1, actor who_a1a1a1\n"},
+		{"no actor", "status_set: {status: accepted, session: k1}", "set by  mason status, session k1; no actor recorded\n"},
+		{"no session", "status_set: {status: accepted, actor: who_a1a1a1}", "set by  mason status, actor who_a1a1a1; no session recorded\n"},
+		{"neither", "status_set: {status: accepted}", "set by  mason status; no session or actor recorded\n"},
+		{"hand-edited status", "status_set: {status: proposed, session: k1}", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			newWorkspace(t, map[string]string{"task/task_9w4hzd.md": rec("task_9w4hzd", "Do it", "status: accepted", c.line)})
+			mason("sync")
+			code, out, errOut := mason("show", "task_9w4hzd")
+			if code != 0 || errOut != "" {
+				t.Fatalf("exit %d, stderr %q, stdout:\n%s", code, errOut, out)
+			}
+			if got := strings.Contains(out, "set by  "); got != (c.want != "") || !strings.Contains(out, c.want) {
+				t.Errorf("stdout:\n%s\nwant it to hold %q", out, c.want)
+			}
+		})
+	}
+}

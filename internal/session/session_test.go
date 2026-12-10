@@ -54,6 +54,19 @@ func TestNewRejectsWhatWouldBreakTheActivity(t *testing.T) {
 	}
 }
 
+func TestCheckActor(t *testing.T) {
+	for _, actor := range []string{"", "who_a1a1a1"} {
+		if err := CheckActor(actor); err != nil {
+			t.Errorf("actor %q: %v", actor, err)
+		}
+	}
+	for _, actor := range []string{"Andy Condon", "a], status: x"} {
+		if err := CheckActor(actor); err == nil {
+			t.Errorf("actor %q: no error", actor)
+		}
+	}
+}
+
 func TestActivityID(t *testing.T) {
 	a := (&Session{Key: "abc-123"}).ActivityID()
 	if p, ok := id.Prefix(a); !ok || p != "actv" {

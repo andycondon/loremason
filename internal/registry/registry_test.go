@@ -705,6 +705,54 @@ func TestTypeCheckBehaviourRefusals(t *testing.T) {
 	}
 }
 
+func TestTypeCheckStatusSetRefusals(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		set  func(*Type)
+		want string
+	}{
+		{"not in schema", func(x *Type) { x.StatusSetField = "gone" }, "types.yaml: task has status_set_field `gone`, but its schema has no such field"},
+		{"not an object", func(x *Type) { x.StatusSetField = "revisions" }, "types.yaml: task has status_set_field `revisions`, but it isn't an object in its schema"},
+		{"extra", func(x *Type) { x.StatusSetField = "extra" }, "types.yaml: task has status_set_field `extra`, which holds unchecked fields"},
+		{"in meaning", func(x *Type) { x.Meaning = append(slices.Clone(x.Meaning), "status_set") }, "types.yaml: task has status_set_field `status_set`, but it is one of its meaning fields"},
+		{"no statuses", func(x *Type) { x.StatusField = "title" }, "types.yaml: task has status_set_field `status_set`, but its schema lists no statuses"},
+	} {
+		c2 := *typ(t, "task")
+		c2.StatusSetField = "status_set"
+		c.set(&c2)
+		if err := c2.checkStatusSet(); err == nil || err.Error() != c.want {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
+	}
+	c := *typ(t, "task")
+	c.StatusSetField = ""
+	if err := c.checkStatusSet(); err != nil {
+		t.Errorf("no status_set_field: %v", err)
+	}
+}
+
+func TestStatusSetTypes(t *testing.T) {
+	r := &Registry{Types: map[string]*Type{
+		"zeta":  {Name: "zeta", StatusSetField: "status_set"},
+		"mid":   {Name: "mid"},
+		"alpha": {Name: "alpha", StatusSetField: "status_set"},
+	}}
+	if got := r.StatusSetTypes(); !slices.Equal(got, []string{"alpha", "zeta"}) {
+		t.Errorf("StatusSetTypes = %v", got)
+	}
+	if got := Load().StatusSetTypes(); !slices.Equal(got, []string{"decision", "task"}) {
+		t.Errorf("shipped StatusSetTypes = %v", got)
+	}
+	for _, n := range []string{"task", "decision"} {
+		if got := typ(t, n).StatusSetField; got != "status_set" {
+			t.Errorf("%s StatusSetField = %q", n, got)
+		}
+		if err := typ(t, n).checkStatusSet(); err != nil {
+			t.Errorf("%s's own status_set_field: %v", n, err)
+		}
+	}
+}
+
 func TestTypeTrackedFPHonoursTheDeclaredName(t *testing.T) {
 	c := *typ(t, "task")
 	c.TrackedFP = "progress"
@@ -973,6 +1021,7 @@ func TestParseRefusesWhatTheChecksRefuse(t *testing.T) {
 		{"kind shows a link", "        shown: [quantity]\n", "        shown: [part]\n", "types.yaml: the candidates list of bom_line shows `part`, but it is a link"},
 		{"a type takes a fixed where heading", "    status_field: lifecycle\n", "    status_field: lifecycle\n    where: blocked\n", "types.yaml: part has the where heading `blocked`, which is one of mason where's fixed headings (in progress, next up, blocked, promoted, open questions, needs a re-check, notes)"},
 		{"two types share a where heading", "    status_field: lifecycle\n", "    status_field: lifecycle\n    where: bill of materials\n", "types.yaml: bom_line and part both use the where heading `bill of materials`"},
+		{"status_set_field names no such field", "    status_field: lifecycle\n", "    status_field: lifecycle\n    status_set_field: gone\n", "types.yaml: part has status_set_field `gone`, but its schema has no such field"},
 		{"progress names no such field", "progress: {field: progress,", "progress: {field: gone,", "types.yaml: task has progress field `gone`, but its schema has no such field"},
 	} {
 		if _, err := Parse(shippedWith(t, c.old, c.new)); err == nil || err.Error() != c.want {

@@ -33,7 +33,7 @@ Once sealed, a change of substance (a claim, a criterion, wording that changes m
 
 - **Breaking:** what was built on it needs a re-check. Removing or narrowing something is breaking. When unsure, choose breaking.
 - **Non-breaking:** links to it are re-pinned quietly by `mason sync`. Adding something is usually non-breaking.
-- Status changes, new support links and formatting are not substance. Edit them in place; no revision. Formatting means whitespace and line wrapping only. Markdown markup and typo fixes in meaning fields need a revision.
+- Status changes, new support links and formatting are not substance and need no revision. Set a task's or decision's status with `mason status <status> <id>...`; edit other such changes in place. Formatting means whitespace and line wrapping only. Markdown markup and typo fixes in meaning fields need a revision.
 - If `validate` says a sealed record changed without a revision, undo the edit, run `mason revise`, then make the edit again.
 
 ## Syncing
@@ -123,7 +123,7 @@ A chain is a record of type `chain`: one path in series from the supply to a loa
 
 ## Who decides
 
-- **Only the person who decides accepts a decision or answers a question.** An agent records its proposal with status `proposed`, lays out the options, and waits. Only that person sets `leaning` or `accepted`.
+- **Only the person who decides accepts a decision or answers a question.** An agent records its proposal with status `proposed`, lays out the options, and waits. Only that person sets `leaning` or `accepted`, with `mason status`, which records the session and actor.
 - A question is settled by an accepted decision or a held belief. An agent never adds `answers` to a held belief unless the person has confirmed it.
 - **Findings never decide.** A finding is prose that informs a decision or a belief. It has no edges that commit anyone to anything. If something in a finding should be relied on, draw it out as a belief backed by evidence.
 - Evidence never changes once written. A correction is new evidence.
