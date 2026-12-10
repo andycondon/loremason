@@ -28,8 +28,8 @@ var app = &cli.App{
 		"Set " + workspaceEnv + " to use another.\n" +
 		"\n" +
 		"To name a session, " + howToNameSession + ".\n" +
-		"`new`, `recheck` and `rehash` attach each finding and evidence they write to the\n" +
-		"session's activity. " + actorEnv + " says who ran it.\n" +
+		"`new` attaches each finding, evidence and task it writes to the session's activity, and\n" +
+		"`recheck -m` and `rehash -m` attach the evidence they write. " + actorEnv + " says who ran it.\n" +
 		"\n" +
 		"`mason session <initiative>` names the session's initiative once. `new` then fills in\n" +
 		"part_of from it when the type's part_of is only an initiative and --part-of is left\n" +

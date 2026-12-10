@@ -14,6 +14,7 @@ import (
 	"github.com/andycondon/loremason/internal/diag"
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/registry"
+	"github.com/andycondon/loremason/internal/words"
 	"github.com/andycondon/loremason/internal/workspace"
 )
 
@@ -41,7 +42,7 @@ var newCmd = &cli.Command{
 	Args:    []string{"record type"},
 	SetupFor: func(fs *flag.FlagSet, first string) cli.Action {
 		title := fs.String("title", "", "the record's `title`")
-		initiative := fs.String("initiative", "", "the `initiative` of the session's activity, for "+strings.Join(registry.Load().SessionAttached(), " or "))
+		initiative := fs.String("initiative", "", "the `initiative` of the session's activity, for "+words.OrList(registry.Load().SessionAttached()))
 		// A flag for each edge of the type, so a link is made as the record
 		// is. An unknown type has none: the action reports it.
 		links := map[string]*refs{}
@@ -50,7 +51,11 @@ var newCmd = &cli.Command{
 			for _, name := range slices.Sorted(maps.Keys(typ.Edges)) {
 				r := &refs{}
 				links[name] = r
-				usage := fmt.Sprintf("a `record` to link along %s, one of %s; repeatable%s", name, strings.Join(typ.Edges[name].To, ", "), slugNote(typ.Edges[name]))
+				again := "; repeatable"
+				if typ.SingleLink(name) {
+					again = "; once" // its field holds one link
+				}
+				usage := fmt.Sprintf("a `record` to link along %s, one of %s%s%s", name, strings.Join(typ.Edges[name].To, ", "), again, slugNote(typ.Edges[name]))
 				if name == typ.TrackedBy {
 					usage = "" // refused below, so not offered: only `mason hollow` links a tracked record to its issue
 				}
@@ -82,6 +87,12 @@ var newCmd = &cli.Command{
 				flagName := edgeFlag(typ.TrackedBy)
 				return cli.Usagef("--%s can't be used with a %s: a %s's content moves to the issue when it is promoted; write the %s, then run `mason hollow <%s> --%s <artifact>`", flagName, typ.Name, typ.Name, typ.Name, typ.Name, flagName)
 			}
+			// --initiative names the initiative of the session's activity, which
+			// is the one a record of a session-attached type belongs to too, so
+			// it stands in for --part-of when that is left out.
+			if r := links["part_of"]; r != nil && len(*r) == 0 && *initiative != "" && typ.SessionAttached && fillingFor(typ) == partOfSession {
+				*r = refs{*initiative}
+			}
 			given, err := resolveLinks(env, w.Root, w.Config.Allow, typ, links)
 			if err != nil {
 				return err
@@ -93,7 +104,8 @@ var newCmd = &cli.Command{
 				return err
 			}
 			defer unlock()
-			if err := defaultPartOf(env, w, typ, given); err != nil {
+			filled, err := defaultPartOf(w, typ, given)
+			if err != nil {
 				return err
 			}
 			actv, madeActv, err := attachSession(env, w, typ, *initiative, len(given["generated_by"]) > 0, "pass --initiative, or run mason session <slug>, to attach it", now)
@@ -103,6 +115,9 @@ var newCmd = &cli.Command{
 			if actv != "" && len(given["generated_by"]) > 0 {
 				err := cli.Usagef("--generated-by can't be used here: the session's activity generates a %s", typ.Name)
 				return withCleanup(err, removeIf(madeActv))
+			}
+			if filled != "" {
+				fmt.Fprintf(env.Stderr, "note: part_of is %s, the session's initiative\n", filled)
 			}
 			created, err := graph.Create(w.Root, typ, clean, now, graph.CreateOptions{GeneratedBy: actv, Links: given})
 			if errors.Is(err, graph.ErrTitle) {
@@ -147,31 +162,31 @@ func fillingFor(typ *registry.Type) partOfFilling {
 }
 
 // defaultPartOf fills in given["part_of"] with the session's initiative when
-// the type takes it and no --part-of was given, and notes it on stderr. It
-// is a usage error when there is none to fill in, or the type needs the flag.
-// The caller holds the lock.
-func defaultPartOf(env *cli.Env, w *workspace.Workspace, typ *registry.Type, given map[string][]string) error {
+// the type takes it and no --part-of was given. It returns the slug it filled,
+// or "" when it filled none, so the caller can note it once the record is sure
+// to be written. It is a usage error when there is none to fill in, or the
+// type needs the flag. The caller holds the lock.
+func defaultPartOf(w *workspace.Workspace, typ *registry.Type, given map[string][]string) (filled string, err error) {
 	filling := fillingFor(typ)
 	if filling == partOfNotUsed || len(given["part_of"]) > 0 {
-		return nil
+		return "", nil
 	}
 	if filling == partOfNeedsGiven {
-		return cli.Usagef("new %s needs --part-of: its part_of can point at more than an initiative", typ.Name)
+		return "", cli.Usagef("new %s needs --part-of: its part_of can point at more than an initiative", typ.Name)
 	}
 	sess, ini, ok, err := sessionDefault(w)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !ok {
 		why := ""
 		if sess != nil {
 			why = "the session has none; "
 		}
-		return cli.Usagef("no initiative for this %s: %s%s", typ.Name, why, initiativeHint(sess, "pass --part-of <slug>"))
+		return "", cli.Usagef("no initiative for this %s: %s%s", typ.Name, why, initiativeHint(sess, "pass --part-of <slug>"))
 	}
 	given["part_of"] = []string{ini.ID}
-	fmt.Fprintf(env.Stderr, "note: part_of is %s, the session's initiative\n", ini.Slug)
-	return nil
+	return ini.Slug, nil
 }
 
 // bindNewInitiative makes the initiative just created the session's, when the

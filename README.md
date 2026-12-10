@@ -104,7 +104,7 @@ The plugin ships the skills, seven agents and a session-start hook. The skills c
 |---|---|---|
 | `new-initiative` | "Start an initiative for the billing rewrite" | an initiative, with its purpose and goals |
 | `capture-question` | "Capture a question: do we keep the old API?" | a question, part of the initiative |
-| `new-task` | "Write up a task to add retries" | a task, part of the initiative, with its intent, value, scope and acceptance criteria |
+| `new-task` | "Write up a task to add retries" | a task, part of the initiative and attached to this session, with its intent, value, scope and acceptance criteria |
 | `draft-task` | "Draft a task from what we just discussed" | a proposed task drafted by `loremason:task-drafter`, with open questions and any history it proposes as a decision or finding |
 | `review-task` | "Review task_… against the shape" | nothing: `loremason:task-reviewer` reports one finding per problem |
 | `record-finding` | "Record that the cache is never warm on deploy" | a finding, attached to this session |
@@ -124,7 +124,7 @@ Each skill finishes with `mason sync` and `mason validate` and reports the new r
 | `loremason:part-intake` | Reads one datasheet into an extraction file, then, in a separate run, writes the part record from that file alone, each value with its page and how it was read |
 | `loremason:part-spot-check` | Confirms a sample of a part record's values against the datasheet, seeing only the two |
 
-Inside Claude Code, `mason` reads the session's ID from `CLAUDE_CODE_SESSION_ID`, so findings recorded in it trace back to the session and its initiative. `LOREMASON_SESSION` overrides it, and names the session anywhere else. The hook only prints context. One line at startup: the session's initiative, or a hint to name one with `mason session <slug>`; if `mason` isn't on your `PATH`, it says how to install it. With no usable session ID, it says to pass `--part-of <slug>` to `mason new`.
+Inside Claude Code, `mason` reads the session's ID from `CLAUDE_CODE_SESSION_ID`, so findings and tasks recorded in it trace back to the session and its initiative. `LOREMASON_SESSION` overrides it, and names the session anywhere else. The hook only prints context. One line at startup: the session's initiative, or a hint to name one with `mason session <slug>`; if `mason` isn't on your `PATH`, it says how to install it. With no usable session ID, it says to pass `--part-of <slug>` to `mason new`.
 
 Plugin updates aren't automatic for this marketplace. Turn auto-update on in `/plugin` under Marketplaces, or update by hand there.
 
@@ -135,7 +135,7 @@ The skills run these for you, but every record is a plain file and `mason` works
 | Command | Does |
 |---|---|
 | `mason init [folder]` | Make a folder (by default this one) a workspace. It refuses a folder inside another workspace, or one that already holds a workspace further down, unless you pass `--nested` |
-| `mason new <type> --title "…"` | Create a record and print its path. Links are flags named after the type's edges (`--part-of`, `--blocked-by`, …), each repeatable. `--part-of` defaults to the session's initiative where the type allows only an initiative. `mason new <type> --help` lists them |
+| `mason new <type> --title "…"` | Create a record and print its path. Links are flags named after the type's edges (`--part-of`, `--blocked-by`, …), each repeatable except `--generated-by`, which takes one link. `--part-of` defaults to the session's initiative where the type allows only an initiative. `mason new <type> --help` lists them |
 | `mason sync` | Pin links, record fingerprints and regenerate the initiative pages. Run it after editing records. A file that is still the bare template `mason new` wrote is left alone, with a warning, until it is first written; after that sync may add header lines at any time, and if a file changed while sync ran, sync writes nothing (pages included), says so and exits failing; run it again |
 | `mason validate [record]` | Check every record against its schema and the graph, or only the one record named (its own file and the held files it touches, no page checks); exits 1 if the file has errors |
 | `mason show <id>` | Print a record, its shown fields and entries (a bill-of-materials line's candidates), and its links in both directions. `--links` writes each record as a Markdown link to its file; `--review` prints the command that opens it in the review tool set by `review` in the config. A promoted task is shown from its issue; `--refresh` asks GitHub about it now, ignoring the expiry |
@@ -175,7 +175,7 @@ In another session, `mason session smoke-test` names the initiative once. `--par
 | Variable | Means |
 |---|---|
 | `LOREMASON_WORKSPACE` | Use this workspace instead of searching up from the current folder |
-| `LOREMASON_SESSION` | The session's name; `new`, `recheck` and `rehash` attach each finding and evidence to its activity. Overrides `CLAUDE_CODE_SESSION_ID`; use it outside Claude Code |
+| `LOREMASON_SESSION` | The session's name; `new` attaches each finding, evidence and task it writes to the session's activity, and `recheck -m` and `rehash -m` attach the evidence they write. Overrides `CLAUDE_CODE_SESSION_ID`; use it outside Claude Code |
 | `CLAUDE_CODE_SESSION_ID` | The session's name inside Claude Code, which sets it. Used when `LOREMASON_SESSION` is unset or blank |
 | `LOREMASON_ACTOR` | Who ran the session |
 | `LOREMASON_ISSUES_FETCH` | `on` or `off`: whether `where`, `show` and `find` may ask GitHub about promoted tasks' issues in this run. Wins over `issues.fetch` in the config. Every command refuses any other value |

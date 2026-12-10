@@ -435,6 +435,23 @@ func (t *Type) checkStatusSet() error {
 	return nil
 }
 
+// checkSessionAttached reports a session_attached type that can't hold the
+// link mason new writes: one generated_by link to the session's activity
+// (graph.CreateOptions.GeneratedBy). It needs that edge, to activity, and a
+// schema field for it that takes one link.
+func (t *Type) checkSessionAttached() error {
+	if !t.SessionAttached {
+		return nil
+	}
+	if !t.edgeTo("generated_by", "activity") {
+		return fmt.Errorf("types.yaml: %s is session_attached, so it must have a generated_by edge to activity", t.Name)
+	}
+	if !t.SingleLink("generated_by") {
+		return fmt.Errorf("types.yaml: %s is session_attached, so its schema must have a generated_by field that takes one link", t.Name)
+	}
+	return nil
+}
+
 // checkBehaviour reports a progress field or drop field the type's schema
 // lacks, a progress field with no enum, a done value outside it, an empty or
 // repeated done list, a tracked_by that isn't one of the type's edges, and a
@@ -636,6 +653,14 @@ func (r *Registry) isSubrecordKind(name string) bool {
 	return false
 }
 
+// edgeTo reports whether the type has the edge and it may point at the type
+// named to: it lists to or any, as Edge.Allows reads `to`. Neither caller
+// names a document type, so Allows' document case doesn't arise.
+func (t *Type) edgeTo(edge, to string) bool {
+	e, ok := t.Edges[edge]
+	return ok && (slices.Contains(e.To, to) || slices.Contains(e.To, "any"))
+}
+
 // checkDocument reports the first rule a document type breaks. Documents all
 // have the same shape, so any of them can be quoted or attributed the same way.
 func (t *Type) checkDocument() error {
@@ -652,7 +677,7 @@ func (t *Type) checkDocument() error {
 		return bad("its meaning must cover title and body")
 	}
 	for _, l := range []struct{ edge, to string }{{"generated_by", "activity"}, {"attributed_to", "actor"}} {
-		if !slices.Contains(t.Edges[l.edge].To, l.to) {
+		if !t.edgeTo(l.edge, l.to) {
 			return bad(fmt.Sprintf("it must have a %s edge to %s", l.edge, l.to))
 		}
 		if t.Schema.Properties[l.edge] == nil {
@@ -945,6 +970,9 @@ func Parse(fsys fs.FS) (*Registry, error) {
 			return nil, err
 		}
 		if err := t.checkStatusSet(); err != nil {
+			return nil, err
+		}
+		if err := t.checkSessionAttached(); err != nil {
 			return nil, err
 		}
 		if err := t.Kind.checkShown(t.Name); err != nil {

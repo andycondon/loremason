@@ -548,7 +548,7 @@ func TestCheckDocumentFindsABrokenShape(t *testing.T) {
 	}{
 		{"a missing edge", func(d *Type) { delete(d.Edges, "generated_by") }, "generated_by edge to activity"},
 		{"an edge to the wrong type", func(d *Type) { d.Edges["attributed_to"] = Edge{To: []string{"artifact"}} }, "attributed_to edge to actor"},
-		{"a missing schema field", func(d *Type) { d.Schema = typ(t, "task").Schema }, "schema must have a generated_by field"},
+		{"a missing schema field", func(d *Type) { d.Schema = typ(t, "decision").Schema }, "schema must have a generated_by field"},
 		{"no body in meaning", func(d *Type) { d.Meaning = []string{"title"} }, "title and body"},
 		{"not revisable", func(d *Type) { d.Revisable = false }, "revisable"},
 		{"revisions kept inline", func(d *Type) { d.RevisionsInline = true }, "left to git"},
@@ -668,7 +668,7 @@ func TestTypeBehaviourKeys(t *testing.T) {
 	if got := typ(t, "question").DropField; got != "dropped" {
 		t.Errorf("question drop_field %q", got)
 	}
-	for _, name := range []string{"finding", "evidence"} {
+	for _, name := range []string{"finding", "evidence", "task"} {
 		if !typ(t, name).SessionAttached {
 			t.Errorf("%s isn't session attached", name)
 		}
@@ -728,6 +728,33 @@ func TestTypeCheckStatusSetRefusals(t *testing.T) {
 	c.StatusSetField = ""
 	if err := c.checkStatusSet(); err != nil {
 		t.Errorf("no status_set_field: %v", err)
+	}
+}
+
+func TestTypeCheckSessionAttachedRefusals(t *testing.T) {
+	noEdge := "types.yaml: task is session_attached, so it must have a generated_by edge to activity"
+	for _, c := range []struct {
+		name string
+		set  func(*Type)
+		want string
+	}{
+		{"edge deleted", func(x *Type) { x.Edges = maps.Clone(x.Edges); delete(x.Edges, "generated_by") }, noEdge},
+		{"edge to artifact", func(x *Type) {
+			x.Edges = maps.Clone(x.Edges)
+			x.Edges["generated_by"] = Edge{To: []string{"artifact"}}
+		}, noEdge},
+		{"no single-link field", func(x *Type) { x.Kind.schema = typ(t, "decision").Kind.schema }, "types.yaml: task is session_attached, so its schema must have a generated_by field that takes one link"},
+	} {
+		c2 := *typ(t, "task")
+		c.set(&c2)
+		if err := c2.checkSessionAttached(); err == nil || err.Error() != c.want {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
+	}
+	for _, name := range Load().SessionAttached() {
+		if err := typ(t, name).checkSessionAttached(); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 
@@ -805,7 +832,7 @@ func TestSessionAttachedListsTheTypesThatSaySo(t *testing.T) {
 	if got := r.SessionAttached(); !slices.Equal(got, []string{"alpha", "zeta"}) {
 		t.Errorf("SessionAttached = %v", got)
 	}
-	if got := Load().SessionAttached(); !slices.Equal(got, []string{"evidence", "finding"}) {
+	if got := Load().SessionAttached(); !slices.Equal(got, []string{"evidence", "finding", "task"}) {
 		t.Errorf("shipped SessionAttached = %v", got)
 	}
 }
@@ -1022,6 +1049,7 @@ func TestParseRefusesWhatTheChecksRefuse(t *testing.T) {
 		{"a type takes a fixed where heading", "    status_field: lifecycle\n", "    status_field: lifecycle\n    where: blocked\n", "types.yaml: part has the where heading `blocked`, which is one of mason where's fixed headings (in progress, next up, blocked, promoted, open questions, needs a re-check, notes)"},
 		{"two types share a where heading", "    status_field: lifecycle\n", "    status_field: lifecycle\n    where: bill of materials\n", "types.yaml: bom_line and part both use the where heading `bill of materials`"},
 		{"status_set_field names no such field", "    status_field: lifecycle\n", "    status_field: lifecycle\n    status_set_field: gone\n", "types.yaml: part has status_set_field `gone`, but its schema has no such field"},
+		{"session_attached without generated_by", "    drop_field: dropped\n", "    drop_field: dropped\n    session_attached: true\n", "types.yaml: question is session_attached, so it must have a generated_by edge to activity"},
 		{"progress names no such field", "progress: {field: progress,", "progress: {field: gone,", "types.yaml: task has progress field `gone`, but its schema has no such field"},
 	} {
 		if _, err := Parse(shippedWith(t, c.old, c.new)); err == nil || err.Error() != c.want {
@@ -1067,6 +1095,26 @@ func TestBodyTemplateTablesAreWellFormed(t *testing.T) {
 			if h, d := cells(head), cells(delim); h != d {
 				t.Errorf("%s: table %q has %d header cells but %d delimiter cells", name, head, h, d)
 			}
+		}
+	}
+}
+
+func TestTypeEdgeToAny(t *testing.T) {
+	task := &Type{Edges: map[string]Edge{
+		"generated_by": {To: []string{"activity"}},
+		"mentions":     {To: []string{"any"}},
+	}}
+	for _, c := range []struct {
+		edge, to string
+		want     bool
+	}{
+		{"generated_by", "activity", true},
+		{"generated_by", "task", false},
+		{"mentions", "activity", true}, // an edge to any may point at any type
+		{"missing", "activity", false},
+	} {
+		if got := task.edgeTo(c.edge, c.to); got != c.want {
+			t.Errorf("edgeTo(%q, %q) = %v, want %v", c.edge, c.to, got, c.want)
 		}
 	}
 }

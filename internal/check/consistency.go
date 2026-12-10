@@ -8,6 +8,7 @@ import (
 
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/registry"
+	"github.com/andycondon/loremason/internal/words"
 )
 
 // offsetAtEnd matches a UTC designator or a numeric offset at the end of a
@@ -60,7 +61,7 @@ func (c *checker) atMostOne(f *graph.File) {
 			locals = append(locals, e.Local)
 		}
 		second := held[1]
-		c.ds.Warnf(f.At(second.Fields.KeyLine(second.Kind.StatusName())), "`%s` has %d entries with status %s (%s); keep at most one", list, len(held), orList(only), strings.Join(locals, ", "))
+		c.ds.Warnf(f.At(second.Fields.KeyLine(second.Kind.StatusName())), "`%s` has %d entries with status %s (%s); keep at most one", list, len(held), words.OrList(only), strings.Join(locals, ", "))
 	}
 }
 
@@ -98,7 +99,7 @@ func (c *checker) constraints(e *graph.Edge) {
 	// The target's status matters once the source is in force and sealed by
 	// its own status, such as an accepted decision; a draft may point ahead.
 	if len(e.Def.TargetStatus) > 0 && e.From.InForce() && e.From.SealedByStatus() && !slices.Contains(e.Def.TargetStatus, t.Record().Status()) {
-		c.ds.Warnf(e.At.Pos, "`%s` points at %s, which is %s; it should be %s", e.At.Field, t.ID, statusOf(t), orList(e.Def.TargetStatus))
+		c.ds.Warnf(e.At.Pos, "`%s` points at %s, which is %s; it should be %s", e.At.Field, t.ID, statusOf(t), words.OrList(e.Def.TargetStatus))
 	}
 }
 

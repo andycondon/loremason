@@ -29,12 +29,18 @@ func TestNew(t *testing.T) {
 	}
 }
 
+// onlyUnattachedNote reports whether errOut is exactly the one-line note a
+// task gets when no session is named.
+func onlyUnattachedNote(errOut string) bool {
+	return strings.Count(errOut, "\n") == 1 && strings.HasPrefix(errOut, "note: this task isn't attached to a session;")
+}
+
 func TestNewTaskStartsInTheIntentFirstShape(t *testing.T) {
 	newWorkspace(t, map[string]string{
 		"initiative/" + sessionIni + ".md": "---\nid: " + sessionIni + "\ntitle: Search\nslug: search\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
 	})
 	code, out, errOut := mason("new", "task", "--title", "Retry uploads", "--part-of", "search")
-	if code != 0 || errOut != "" {
+	if code != 0 || !onlyUnattachedNote(errOut) {
 		t.Fatalf("exit %d, stderr %q, stdout %q", code, errOut, out)
 	}
 	data, err := os.ReadFile(strings.TrimSuffix(out, "\n"))
@@ -191,17 +197,25 @@ func TestNewBadInitiativeFlagIsAUsageError(t *testing.T) {
 }
 
 func TestNewWithGeneratedByDoesNotSayItIsUnattached(t *testing.T) {
-	w := sessionWorkspace(t)
-	t.Setenv("LOREMASON_SESSION", "")
-	w.Write("activity/actv_k3m9qx.md", "---\nid: actv_k3m9qx\ntitle: A\nsession: s\nstarted_at: 2026-11-22\ncreated: 2026-11-22\n---\n")
-	code, _, errOut := mason("new", "finding", "--title", "X", "--generated-by", "actv_k3m9qx")
-	if code != 0 || errOut != "" {
-		t.Errorf("no session: exit %d, stderr %q", code, errOut)
-	}
-	t.Setenv("LOREMASON_SESSION", "sess-1")
-	code, _, errOut = mason("new", "finding", "--title", "X", "--generated-by", "actv_k3m9qx")
-	if code != 0 || errOut != "" {
-		t.Errorf("no initiative: exit %d, stderr %q", code, errOut)
+	for _, typ := range []string{"finding", "task"} {
+		t.Run(typ, func(t *testing.T) {
+			w := sessionWorkspace(t)
+			t.Setenv("LOREMASON_SESSION", "")
+			w.Write("activity/actv_k3m9qx.md", "---\nid: actv_k3m9qx\ntitle: A\nsession: s\nstarted_at: 2026-11-22\ncreated: 2026-11-22\n---\n")
+			args := []string{"new", typ, "--title", "X", "--generated-by", "actv_k3m9qx"}
+			if typ == "task" {
+				args = append(args, "--part-of", "search")
+			}
+			code, _, errOut := mason(args...)
+			if code != 0 || errOut != "" {
+				t.Errorf("no session: exit %d, stderr %q", code, errOut)
+			}
+			t.Setenv("LOREMASON_SESSION", "sess-1")
+			code, _, errOut = mason(args...)
+			if code != 0 || errOut != "" {
+				t.Errorf("no initiative: exit %d, stderr %q", code, errOut)
+			}
+		})
 	}
 }
 
@@ -254,14 +268,22 @@ func TestNewInitiativeFlagMakesTheActivity(t *testing.T) {
 }
 
 func TestNewInitiativeFlagWithoutASessionIsAUsageError(t *testing.T) {
-	w := sessionWorkspace(t)
-	t.Setenv("LOREMASON_SESSION", "")
-	code, _, errOut := mason("new", "finding", "--title", "X", "--initiative", "search")
-	if code != 2 || !strings.Contains(errOut, "--initiative needs a named session; set LOREMASON_SESSION") {
-		t.Errorf("exit %d, stderr %q", code, errOut)
-	}
-	if fs, _ := filepath.Glob(filepath.Join(w.Root, "graph", "finding", "*.md")); len(fs) != 0 {
-		t.Errorf("a finding was written: %v", fs)
+	for _, typ := range []string{"finding", "task"} {
+		t.Run(typ, func(t *testing.T) {
+			w := sessionWorkspace(t)
+			t.Setenv("LOREMASON_SESSION", "")
+			args := []string{"new", typ, "--title", "X", "--initiative", "search"}
+			if typ == "task" {
+				args = append(args, "--part-of", "search")
+			}
+			code, _, errOut := mason(args...)
+			if code != 2 || !strings.Contains(errOut, "--initiative needs a named session; set LOREMASON_SESSION") {
+				t.Errorf("exit %d, stderr %q", code, errOut)
+			}
+			if fs, _ := filepath.Glob(filepath.Join(w.Root, "graph", typ, "*.md")); len(fs) != 0 {
+				t.Errorf("a %s was written: %v", typ, fs)
+			}
+		})
 	}
 }
 
@@ -288,7 +310,7 @@ func TestNewInitiativeFlagAgainstAnExistingActivity(t *testing.T) {
 func TestNewInitiativeFlagOnAnotherTypeIsAnError(t *testing.T) {
 	w := sessionWorkspace(t)
 	code, _, errOut := mason("new", "belief", "--title", "X", "--initiative", "search")
-	if code != 2 || !strings.Contains(errOut, "--initiative only applies to evidence or finding") {
+	if code != 2 || !strings.Contains(errOut, "--initiative only applies to evidence, finding or task") {
 		t.Errorf("exit %d, stderr %q", code, errOut)
 	}
 	for _, dir := range []string{"belief", "activity"} {
@@ -495,7 +517,7 @@ func TestNewPartOfValidates(t *testing.T) {
 		t.Run(typ, func(t *testing.T) {
 			edgeWorkspace(t)
 			code, out, errOut := mason("new", typ, "--title", "Mine", "--part-of", "search")
-			if code != 0 || errOut != "" {
+			if code != 0 || (errOut != "" && !(typ == "task" && onlyUnattachedNote(errOut))) {
 				t.Fatalf("exit %d, stderr %q", code, errOut)
 			}
 			data, _ := os.ReadFile(strings.TrimSuffix(out, "\n"))
@@ -652,7 +674,7 @@ func TestNewPartOfAcceptsAnInitiativeSlug(t *testing.T) {
 		"initiative/" + edgeIni + ".md": "---\nid: " + edgeIni + "\ntitle: Search\nslug: search-tools\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
 	})
 	code, out, errOut := mason("new", "task", "--title", "Mine", "--part-of", "search-tools")
-	if code != 0 || errOut != "" {
+	if code != 0 || !onlyUnattachedNote(errOut) {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
 	if data, _ := os.ReadFile(strings.TrimSuffix(out, "\n")); !strings.Contains(string(data), "part_of:\n  - "+edgeIni+"\n") {
@@ -720,5 +742,240 @@ func TestNewPartBelongsToNoInitiative(t *testing.T) {
 	code, out, errOut = mason("validate")
 	if code != 0 || strings.Contains(out, "graph/part/") {
 		t.Errorf("validate: exit %d\n%s%s", code, out, errOut)
+	}
+}
+
+// showSections returns what `mason show id` lists under links out and links in.
+func showSections(t *testing.T, id string) (out, in string) {
+	t.Helper()
+	code, text, errOut := mason("show", id)
+	if code != 0 {
+		t.Fatalf("show %s: exit %d, stderr %q", id, code, errOut)
+	}
+	_, rest, _ := strings.Cut(text, "\nlinks out:\n")
+	out, rest, _ = strings.Cut(rest, "\nlinks in:\n")
+	in, _, _ = strings.Cut(rest, "\n\n")
+	return out, in
+}
+
+func taskID(path string) string {
+	return strings.TrimSuffix(filepath.Base(strings.TrimSuffix(path, "\n")), ".md")
+}
+
+func mustSync(t *testing.T) {
+	t.Helper()
+	if code, out, errOut := mason("sync"); code != 0 {
+		t.Fatalf("sync: exit %d, %s%s", code, out, errOut)
+	}
+}
+
+func mustValidate(t *testing.T) {
+	t.Helper()
+	if code, out, errOut := mason("validate"); code != 0 {
+		t.Errorf("validate: exit %d\n%s%s", code, out, errOut)
+	}
+}
+
+func TestNewTaskLinksToTheSessionsActivity(t *testing.T) {
+	w := boundWorkspace(t)
+	code, out1, errOut := mason("new", "task", "--title", "Retry uploads")
+	if code != 0 || !strings.Contains(errOut, "note: part_of is search") || strings.Contains(errOut, "isn't attached") {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	data, _ := os.ReadFile(strings.TrimSuffix(out1, "\n"))
+	m := regexp.MustCompile(`generated_by: (actv_[0-9a-z]{6})`).FindStringSubmatch(string(data))
+	if m == nil || strings.Count(string(data), "generated_by:") != 1 {
+		t.Fatalf("not attached as one value:\n%s", data)
+	}
+	code, out2, errOut := mason("new", "task", "--title", "Cache results")
+	if code != 0 {
+		t.Fatalf("second: exit %d, stderr %q", code, errOut)
+	}
+	if data2, _ := os.ReadFile(strings.TrimSuffix(out2, "\n")); !strings.Contains(string(data2), "generated_by: "+m[1]) {
+		t.Errorf("second task:\n%s", data2)
+	}
+	if acts, _ := filepath.Glob(filepath.Join(w.Root, "graph", "activity", "*.md")); len(acts) != 1 {
+		t.Errorf("activities: %v", acts)
+	}
+	mustSync(t)
+	if o, _ := showSections(t, taskID(out1)); !strings.Contains(o, "  generated_by  "+m[1]) {
+		t.Errorf("links out:\n%s", o)
+	}
+	_, in := showSections(t, m[1])
+	for _, id := range []string{taskID(out1), taskID(out2)} {
+		if !strings.Contains(in, "  generated_by  "+id) {
+			t.Errorf("links in lacks %s:\n%s", id, in)
+		}
+	}
+	mustValidate(t)
+}
+
+func TestNewTaskUnderAnotherInitiativeTracesToTheSession(t *testing.T) {
+	root := twoInitiatives(t)
+	if code, _, errOut := mason("session", "search"); code != 0 {
+		t.Fatalf("session: exit %d, stderr %q", code, errOut)
+	}
+	code, out, errOut := mason("new", "task", "--title", "Bill monthly", "--part-of", "billing")
+	if code != 0 || errOut != "" {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	actv := strings.TrimSuffix(filepath.Base(activityPath(root)), ".md")
+	data, _ := os.ReadFile(strings.TrimSuffix(out, "\n"))
+	if !strings.Contains(string(data), "generated_by: "+actv) || !strings.Contains(string(data), "part_of:\n  - "+otherIni) {
+		t.Errorf("task:\n%s", data)
+	}
+	mustSync(t)
+	if _, in := showSections(t, actv); !strings.Contains(in, "  generated_by  "+taskID(out)) {
+		t.Errorf("links in:\n%s", in)
+	}
+	if code, o, _ := mason("where", "billing"); code != 0 || !strings.Contains(o, "Bill monthly") {
+		t.Errorf("where billing: exit %d\n%s", code, o)
+	}
+	if code, o, _ := mason("where", "search"); code != 0 || strings.Contains(o, "Bill monthly") {
+		t.Errorf("where search: exit %d\n%s", code, o)
+	}
+	mustValidate(t)
+}
+
+func TestNewTaskInitiativeFlagMakesTheActivity(t *testing.T) {
+	w := sessionWorkspace(t)
+	code, out, errOut := mason("new", "task", "--title", "X", "--part-of", "search", "--initiative", "search")
+	if code != 0 || errOut != "" {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if !strings.Contains(activityOf(t, w), "part_of: "+sessionIni) {
+		t.Errorf("activity:\n%s", activityOf(t, w))
+	}
+	data, _ := os.ReadFile(strings.TrimSuffix(out, "\n"))
+	m := regexp.MustCompile(`generated_by: (actv_[0-9a-z]{6})`).FindStringSubmatch(string(data))
+	if m == nil {
+		t.Fatalf("not attached:\n%s", data)
+	}
+	mustSync(t)
+	if o, _ := showSections(t, taskID(out)); !strings.Contains(o, "  generated_by  "+m[1]) {
+		t.Errorf("links out:\n%s", o)
+	}
+	mustValidate(t)
+}
+
+func TestNewTaskInASessionWithNoInitiativeIsUnattached(t *testing.T) {
+	w := sessionWorkspace(t)
+	code, out, errOut := mason("new", "task", "--title", "X", "--part-of", "search")
+	if code != 0 || strings.Count(errOut, "\n") != 1 || !strings.Contains(errOut, "--initiative") || !strings.Contains(errOut, "mason session <slug>") {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if data, _ := os.ReadFile(strings.TrimSuffix(out, "\n")); strings.Contains(string(data), "generated_by") {
+		t.Errorf("linked:\n%s", data)
+	}
+	if _, err := os.Stat(filepath.Join(w.Root, "graph", "activity")); err == nil {
+		t.Error("graph/activity was written")
+	}
+	mustSync(t)
+	if o, i := showSections(t, taskID(out)); strings.Contains(o+i, "generated_by") {
+		t.Errorf("show lists generated_by:\n%s%s", o, i)
+	}
+	mustValidate(t)
+}
+
+func TestNewTaskInitiativeFlagAgainstAnotherInitiative(t *testing.T) {
+	w := boundWorkspace(t)
+	addOtherInitiative(w)
+	code, _, errOut := mason("new", "task", "--title", "X", "--part-of", "other", "--initiative", "other")
+	if code != 2 || !strings.Contains(errOut, "the session's activity belongs to search, not other") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+	if fs, _ := filepath.Glob(filepath.Join(w.Root, "graph", "task", "*.md")); len(fs) != 0 {
+		t.Errorf("a task was written: %v", fs)
+	}
+}
+
+func TestNewTaskGeneratedByRefusedInASession(t *testing.T) {
+	w := boundWorkspace(t)
+	w.Write("activity/actv_k3m9qx.md", "---\nid: actv_k3m9qx\ntitle: A\nsession: s\nstarted_at: 2026-11-22\ncreated: 2026-11-22\n---\n")
+	code, _, errOut := mason("new", "task", "--title", "X", "--generated-by", "actv_k3m9qx")
+	if code != 2 || !strings.Contains(errOut, "the session's activity generates a task") || strings.Contains(errOut, "part_of is") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+	if fs, _ := filepath.Glob(filepath.Join(w.Root, "graph", "task", "*.md")); len(fs) != 0 {
+		t.Errorf("a task was written: %v", fs)
+	}
+	if acts, _ := filepath.Glob(filepath.Join(w.Root, "graph", "activity", "*.md")); len(acts) != 2 {
+		t.Errorf("activities: %v", acts)
+	}
+}
+
+func TestNewTaskWithoutASessionSaysSo(t *testing.T) {
+	sessionWorkspace(t)
+	t.Setenv("LOREMASON_SESSION", "")
+	code, out, errOut := mason("new", "task", "--title", "X", "--part-of", "search")
+	if code != 0 || strings.Count(errOut, "\n") != 1 || !strings.Contains(errOut, "isn't attached to a session") || !strings.Contains(errOut, "LOREMASON_SESSION") {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if data, _ := os.ReadFile(strings.TrimSuffix(out, "\n")); strings.Contains(string(data), "generated_by") {
+		t.Errorf("linked:\n%s", data)
+	}
+	mustSync(t)
+	mustValidate(t)
+}
+
+func TestTasksWithoutGeneratedByStayValid(t *testing.T) {
+	edgeWorkspace(t)
+	mustSync(t)
+	code, out, errOut := mason("validate")
+	if code != 0 || strings.Contains(out+errOut, "generated_by") {
+		t.Errorf("validate: exit %d\n%s%s", code, out, errOut)
+	}
+	if code, o, _ := mason("where", "search"); code != 0 || !strings.Contains(o, "First") {
+		t.Errorf("where: exit %d\n%s", code, o)
+	}
+}
+
+func TestNewTaskRefusedPrintsNoPartOfNote(t *testing.T) {
+	w := boundWorkspace(t)
+	addOtherInitiative(w)
+	code, _, errOut := mason("new", "task", "--title", "X", "--initiative", "other")
+	if code != 2 || !strings.Contains(errOut, "belongs to search, not other") || strings.Contains(errOut, "part_of is") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+	if fs, _ := filepath.Glob(filepath.Join(w.Root, "graph", "task", "*.md")); len(fs) != 0 {
+		t.Errorf("a task was written: %v", fs)
+	}
+}
+
+func TestNewTaskInitiativeFlagStandsInForPartOf(t *testing.T) {
+	w := sessionWorkspace(t)
+	code, out, errOut := mason("new", "task", "--title", "X", "--initiative", "search")
+	if code != 0 || errOut != "" {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	data, _ := os.ReadFile(strings.TrimSuffix(out, "\n"))
+	if !strings.Contains(string(data), "- "+sessionIni) || !strings.Contains(string(data), "generated_by: actv_") {
+		t.Errorf("task:\n%s", data)
+	}
+	if !strings.Contains(activityOf(t, w), "part_of: "+sessionIni) {
+		t.Errorf("activity:\n%s", activityOf(t, w))
+	}
+	mustSync(t)
+	mustValidate(t)
+}
+
+func TestNewHelpSaysGeneratedByTakesOneLink(t *testing.T) {
+	sessionWorkspace(t)
+	_, out, errOut := mason("new", "task", "--help")
+	help := out + errOut
+	var gen, blocked string
+	for _, l := range strings.Split(help, "\n") {
+		if strings.Contains(l, "--generated-by") {
+			gen = l
+		}
+		if strings.Contains(l, "--blocked-by") {
+			blocked = l
+		}
+	}
+	if gen == "" || strings.Contains(gen, "repeatable") {
+		t.Errorf("--generated-by help %q", gen)
+	}
+	if !strings.Contains(blocked, "repeatable") {
+		t.Errorf("--blocked-by help %q\n%s", blocked, help)
 	}
 }
