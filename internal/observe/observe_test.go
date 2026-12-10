@@ -44,7 +44,8 @@ func TestHashDoesNotDependOnMapOrder(t *testing.T) {
 		})
 	}
 	for i := 0; i < 20; i++ {
-		if build().Hash() != build().Hash() {
+		first, second := build().Hash(), build().Hash()
+		if first != second {
 			t.Fatal("hash differs between builds")
 		}
 	}
