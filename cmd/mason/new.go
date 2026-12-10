@@ -87,12 +87,7 @@ var newCmd = &cli.Command{
 				flagName := edgeFlag(typ.TrackedBy)
 				return cli.Usagef("--%s can't be used with a %s: a %s's content moves to the issue when it is promoted; write the %s, then run `mason hollow <%s> --%s <artifact>`", flagName, typ.Name, typ.Name, typ.Name, typ.Name, flagName)
 			}
-			// --initiative names the initiative of the session's activity, which
-			// is the one a record of a session-attached type belongs to too, so
-			// it stands in for --part-of when that is left out.
-			if r := links["part_of"]; r != nil && len(*r) == 0 && *initiative != "" && typ.SessionAttached && fillingFor(typ) == partOfSession {
-				*r = refs{*initiative}
-			}
+			partOfFromInitiative(typ, links, *initiative)
 			given, err := resolveLinks(env, w.Root, w.Config.Allow, typ, links)
 			if err != nil {
 				return err
@@ -159,6 +154,18 @@ func fillingFor(typ *registry.Type) partOfFilling {
 		return partOfSession
 	}
 	return partOfNeedsGiven
+}
+
+// partOfFromInitiative lets --initiative stand in for a --part-of that was left
+// out: it names the initiative of the session's activity, which is the one a
+// record of a session-attached type belongs to too.
+func partOfFromInitiative(typ *registry.Type, links map[string]*refs, initiative string) {
+	if initiative == "" || !typ.SessionAttached || fillingFor(typ) != partOfSession {
+		return
+	}
+	if r := links["part_of"]; len(*r) == 0 {
+		*r = refs{initiative}
+	}
 }
 
 // defaultPartOf fills in given["part_of"] with the session's initiative when
