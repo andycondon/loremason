@@ -170,8 +170,8 @@ func TestBlockWaitsForDeadline(t *testing.T) {
 	for _, op := range []string{"Get", "Updated"} {
 		f := seeded()
 		f.Block = true
+		start := time.Now() // before the deadline is set, so a pause between can't make the wait look short
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-		start := time.Now()
 		var err error
 		if op == "Get" {
 			_, err = f.Get(ctx, tracker.Ref{URL: a1})
