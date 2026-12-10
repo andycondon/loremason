@@ -99,6 +99,25 @@ type Shown struct {
 // HasContent reports whether s shows fetched content: State is set.
 func (s Shown) HasContent() bool { return s.State != "" }
 
+// From says where a Reading's Title and Body came from.
+type From int
+
+const (
+	FromSource  From = iota + 1 // the source was asked now and answered with content, new or unchanged: Title and Body are its
+	FromHeld                    // Title and Body are the copy held: the source wasn't asked, gave no answer, or said the record isn't there (Shown.NotFound)
+	FromNothing                 // no copy with content is held: Title is the one it was tracked with and Body is ""; Shown.NotFound may be set
+)
+
+// Reading is what a provider read of one tracked record, asked for it
+// alone. Shown is as a view prints it: URL is where the record is now,
+// MovedFrom is set when it moved, and NotFound when the source said it
+// isn't there, now or when last asked.
+type Reading struct {
+	Shown
+	From From
+	Why  string // why the source wasn't asked, gave no answer or gave no content, worded by the provider ("gh isn't logged in", "the issue couldn't be found or read"); "" when From is FromSource and NotFound is unset
+}
+
 // FirstAck is a record whose content a provider fetched while it had no
 // acknowledged fingerprint.
 type FirstAck struct {
@@ -147,6 +166,16 @@ type Provider interface {
 	// own title and url and no State; Notice is set only when the provider
 	// has something to say (an age, a deleted issue, a link it can't read).
 	Held(ts []Target) *Report
+	// Read shows t alone, asking the source now whatever the expiry, within
+	// the provider's own deadline, and from the copy held when it can't. It
+	// writes nothing: no held copy changes and no first acknowledgement is
+	// made. It never fails: what it couldn't do is in From, Why and
+	// Shown.NotFound. A held copy counts only when it has content (a
+	// non-zero fingerprint); a held entry that records only "not there" is no copy.
+	Read(ctx context.Context, t Target) Reading
+	// Address reports whether s is an address the provider reads, and
+	// returns it in canonical form. It asks no one.
+	Address(s string) (url string, ok bool)
 	// Drift returns what a re-check shows of the record at url against
 	// the fingerprint acknowledged. When no found copy is held it returns
 	// a *NoCopyError saying why. It asks no one.

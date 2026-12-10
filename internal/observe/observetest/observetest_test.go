@@ -3,6 +3,7 @@ package observetest
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -181,5 +182,71 @@ func TestSetAgeIsDriftsAge(t *testing.T) {
 	d, _ := f.Drift("u", FP("T", "b"))
 	if d.Age != 90*time.Minute {
 		t.Errorf("Age = %v", d.Age)
+	}
+}
+
+func TestReadShowsWhatIsHeldAndRecordsNothing(t *testing.T) {
+	f := New()
+	other := "https://github.com/o/r/issues/2"
+	gone := "https://github.com/o/r/issues/3"
+	goneHeld := "https://github.com/o/r/issues/4"
+	slow := "https://github.com/o/r/issues/5"
+	f.Set(url, "Held", "Body.", "closed")
+	f.Set(goneHeld, "Old", "Kept.", "open")
+	f.SetNotFound(gone)
+	f.SetNotFound(goneHeld)
+	f.SetAge(gone, 3*time.Hour)
+	f.Set(slow, "Slow", "S.", "open")
+	f.SetHeldNotice(slow, "shown from the copy fetched 3h ago")
+	f.SetReading(slow, observe.FromHeld, "GitHub couldn't be reached in time (5s)")
+	if _, err := f.Snapshot(); err != nil {
+		t.Fatal(err)
+	}
+	rows := []struct {
+		name string
+		t    observe.Target
+		want observe.Reading
+	}{
+		{"held", observe.Target{ID: "task_a1a1a1", Title: "Frozen", URL: url},
+			observe.Reading{Shown: observe.Shown{Title: "Held", Body: "Body.", State: "closed", Closed: true, URL: url}, From: observe.FromSource}},
+		{"nothing held", observe.Target{ID: "task_b2b2b2", Title: "Own", URL: other},
+			observe.Reading{Shown: observe.Shown{Title: "Own", URL: other}, From: observe.FromNothing, Why: "no copy is held"}},
+		{"not found, none held", observe.Target{ID: "task_c3c3c3", Title: "Gone", URL: gone},
+			observe.Reading{Shown: observe.Shown{Title: "Gone", URL: gone, NotFound: true, Notice: "the issue couldn't be found or read (checked 3h ago)"}, From: observe.FromNothing, Why: "the issue couldn't be found or read"}},
+		{"not found, a copy held", observe.Target{ID: "task_d4d4d4", Title: "Frozen d", URL: goneHeld},
+			observe.Reading{Shown: observe.Shown{Title: "Old", Body: "Kept.", State: "open", URL: goneHeld, NotFound: true, Notice: "the issue couldn't be found or read (checked just now)"}, From: observe.FromHeld, Why: "the issue couldn't be found or read"}},
+		{"SetReading", observe.Target{ID: "task_e5e5e5", Title: "Frozen e", URL: slow},
+			observe.Reading{Shown: observe.Shown{Title: "Slow", Body: "S.", State: "open", URL: slow, Notice: "shown from the copy fetched 3h ago"}, From: observe.FromHeld, Why: "GitHub couldn't be reached in time (5s)"}},
+	}
+	for _, row := range rows {
+		if got := f.Read(context.Background(), row.t); !reflect.DeepEqual(got, row.want) {
+			t.Errorf("%s: Read = %+v, want %+v", row.name, got, row.want)
+		}
+	}
+	if got := f.Refreshed(); len(got) != 0 {
+		t.Errorf("Refreshed = %v", got)
+	}
+	if f.Refresh(context.Background(), nil, false).Changed {
+		t.Error("Read changed what the fake holds")
+	}
+}
+
+func TestAddressTakesHTTPSOnly(t *testing.T) {
+	f := New()
+	rows := []struct {
+		in, url string
+		ok      bool
+	}{
+		{url, url, true},
+		{"https://example.com/x", "https://example.com/x", true},
+		{"http://github.com/o/r/issues/1", "http://github.com/o/r/issues/1", false},
+		{"task_a1a1a1", "task_a1a1a1", false},
+		{"", "", false},
+	}
+	for _, row := range rows {
+		got, ok := f.Address(row.in)
+		if got != row.url || ok != row.ok {
+			t.Errorf("Address(%q) = %q, %v; want %q, %v", row.in, got, ok, row.url, row.ok)
+		}
 	}
 }

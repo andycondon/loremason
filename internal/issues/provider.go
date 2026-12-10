@@ -42,6 +42,21 @@ func (p *Provider) Refresh(ctx context.Context, ts []observe.Target, force bool)
 // Held shows ts from the cache (see Refresher.Held) and asks no one.
 func (p *Provider) Held(ts []observe.Target) *observe.Report { return p.r.Held(ts).Report() }
 
+// Read reads t alone now (see Refresher.Read) and reports it in observe's words. It writes nothing.
+func (p *Provider) Read(ctx context.Context, t observe.Target) observe.Reading {
+	rd := p.r.Read(ctx, t)
+	return observe.Reading{Shown: toShown(rd.Shown), From: rd.From, Why: rd.Why}
+}
+
+// Address reports whether s is a GitHub issue address, and returns its canonical form (Tracker.Parse). It asks no one.
+func (p *Provider) Address(s string) (url string, ok bool) {
+	ref, err := p.r.Tracker.Parse(s)
+	if err != nil {
+		return "", false
+	}
+	return ref.URL, true
+}
+
 // Drift returns what a re-check shows of the issue at url against the acknowledged fingerprint. When the cache holds no found copy of it, it returns a *observe.NoCopyError saying why: the issue couldn't be found, or it isn't in this checkout's cache. It asks no one.
 func (p *Provider) Drift(url string, acked fingerprint.FP) (*observe.Drift, error) {
 	snap, err := issuecache.Read(p.r.Root)
@@ -72,6 +87,14 @@ func toCopy(c issuecache.Copy) observe.Copy {
 	return observe.Copy{FP: c.FP, Title: c.Title, Body: c.Body}
 }
 
+// toShown is s in observe's words: the notice as people read it, Closed for a closed issue.
+func toShown(s Shown) observe.Shown {
+	return observe.Shown{
+		Title: s.Title, Body: s.Body, State: string(s.State), Closed: s.State == tracker.Closed,
+		URL: s.URL, MovedFrom: s.MovedFrom, Notice: s.Notice.String(), NotFound: s.NotFound,
+	}
+}
+
 // Report words r in observe's terms: each notice as people read it, the
 // failures and then the warnings in the order a command prints them.
 func (r *Run) Report() *observe.Report {
@@ -81,10 +104,7 @@ func (r *Run) Report() *observe.Report {
 		Changed:   r.Wrote,
 	}
 	for id, s := range r.Shown {
-		rep.Shown[id] = observe.Shown{
-			Title: s.Title, Body: s.Body, State: string(s.State), Closed: s.State == tracker.Closed,
-			URL: s.URL, MovedFrom: s.MovedFrom, Notice: s.Notice.String(), NotFound: s.NotFound,
-		}
+		rep.Shown[id] = toShown(s)
 	}
 	rep.Warnings = append(r.FailureLines(), r.Warnings...)
 	return rep

@@ -303,3 +303,23 @@ func TestProviderDrift(t *testing.T) {
 		}
 	})
 }
+
+func TestProviderAddress(t *testing.T) {
+	g := newRig(t)
+	p := &Provider{r: g.r}
+	for _, c := range []struct {
+		in, url string
+		ok      bool
+	}{
+		{issueURL("o/r", 1), issueURL("o/r", 1), true},
+		{issueURL("o/r", 1) + "/", issueURL("o/r", 1), true},
+		{"https://github.com/o/r/pull/1", "", false},
+		{"alpha", "", false},
+	} {
+		url, ok := p.Address(c.in)
+		if url != c.url || ok != c.ok {
+			t.Errorf("Address(%q) = %q, %v; want %q, %v", c.in, url, ok, c.url, c.ok)
+		}
+	}
+	wantCalls(t, g)
+}

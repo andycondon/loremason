@@ -34,13 +34,15 @@ A session on a small app. An *initiative* is a feature or goal that groups the w
   → a task: why it matters, what's in scope, and how we'll know it works
 > Capture a question: should reset links expire after an hour or a day?
   → a question for you to decide; mason where lists it until it's answered
+> Accept the task
+  → mason status accepted <id>; the planner and implementer refuse a task that isn't accepted, or has no task record
 > Draft the code model for the task
   → the types, where they live, and which tests prove each criterion
   → you review it before any code is written
 > Plan it
-  → loremason:planner splits the model into small steps, and flags anything it leaves open
+  → loremason:planner checks the task is accepted (mason gate), then splits the model into small steps, and flags anything it leaves open
 > Build the steps
-  → loremason:implementer builds each step on a branch, on a cheaper model where it can
+  → loremason:implementer checks each brief's task the same way, then builds it on a branch, on a cheaper model where it can
 > Review it
   → loremason:reviewer checks the change against the task, not the author's reasoning
 > Fix what the review found and open a PR
@@ -116,8 +118,8 @@ Each skill finishes with `mason sync` and `mason validate` and reports the new r
 
 | Agent | Does |
 |---|---|
-| `loremason:planner` | Cuts an accepted code model into small step briefs, in waves that can run in parallel, and reports any gaps |
-| `loremason:implementer` | Builds one task or brief against its acceptance criteria, committing as it goes |
+| `loremason:planner` | Cuts an accepted task's accepted code model into small step briefs, in waves that can run in parallel, and reports any gaps |
+| `loremason:implementer` | Builds one accepted task or brief against its acceptance criteria, committing as it goes; refuses a task that isn't accepted or has no record |
 | `loremason:reviewer` | Reviews a change against its intent, and tries to break it |
 | `loremason:task-drafter` | Drafts one task from a conversation, as proposed, and flags a scope with more than one outcome |
 | `loremason:task-reviewer` | Checks a task against the shape and changes nothing |
@@ -139,6 +141,7 @@ The skills run these for you, but every record is a plain file and `mason` works
 | `mason sync` | Pin links, record fingerprints and regenerate the initiative pages. Run it after editing records. A file that is still the bare template `mason new` wrote is left alone, with a warning, until it is first written; after that sync may add header lines at any time, and if a file changed while sync ran, sync writes nothing (pages included), says so and exits failing; run it again |
 | `mason validate [record]` | Check every record against its schema and the graph, or only the one record named (its own file and the held files it touches, no page checks); exits 1 if the file has errors |
 | `mason show <id>` | Print a record, its shown fields and entries (a bill-of-materials line's candidates), and its links in both directions. `--links` writes each record as a Markdown link to its file; `--review` prints the command that opens it in the review tool set by `review` in the config. A promoted task is shown from its issue; `--refresh` asks GitHub about it now, ignoring the expiry |
+| `mason gate <id or issue address>` | Say whether a task may be planned or built. Exit 0 prints the task's content (a promoted task's from its issue, or a cached copy with a note); exit 1 says why not: not a task, not accepted, no record or two tracking the issue, the issue unread or deleted. It writes nothing and asks GitHub only for an accepted promoted task |
 | `mason find <words>` | List the records whose title or body has all the words. `--links` writes each record as a Markdown link to its file |
 | `mason session [initiative]` | Name this session's initiative, or with no argument show it |
 | `mason where [initiative]` | Show what's in progress, next, blocked and open in an initiative, a section for each type with a heading (such as a bill of materials), and its notes. With no argument, it uses the session's initiative. `--links` writes each record as a Markdown link to its file. Promoted tasks are listed from their issues; `--refresh` asks GitHub about all of them now, ignoring the expiry |
@@ -178,14 +181,14 @@ In another session, `mason session smoke-test` names the initiative once. `--par
 | `LOREMASON_SESSION` | The session's name; `new` attaches each finding, evidence and task it writes to the session's activity, and `recheck -m` and `rehash -m` attach the evidence they write. Overrides `CLAUDE_CODE_SESSION_ID`; use it outside Claude Code |
 | `CLAUDE_CODE_SESSION_ID` | The session's name inside Claude Code, which sets it. Used when `LOREMASON_SESSION` is unset or blank |
 | `LOREMASON_ACTOR` | Who ran the session |
-| `LOREMASON_ISSUES_FETCH` | `on` or `off`: whether `where`, `show` and `find` may ask GitHub about promoted tasks' issues in this run. Wins over `issues.fetch` in the config. Every command refuses any other value |
+| `LOREMASON_ISSUES_FETCH` | `on` or `off`: whether `where`, `show`, `find` and `gate` may ask GitHub about promoted tasks' issues in this run. Wins over `issues.fetch` in the config. Every command refuses any other value |
 
 `.loremason/config.yaml` takes two keys for promoted tasks' issues:
 
 | Key | Means |
 |---|---|
 | `issues.expiry` | How long a fetched issue is used before GitHub is asked again, a Go duration such as `5m` or `1h`. Default `5m` |
-| `issues.fetch` | `on` (the default) or `off`. `off` stops `where`, `show` and `find` asking GitHub |
+| `issues.fetch` | `on` (the default) or `off`. `off` stops `where`, `show`, `find` and `gate` asking GitHub |
 
 [docs/conventions.md](docs/conventions.md) is the short guide to working in a workspace: IDs, links, revising, re-checking, and who decides. Each core type's fields are defined by a JSON Schema in [`schema/`](schema/), and a pack's in `packs/<name>/schema/` (the sparky pack's chain is in [`packs/sparky/schema/`](packs/sparky/schema/)). [`schema/types.yaml`](schema/types.yaml), and a pack's own `types.yaml`, hold the rest: ID prefixes, which edges point where, and which fields make up a record's meaning.
 

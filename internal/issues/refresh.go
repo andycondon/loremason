@@ -45,6 +45,45 @@ type refresh struct {
 	run       *Run
 	seen      map[tracker.ErrorKind]bool
 	cacheWarn bool // a cache problem was already reported, by the command (a read) or by this run (a write)
+	dry       bool // Read: write nothing and record no first acknowledgement
+
+	from map[string]observe.From // by task ID: where the content shown came from
+	why  map[string]string       // by task ID: why the tracker wasn't asked, gave no answer or gave no content; "" when it answered
+}
+
+// held is FromHeld when m's cache entry holds a copy with content (a non-zero FP), else FromNothing: an entry that records only "not there" is no copy.
+func (m *member) held() observe.From {
+	if m.have && !m.e.FP.IsZero() {
+		return observe.FromHeld
+	}
+	return observe.FromNothing
+}
+
+// mark records, for every task of m, where its content came from and why the tracker wasn't asked or gave no answer.
+func (f *refresh) mark(m *member, from observe.From, why string) {
+	for _, t := range m.tasks {
+		f.from[t.ID] = from
+		f.why[t.ID] = why
+	}
+}
+
+// newRefresh starts one run: it panics when Settings.Now is unset, and reads the cache, counting an unreadable one as empty (cacheWarn set: the command has warned).
+func (r *Refresher) newRefresh(dry bool) *refresh {
+	if r.Settings.Now == nil {
+		panic("issues: Settings.Now is not set")
+	}
+	f := &refresh{
+		r: r, now: r.Settings.Now(), run: &Run{Shown: map[string]Shown{}, timeout: r.Settings.timeout()},
+		seen: map[tracker.ErrorKind]bool{}, dry: dry,
+		from: map[string]observe.From{}, why: map[string]string{},
+	}
+	snap, err := issuecache.Read(r.Root)
+	if err != nil {
+		snap = &issuecache.Snapshot{}
+		f.cacheWarn = true // the command's index met the same problem and has warned
+	}
+	f.snap = snap
+	return f
 }
 
 // Refresh brings the issue cache up to date for ts and returns what a view
@@ -54,17 +93,12 @@ type refresh struct {
 // limit, a missing login or the deadline. It never fails: what couldn't be
 // asked is shown from the cache, and the reason is in Run.Failures.
 func (r *Refresher) Refresh(ctx context.Context, ts []observe.Target, force bool) *Run {
-	if r.Settings.Now == nil {
-		panic("issues: Settings.Now is not set")
-	}
-	now := r.Settings.Now()
-	f := &refresh{r: r, now: now, run: &Run{Shown: map[string]Shown{}, timeout: r.Settings.timeout()}, seen: map[tracker.ErrorKind]bool{}}
-	snap, err := issuecache.Read(r.Root)
-	if err != nil {
-		snap = &issuecache.Snapshot{}
-		f.cacheWarn = true // the command's index met the same problem and has warned
-	}
-	f.snap = snap
+	return r.do(ctx, ts, force, false).run
+}
+
+// do is Refresh, writing nothing and recording no first acknowledgement when dry. It returns the run's state, so Read can take each task's From and Why.
+func (r *Refresher) do(ctx context.Context, ts []observe.Target, force, dry bool) *refresh {
+	f := r.newRefresh(dry)
 
 	members, refs := f.gather(ts)
 
@@ -76,6 +110,10 @@ func (r *Refresher) Refresh(ctx context.Context, ts []observe.Target, force bool
 			if m.have {
 				n.Age = f.age(m.e)
 			}
+			if m.have && m.e.Result == issuecache.NotFound {
+				n = Notice{Kind: NotFound, Age: f.age(m.e)}
+			}
+			f.mark(m, m.held(), "fetching is off ("+r.Settings.OffWhy+")")
 			f.showCached(m, n)
 			continue
 		}
@@ -84,6 +122,7 @@ func (r *Refresher) Refresh(ctx context.Context, ts []observe.Target, force bool
 			if m.e.Result == issuecache.NotFound {
 				n = Notice{Kind: NotFound, Age: f.age(m.e)}
 			}
+			f.mark(m, m.held(), "")
 			f.showCached(m, n)
 			continue
 		}
@@ -105,13 +144,13 @@ func (r *Refresher) Refresh(ctx context.Context, ts []observe.Target, force bool
 		}
 	}
 	if len(asks) == 0 {
-		return f.run
+		return f
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, r.Settings.timeout())
 	defer cancel()
 	f.resolve(ctx, asks)
-	return f.run
+	return f
 }
 
 // gather groups ts by address into members, in task ID order, with what the
@@ -127,6 +166,8 @@ func (f *refresh) gather(ts []observe.Target) (members []*member, refs map[strin
 		ref, err := f.r.Tracker.Parse(t.URL)
 		if err != nil {
 			f.run.Shown[t.ID] = Shown{Title: t.Title, URL: t.URL, Notice: Notice{Kind: NotAnAddress}}
+			f.from[t.ID] = observe.FromNothing
+			f.why[t.ID] = "its issue link isn't an issue address"
 			continue
 		}
 		m := byURL[t.URL]
@@ -148,15 +189,7 @@ func (f *refresh) gather(ts []observe.Target) (members []*member, refs map[strin
 // the tracker or writes, and ignores Off, Expiry and force. An unreadable
 // cache counts as empty, without a warning.
 func (r *Refresher) Held(ts []observe.Target) *Run {
-	if r.Settings.Now == nil {
-		panic("issues: Settings.Now is not set")
-	}
-	f := &refresh{r: r, now: r.Settings.Now(), run: &Run{Shown: map[string]Shown{}, timeout: r.Settings.timeout()}, seen: map[tracker.ErrorKind]bool{}}
-	snap, err := issuecache.Read(r.Root)
-	if err != nil {
-		snap = &issuecache.Snapshot{}
-	}
-	f.snap = snap
+	f := r.newRefresh(false)
 	members, _ := f.gather(ts)
 	for _, m := range members {
 		switch {
@@ -304,11 +337,12 @@ func (f *refresh) apply(a *ask, o outcome) {
 // The acknowledged copy is whichever of the new content, the old entry's
 // current content and the old acknowledged copy has the acknowledged FP.
 func (f *refresh) writeFound(m *member, entry issuecache.Entry) {
+	f.mark(m, observe.FromSource, "")
 	ack := m.tasks[0].Acknowledged
 	if ack.IsZero() {
 		ack = entry.FP
 		for _, t := range m.tasks {
-			if t.Acknowledged.IsZero() {
+			if t.Acknowledged.IsZero() && !f.dry {
 				f.run.FirstAcks = append(f.run.FirstAcks, observe.FirstAck{ID: t.ID, FP: entry.FP, Gone: t.Gone})
 			}
 		}
@@ -333,6 +367,7 @@ func (f *refresh) writeNotFound(m *member) {
 	}
 	entry.Result = issuecache.NotFound
 	entry.CheckedAt = f.now
+	f.mark(m, m.held(), tracker.NotFound.String())
 	f.write(entry)
 	for _, t := range m.tasks {
 		f.run.Shown[t.ID] = f.shownFrom(m, entry, t, Notice{Kind: NotFound})
@@ -366,6 +401,9 @@ func (f *refresh) canonical(url string) string {
 
 // write stores entry and notes that the run wrote. It warns once if it can't, and not at all when the cache was already unreadable (the command has warned).
 func (f *refresh) write(entry issuecache.Entry) {
+	if f.dry {
+		return
+	}
 	err := issuecache.Write(f.r.Root, entry)
 	if err == nil {
 		f.run.Wrote = true
@@ -384,6 +422,7 @@ func (f *refresh) fail(m *member, te *tracker.Error) {
 		f.seen[te.Kind] = true
 		f.run.Failures = append(f.run.Failures, te)
 	}
+	f.mark(m, m.held(), why)
 	switch {
 	case m.have && m.e.Result == issuecache.Found:
 		f.showCached(m, Notice{Kind: Stale, Age: f.age(m.e), Why: why})

@@ -4,6 +4,7 @@ package observetest
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,14 +28,28 @@ type Fake struct {
 	held        map[string][]observe.Copy // every distinct copy Set held for a url, oldest first
 	ages        map[string]time.Duration
 	notFound    map[string]bool
+	readings    map[string]reading // what SetReading set, by url
 }
 
 var _ observe.Provider = (*Fake)(nil)
 
+// reading is what SetReading set for a url.
+type reading struct {
+	from observe.From
+	why  string
+}
+
+// notFoundWhy is Why for a url that was looked for and not found (tracker.NotFound's phrase).
+const notFoundWhy = "the issue couldn't be found or read"
+
+// noCopyWhy is Why for a url with no copy held.
+const noCopyWhy = "no copy is held"
+
 // New returns a Fake holding nothing.
 func New() *Fake {
 	return &Fake{copies: map[string]observe.Copy{}, states: map[string]string{}, heldNotices: map[string]string{},
-		held: map[string][]observe.Copy{}, ages: map[string]time.Duration{}, notFound: map[string]bool{}}
+		held: map[string][]observe.Copy{}, ages: map[string]time.Duration{}, notFound: map[string]bool{},
+		readings: map[string]reading{}}
 }
 
 // FP returns the fingerprint Set gives title and body; a test writes it as
@@ -185,4 +200,59 @@ func (f *Fake) Held(ts []observe.Target) *observe.Report {
 		shown[t.ID] = observe.Shown{Title: c.Title, Body: c.Body, State: st, Closed: st == "closed", URL: t.URL, Notice: notice}
 	}
 	return &observe.Report{Shown: shown}
+}
+
+// SetReading sets the From and Why that Read gives for url, in place of the ones it works out; what Read shows is unchanged.
+func (f *Fake) SetReading(url string, from observe.From, why string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.readings[url] = reading{from, why}
+}
+
+// Read shows t alone from what is held, as Held does: the copy held for
+// its url with the held notice (SetHeldNotice), or its own title and url
+// when none is held. From is FromSource when a copy is held, with no
+// notice, else FromNothing, with Why "no copy is held". A url marked by
+// SetNotFound is shown with NotFound and the not-found notice, as Held
+// shows it, with Why "the issue couldn't be found or read"; From is
+// FromHeld, with the copy's title, body and state, when a copy is held,
+// else FromNothing with its own title and url. SetReading overrides From
+// and Why; when it makes From FromHeld for a found copy, Notice is the held
+// notice. It records nothing in Refreshed and changes nothing.
+func (f *Fake) Read(ctx context.Context, t observe.Target) observe.Reading {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, held := f.copies[t.URL]
+	st := f.states[t.URL]
+	var r observe.Reading
+	switch {
+	case f.notFound[t.URL]:
+		s := observe.Shown{Title: t.Title, URL: t.URL, NotFound: true, Notice: f.notFoundWords(t.URL)}
+		if held {
+			s.Title, s.Body, s.State, s.Closed = c.Title, c.Body, st, st == "closed"
+			r = observe.Reading{Shown: s, From: observe.FromHeld, Why: notFoundWhy}
+		} else {
+			r = observe.Reading{Shown: s, From: observe.FromNothing, Why: notFoundWhy}
+		}
+	case held:
+		r = observe.Reading{Shown: observe.Shown{Title: c.Title, Body: c.Body, State: st, Closed: st == "closed", URL: t.URL}, From: observe.FromSource}
+	default:
+		r = observe.Reading{Shown: observe.Shown{Title: t.Title, URL: t.URL}, From: observe.FromNothing, Why: noCopyWhy}
+	}
+	if o, ok := f.readings[t.URL]; ok {
+		r.From, r.Why = o.from, o.why
+		if r.From == observe.FromHeld && held && !f.notFound[t.URL] {
+			notice, set := f.heldNotices[t.URL]
+			if !set {
+				notice = "shown from the held copy"
+			}
+			r.Notice = notice
+		}
+	}
+	return r
+}
+
+// Address accepts any string starting "https://", and returns it unchanged as its canonical form. It asks no one.
+func (f *Fake) Address(s string) (url string, ok bool) {
+	return s, strings.HasPrefix(s, "https://")
 }

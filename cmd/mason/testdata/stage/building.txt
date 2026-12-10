@@ -5,7 +5,7 @@ ini_a1b2c3  initiative  active  Search
 
 spec stage
   building
-    missing  task_a1a1a1  task  accepted  Build the index  (not done)
+    missing  1 task not done (1 in progress)
     missing  task_p1p1p1  task  accepted  Promoted one  (promoted, issue open)
 
 in progress

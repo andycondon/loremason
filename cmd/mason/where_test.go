@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1008,7 +1009,7 @@ func TestWhereShowsTheSpecStage(t *testing.T) {
 		}), "  tasks\n    missing  task_d4d4d4  task  accepted  Tidy the parser  (implements no requirement)"},
 		{"a task not done", specWith(func(f map[string]string) {
 			f[pathTask] = specTask("task_a1a1a1", "Build the index", "in_progress", "req_c3c3c3")
-		}), "  building\n    missing  task_a1a1a1  task  accepted  Build the index  (not done)"},
+		}), "  building\n    missing  1 task not done (1 in progress)"},
 		{"every exit met", specFiles, "  every stage met"},
 		{"rejected and superseded requirements", specWith(func(f map[string]string) {
 			delete(f, pathDD)
@@ -1049,7 +1050,7 @@ func TestWhereShowsTheSpecStage(t *testing.T) {
 		{"task implements only a superseded requirement", specWith(func(f map[string]string) {
 			f["requirement/req_c6c6c6.md"] = specReq("req_c6c6c6", "Superseded one", "superseded", "prd_b2b2b2")
 			f["task/task_d4d4d4.md"] = specTask("task_d4d4d4", "Tidy the parser", "todo", "req_c6c6c6")
-		}), "  building\n    missing  task_d4d4d4  task  accepted  Tidy the parser  (not done)"},
+		}), "  building\n    missing  1 task not done"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -1139,8 +1140,35 @@ func TestWhereStageForTheSessionsInitiative(t *testing.T) {
 	if code, _, errOut := mason("session", "search"); code != 0 {
 		t.Fatalf("session: %d %s", code, errOut)
 	}
-	want := "  building\n    missing  task_a1a1a1  task  accepted  Build the index  (not done)"
+	want := "  building\n    missing  1 task not done (1 in progress)"
 	if got := specSection(t, "where"); got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestWhereBuildingStageSummarisesTasksNotDone(t *testing.T) {
+	cases := []struct {
+		name     string
+		progress []string
+		want     string
+	}{
+		{"one, not started", []string{"todo"}, "  building\n    missing  1 task not done"},
+		{"one, in progress", []string{"in_progress"}, "  building\n    missing  1 task not done (1 in progress)"},
+		{"several, none in progress", []string{"todo", "blocked", "todo"}, "  building\n    missing  3 tasks not done"},
+		{"several, some in progress", []string{"in_progress", "todo", "in_progress", "blocked"}, "  building\n    missing  4 tasks not done (2 in progress)"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			files := specFiles()
+			delete(files, pathTask)
+			for i, p := range c.progress {
+				id := fmt.Sprintf("task_b%d%d%d%d%d", i, i, i, i, i)
+				files["task/"+id+".md"] = specTask(id, fmt.Sprintf("Task %d", i), p, "req_c3c3c3")
+			}
+			newWorkspace(t, files)
+			if got := specSection(t, "where", "search"); got != c.want {
+				t.Errorf("got:\n%s\nwant:\n%s", got, c.want)
+			}
+		})
 	}
 }
