@@ -303,7 +303,7 @@ func TestWhereShowsAStandInProvidersTitleAndState(t *testing.T) {
 	if !strings.Contains(out, want) {
 		t.Errorf("stdout lacks %q:\n%s", want, out)
 	}
-	if f.Refreshes() < 1 {
-		t.Errorf("Refreshes = %d", f.Refreshes())
+	if len(f.Refreshed()) < 1 {
+		t.Errorf("Refreshed = %v", f.Refreshed())
 	}
 }

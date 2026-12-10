@@ -75,7 +75,7 @@ How a task was shaped goes in a decision or finding it links to, not in the body
 
 A task made with `mason new` in a named session is `generated_by` the session's activity, as a finding is, even when `--part-of` files it under another initiative. So a task leads back to the session, and the conversation or review, that drafted it. With no session, or a session with no initiative yet, the task is made without the link and `mason new` prints a note; `--initiative <slug>` (the session's initiative; it makes the activity) attaches this task, and `mason session <slug>` attaches the next one. `--initiative` names only the session's activity, never the task's `part_of`. Tasks written before this have no link, and none is added.
 
-A promoted task's `issue_fp` is the fingerprint of its issue's title and body as last acknowledged. The first fetch of the issue writes it (the `promote-task` skill does that with `mason show <task> --refresh`), unless the task is no longer in force, and `mason recheck -m` writes it after that. Never edit it by hand. A task blocked by a promoted task isn't released when the issue closes: it stays blocked until its `blocked_by` link is removed by hand.
+A promoted task's `issue_fp` is the fingerprint of its issue's title and body as last acknowledged. The first fetch of the issue writes it (the `promote-task` skill does that with `mason show <task> --refresh`), unless the task is no longer in force, and `mason recheck -m` writes it after that. Never edit it by hand. A task blocked by a promoted task is released once the issue is closed, as `mason where` shows it; leave the `blocked_by` link in place as history.
 
 ## Parts and held files
 

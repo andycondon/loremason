@@ -124,6 +124,42 @@ func ids(ss []Summary) string {
 	return strings.Join(out, " ")
 }
 
+// nextIDs lists the tasks next up, in order.
+func nextIDs(ns []NextUp) string {
+	var out []string
+	for _, n := range ns {
+		out = append(out, n.Task.ID)
+	}
+	return strings.Join(out, " ")
+}
+
+// blockedIDs lists the blocked tasks, in order.
+func blockedIDs(bs []Blocked) string {
+	var out []string
+	for _, b := range bs {
+		out = append(out, b.Task.ID)
+	}
+	return strings.Join(out, " ")
+}
+
+// judgedIDs lists the judged blockers, in order.
+func judgedIDs(js []Judgement) string {
+	var out []string
+	for _, j := range js {
+		out = append(out, j.ID)
+	}
+	return strings.Join(out, " ")
+}
+
+// blockerIDs lists the blockers, in order.
+func blockerIDs(bs []Blocker) string {
+	var out []string
+	for _, b := range bs {
+		out = append(out, b.ID)
+	}
+	return strings.Join(out, " ")
+}
+
 // requirement is a requirement with a second revision, breaking or not.
 func requirement(id, change string) string {
 	return `---

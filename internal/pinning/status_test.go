@@ -451,11 +451,6 @@ func TestSetStatusKeepsACommentAboveStatusOnce(t *testing.T) {
 }
 
 func TestSetStatusNotCoveredReasonUsesTheRightArticle(t *testing.T) {
-	for name, want := range map[string]string{"initiative": "an", "option": "an", "finding": "a", "task": "a", "": "a"} {
-		if got := article(name); got != want {
-			t.Errorf("article(%q) = %q, want %q", name, got, want)
-		}
-	}
 	w := testws.New(t, map[string]string{"initiative/ini_aaaaa1.md": "---\nid: ini_aaaaa1\ntitle: I\nstatus: proposed\ncreated: 2026-11-22\n---\n\nBody.\n"})
 	sp := setStatus(t, w, []string{"ini_aaaaa1"}, "accepted")
 	wantResults(t, sp, NotCovered)

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -124,14 +125,15 @@ func TestWhereListsInProgressAndBlockedWithBlockers(t *testing.T) {
 	if got := ids(v.InProgress); got != "task_t2t2t2" {
 		t.Errorf("in progress = %q, want task_t2t2t2", got)
 	}
-	if len(v.Blocked) != 2 {
-		t.Fatalf("blocked = %+v, want two", v.Blocked)
+	rel := v.Settle(Known{})
+	if len(rel.Blocked) != 2 {
+		t.Fatalf("blocked = %+v, want two", rel.Blocked)
 	}
-	b := v.Blocked[0]
-	if b.Task.ID != "task_t3t3t3" || ids(b.By) != "q_c1c1c1 task_t5t5t5" {
+	b := rel.Blocked[0]
+	if b.Task.ID != "task_t3t3t3" || judgedIDs(b.By) != "q_c1c1c1 task_t5t5t5" {
 		t.Errorf("first blocked = %+v, want task_t3t3t3 by q_c1c1c1 and task_t5t5t5", b)
 	}
-	if b := v.Blocked[1]; b.Task.ID != "task_t5t5t5" || len(b.By) != 0 {
+	if b := rel.Blocked[1]; b.Task.ID != "task_t5t5t5" || len(b.By) != 0 {
 		t.Errorf("second blocked = %+v, want task_t5t5t5 with no blockers", b)
 	}
 	if v.Slug != "alpha" || v.Initiative.ID != iniA || v.Initiative.Type != "initiative" {
@@ -152,8 +154,8 @@ func TestWhereLeavesOutTasksNotInForce(t *testing.T) {
 	if got := ids(v.InProgress); got != "task_t1t1t1" {
 		t.Errorf("in progress = %q, want task_t1t1t1", got)
 	}
-	if len(v.Blocked) != 1 || v.Blocked[0].Task.ID != "task_t4t4t4" {
-		t.Errorf("blocked = %+v, want only task_t4t4t4", v.Blocked)
+	if rel := v.Settle(Known{}); len(rel.Blocked) != 1 || rel.Blocked[0].Task.ID != "task_t4t4t4" {
+		t.Errorf("blocked = %+v, want only task_t4t4t4", rel.Blocked)
 	}
 }
 
@@ -170,7 +172,7 @@ func TestWhereListsNextUp(t *testing.T) {
 	})
 	valid(t, w)
 	v := where(t, open(t, w), "alpha")
-	if got := ids(v.Next); got != "task_t1t1t1 task_t2t2t2 task_t3t3t3" {
+	if got := nextIDs(v.Settle(Known{}).Next); got != "task_t1t1t1 task_t2t2t2 task_t3t3t3" {
 		t.Errorf("next = %q", got)
 	}
 }
@@ -199,11 +201,11 @@ func TestWhereListsPromotedTasksInTheirOwnSection(t *testing.T) {
 	})
 	valid(t, w)
 	v := where(t, open(t, w), "alpha")
-	if got := ids(v.Next); got != "task_t1t1t1" {
+	if got := nextIDs(v.Settle(Known{}).Next); got != "task_t1t1t1" {
 		t.Errorf("next = %q, want only the local task", got)
 	}
-	if len(v.InProgress) != 0 || len(v.Blocked) != 0 {
-		t.Errorf("in progress %+v, blocked %+v, want none", v.InProgress, v.Blocked)
+	if rel := v.Settle(Known{}); len(v.InProgress) != 0 || len(rel.Blocked) != 0 {
+		t.Errorf("in progress %+v, blocked %+v, want none", v.InProgress, rel.Blocked)
 	}
 	want := []Tracked{{Task: Summary{ID: "task_p1p1p1", Type: "task", Title: "Promoted", Status: "accepted", Path: "graph/task/task_p1p1p1.md"}, URL: "https://github.com/o/r/issues/1"}}
 	if !reflect.DeepEqual(v.Tracked, want) {
@@ -218,8 +220,8 @@ func TestWhereListsAPromotedTaskWhoseProgressWasAddedBack(t *testing.T) {
 		"task/task_p1p1p1.md":        promotedTask("task_p1p1p1", "Promoted", iniA, "art_a1a1a1", "progress: in_progress"),
 	})
 	v := where(t, open(t, w), "alpha")
-	if len(v.InProgress) != 0 || len(v.Next) != 0 || len(v.Blocked) != 0 {
-		t.Errorf("in progress %+v, next %+v, blocked %+v, want none", v.InProgress, v.Next, v.Blocked)
+	if rel := v.Settle(Known{}); len(v.InProgress) != 0 || len(rel.Next) != 0 || len(rel.Blocked) != 0 {
+		t.Errorf("in progress %+v, next %+v, blocked %+v, want none", v.InProgress, rel.Next, rel.Blocked)
 	}
 	if got := promotedIDs(v.Tracked); got != "task_p1p1p1" {
 		t.Errorf("promoted = %q", got)
@@ -255,7 +257,7 @@ func TestWhereNextUpTakesOnlyTasks(t *testing.T) {
 		"question/q_c1c1c1.md":       question("q_c1c1c1", iniA, "progress: todo"),
 	})
 	v := where(t, open(t, w), "alpha")
-	if got := ids(v.Next); got != "task_t1t1t1" {
+	if got := nextIDs(v.Settle(Known{}).Next); got != "task_t1t1t1" {
 		t.Errorf("next = %q", got)
 	}
 }
@@ -489,10 +491,36 @@ func TestEveryListInTheViewIsSortedByID(t *testing.T) {
 		"task/task_t3t3t3.md":        task("task_t3t3t3", "Z", iniA, "progress: in_progress", pinned("bel_b2b2b2")),
 		"task/task_t1t1t1.md":        task("task_t1t1t1", "Y", iniA, "progress: in_progress", pinned("bel_b2b2b2")),
 		"task/task_t2t2t2.md":        task("task_t2t2t2", "X", iniA, "progress: in_progress", pinned("bel_b1b1b1")),
+		"task/task_w3w3w3.md":        task("task_w3w3w3", "W3", iniA, "progress: todo", "blocked_by: [task_t2t2t2, task_t1t1t1]"),
+		"task/task_w1w1w1.md":        task("task_w1w1w1", "W1", iniA, "progress: blocked", "blocked_by: [task_t2t2t2, task_t1t1t1]"),
+		"task/task_w2w2w2.md":        task("task_w2w2w2", "W2", iniA, "progress: todo", "blocked_by: [task_t2t2t2, task_t1t1t1]"),
 	})
 	v := where(t, open(t, w), "alpha")
 	if got := ids(v.InProgress); got != "task_t1t1t1 task_t2t2t2 task_t3t3t3" {
 		t.Errorf("in progress = %q", got)
+	}
+	if len(v.Waiting) != 3 {
+		t.Fatalf("waiting = %+v, want three", v.Waiting)
+	}
+	for i, w := range v.Waiting {
+		if got, want := w.Task.ID, []string{"task_w1w1w1", "task_w2w2w2", "task_w3w3w3"}[i]; got != want {
+			t.Errorf("waiting[%d] = %s, want %s", i, got, want)
+		}
+		if got := blockerIDs(w.By); got != "task_t1t1t1 task_t2t2t2" {
+			t.Errorf("%s waits on %q, want sorted by ID", w.Task.ID, got)
+		}
+	}
+	rel := v.Settle(Known{})
+	if got := blockedIDs(rel.Blocked); got != "task_w1w1w1 task_w2w2w2 task_w3w3w3" {
+		t.Errorf("blocked = %q", got)
+	}
+	for _, b := range rel.Blocked {
+		if got := judgedIDs(b.By); got != "task_t1t1t1 task_t2t2t2" {
+			t.Errorf("%s by = %q", b.Task.ID, got)
+		}
+	}
+	if len(rel.Next) != 0 {
+		t.Errorf("next = %+v, want none", rel.Next)
 	}
 	if len(v.Recheck) != 2 || v.Recheck[0].Target.ID != "bel_b1b1b1" || v.Recheck[1].Target.ID != "bel_b2b2b2" {
 		t.Fatalf("recheck = %+v", v.Recheck)
@@ -804,7 +832,7 @@ func TestWhereAndOverviewAreEqualAcrossTwoBuilds(t *testing.T) {
 	if !reflect.DeepEqual(v1, v2) || !reflect.DeepEqual(o1, o2) {
 		t.Errorf("two builds differ:\n%+v\n%+v\n%+v\n%+v", v1, v2, o1, o2)
 	}
-	if len(v1.Open) == 0 || len(v1.Blocked) == 0 || len(v1.Recheck) == 0 {
+	if len(v1.Open) == 0 || len(v1.Waiting) == 0 || len(v1.Recheck) == 0 {
 		t.Errorf("the scenario should fill every section: %+v", v1)
 	}
 }
@@ -1097,5 +1125,116 @@ func TestTrackedTarget(t *testing.T) {
 	want := observe.Target{ID: "task_p1p1p1", Title: "Promoted", URL: "https://github.com/o/r/issues/1", Acknowledged: ack, Gone: true}
 	if got := tk.Target(); got != want {
 		t.Errorf("Target = %+v, want %+v", got, want)
+	}
+}
+
+// ---- Where: the blockers of waiting tasks ----
+
+func TestWhereReadsEachBlocker(t *testing.T) {
+	loose := strings.Replace(promotedTask("task_p3p3p3", "Loose", iniA, "art_a3a3a3"), "part_of: "+iniA+"\n", "", 1)
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"initiative/" + iniB + ".md": initiative(iniB, "beta"),
+		"artifact/art_a1a1a1.md":     issue("art_a1a1a1", "https://github.com/o/r/issues/1"),
+		"artifact/art_a2a2a2.md":     issue("art_a2a2a2", "https://github.com/o/r/issues/2"),
+		"artifact/art_a3a3a3.md":     issue("art_a3a3a3", "https://github.com/o/r/issues/3"),
+		"task/task_w1w1w1.md": task("task_w1w1w1", "Waits", iniA, "progress: todo",
+			"blocked_by: [task_d1d1d1, task_d2d2d2, task_d3d3d3, dec_d4d4d4, task_p1p1p1, task_p2p2p2, task_p3p3p3]"),
+		"task/task_d1d1d1.md":    task("task_d1d1d1", "Done", iniA, "progress: done"),
+		"task/task_d2d2d2.md":    task("task_d2d2d2", "Todo", iniA, "progress: todo"),
+		"task/task_d3d3d3.md":    record("task_d3d3d3", "Rejected", "status: rejected", "part_of: "+iniA, "progress: todo"),
+		"decision/dec_d4d4d4.md": decision("dec_d4d4d4", iniA, "accepted", ""),
+		"task/task_p1p1p1.md":    promotedTask("task_p1p1p1", "Member", iniA, "art_a1a1a1"),
+		"task/task_p2p2p2.md":    promotedTask("task_p2p2p2", "Elsewhere", iniB, "art_a2a2a2"),
+		"task/task_p3p3p3.md":    loose,
+	})
+	v := where(t, open(t, w), "alpha")
+	if len(v.Waiting) != 2 { // task_w1w1w1 and task_d2d2d2
+		t.Fatalf("waiting = %+v", v.Waiting)
+	}
+	by := v.Waiting[len(v.Waiting)-1].By
+	if v.Waiting[len(v.Waiting)-1].Task.ID != "task_w1w1w1" {
+		t.Fatalf("waiting = %+v", v.Waiting)
+	}
+	type want struct {
+		work   graph.Work
+		member bool
+		url    string
+		inis   string
+	}
+	for id, wnt := range map[string]want{
+		"task_d1d1d1": {graph.WorkFinished, true, "", ""},
+		"task_d2d2d2": {graph.WorkUnfinished, true, "", ""},
+		"task_d3d3d3": {graph.WorkGone, true, "", ""},
+		"dec_d4d4d4":  {graph.WorkNone, true, "", ""},
+		"task_p1p1p1": {graph.WorkTracked, true, "https://github.com/o/r/issues/1", ""},
+		"task_p2p2p2": {graph.WorkTracked, false, "https://github.com/o/r/issues/2", iniB + "/beta"},
+		"task_p3p3p3": {graph.WorkTracked, false, "https://github.com/o/r/issues/3", ""},
+	} {
+		i := slices.IndexFunc(by, func(b Blocker) bool { return b.ID == id })
+		if i < 0 {
+			t.Errorf("%s isn't among the blockers %s", id, blockerIDs(by))
+			continue
+		}
+		b := by[i]
+		if b.Work != wnt.work || b.Member != wnt.member {
+			t.Errorf("%s: work %v member %v, want %v %v", id, b.Work, b.Member, wnt.work, wnt.member)
+		}
+		if (b.Tracked != nil) != (wnt.work == graph.WorkTracked) {
+			t.Errorf("%s: Tracked = %+v", id, b.Tracked)
+		} else if b.Tracked != nil && (b.Tracked.URL != wnt.url || b.Tracked.Task.ID != id) {
+			t.Errorf("%s: Tracked = %+v, want url %s", id, b.Tracked, wnt.url)
+		}
+		var inis []string
+		for _, ini := range b.Initiatives {
+			inis = append(inis, ini.ID+"/"+ini.Slug)
+		}
+		if got := strings.Join(inis, " "); got != wnt.inis {
+			t.Errorf("%s: initiatives = %q, want %q", id, got, wnt.inis)
+		}
+	}
+	if got := blockerIDs(by); got != "dec_d4d4d4 task_d1d1d1 task_d2d2d2 task_d3d3d3 task_p1p1p1 task_p2p2p2 task_p3p3p3" {
+		t.Errorf("blockers = %q", got)
+	}
+}
+
+func TestHeldTargetsAreTheTrackedBlockersOutsideTheInitiative(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"initiative/" + iniB + ".md": initiative(iniB, "beta"),
+		"artifact/art_a1a1a1.md":     issue("art_a1a1a1", "https://github.com/o/r/issues/1"),
+		"artifact/art_a2a2a2.md":     issue("art_a2a2a2", "https://github.com/o/r/issues/2"),
+		"task/task_w1w1w1.md":        task("task_w1w1w1", "Waits", iniA, "progress: todo", "blocked_by: [task_p1p1p1, task_p2p2p2]"),
+		"task/task_w2w2w2.md":        task("task_w2w2w2", "Waits too", iniA, "progress: blocked", "blocked_by: [task_p3p3p3, task_p2p2p2, task_p1p1p1]"),
+		"task/task_p1p1p1.md":        promotedTask("task_p1p1p1", "Member", iniA, "art_a1a1a1"),
+		"task/task_p2p2p2.md":        promotedTask("task_p2p2p2", "Elsewhere", iniB, "art_a2a2a2"),
+		"task/task_p3p3p3.md":        promotedTask("task_p3p3p3", "Also elsewhere", iniB, "art_a1a1a1"),
+	})
+	v := where(t, open(t, w), "alpha")
+	var got []string
+	for _, h := range v.HeldTargets() {
+		got = append(got, h.Task.ID+" "+h.URL)
+	}
+	want := []string{"task_p2p2p2 https://github.com/o/r/issues/2", "task_p3p3p3 https://github.com/o/r/issues/1"}
+	if !slices.Equal(got, want) {
+		t.Errorf("held targets = %q, want %q", got, want)
+	}
+}
+
+func TestWhereRefusesAStoredWorkThatIsNotValid(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"task/task_w1w1w1.md":        task("task_w1w1w1", "Waits", iniA, "progress: todo", "blocked_by: [task_d1d1d1]"),
+		"task/task_d1d1d1.md":        task("task_d1d1d1", "Done", iniA, "progress: done"),
+	})
+	x := open(t, w)
+	for _, work := range []int{0, 6} {
+		if _, err := x.db.Exec(`UPDATE nodes SET work = ? WHERE id = 'task_d1d1d1'`, work); err != nil {
+			t.Fatal(err)
+		}
+		_, err := x.Where("alpha")
+		if err == nil || !strings.Contains(err.Error(), "task_d1d1d1 has work "+strconv.Itoa(work)) {
+			t.Errorf("work %d: Where = %v, want an error naming task_d1d1d1", work, err)
+		}
 	}
 }

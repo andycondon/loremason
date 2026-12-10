@@ -706,17 +706,12 @@ func (n *Node) Progress() string {
 	return n.Type().Default(spec.Field)
 }
 
-// Unfinished reports whether the node is in force (InForce) and its work isn't
-// done: its type declares progress and its Progress isn't one of the values
-// the type says mean finished. A type that declares no progress is unfinished
-// whenever it is in force. A tracked node (Tracked) is never unfinished: its
-// issue tracks the work.
+// Unfinished reports whether n's Work is WorkNone or WorkUnfinished: in force,
+// not tracked, and its type declares no progress or its Progress isn't one of
+// the type's done values.
 func (n *Node) Unfinished() bool {
-	if n.Tracked() || !n.InForce() {
-		return false
-	}
-	spec := n.Type().Progress
-	return spec == nil || !slices.Contains(spec.Done, n.Progress())
+	w := n.Work()
+	return w == WorkNone || w == WorkUnfinished
 }
 
 // dropped reports whether the node has the field its type declares as the mark

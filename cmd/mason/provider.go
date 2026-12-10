@@ -44,11 +44,7 @@ func refreshed(env *cli.Env, w *workspace.Workspace, p observe.Provider, x *inde
 	if len(ts) == 0 {
 		return &observe.Report{Shown: map[string]observe.Shown{}}, x, none, nil
 	}
-	targets := make([]observe.Target, len(ts))
-	for i, t := range ts {
-		targets[i] = t.Target()
-	}
-	rep = p.Refresh(context.Background(), targets, force)
+	rep = p.Refresh(context.Background(), targets(ts), force)
 	for _, line := range rep.Warnings {
 		env.Warnf("%s", line)
 	}
@@ -61,6 +57,15 @@ func refreshed(env *cli.Env, w *workspace.Workspace, p observe.Provider, x *inde
 		return nil, x, none, err
 	}
 	return rep, x2, x2.Close, nil
+}
+
+// targets returns each tracked record as a provider is asked about it (Tracked.Target). Split out of refreshed, which calls it.
+func targets(ts []index.Tracked) []observe.Target {
+	out := make([]observe.Target, len(ts))
+	for i, t := range ts {
+		out[i] = t.Target()
+	}
+	return out
 }
 
 // acknowledge records each first acknowledgement (see recordFirstAcks) and says so on stderr. A write that fails is a warning, never an error.

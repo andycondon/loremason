@@ -8,8 +8,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/index"
+	"github.com/andycondon/loremason/internal/issuecache/cachetest"
 	"github.com/andycondon/loremason/internal/observe"
+	"github.com/andycondon/loremason/internal/observe/observetest"
 	"github.com/andycondon/loremason/internal/tracker"
 	"github.com/andycondon/loremason/internal/tracker/trackertest"
 )
@@ -186,23 +189,6 @@ func TestWhereRejectsABadFetchSetting(t *testing.T) {
 	code, _, errOut := mason("where", "search")
 	if code != 1 || !strings.Contains(errOut, "LOREMASON_ISSUES_FETCH") {
 		t.Errorf("exit %d, stderr %q", code, errOut)
-	}
-}
-
-func TestWhereKeepsATaskBlockedByAClosedPromotedTask(t *testing.T) {
-	files := promotedFiles(t)
-	files["task/task_b4b4b4.md"] = rec("task_b4b4b4", "Waits", "status: accepted", "part_of: "+ini, "progress: blocked", "blocked_by: [task_p1p1p1]")
-	newWorkspace(t, files)
-	f := issueFake("Issue title", "Body.")
-	iss := f.Issues[issueURL]
-	iss.State = tracker.Closed
-	f.Issues[issueURL] = iss
-	useTracker(t, f)
-	_, out, _ := mason("where", "search")
-	_, rest, _ := strings.Cut(out, "\nblocked\n")
-	blocked, _, _ := strings.Cut(rest, "\n\n")
-	if !strings.Contains(blocked, "task_b4b4b4") {
-		t.Errorf("not blocked:\n%s", out)
 	}
 }
 
@@ -398,5 +384,479 @@ func TestTrackedSection(t *testing.T) {
 	}
 	if n := len(trackedSection(v, nil)); n != 3 {
 		t.Errorf("nil report listed %d, want 3", n)
+	}
+}
+
+// sectionOf returns the lines of out under heading, up to the blank line that
+// ends the section.
+func sectionOf(out, heading string) string {
+	_, rest, ok := strings.Cut(out, "\n"+heading+"\n")
+	if !ok {
+		return ""
+	}
+	sec, _, _ := strings.Cut(rest, "\n\n")
+	return sec
+}
+
+// waitingFiles is promotedFiles with a done task, a todo task, and the task
+// task_w1w1w1, which is part of the initiative with the given progress and
+// blockers.
+func waitingFiles(t *testing.T, progress string, blockedBy ...string) map[string]string {
+	files := promotedFiles(t)
+	files["task/task_d1d1d1.md"] = rec("task_d1d1d1", "Done one", "status: accepted", "part_of: "+ini, "progress: done")
+	files["task/task_t1t1t1.md"] = rec("task_t1t1t1", "Todo one", "status: accepted", "part_of: "+ini, "progress: todo")
+	lines := []string{"status: accepted", "part_of: " + ini, "progress: " + progress}
+	if len(blockedBy) > 0 {
+		lines = append(lines, "blocked_by: ["+strings.Join(blockedBy, ", ")+"]")
+	}
+	files["task/task_w1w1w1.md"] = rec("task_w1w1w1", "Waits", lines...)
+	return files
+}
+
+// judgedLine finds the line "    <label>  <id>  ..." in sec and returns it with
+// the notice line under it, "" when there is none.
+func judgedLine(t *testing.T, sec, label, id string) (line, notice string) {
+	t.Helper()
+	lines := strings.Split(sec, "\n")
+	prefix := "    " + label + "  " + id + "  "
+	for i, l := range lines {
+		if strings.HasPrefix(l, prefix) {
+			if i+1 < len(lines) && strings.HasPrefix(lines[i+1], "      ") {
+				notice = strings.TrimPrefix(lines[i+1], "      ")
+			}
+			return l, notice
+		}
+	}
+	t.Errorf("no %q line for %s in:\n%s", label, id, sec)
+	return "", ""
+}
+
+// wantJudged checks that sec has the line for id under label, ending in suffix,
+// with notice under it.
+func wantJudged(t *testing.T, sec, label, id, suffix, notice string) {
+	t.Helper()
+	line, got := judgedLine(t, sec, label, id)
+	if line == "" {
+		return
+	}
+	if !strings.HasSuffix(line, suffix) {
+		t.Errorf("line %q doesn't end %q", line, suffix)
+	}
+	if got != notice {
+		t.Errorf("notice under %q = %q, want %q", line, got, notice)
+	}
+}
+
+func TestWhereReleasesATaskWhoseBlockerIsDone(t *testing.T) {
+	for _, progress := range []string{"todo", "blocked"} {
+		t.Run(progress, func(t *testing.T) {
+			w := newWorkspace(t, waitingFiles(t, progress, "task_d1d1d1"))
+			useTracker(t, issueFake("Issue title", "Body."))
+			before := w.Read("task/task_w1w1w1.md")
+			_, out, _ := mason("where", "search")
+			next := sectionOf(out, "next up")
+			if !strings.Contains(next, "  task_w1w1w1  ") {
+				t.Errorf("not under next up:\n%s", out)
+			}
+			wantJudged(t, next, "released by", "task_d1d1d1", "", "")
+			if strings.Contains(sectionOf(out, "blocked"), "task_w1w1w1") {
+				t.Errorf("still under blocked:\n%s", out)
+			}
+			if _, show, _ := mason("show", "task_w1w1w1"); !strings.Contains(show, "task_d1d1d1") {
+				t.Errorf("show lacks the blocked_by link:\n%s", show)
+			}
+			if after := w.Read("task/task_w1w1w1.md"); after != before {
+				t.Errorf("the task file changed:\n%s", after)
+			}
+		})
+	}
+}
+
+func TestWhereBlocksATaskWhoseBlockerIsNotDone(t *testing.T) {
+	for _, progress := range []string{"todo", "blocked"} {
+		t.Run(progress, func(t *testing.T) {
+			newWorkspace(t, waitingFiles(t, progress, "task_t1t1t1"))
+			useTracker(t, issueFake("Issue title", "Body."))
+			_, out, _ := mason("where", "search")
+			if strings.Contains(sectionOf(out, "next up"), "task_w1w1w1") {
+				t.Errorf("under next up:\n%s", out)
+			}
+			blocked := sectionOf(out, "blocked")
+			if !strings.Contains(blocked, "  task_w1w1w1  ") {
+				t.Errorf("not under blocked:\n%s", out)
+			}
+			wantJudged(t, blocked, "waiting on", "task_t1t1t1", "", "")
+		})
+	}
+}
+
+func TestWhereWaitsForEveryBlocker(t *testing.T) {
+	w := newWorkspace(t, waitingFiles(t, "todo", "task_d1d1d1", "task_t1t1t1"))
+	useTracker(t, issueFake("Issue title", "Body."))
+	_, out, _ := mason("where", "search")
+	blocked := sectionOf(out, "blocked")
+	if !strings.Contains(blocked, "  task_w1w1w1  ") || strings.Contains(blocked, "waiting on  task_d1d1d1") {
+		t.Errorf("blocked section:\n%s", blocked)
+	}
+	wantJudged(t, blocked, "waiting on", "task_t1t1t1", "", "")
+	w.Edit("task/task_t1t1t1.md", "progress: todo", "progress: done")
+	_, out, _ = mason("where", "search")
+	next := sectionOf(out, "next up")
+	if !strings.Contains(next, "  task_w1w1w1  ") {
+		t.Fatalf("not under next up:\n%s", out)
+	}
+	wantJudged(t, next, "released by", "task_d1d1d1", "", "")
+	wantJudged(t, next, "released by", "task_t1t1t1", "", "")
+	_, show, _ := mason("show", "task_w1w1w1")
+	if !strings.Contains(show, "task_d1d1d1") || !strings.Contains(show, "task_t1t1t1") {
+		t.Errorf("show lacks a link:\n%s", show)
+	}
+}
+
+func TestWhereKeepsATaskInProgressWhateverItsBlockers(t *testing.T) {
+	newWorkspace(t, waitingFiles(t, "in_progress", "task_t1t1t1"))
+	useTracker(t, issueFake("Issue title", "Body."))
+	_, out, _ := mason("where", "search")
+	if !strings.Contains(sectionOf(out, "in progress"), "  task_w1w1w1  ") {
+		t.Errorf("not under in progress:\n%s", out)
+	}
+	if strings.Contains(out, "waiting on  task_t1t1t1") || strings.Contains(sectionOf(out, "next up"), "task_w1w1w1") || strings.Contains(sectionOf(out, "blocked"), "task_w1w1w1") {
+		t.Errorf("listed elsewhere:\n%s", out)
+	}
+}
+
+func TestWhereKeepsABlockedTaskThatNamesNoBlocker(t *testing.T) {
+	newWorkspace(t, waitingFiles(t, "blocked"))
+	useTracker(t, issueFake("Issue title", "Body."))
+	_, out, _ := mason("where", "search")
+	blocked := sectionOf(out, "blocked")
+	if !strings.Contains(blocked, "  task_w1w1w1  ") {
+		t.Errorf("not under blocked:\n%s", blocked)
+	}
+	// task_w1w1w1 sorts after task_b2b2b2, so it is the last task listed:
+	// nothing may follow its line.
+	if !strings.HasSuffix(blocked, "  task_w1w1w1  task  accepted  Waits") {
+		t.Errorf("the task has lines under it:\n%s", blocked)
+	}
+	if strings.Contains(sectionOf(out, "next up"), "task_w1w1w1") {
+		t.Errorf("under next up:\n%s", out)
+	}
+}
+
+func TestWhereNeverReleasesOnABlockerNoLongerInForce(t *testing.T) {
+	for _, status := range []string{"rejected", "superseded"} {
+		t.Run(status, func(t *testing.T) {
+			files := waitingFiles(t, "todo", "task_d1d1d1")
+			files["task/task_d1d1d1.md"] = strings.Replace(files["task/task_d1d1d1.md"], "status: accepted", "status: "+status, 1)
+			newWorkspace(t, files)
+			useTracker(t, issueFake("Issue title", "Body."))
+			_, out, _ := mason("where", "search")
+			blocked := sectionOf(out, "blocked")
+			if !strings.Contains(blocked, "  task_w1w1w1  ") {
+				t.Errorf("not under blocked:\n%s", out)
+			}
+			line, _ := judgedLine(t, blocked, "waiting on", "task_d1d1d1")
+			if !strings.Contains(line, "  "+status+"  ") {
+				t.Errorf("line %q lacks the status %q", line, status)
+			}
+			wantJudged(t, blocked, "waiting on", "task_d1d1d1", "  (no longer in force, so it never releases this task)", "")
+		})
+	}
+}
+
+func TestWhereNeverReleasesOnABlockerWithNoProgress(t *testing.T) {
+	files := waitingFiles(t, "todo", "dec_c3c3c3")
+	newWorkspace(t, files)
+	useTracker(t, issueFake("Issue title", "Body."))
+	_, out, _ := mason("where", "search")
+	blocked := sectionOf(out, "blocked")
+	if !strings.Contains(blocked, "  task_w1w1w1  ") {
+		t.Errorf("not under blocked:\n%s", out)
+	}
+	wantJudged(t, blocked, "waiting on", "dec_c3c3c3", "(a decision has no progress, so it never releases this task)", "")
+}
+
+func closedIssueFake() *trackertest.Fake {
+	f := issueFake("Issue title", "Body.")
+	iss := f.Issues[issueURL]
+	iss.State = tracker.Closed
+	f.Issues[issueURL] = iss
+	return f
+}
+
+func TestWhereReleasesATaskWhosePromotedBlockersIssueIsClosed(t *testing.T) {
+	newWorkspace(t, waitingFiles(t, "blocked", "task_p1p1p1"))
+	useTracker(t, closedIssueFake())
+	_, out, _ := mason("where", "search")
+	next := sectionOf(out, "next up")
+	if !strings.Contains(next, "  task_w1w1w1  ") {
+		t.Fatalf("not under next up:\n%s", out)
+	}
+	wantJudged(t, next, "released by", "task_p1p1p1", "(promoted, issue closed)", "")
+	if _, show, _ := mason("show", "task_w1w1w1"); !strings.Contains(show, "task_p1p1p1") {
+		t.Errorf("show lacks the link:\n%s", show)
+	}
+}
+
+func TestWhereReleasesOnAMovedClosedIssue(t *testing.T) {
+	newWorkspace(t, waitingFiles(t, "blocked", "task_p1p1p1"))
+	const to = "https://github.com/o/r/issues/9"
+	f := trackertest.New()
+	f.Transfers[issueURL] = to
+	f.Issues[to] = tracker.Issue{Ref: tracker.Ref{URL: to}, Title: "Moved", Body: "B", State: tracker.Closed, Updated: issueTime}
+	useTracker(t, f)
+	_, out, _ := mason("where", "search")
+	next := sectionOf(out, "next up")
+	if !strings.Contains(next, "  task_w1w1w1  ") {
+		t.Fatalf("not under next up:\n%s", out)
+	}
+	wantJudged(t, next, "released by", "task_p1p1p1", "(promoted, issue closed)", "")
+}
+
+// unreachedFake is a Fake whose calls fail with kind.
+func unreachedFake(kind tracker.ErrorKind) *trackertest.Fake {
+	f := trackertest.New()
+	f.Errs["Updated"] = &tracker.Error{Kind: kind}
+	return f
+}
+
+func TestWhereReleasesOnACachedClosedCopy(t *testing.T) {
+	cases := []struct {
+		name   string
+		fake   *trackertest.Fake
+		off    bool
+		notice string
+	}{
+		{"not reached", unreachedFake(tracker.NotReached), false, "shown from the copy fetched 3h ago; GitHub couldn't be reached in time (5s)"},
+		{"not logged in", unreachedFake(tracker.NotLoggedIn), false, "shown from the copy fetched 3h ago; gh isn't logged in"},
+		{"rate limited", unreachedFake(tracker.RateLimited), false, "shown from the copy fetched 3h ago; GitHub's rate limit was reached"},
+		{"off", nil, true, "not fetched: fetching is off (LOREMASON_ISSUES_FETCH=off); shown from the copy fetched 3h ago"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorkspace(t, waitingFiles(t, "blocked", "task_p1p1p1"))
+			if c.off {
+				t.Setenv("LOREMASON_ISSUES_FETCH", "off")
+			} else {
+				useTracker(t, c.fake)
+			}
+			cachetest.Issue(t, w, issueURL, "Cached title", "Cached body.", cachetest.CheckedAt(time.Now().Add(-3*time.Hour)), cachetest.State(tracker.Closed))
+			_, out, _ := mason("where", "search")
+			next := sectionOf(out, "next up")
+			if !strings.Contains(next, "  task_w1w1w1  ") {
+				t.Fatalf("not under next up:\n%s", out)
+			}
+			wantJudged(t, next, "released by", "task_p1p1p1", "(promoted, issue closed)", c.notice)
+		})
+	}
+}
+
+func TestWhereKeepsATaskBlockedOnAnIssueNotKnownClosed(t *testing.T) {
+	const fromTitle = "; shown with the title it was promoted with"
+	cases := []struct {
+		name   string
+		fake   *trackertest.Fake
+		off    bool
+		url    string
+		suffix string
+		notice string
+	}{
+		{"open", issueFake("Issue title", "Body."), false, "", "(promoted, issue open)", ""},
+		{"not reached", unreachedFake(tracker.NotReached), false, "", "(promoted)", "its content couldn't be fetched (GitHub couldn't be reached in time (5s))" + fromTitle},
+		{"not logged in", unreachedFake(tracker.NotLoggedIn), false, "", "(promoted)", "its content couldn't be fetched (gh isn't logged in)" + fromTitle},
+		{"rate limited", unreachedFake(tracker.RateLimited), false, "", "(promoted)", "its content couldn't be fetched (GitHub's rate limit was reached)" + fromTitle},
+		{"off", nil, true, "", "(promoted)", "not fetched: fetching is off (LOREMASON_ISSUES_FETCH=off)" + fromTitle},
+		{"deleted", trackertest.New(), false, "", "(promoted)", "the issue couldn't be found or read (checked just now)"},
+		{"not an issue address", trackertest.New(), false, "https://example.com/x", "(promoted)", "its issue link isn't an issue address, so it wasn't fetched"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			files := waitingFiles(t, "todo", "task_p1p1p1")
+			if c.url != "" {
+				files["artifact/art_a1a1a1.md"] = strings.Replace(files["artifact/art_a1a1a1.md"], "url: "+issueURL, "url: "+c.url, 1)
+			}
+			newWorkspace(t, files)
+			if c.off {
+				t.Setenv("LOREMASON_ISSUES_FETCH", "off")
+			} else {
+				useTracker(t, c.fake)
+			}
+			_, out, _ := mason("where", "search")
+			if strings.Contains(sectionOf(out, "next up"), "task_w1w1w1") {
+				t.Errorf("under next up:\n%s", out)
+			}
+			blocked := sectionOf(out, "blocked")
+			if !strings.Contains(blocked, "  task_w1w1w1  ") {
+				t.Fatalf("not under blocked:\n%s", out)
+			}
+			wantJudged(t, blocked, "waiting on", "task_p1p1p1", c.suffix, c.notice)
+		})
+	}
+}
+
+func TestOtherViewsKeepTheRecordedProgress(t *testing.T) {
+	w := newWorkspace(t, waitingFiles(t, "todo", "task_t1t1t1"))
+	useTracker(t, issueFake("Issue title", "Body."))
+	if code, out, _ := mason("sync"); code != 0 {
+		t.Fatalf("sync: exit %d\n%s", code, out)
+	}
+	pageBytes, err := os.ReadFile(filepath.Join(w.Root, pagePath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(pageBytes)
+	line := ""
+	for _, l := range strings.Split(page, "\n") {
+		if strings.Contains(l, "task_w1w1w1") {
+			line = l
+		}
+	}
+	if line == "" || !strings.Contains(line, "todo") {
+		t.Errorf("the page doesn't list the task as todo (%q):\n%s", line, page)
+	}
+	_, out, _ := mason("where", "search")
+	if !strings.Contains(sectionOf(out, "blocked"), "  task_w1w1w1  ") {
+		t.Errorf("not under blocked:\n%s", out)
+	}
+}
+
+const url2 = "https://github.com/o/r/issues/2"
+
+// elsewhereFiles is waitingFiles where task_w1w1w1 waits on task_q1q1q1, a
+// promoted task that is part of another initiative.
+func elsewhereFiles(t *testing.T) map[string]string {
+	files := waitingFiles(t, "todo", "task_q1q1q1")
+	files["initiative/ini_d4e5f6.md"] = rec("ini_d4e5f6", "Other", "slug: other", "status: active")
+	files["artifact/art_a2a2a2.md"] = rec("art_a2a2a2", "Issue two", "kind: issue", "url: "+url2)
+	files["task/task_q1q1q1.md"] = "---\nid: task_q1q1q1\ntitle: Promoted two\nstatus: accepted\npart_of: ini_d4e5f6\ntracked_in: [art_a2a2a2]\ncreated: 2026-11-22\n---\n\nSee the issue.\n"
+	return files
+}
+
+func TestWhereJudgesABlockerElsewhereOnItsHeldCopy(t *testing.T) {
+	const heldNotice = "shown from the copy fetched 3h ago"
+	check := func(t *testing.T, out string) {
+		t.Helper()
+		next := sectionOf(out, "next up")
+		if !strings.Contains(next, "  task_w1w1w1  ") {
+			t.Fatalf("not under next up:\n%s", out)
+		}
+		wantJudged(t, next, "released by", "task_q1q1q1", "(promoted, issue closed)", heldNotice+"; not refreshed: it belongs to ini_d4e5f6 (other)")
+	}
+	t.Run("stand-in", func(t *testing.T) {
+		newWorkspace(t, elsewhereFiles(t))
+		old := newTracker
+		newTracker = func() tracker.Tracker {
+			t.Error("the tracker was asked")
+			return trackertest.NewStrict(t)
+		}
+		t.Cleanup(func() { newTracker = old })
+		f := observetest.New()
+		f.Set(url2, "Held title", "Body.", "closed")
+		f.SetHeldNotice(url2, heldNotice)
+		useProvider(t, f)
+		code, out, errOut := mason("where", "search")
+		if code != 0 {
+			t.Fatalf("where: %d %s", code, errOut)
+		}
+		check(t, out)
+		for _, id := range f.Refreshed() {
+			if id == "task_q1q1q1" {
+				t.Errorf("Refreshed = %v", f.Refreshed())
+			}
+		}
+	})
+	t.Run("real provider", func(t *testing.T) {
+		w := newWorkspace(t, elsewhereFiles(t))
+		cachetest.Issue(t, w, url2, "Cached title", "Cached body.", cachetest.CheckedAt(time.Now().Add(-3*time.Hour)), cachetest.State(tracker.Closed))
+		f := issueFake("Issue title", "Body.")
+		useTracker(t, f)
+		code, out, errOut := mason("where", "search", "--refresh")
+		if code != 0 {
+			t.Fatalf("where: %d %s", code, errOut)
+		}
+		check(t, out)
+		for _, c := range f.Calls {
+			for _, r := range c.Refs {
+				if r == url2 {
+					t.Errorf("the tracker was asked about %s: %+v", url2, c)
+				}
+			}
+		}
+	})
+}
+
+func TestWhereKeepsATaskBlockedOnAnUnknownBlockerElsewhere(t *testing.T) {
+	newWorkspace(t, elsewhereFiles(t))
+	f := observetest.New()
+	useProvider(t, f)
+	_, out, _ := mason("where", "search")
+	if strings.Contains(sectionOf(out, "next up"), "task_w1w1w1") {
+		t.Errorf("under next up:\n%s", out)
+	}
+	blocked := sectionOf(out, "blocked")
+	if !strings.Contains(blocked, "  task_w1w1w1  ") {
+		t.Fatalf("not under blocked:\n%s", out)
+	}
+	wantJudged(t, blocked, "waiting on", "task_q1q1q1", "(promoted, issue state not known)", "not refreshed: it belongs to ini_d4e5f6 (other)")
+	for _, id := range f.Refreshed() {
+		if id == "task_q1q1q1" {
+			t.Errorf("Refreshed = %v", f.Refreshed())
+		}
+	}
+}
+
+func TestWhereReleasesWithAStandInProvider(t *testing.T) {
+	newWorkspace(t, waitingFiles(t, "blocked", "task_p1p1p1"))
+	old := newTracker
+	newTracker = func() tracker.Tracker {
+		t.Error("the tracker was asked")
+		return trackertest.NewStrict(t)
+	}
+	t.Cleanup(func() { newTracker = old })
+	f := observetest.New()
+	f.Set(issueURL, "Stand-in title", "Body.", "closed")
+	useProvider(t, f)
+	code, out, errOut := mason("where", "search")
+	if code != 0 {
+		t.Fatalf("where: %d %s", code, errOut)
+	}
+	next := sectionOf(out, "next up")
+	if !strings.Contains(next, "    released by  task_p1p1p1  ") {
+		t.Errorf("next up lacks the released-by line:\n%s", out)
+	}
+	if strings.Contains(sectionOf(out, "blocked"), "task_w1w1w1") {
+		t.Errorf("under blocked:\n%s", out)
+	}
+}
+
+func TestBlockerNote(t *testing.T) {
+	ini := func(id, slug string) index.Initiative {
+		return index.Initiative{Summary: index.Summary{ID: id}, Slug: slug}
+	}
+	other := []index.Initiative{ini("ini_d4e5f6", "other")}
+	cases := []struct {
+		name           string
+		shown          *observe.Shown
+		inis           []index.Initiative
+		suffix, notice string
+	}{
+		{"nothing shown", nil, other, "(promoted, issue state not known)", "not refreshed: it belongs to ini_d4e5f6 (other)"},
+		{"empty shown", &observe.Shown{}, other, "(promoted, issue state not known)", "not refreshed: it belongs to ini_d4e5f6 (other)"},
+		{"state only", &observe.Shown{State: "open"}, other, "(promoted, issue open)", "not refreshed: it belongs to ini_d4e5f6 (other)"},
+		{"state and notice", &observe.Shown{State: "closed", Notice: "n"}, other, "(promoted, issue closed)", "n; not refreshed: it belongs to ini_d4e5f6 (other)"},
+		{"notice only", &observe.Shown{Notice: "n"}, other, "(promoted)", "n; not refreshed: it belongs to ini_d4e5f6 (other)"},
+		{"no initiatives", nil, nil, "(promoted, issue state not known)", "not refreshed: it isn't part of this initiative"},
+		{"no initiatives, state", &observe.Shown{State: "closed"}, nil, "(promoted, issue closed)", "not refreshed: it isn't part of this initiative"},
+		{"no slug", nil, []index.Initiative{ini("ini_d4e5f6", "")}, "(promoted, issue state not known)", "not refreshed: it belongs to ini_d4e5f6"},
+		{"several", &observe.Shown{State: "open"}, []index.Initiative{ini("ini_d4e5f6", "other"), ini("ini_g7h8i9", "")}, "(promoted, issue open)", "not refreshed: it belongs to ini_d4e5f6 (other), ini_g7h8i9"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			j := index.Judgement{Blocker: index.Blocker{Work: graph.WorkTracked, Initiatives: c.inis}, Shown: c.shown}
+			suffix, notice := blockerNote(j)
+			if suffix != c.suffix || notice != c.notice {
+				t.Errorf("blockerNote = %q, %q; want %q, %q", suffix, notice, c.suffix, c.notice)
+			}
+		})
 	}
 }

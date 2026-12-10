@@ -17,3 +17,20 @@ func TestOrList(t *testing.T) {
 		}
 	}
 }
+
+func TestArticle(t *testing.T) {
+	for _, c := range []struct {
+		in   string
+		want string
+	}{
+		{"initiative", "an initiative"},
+		{"option", "an option"},
+		{"finding", "a finding"},
+		{"task", "a task"},
+		{"", "a "},
+	} {
+		if got := Article(c.in); got != c.want {
+			t.Errorf("Article(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}

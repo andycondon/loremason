@@ -9,6 +9,7 @@ cmd/mason/          the commands: each calls the domain and prints what it retur
 internal/cli/       commands, flags, help and exit codes; knows nothing about loremason
 internal/graph/     the model: Graph, File, Node, Edge, Ref, Pin; Load and Create
 internal/check/     rules over a loaded graph, and the disk pass over held files that `validate` runs
+internal/words/     wording helpers shared across packages, check included
 internal/index/     a SQLite index of the graph, rebuilt when the files change, and the queries over it
 internal/vcs/       asks git about a workspace's files and finds the main checkout
 internal/margin/    the chain type's code: reading a chain and computing its margins; reads only records
@@ -50,6 +51,7 @@ Start reading at `internal/graph/graph.go`, then `load.go`, then `internal/check
 **Each rule of syntax has one home.**
 - References (`bel_7k3m9q/s1@r2`) are read and written only in `graph/ref.go`.
 - The file layout (`graph/<folder>/<id>.md`) lives only in `graph/layout.go`.
+- How a record stands as something a task waits on (`graph.Work`) is decided only in `internal/graph/work.go`.
 - Field paths (`support[0].direction`) are written only by `record.Path`.
 - A revision entry is read and written only in `graph/revision.go`, and a pinned link (`{to, rev, fp, via}`) only in `graph/pin.go`. Tools decide what they say; those files decide how it's written.
 - A markdown table in a body section is read only in graph/table.go (Node.Table).
@@ -61,7 +63,7 @@ Start reading at `internal/graph/graph.go`, then `load.go`, then `internal/check
 When a rule is also stated in a schema, a test keeps the two in agreement, as `TestParseRefAgreesWithTheSchema` does.
 
 **The type declares it; the model reads it.** `graph`, `index`, `check` and `pinning` don't name a record type or field (task, progress, tracked_in, Intent) in Go. When behaviour depends on the kind of record, the type declares it in `schema/types.yaml` and code reads it through `registry.Type`. A test builds a type with different names and checks the code honours it, as `TestReadyAndOptionalSectionsComeFromTheType` does. The fields every record has (`id`, `title`, `status`, `aliases`, `revisions`) are the record's envelope, not the type's, and are exempt from the rule. A type may name its status field (`status_field`, a part's `lifecycle`); code reads a record's status through `Node.Status()`, never the field `status` directly. Exceptions: beliefs (`belief.go`, deliberately in Go), and these names, which wait for the initiative-concept design task to declare them in the type:
-- `internal/index/where.go`: the `'task'` type and the progress values (`'in_progress'`, `'todo'`, `'blocked'`) in the `where` queries; the `"initiative"` type check (~line 171); the `'blocked_by'` edge (~line 367); the `"design_doc"`, `"prd"` and `"task"` names (~line 427); the `'finding'` type (~line 463); the `'involves'` edge (~line 487).
+- `internal/index/where.go`: the `'task'` type; the progress values, `'in_progress'` in the in-progress query (~line 263), and `'todo'` and `'blocked'` in the waiting query (~line 380); the `"initiative"` type check (~line 171); the `'blocked_by'` edge, in the blockers query (~line 387); the `"design_doc"`, `"prd"` and `"task"` names (~line 427); the `'finding'` type (~line 463); the `'involves'` edge (~line 487).
 - `internal/index/build.go`: the `initiative` kind and its `slug`, `purpose` and `goals` fields (~lines 342-357).
 - `internal/graph/graph.go`: the `part_of` edge name (~line 782), the `activity` kind and `generated_by` edge (~lines 808-812), the `observed_at` field (~line 548), and `TrackedURL` (~line 646), which reads the tracking target's `url` field. The artifact type doesn't declare which field locates it; that waits for the same design task, with the `url` reads in `pinning.go`. `held_file` and `url` both say where an artifact's thing is, so that design task should fold them into one declaration.
 - `internal/graph/create.go`: the `initiative` kind and the `slug` field (~lines 217 and 229), and the `generated_by` link (~line 99).
@@ -83,7 +85,7 @@ Line numbers are hints; search for the name.
 
 **Tools that write plan first.** A writing command decides everything it will change, as a list of actions said in plain words, before it touches a file. Then it applies them. That gives `--dry-run` for free, and lets tests check the plan without writing files. Writes go through `splice`, so only the fields a tool owns are rewritten, and each file is replaced in one step.
 
-**Messages are for people.** Every error names the file, the line and the field, says what was wrong in plain words, and suggests a fix when one is likely. Wording helpers live in `check/words.go`.
+**Messages are for people.** Every error names the file, the line and the field, says what was wrong in plain words, and suggests a fix when one is likely. Wording helpers live in `check/words.go`, and in `internal/words` for what packages share, check included.
 
 ## Tests
 

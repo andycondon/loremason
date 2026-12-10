@@ -129,6 +129,12 @@ type Provider interface {
 	// settings allow (every one when force), and returns what views show.
 	// It never fails: what it couldn't do is in Report.Warnings.
 	Refresh(ctx context.Context, ts []Target, force bool) *Report
+	// Held shows ts from what is held now and asks no one. It writes
+	// nothing: the Report has no FirstAcks and Changed is false. A target
+	// the provider can't look up, or with nothing held, is shown with its
+	// own title and url and no State; Notice is set only when the provider
+	// has something to say (an age, a deleted issue, a link it can't read).
+	Held(ts []Target) *Report
 	// Drift returns what a re-check shows of the record at url against
 	// the fingerprint acknowledged, or nil when nothing found is held. It
 	// asks no one.

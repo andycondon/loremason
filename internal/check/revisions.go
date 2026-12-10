@@ -5,6 +5,7 @@ import (
 
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/registry"
+	"github.com/andycondon/loremason/internal/words"
 )
 
 // Rules about revisions and pins. The design is in
@@ -103,7 +104,7 @@ func (c *checker) revisionRefs(e *graph.Edge) {
 	switch {
 	case rev == 0:
 	case !rec.Revisable():
-		c.ds.Errorf(e.At.Pos, "`%s`: %s names revision %d, but %s has no revisions; write just `%s`", at, how, rev, article(rec.Kind.Name), e.To.Name)
+		c.ds.Errorf(e.At.Pos, "`%s`: %s names revision %d, but %s has no revisions; write just `%s`", at, how, rev, words.Article(rec.Kind.Name), e.To.Name)
 		return
 	case rec.Revision(rev) == nil:
 		c.ds.Errorf(e.At.Pos, "`%s`: %s names revision %d of %s, which has %s", at, how, rev, rec.ID, revisionCount(rec))

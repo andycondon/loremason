@@ -12,6 +12,7 @@ import (
 	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/observe"
+	"github.com/andycondon/loremason/internal/words"
 )
 
 // View is where an initiative stands: the answer to mason where. The records
@@ -21,8 +22,7 @@ type View struct {
 	Initiative Summary
 	Slug       string
 	InProgress []Summary  // member tasks in force with progress in_progress
-	Next       []Summary  // member tasks in force with progress todo, by ID
-	Blocked    []Blocked  // member tasks in force with progress blocked
+	Waiting    []Waiting  // member tasks in force with progress todo or blocked, by ID
 	Tracked    []Tracked  // member tasks in force with a tracking link, by ID
 	Open       []Question // member questions nothing settles
 	Recheck    []Change   // records that changed under the members' links, by record
@@ -35,12 +35,6 @@ type View struct {
 type TypeList struct {
 	Heading string
 	Records []Summary
-}
-
-// Blocked is a task that can't go on, and what it says it waits on.
-type Blocked struct {
-	Task Summary
-	By   []Summary // the targets of its blocked_by links; none when it names no blocker
 }
 
 // Question is a question still open, with the answers waiting for it.
@@ -108,11 +102,7 @@ type NotInitiativeError struct {
 }
 
 func (e *NotInitiativeError) Error() string {
-	article := "a"
-	if strings.ContainsAny(e.Type[:1], "aeiou") {
-		article = "an"
-	}
-	return fmt.Sprintf("%s is %s %s, not an initiative", e.ID, article, e.Type)
+	return fmt.Sprintf("%s is %s, not an initiative", e.ID, words.Article(e.Type))
 }
 
 // slugsAndIDs selects the names a mistyped initiative is compared with.
@@ -273,11 +263,7 @@ func (x *Index) Where(name string) (*View, error) {
 		WHERE m.initiative = ? AND n.type = 'task' AND n.in_force = 1 AND n.progress = 'in_progress' ORDER BY n.id`, id); err != nil {
 		return nil, err
 	}
-	if v.Next, err = x.summaries(`SELECT `+summaryCols+` FROM nodes n JOIN members m ON m.id = n.id
-		WHERE m.initiative = ? AND n.type = 'task' AND n.in_force = 1 AND n.progress = 'todo' ORDER BY n.id`, id); err != nil {
-		return nil, err
-	}
-	if v.Blocked, err = x.blocked(id); err != nil {
+	if v.Waiting, err = x.waiting(id); err != nil {
 		return nil, err
 	}
 	if v.Tracked, err = x.Tracked(id); err != nil {
@@ -389,23 +375,115 @@ func scanTracked(r interface{ Scan(...any) error }) (Tracked, error) {
 	return Tracked{Task: s, URL: url, Acknowledged: fp, Gone: inForce == 0}, nil
 }
 
-// blocked returns the initiative's blocked tasks, with what each waits on.
-func (x *Index) blocked(ini string) ([]Blocked, error) {
-	tasks, err := x.summaries(`SELECT `+summaryCols+` FROM nodes n JOIN members m ON m.id = n.id
-		WHERE m.initiative = ? AND n.type = 'task' AND n.in_force = 1 AND n.progress = 'blocked' ORDER BY n.id`, ini)
+// waitingTasks selects the member tasks that wait: summaryCols, then whether
+// the task's progress is blocked.
+var waitingTasks = `SELECT ` + summaryCols + `, n.progress = 'blocked' FROM nodes n JOIN members m ON m.id = n.id
+	WHERE m.initiative = ? AND n.type = 'task' AND n.in_force = 1 AND n.progress IN ('todo', 'blocked') ORDER BY n.id`
+
+// blockerTargets selects the targets of a task's blocked_by links: summaryCols,
+// then work, then whether the target is a member of the initiative.
+var blockerTargets = `SELECT DISTINCT ` + summaryCols + `, n.work,
+	EXISTS (SELECT 1 FROM members m WHERE m.id = n.id AND m.initiative = ?)
+	FROM edges e JOIN nodes n ON n.id = e.dst
+	WHERE e.src = ? AND e.name = 'blocked_by' ORDER BY n.id`
+
+// waiting returns the initiative's todo and blocked tasks, each with the
+// targets of its blocked_by links.
+func (x *Index) waiting(ini string) ([]Waiting, error) {
+	rows, err := x.db.Query(waitingTasks, ini)
 	if err != nil {
 		return nil, err
 	}
-	var out []Blocked
-	for _, t := range tasks {
-		by, err := x.summaries(`SELECT DISTINCT `+summaryCols+` FROM edges e JOIN nodes n ON n.id = e.dst
-			WHERE e.src = ? AND e.name = 'blocked_by' ORDER BY n.id`, t.ID)
+	var out []Waiting
+	for rows.Next() {
+		var w Waiting
+		if err := rows.Scan(&w.Task.ID, &w.Task.Type, &w.Task.Title, &w.Task.Status, &w.Task.Path, &w.SetBlocked); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		out = append(out, w)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if out[i].By, err = x.blockers(ini, out[i].Task.ID); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// blockers returns the targets of the blocked_by links of a task in the
+// initiative ini, by ID.
+func (x *Index) blockers(ini, task string) ([]Blocker, error) {
+	rows, err := x.db.Query(blockerTargets, ini, task)
+	if err != nil {
+		return nil, err
+	}
+	var out []Blocker
+	for rows.Next() {
+		var b Blocker
+		var work int
+		if err := rows.Scan(&b.ID, &b.Type, &b.Title, &b.Status, &b.Path, &work, &b.Member); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if work < 1 || work > 255 || !graph.Work(work).Valid() {
+			rows.Close()
+			return nil, fmt.Errorf("index: %s has work %d, which isn't a kind of work; the index needs a rebuild", b.ID, work)
+		}
+		b.Work = graph.Work(work)
+		out = append(out, b)
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		b := &out[i]
+		if b.Work != graph.WorkTracked {
+			continue
+		}
+		t, ok, err := x.TrackedTask(b.ID)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, Blocked{Task: t, By: by})
+		if !ok {
+			return nil, fmt.Errorf("index: %s is tracked, but the index holds no tracking link for it", b.ID)
+		}
+		b.Tracked = &t
+		if b.Member {
+			continue
+		}
+		if b.Initiatives, err = x.initiativesOf(b.ID); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
+}
+
+// initiativesOf returns the initiatives the record is a member of, by ID.
+func (x *Index) initiativesOf(id string) ([]Initiative, error) {
+	rows, err := x.db.Query(`SELECT DISTINCT `+summaryCols+`, i.slug FROM members m
+		JOIN initiatives i ON i.id = m.initiative JOIN nodes n ON n.id = i.id
+		WHERE m.id = ? ORDER BY n.id`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Initiative
+	for rows.Next() {
+		var i Initiative
+		if err := rows.Scan(&i.ID, &i.Type, &i.Title, &i.Status, &i.Path, &i.Slug); err != nil {
+			return nil, err
+		}
+		out = append(out, i)
+	}
+	return out, rows.Err()
 }
 
 // openQuestions returns the initiative's open records (questions): those that

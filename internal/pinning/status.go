@@ -8,6 +8,7 @@ import (
 	"github.com/andycondon/loremason/internal/diag"
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/record"
+	"github.com/andycondon/loremason/internal/words"
 )
 
 // ResultKind is what became of one name.
@@ -48,8 +49,8 @@ func (o Outcome) reason(covered []string) string {
 		return fmt.Sprintf("`%s` names a revision; name the record, `%s`", o.Name, ref.Name)
 	case NotCovered:
 		kind := o.Node.Kind.Name
-		return fmt.Sprintf("`%s` is %s %s; mason status sets only these types: %s",
-			o.Node.ID, article(kind), kind, strings.Join(covered, ", "))
+		return fmt.Sprintf("`%s` is %s; mason status sets only these types: %s",
+			o.Node.ID, words.Article(kind), strings.Join(covered, ", "))
 	case HasErrors:
 		return "its file has errors; fix them first (see `mason validate`)"
 	case ChangedMeanwhile:
@@ -73,14 +74,6 @@ func (o Outcome) reason(covered []string) string {
 		return s
 	}
 	return ""
-}
-
-// article is "an" before a vowel, else "a", for a name in a sentence.
-func article(name string) string {
-	if name != "" && strings.ContainsRune("aeiou", rune(name[0])) {
-		return "an"
-	}
-	return "a"
 }
 
 // StatusPlan is what SetStatus decided: the writes, and an outcome per name
