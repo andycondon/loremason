@@ -13,9 +13,6 @@ var typeNames = map[string]string{
 // andList joins names as "a, b and c".
 func andList(names []string) string { return joinLast(names, "and") }
 
-// orList joins names as "a, b or c".
-func orList(names []string) string { return joinLast(names, "or") }
-
 func joinLast(names []string, last string) string {
 	if len(names) < 2 {
 		return strings.Join(names, "")

@@ -93,7 +93,8 @@
 # drop_field        A header field of the type: a record that has it was given up on (a question
 #                   with `dropped`). Optional.
 # session_attached  true: `mason new` attaches a record of this type to the session's activity.
-#                   Optional.
+#                   The type needs a generated_by edge to activity and a generated_by field that
+#                   takes one link. Optional.
 # held_file         The type's records describe a file kept in the workspace or in a product's
 #                   checkout: path names the header field holding its path (workspace-relative, or
 #                   <product>:<path> inside a product's checkout), sha256 the one holding its SHA-256.
@@ -381,10 +382,12 @@ types:
     progress: {field: progress, done: [done]}
     tracked_by: tracked_in
     tracked_fp: issue_fp
+    session_attached: true
     edges:
       part_of: {to: [initiative], propagates: false}
       implements: {to: [requirement], propagates: true}
       derived_from: {to: [design_doc], propagates: true}
+      generated_by: {to: [activity], propagates: false}
       blocked_by: {to: [any], propagates: false}
       relies_on: {to: [belief], propagates: true}
       tracked_in: {to: [artifact], propagates: false}

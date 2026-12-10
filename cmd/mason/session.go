@@ -4,12 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/session"
+	"github.com/andycondon/loremason/internal/words"
 	"github.com/andycondon/loremason/internal/workspace"
 )
 
@@ -31,7 +31,7 @@ func attachSession(env *cli.Env, w *workspace.Workspace, typ *registry.Type, ini
 	}
 	if !typ.SessionAttached {
 		if initiative != "" {
-			return "", "", cli.Usagef("--initiative only applies to %s, not %s", strings.Join(registry.Load().SessionAttached(), " or "), typ.Name)
+			return "", "", cli.Usagef("--initiative only applies to %s, not %s", words.OrList(registry.Load().SessionAttached()), typ.Name)
 		}
 		return "", "", nil
 	}

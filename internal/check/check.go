@@ -25,6 +25,7 @@ import (
 	"github.com/andycondon/loremason/internal/id"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/suggest"
+	"github.com/andycondon/loremason/internal/words"
 )
 
 // Result is what a check found, and the graph it checked.
@@ -116,9 +117,9 @@ func (c *checker) target(e *graph.Edge) {
 	case n == nil:
 		c.ds.Errorf(e.At.Pos, "`%s` points at `%s`, which doesn't exist%s", e.At.Field, e.To, c.missingHint(e.To))
 	case !e.Def.Allows(n.Kind) && e.Def.WarnOtherTypes:
-		c.ds.Warnf(e.At.Pos, "`%s` points at `%s`, which is of type %s; it should point at %s", e.At.Field, e.To, n.Kind.Name, orList(e.Def.To))
+		c.ds.Warnf(e.At.Pos, "`%s` points at `%s`, which is of type %s; it should point at %s", e.At.Field, e.To, n.Kind.Name, words.OrList(e.Def.To))
 	case !e.Def.Allows(n.Kind):
-		c.ds.Errorf(e.At.Pos, "`%s` points at `%s`, which is of type %s; it must point at %s", e.At.Field, e.To, n.Kind.Name, orList(e.Def.To))
+		c.ds.Errorf(e.At.Pos, "`%s` points at `%s`, which is of type %s; it must point at %s", e.At.Field, e.To, n.Kind.Name, words.OrList(e.Def.To))
 	}
 }
 

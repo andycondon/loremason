@@ -73,6 +73,8 @@ A task with any `tracked_in` link is promoted (a target that isn't an issue arti
 
 How a task was shaped goes in a decision or finding it links to, not in the body. `new-task` writes a task by hand; `draft-task` drafts one from a conversation.
 
+A task made with `mason new` in a named session is `generated_by` the session's activity, as a finding is, even when `--part-of` files it under another initiative. So a task leads back to the session, and the conversation or review, that drafted it. With no session, or a session with no initiative yet, the task is made without the link and `mason new` prints a note; `--initiative <slug>` (the session's initiative; it makes the activity) attaches this task, and `mason session <slug>` attaches the next one. `--initiative` names only the session's activity, never the task's `part_of`. Tasks written before this have no link, and none is added.
+
 A promoted task's `issue_fp` is the fingerprint of its issue's title and body as last acknowledged. The first fetch of the issue writes it (the `promote-task` skill does that with `mason show <task> --refresh`), unless the task is no longer in force, and `mason recheck -m` writes it after that. Never edit it by hand. A task blocked by a promoted task isn't released when the issue closes: it stays blocked until its `blocked_by` link is removed by hand.
 
 ## Parts and held files
@@ -147,7 +149,7 @@ Run `go run ./cmd/mason --help` (or `mason --help` once installed) for the full 
 | `margin` | compute a chain's voltage and current margins, from the supply to each load; exits 0 only when every step passes |
 | `session` | name the session's initiative, or show it |
 
-The workspace is the nearest folder, here or above, with a `.loremason/` folder; set `LOREMASON_WORKSPACE` to use another. Inside Claude Code, `mason` reads the session from `CLAUDE_CODE_SESSION_ID`; `LOREMASON_SESSION` overrides it and names the session elsewhere. So `new`, `recheck -m` and `rehash -m` attach the findings and evidence they write to the session. Name the session's initiative once with `mason session <initiative>`, or by starting one with `mason new initiative`. After that, `mason new` fills `--part-of` for questions, tasks, decisions, design docs, PRDs, plans, BOM lines and chains, and `mason where` needs no argument. With no session, pass `--part-of` on records; a finding or evidence then can't be traced to an initiative, so it is written unattached. A requirement still needs `--part-of`. See the implementation part, section 6.
+The workspace is the nearest folder, here or above, with a `.loremason/` folder; set `LOREMASON_WORKSPACE` to use another. Inside Claude Code, `mason` reads the session from `CLAUDE_CODE_SESSION_ID`; `LOREMASON_SESSION` overrides it and names the session elsewhere. So `new` attaches the findings, evidence and tasks it writes to the session's activity, and `recheck -m` and `rehash -m` the evidence they write. Name the session's initiative once with `mason session <initiative>`, or by starting one with `mason new initiative`. After that, `mason new` fills `--part-of` for questions, tasks, decisions, design docs, PRDs, plans, BOM lines and chains, and `mason where` needs no argument. With no session, pass `--part-of` on records; a finding, evidence or task is then written unattached, with a note. A requirement still needs `--part-of`. See the implementation part, section 6.
 
 ## Allowing other files beside records
 

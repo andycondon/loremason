@@ -22,7 +22,7 @@ Before anything else, check whether the work holds more than one outcome. If it 
 
 ## Create the task
 
-Run `mason new task --title "<title>" --part-of <slug>`, plus the link flags for the records the brief names (`mason new task --help` lists them). Leave the status `proposed`. Never accept or answer anything.
+Run `mason new task --title "<title>" --part-of <slug>`, plus the link flags for the records the brief names (`mason new task --help` lists them). Leave the status `proposed`. Never accept or answer anything. In a named session `mason new` links the task to the session's activity (`generated_by`), as it does a finding. Never pass `--initiative` or run `mason session`: either would set the initiative of the calling session, which isn't yours to set. Never pass `--generated-by`: the link is filled for you. If `mason new` prints a note that the task isn't attached to a session, the task is still valid; give the note in your report.
 
 ## Fill each section
 
@@ -61,6 +61,7 @@ Check the draft against each item, and report the ones that raise a concern:
 
 Your final message gives:
 - the task ID;
+- the note, if `mason new` said the task isn't attached;
 - the open questions;
 - the cohesion verdict, or the split;
 - the proposed decisions and findings;
