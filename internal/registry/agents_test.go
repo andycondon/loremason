@@ -19,7 +19,7 @@ func TestAgentsNameTheTaskSections(t *testing.T) {
 	sections := typ(t, "task").Sections
 	for _, name := range []string{"implementer", "planner"} {
 		t.Run(name, func(t *testing.T) {
-			body, err := os.ReadFile(filepath.Join("..", "..", "agents", name+".md"))
+			body, err := os.ReadFile(filepath.Join("..", "..", "plugins", "foreman", "agents", name+".md"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -30,15 +30,15 @@ func TestAgentsNameTheTaskSections(t *testing.T) {
 				if !slices.ContainsFunc(sections, func(s string) bool {
 					return strings.EqualFold(strings.TrimSpace(s), section)
 				}) {
-					t.Errorf("agents/%s.md names %q, which the task type doesn't have (task sections: %s)", name, section, strings.Join(sections, ", "))
+					t.Errorf("plugins/foreman/agents/%s.md names %q, which the task type doesn't have (task sections: %s)", name, section, strings.Join(sections, ", "))
 				}
 			}
 			if len(named) == 0 {
-				t.Fatalf("agents/%s.md names no task sections", name)
+				t.Fatalf("plugins/foreman/agents/%s.md names no task sections", name)
 			}
 			for _, required := range []string{"Intent", "Scope", "Acceptance criteria"} {
 				if !slices.ContainsFunc(named, func(s string) bool { return strings.EqualFold(s, required) }) {
-					t.Errorf("agents/%s.md doesn't name the task's %q section", name, required)
+					t.Errorf("plugins/foreman/agents/%s.md doesn't name the task's %q section", name, required)
 				}
 			}
 		})
@@ -47,11 +47,11 @@ func TestAgentsNameTheTaskSections(t *testing.T) {
 	// The template writes Notes, but the task type doesn't require it.
 	allowed := append([]string{"Notes"}, typ(t, "task").Sections...)
 	for _, file := range []string{
-		"agents/task-drafter.md",
-		"agents/task-reviewer.md",
-		"skills/new-task/SKILL.md",
-		"skills/draft-task/SKILL.md",
-		"skills/review-task/SKILL.md",
+		"plugins/foreman/agents/task-drafter.md",
+		"plugins/foreman/agents/task-reviewer.md",
+		"plugins/core/skills/new-task/SKILL.md",
+		"plugins/foreman/skills/draft-task/SKILL.md",
+		"plugins/foreman/skills/review-task/SKILL.md",
 	} {
 		t.Run(file, func(t *testing.T) {
 			body, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(file)))
@@ -85,39 +85,40 @@ func TestPartAgentsStateTheRatingsLabelRule(t *testing.T) {
 	rule := strings.TrimSpace(guide[start:end])
 	for _, name := range []string{"part-intake", "part-spot-check"} {
 		t.Run(name, func(t *testing.T) {
-			body, err := os.ReadFile(filepath.Join("..", "..", "agents", name+".md"))
+			body, err := os.ReadFile(filepath.Join("..", "..", "plugins", "core", "agents", name+".md"))
 			if err != nil {
 				t.Fatal(err)
 			}
 			if !strings.Contains(string(body), rule) {
-				t.Errorf("agents/%s.md doesn't state the Ratings guide line's label sentences word for word:\n%s", name, rule)
+				t.Errorf("plugins/core/agents/%s.md doesn't state the Ratings guide line's label sentences word for word:\n%s", name, rule)
 			}
 		})
 	}
 }
 
-// agentFile returns the description and the body of agents/<name>.md. The
-// frontmatter is the lines between the first two `---` lines.
+// agentFile returns the description and the body of foreman's
+// agents/<name>.md. The frontmatter is the lines between the first two `---`
+// lines.
 func agentFile(t *testing.T, name string) (description, body string) {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "agents", name+".md"))
+	raw, err := os.ReadFile(filepath.Join("..", "..", "plugins", "foreman", "agents", name+".md"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	text := string(raw)
 	if !strings.HasPrefix(text, "---\n") {
-		t.Fatalf("agents/%s.md has no frontmatter", name)
+		t.Fatalf("plugins/foreman/agents/%s.md has no frontmatter", name)
 	}
 	front, body, ok := strings.Cut(text[len("---\n"):], "\n---\n")
 	if !ok {
-		t.Fatalf("agents/%s.md has no end to its frontmatter", name)
+		t.Fatalf("plugins/foreman/agents/%s.md has no end to its frontmatter", name)
 	}
 	for _, line := range strings.Split(front, "\n") {
 		if value, ok := strings.CutPrefix(line, "description:"); ok {
 			return strings.TrimSpace(value), body
 		}
 	}
-	t.Fatalf("agents/%s.md has no description line", name)
+	t.Fatalf("plugins/foreman/agents/%s.md has no description line", name)
 	return "", ""
 }
 
@@ -129,20 +130,20 @@ func TestAgentsGateOnTheTaskStatus(t *testing.T) {
 			description, body := agentFile(t, name)
 			for _, want := range []string{"mason gate", "### Refused"} {
 				if !strings.Contains(body, want) {
-					t.Errorf("agents/%s.md doesn't contain %q", name, want)
+					t.Errorf("plugins/foreman/agents/%s.md doesn't contain %q", name, want)
 				}
 			}
 			for _, want := range []string{"Refuses a task that isn't accepted", "task record"} {
 				if !strings.Contains(description, want) {
-					t.Errorf("agents/%s.md description doesn't contain %q", name, want)
+					t.Errorf("plugins/foreman/agents/%s.md description doesn't contain %q", name, want)
 				}
 			}
 			rest := strings.ReplaceAll(description+"\n"+body, noReread, "")
 			if strings.Contains(rest, "gh issue view") {
-				t.Errorf("agents/%s.md tells the agent to read the task with gh issue view", name)
+				t.Errorf("plugins/foreman/agents/%s.md tells the agent to read the task with gh issue view", name)
 			}
 			if strings.Contains(body, "holds only a stub") {
-				t.Errorf("agents/%s.md still has the promoted-task stub rule", name)
+				t.Errorf("plugins/foreman/agents/%s.md still has the promoted-task stub rule", name)
 			}
 			if name != "planner" {
 				return
@@ -151,18 +152,56 @@ func TestAgentsGateOnTheTaskStatus(t *testing.T) {
 			lines := strings.Split(body, "\n")
 			start := slices.Index(lines, "id:          B1")
 			if start < 0 {
-				t.Fatalf("agents/%s.md has no brief block starting at its id: B1 line", name)
+				t.Fatalf("plugins/foreman/agents/%s.md has no brief block starting at its id: B1 line", name)
 			}
 			end := slices.Index(lines[start:], "```")
 			if end < 0 {
-				t.Fatalf("agents/%s.md has no end to its brief block", name)
+				t.Fatalf("plugins/foreman/agents/%s.md has no end to its brief block", name)
 			}
 			block := lines[start : start+end]
-			for _, prefix := range []string{"task:", "workspace:"} {
+			for _, prefix := range []string{"task:", "workspace:", "may change:", "copy:", "check:"} {
 				if !slices.ContainsFunc(block, func(line string) bool { return strings.HasPrefix(line, prefix) }) {
-					t.Errorf("agents/%s.md brief block has no %q line", name, prefix)
+					t.Errorf("plugins/foreman/agents/%s.md brief block has no %q line", name, prefix)
 				}
 			}
 		})
+	}
+}
+
+// TestReviewerIsGenericAndLensesCarryTheChecks fails if the core reviewer
+// holds a check for one domain, or a lens forks (a fork into a missing agent
+// runs a general agent without a word), skips the core check, or drops a
+// check of its checklist.
+func TestReviewerIsGenericAndLensesCarryTheChecks(t *testing.T) {
+	read := func(rel string) string {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	reviewer := read("plugins/core/agents/reviewer.md")
+	for _, code := range []string{"types.yaml", "Doc comments", "**Tests:**", "Untyped data", "untyped data"} {
+		if strings.Contains(reviewer, code) {
+			t.Errorf("the core reviewer still holds the code check %q", code)
+		}
+	}
+	if !strings.Contains(reviewer, "If the brief gives a checklist, check every item and report each one, found or clean.") {
+		t.Error("the core reviewer has no checklist rule")
+	}
+	for lens, checks := range map[string][]string{
+		"plugins/foreman/skills/review-change/SKILL.md": {"Untyped data past the boundary", "callers reaching through types", "where `types.yaml` could declare it", "would a test still pass without its rule", "true of today's code", "Each acceptance criterion of the task has a verification"},
+		"plugins/sparky/skills/review-design/SKILL.md":  {"Every value cites its source", "the worst case is used, not the typical"},
+	} {
+		body := read(lens)
+		if strings.Contains(body, "context: fork") {
+			t.Errorf("%s forks; a lens runs in the session so it can see whether the core is installed", lens)
+		}
+		for _, want := range append([]string{"`loremason:reviewer`", "claude plugin install loremason@loremason"}, checks...) {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s doesn't contain %q", lens, want)
+			}
+		}
 	}
 }

@@ -51,7 +51,7 @@ Run `mason validate` before committing. It only reads, and exits 1 on any error.
 
 Record "still holds" only after reading the record against the change. If you're unsure, treat it as needing to change.
 
-`mason recheck <record> <target>` without `-m` shows what changed. If the target is closed or fallen, drop the link or retarget it with a bare ID, then sync. The [`recheck` skill](../skills/recheck/SKILL.md) walks through all of this.
+`mason recheck <record> <target>` without `-m` shows what changed. If the target is closed or fallen, drop the link or retarget it with a bare ID, then sync. The [`recheck` skill](../plugins/core/skills/recheck/SKILL.md) walks through all of this.
 
 Never re-bare a stale pin to clear it: sync would quietly re-pin it with no evidence.
 
@@ -91,7 +91,7 @@ An issue's acknowledged fingerprint, of its title and body as last acknowledged,
 - A part isn't attached to the session and isn't a source. Evidence comes `from` the datasheet's artifact, not the part. A design's belief about a rating cites that evidence, and the design's records `mention` the part.
 - Held sheets go in `datasheets/` at the workspace root, unless the workspace's CLAUDE.md names another folder. Name each `<manufacturer>-<part or series>.pdf`, lowercase, with hyphens.
 - A part's Ratings Value cells put the label before each number, as `max 9.2 V`, in one form for every record. The part type's Ratings guide line is the rule.
-- The [`part-intake`](../skills/part-intake/SKILL.md) skill files a part and its datasheet.
+- The [`part-intake`](../plugins/core/skills/part-intake/SKILL.md) skill files a part and its datasheet.
 - A held file is an artifact of kind `file`. It needs `path` and `sha256`. `mason validate` warns when it goes missing or changes, naming the records to re-read.
 - A held file may be in a product's checkout instead of the workspace: write its `path` as `<product>:<path inside the checkout>`, such as `firmware:docs/pinout.pdf`. The product id is configured under `products` (see "Config keys and command flags"). A colon before the first `/` reads as a product: a path whose text before the colon is a valid product id is checked as that product (an unknown one warns), and any other colon there is an error.
 - A product file's artifact keeps `url: ""`. Artifacts with the same `url` draw the "same url" warning, and files in one repository would share its address.

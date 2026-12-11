@@ -1,6 +1,6 @@
 ---
 name: new-task
-description: Create a task record for a piece of work, with its intent, value, scope and Gherkin acceptance criteria. Use when the user wants to write one task now; when there is a conversation to draw on, use draft-task instead.
+description: Create a task record for a piece of work, with its intent, value, scope and Gherkin acceptance criteria. Use when the user wants to write one task now; when there is a conversation to draw on, use `foreman:draft-task`, from the foreman plugin, instead.
 ---
 
 # New task

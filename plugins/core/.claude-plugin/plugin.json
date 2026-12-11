@@ -1,0 +1,6 @@
+{
+  "name": "loremason",
+  "description": "The loremason core: skills for initiatives, tasks, questions, findings, re-checks and part records from datasheets, the part-intake agents, a generic reviewer, and the session-start line, in a loremason workspace.",
+  "repository": "https://github.com/andycondon/loremason",
+  "license": "MIT"
+}

@@ -1,7 +1,8 @@
 #!/bin/sh
 # SessionStart hook: prints one line of context for the session, for the
 # session mason will use: LOREMASON_SESSION if set, else the ID in the input,
-# else CLAUDE_CODE_SESSION_ID. It sets nothing. Always exits 0.
+# else CLAUDE_CODE_SESSION_ID. It may print one more line after it, naming the
+# pack plugins (see hint). It sets nothing. Always exits 0.
 
 # Bytes, not characters: sed's bracket expressions must not choke on input
 # that isn't valid in the user's locale.
@@ -15,6 +16,83 @@ input=$(cat 2>/dev/null | tr "\n\r" "  ")
 # doesn't match the safe pattern below is never used.
 id=$(printf '%s' "$input" | sed 's/"session_id"/\
 &/' | sed -n '2{s/^"session_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p;q;}')
+
+# The pack line: printed after the session line when the workspace has a task
+# record and Claude Code's plugin list, read within the budget, names no foreman
+# or sparky plugin. Anything the hook can't read leaves it silent.
+pack_line="loremason: the task drafter, planner and implementer are in the foreman plugin now, and the design lens in sparky. To get them: claude plugin marketplace update loremason, then claude plugin install foreman@loremason (and sparky@loremason)."
+budget=0.7 # seconds to read the plugin list; the hook's whole run must stay under one
+
+# workspace_root prints the workspace mason will use: LOREMASON_WORKSPACE when
+# set, else the nearest folder at or above $PWD holding a .loremason folder.
+# It fails when there is none.
+workspace_root() {
+	if [ -n "$LOREMASON_WORKSPACE" ]; then
+		printf '%s' "$LOREMASON_WORKSPACE"
+		return 0
+	fi
+	d=$PWD
+	[ -n "$d" ] || return 1
+	while :; do
+		if [ -d "$d/.loremason" ]; then
+			printf '%s' "${d:-/}"
+			return 0
+		fi
+		[ -n "$d" ] && [ "$d" != / ] || return 1
+		d=${d%/*}
+	done
+}
+
+# has_tasks succeeds when the workspace at $1 holds a task record.
+has_tasks() {
+	for f in "$1"/graph/task/*.md; do
+		[ -e "$f" ] && return 0
+	done
+	return 1
+}
+
+# plugin_list prints `claude plugin list --json`, and fails when claude is
+# missing, fails, or takes longer than the budget. At the budget the list is
+# killed with SIGKILL, which it can't trap or delay, so the wait ends then.
+# The output goes to a file, not a pipe, so a child the kill misses can't hold
+# the hook open. The wait's stderr is dropped: some shells (dash) report the
+# killed job there.
+plugin_list() {
+	command -v claude >/dev/null 2>&1 || return 1
+	tmp=$(mktemp 2>/dev/null) || return 1
+	claude plugin list --json >"$tmp" 2>/dev/null </dev/null &
+	pid=$!
+	(sleep "$budget"; kill -KILL "$pid") >/dev/null 2>&1 </dev/null &
+	sleeper=$!
+	{ wait "$pid"; } 2>/dev/null
+	listed=$?
+	kill "$sleeper" 2>/dev/null
+	[ "$listed" -eq 0 ] && cat "$tmp"
+	rm -f "$tmp"
+	return "$listed"
+}
+
+# hint prints the pack line when it is wanted (see pack_line).
+hint() {
+	root=$(workspace_root) || return 0
+	has_tasks "$root" || return 0
+	list=$(plugin_list) || return 0
+	case $list in
+	"["*) ;;
+	*) return 0 ;;
+	esac
+	case $list in
+	*'"foreman@'* | *'"sparky@'*) return 0 ;;
+	esac
+	printf '%s\n' "$pack_line"
+}
+
+# finish prints the pack line if it is wanted, and exits 0. Every exit goes
+# through it.
+finish() {
+	hint
+	exit 0
+}
 
 # usable prints its argument when it is safe to use as a session ID: only
 # letters, digits, "_" and "-". Every value ends up in a shell variable.
@@ -36,21 +114,21 @@ sid=${inherited:-$claude}
 
 if ! command -v mason >/dev/null 2>&1; then
 	printf '%s\n' "loremason: the mason command is not on PATH; install mason and sparky with: go install github.com/andycondon/loremason/cmd/...@latest"
-	exit 0
+	finish
 fi
 
 # An unusable LOREMASON_SESSION still wins in mason, so say so rather than
 # name another session's initiative. The value itself isn't printed.
 if [ -n "$raw" ] && [ -z "$inherited" ]; then
 	printf '%s\n' "loremason: LOREMASON_SESSION from the shell isn't a usable session ID, and mason will use it anyway; unset it to use this session."
-	exit 0
+	finish
 fi
 
 # mason prints the bare slug of the session's initiative, or nothing when it
 # has none.
 if [ -z "$sid" ]; then
 	printf '%s\n' "loremason: no session ID, so pass --part-of <slug> to mason new."
-	exit 0
+	finish
 fi
 if [ -n "$inherited" ] && [ -n "$claude" ] && [ "$inherited" != "$claude" ]; then
 	printf '%s\n' "loremason: LOREMASON_SESSION from the shell ($inherited) overrides this Claude session; unset it to use this session."
@@ -63,4 +141,4 @@ if [ -n "$slug" ]; then
 else
 	printf '%s\n' "loremason: no initiative for this session yet; name one with mason session <slug>."
 fi
-exit 0
+finish
