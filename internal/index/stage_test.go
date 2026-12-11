@@ -178,3 +178,23 @@ func TestSpecStage(t *testing.T) {
 		})
 	}
 }
+
+func TestSpecAnyAccepted(t *testing.T) {
+	req := func(accepted bool) SpecRequirement { return SpecRequirement{Accepted: accepted} }
+	for _, c := range []struct {
+		name string
+		reqs []SpecRequirement
+		want bool
+	}{
+		{"none", nil, false},
+		{"none accepted", []SpecRequirement{req(false), req(false)}, false},
+		{"some accepted", []SpecRequirement{req(false), req(true)}, true},
+		{"all accepted", []SpecRequirement{req(true)}, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := (&Spec{Requirements: c.reqs}).AnyAccepted(); got != c.want {
+				t.Errorf("AnyAccepted = %v, want %v", got, c.want)
+			}
+		})
+	}
+}

@@ -36,8 +36,8 @@ type Outside struct {
 	Own fingerprint.FP
 	// URL is the artifact's url when its kind is tracked (its type declares
 	// AckField), even if it also holds a file. It reads the `url` field, an
-	// excepted name awaiting the initiative-concept design task; this is the
-	// one home of that read.
+	// excepted name (see docs/development.md); this is the one home of that
+	// read.
 	URL string
 	// Observed is TrackedSource only: the content as last fetched in this
 	// checkout (Graph.Observe); zero when none.

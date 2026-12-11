@@ -34,12 +34,25 @@ func onlyUnattachedNote(errOut string) bool {
 	return strings.Count(errOut, "\n") == 1 && strings.HasPrefix(errOut, "note: this task isn't attached to a session;")
 }
 
+// unaccepted is the warning a task drafted in the initiative named slug gets
+// when it has no accepted requirement.
+func unaccepted(slug string) string {
+	return "mason: warning: " + slug + "'s requirements aren't accepted yet; `mason where " + slug + "` shows what is missing\n"
+}
+
+// unattachedNoteThenWarning reports whether errOut is exactly the unattached
+// note followed by the warning for slug.
+func unattachedNoteThenWarning(errOut, slug string) bool {
+	rest, ok := strings.CutSuffix(errOut, unaccepted(slug))
+	return ok && onlyUnattachedNote(rest)
+}
+
 func TestNewTaskStartsInTheIntentFirstShape(t *testing.T) {
 	newWorkspace(t, map[string]string{
 		"initiative/" + sessionIni + ".md": "---\nid: " + sessionIni + "\ntitle: Search\nslug: search\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
 	})
 	code, out, errOut := mason("new", "task", "--title", "Retry uploads", "--part-of", "search")
-	if code != 0 || !onlyUnattachedNote(errOut) {
+	if code != 0 || !unattachedNoteThenWarning(errOut, "search") {
 		t.Fatalf("exit %d, stderr %q, stdout %q", code, errOut, out)
 	}
 	data, err := os.ReadFile(strings.TrimSuffix(out, "\n"))
@@ -205,13 +218,17 @@ func TestNewWithGeneratedByDoesNotSayItIsUnattached(t *testing.T) {
 			if typ == "task" {
 				args = append(args, "--part-of", "search")
 			}
+			want := ""
+			if typ == "task" {
+				want = unaccepted("search")
+			}
 			code, _, errOut := mason(args...)
-			if code != 0 || errOut != "" {
+			if code != 0 || errOut != want {
 				t.Errorf("no session: exit %d, stderr %q", code, errOut)
 			}
 			t.Setenv("LOREMASON_SESSION", "sess-1")
 			code, _, errOut = mason(args...)
-			if code != 0 || errOut != "" {
+			if code != 0 || errOut != want {
 				t.Errorf("no initiative: exit %d, stderr %q", code, errOut)
 			}
 		})
@@ -516,7 +533,7 @@ func TestNewPartOfValidates(t *testing.T) {
 		t.Run(typ, func(t *testing.T) {
 			edgeWorkspace(t)
 			code, out, errOut := mason("new", typ, "--title", "Mine", "--part-of", "search")
-			if code != 0 || (errOut != "" && !(typ == "task" && onlyUnattachedNote(errOut))) {
+			if code != 0 || (errOut != "" && !(typ == "task" && unattachedNoteThenWarning(errOut, "search"))) {
 				t.Fatalf("exit %d, stderr %q", code, errOut)
 			}
 			data, _ := os.ReadFile(strings.TrimSuffix(out, "\n"))
@@ -673,7 +690,7 @@ func TestNewPartOfAcceptsAnInitiativeSlug(t *testing.T) {
 		"initiative/" + edgeIni + ".md": "---\nid: " + edgeIni + "\ntitle: Search\nslug: search-tools\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
 	})
 	code, out, errOut := mason("new", "task", "--title", "Mine", "--part-of", "search-tools")
-	if code != 0 || !onlyUnattachedNote(errOut) {
+	if code != 0 || !unattachedNoteThenWarning(errOut, "search-tools") {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
 	if data, _ := os.ReadFile(strings.TrimSuffix(out, "\n")); !strings.Contains(string(data), "part_of:\n  - "+edgeIni+"\n") {
@@ -815,7 +832,7 @@ func TestNewTaskUnderAnotherInitiativeTracesToTheSession(t *testing.T) {
 		t.Fatalf("session: exit %d, stderr %q", code, errOut)
 	}
 	code, out, errOut := mason("new", "task", "--title", "Bill monthly", "--part-of", "billing")
-	if code != 0 || errOut != "" {
+	if code != 0 || errOut != unaccepted("billing") {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
 	actv := strings.TrimSuffix(filepath.Base(activityPath(root)), ".md")
@@ -839,7 +856,7 @@ func TestNewTaskUnderAnotherInitiativeTracesToTheSession(t *testing.T) {
 func TestNewTaskInitiativeFlagMakesTheActivity(t *testing.T) {
 	w := sessionWorkspace(t)
 	code, out, errOut := mason("new", "task", "--title", "X", "--part-of", "search", "--initiative", "search")
-	if code != 0 || errOut != "" {
+	if code != 0 || errOut != unaccepted("search") {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
 	if !strings.Contains(activityOf(t, w), "part_of: "+sessionIni) {
@@ -860,7 +877,8 @@ func TestNewTaskInitiativeFlagMakesTheActivity(t *testing.T) {
 func TestNewTaskInASessionWithNoInitiativeIsUnattached(t *testing.T) {
 	w := sessionWorkspace(t)
 	code, out, errOut := mason("new", "task", "--title", "X", "--part-of", "search")
-	if code != 0 || strings.Count(errOut, "\n") != 1 || !strings.Contains(errOut, "--initiative") || !strings.Contains(errOut, "mason session <slug>") {
+	errOut, warned := strings.CutSuffix(errOut, unaccepted("search"))
+	if code != 0 || !warned || strings.Count(errOut, "\n") != 1 || !strings.Contains(errOut, "--initiative") || !strings.Contains(errOut, "mason session <slug>") {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
 	if data, _ := os.ReadFile(strings.TrimSuffix(out, "\n")); strings.Contains(string(data), "generated_by") {
@@ -907,7 +925,8 @@ func TestNewTaskWithoutASessionSaysSo(t *testing.T) {
 	sessionWorkspace(t)
 	t.Setenv("LOREMASON_SESSION", "")
 	code, out, errOut := mason("new", "task", "--title", "X", "--part-of", "search")
-	if code != 0 || strings.Count(errOut, "\n") != 1 || !strings.Contains(errOut, "isn't attached to a session") || !strings.Contains(errOut, "LOREMASON_SESSION") {
+	errOut, warned := strings.CutSuffix(errOut, unaccepted("search"))
+	if code != 0 || !warned || strings.Count(errOut, "\n") != 1 || !strings.Contains(errOut, "isn't attached to a session") || !strings.Contains(errOut, "LOREMASON_SESSION") {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
 	if data, _ := os.ReadFile(strings.TrimSuffix(out, "\n")); strings.Contains(string(data), "generated_by") {
@@ -944,7 +963,7 @@ func TestNewTaskRefusedPrintsNoPartOfNote(t *testing.T) {
 func TestNewTaskInitiativeFlagStandsInForPartOf(t *testing.T) {
 	w := sessionWorkspace(t)
 	code, out, errOut := mason("new", "task", "--title", "X", "--initiative", "search")
-	if code != 0 || errOut != "" {
+	if code != 0 || errOut != unaccepted("search") {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
 	data, _ := os.ReadFile(strings.TrimSuffix(out, "\n"))
@@ -976,5 +995,138 @@ func TestNewHelpSaysGeneratedByTakesOneLink(t *testing.T) {
 	}
 	if !strings.Contains(blocked, "repeatable") {
 		t.Errorf("--blocked-by help %q\n%s", blocked, help)
+	}
+}
+
+// withoutNotes is stderr with its "note: " lines left out, so a test can check
+// the warnings exactly whatever notes a new record also prints.
+func withoutNotes(errOut string) string {
+	var kept []string
+	for _, l := range strings.SplitAfter(errOut, "\n") {
+		if !strings.HasPrefix(l, "note: ") {
+			kept = append(kept, l)
+		}
+	}
+	return strings.Join(kept, "")
+}
+
+func TestNewTaskWarnsWhenNoRequirementIsAccepted(t *testing.T) {
+	proposedOnly := func(f map[string]string) {
+		delete(f, pathDD)
+		delete(f, pathTask)
+		f[pathPRD] = specPRD("prd_b2b2b2", "Search", "proposed")
+		f[pathReq] = specReq("req_c3c3c3", "Results in a second", "proposed", "prd_b2b2b2")
+	}
+	cases := []struct {
+		name  string
+		files func() map[string]string
+		typ   string // the record type; a task when empty
+		warns bool
+	}{
+		{"no accepted requirements", specWith(proposedOnly), "", true},
+		{"some accepted", specWith(func(f map[string]string) {
+			f[pathReq2] = specReq("req_c4c4c4", "Ranks by date", "proposed", "prd_b2b2b2")
+		}), "", false},
+		{"accepted requirement on a proposed PRD", specWith(func(f map[string]string) {
+			proposedOnly(f)
+			f[pathReq] = specReq("req_c3c3c3", "Results in a second", "accepted", "prd_b2b2b2")
+		}), "", false},
+		{"superseded requirement, others proposed", specWith(func(f map[string]string) {
+			proposedOnly(f)
+			f[pathReq] = specReq("req_c3c3c3", "Results in a second", "superseded", "prd_b2b2b2")
+			f[pathReq2] = specReq("req_c4c4c4", "Ranks by date", "proposed", "prd_b2b2b2")
+		}), "", true},
+		{"accepted requirement of a superseded PRD", specWith(func(f map[string]string) {
+			f[pathPRD] = specPRD("prd_b2b2b2", "Search", "superseded")
+		}), "", true},
+		{"accepted requirement on the initiative, no PRD", specWith(func(f map[string]string) {
+			delete(f, pathPRD)
+			delete(f, pathDD)
+			f[pathReq] = specReq("req_c3c3c3", "Results in a second", "accepted", ini)
+		}), "", false},
+		{"another record type", specWith(proposedOnly), "finding", false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorkspace(t, c.files())
+			typ := c.typ
+			if typ == "" {
+				typ = "task"
+			}
+			args := []string{"new", typ, "--title", "Retry uploads", "--part-of", "search"}
+			if typ == "finding" { // a finding has no part_of: the session attaches it
+				t.Setenv("LOREMASON_SESSION", "sess-1")
+				args = []string{"new", typ, "--title", "Retry uploads", "--initiative", "search"}
+			}
+			code, out, errOut := mason(args...)
+			want := ""
+			if c.warns {
+				want = unaccepted("search")
+			}
+			if code != 0 || withoutNotes(errOut) != want {
+				t.Fatalf("exit %d, stderr %q, want warnings %q", code, errOut, want)
+			}
+			path := strings.TrimSuffix(out, "\n")
+			if out != path+"\n" || strings.Contains(path, "\n") || filepath.Dir(path) != filepath.Join(w.Root, "graph", typ) {
+				t.Errorf("stdout %q isn't only the new record's path", out)
+			}
+			if _, err := os.Stat(path); err != nil {
+				t.Errorf("the record wasn't created: %v", err)
+			}
+		})
+	}
+}
+
+func TestNewTaskInNoInitiativeFailsWithoutTheWarning(t *testing.T) {
+	newWorkspace(t, specWith(func(f map[string]string) {
+		delete(f, pathPRD)
+		delete(f, pathReq)
+		delete(f, pathDD)
+		delete(f, pathTask)
+	})())
+	t.Setenv("LOREMASON_SESSION", "")
+	code, out, errOut := mason("new", "task", "--title", "Retry uploads")
+	if code != 2 || out != "" || !strings.Contains(errOut, "no initiative for this task") || strings.Contains(errOut, "requirements") {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+}
+
+func TestNewTaskWarnsDespiteABrokenRecordElsewhere(t *testing.T) {
+	w := newWorkspace(t, specWith(func(f map[string]string) {
+		delete(f, pathDD)
+		delete(f, pathTask)
+		f[pathReq] = specReq("req_c3c3c3", "Results in a second", "proposed", "prd_b2b2b2")
+	})())
+	w.Write("nonesuch/x.md", "---\nid: x\n---\n")
+	code, out, errOut := mason("new", "task", "--title", "Retry uploads", "--part-of", "search")
+	if code != 0 || !strings.Contains(errOut, "run mason validate") || !strings.Contains(errOut, unaccepted("search")) {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if _, err := os.Stat(strings.TrimSuffix(out, "\n")); err != nil {
+		t.Errorf("the task wasn't created: %v", err)
+	}
+}
+
+func TestNewTaskWarnsWhenTheIndexCannotBeRead(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads any folder")
+	}
+	w := newWorkspace(t, specFiles())
+	// A folder under graph/ that can't be read makes the index fail to open,
+	// after the task is written.
+	dir := filepath.Join(w.Root, "graph", "locked")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	code, out, errOut := mason("new", "task", "--title", "Retry uploads", "--part-of", "search")
+	if code != 0 || !strings.Contains(errOut, "mason: warning: couldn't check whether the requirements are accepted: ") || strings.Contains(errOut, "aren't accepted yet") {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if _, err := os.Stat(strings.TrimSuffix(out, "\n")); err != nil {
+		t.Errorf("the task wasn't created: %v", err)
 	}
 }

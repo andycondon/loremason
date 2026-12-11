@@ -270,7 +270,7 @@ func (x *Index) Where(name string) (*View, error) {
 	if v.Tracked, err = x.Tracked(id); err != nil {
 		return nil, err
 	}
-	if v.Spec, err = x.readSpec(id); err != nil {
+	if v.Spec, err = x.Spec(id); err != nil {
 		return nil, err
 	}
 	if v.Open, err = x.openQuestions(id); err != nil {

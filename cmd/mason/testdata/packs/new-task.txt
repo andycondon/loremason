@@ -9,6 +9,7 @@ exit 0
 <ws>/graph/task/<new-id>.md
 --- stderr
 note: part_of is search, the session's initiative
+mason: warning: search's requirements aren't accepted yet; `mason where search` shows what is missing
 === graph/task/<new-id>.md
 ---
 id: <new-id>
