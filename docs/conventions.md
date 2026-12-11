@@ -71,6 +71,8 @@ A task's body has these sections:
 
 `mason validate` warns about a requirement or task in force whose `mentions` name only superseded decisions: point them at the decisions that replaced them.
 
+A task links with `covers` to each finding it fully takes up; a finding counts as taken up only through `covers` from a task in force (not rejected, deprecated or superseded). A task that takes up only part of a finding `mentions` it. The link is pinned, so a covered finding changes only through `mason revise`.
+
 Once an initiative has a PRD in force, `mason validate` warns about a task in it that implements no requirement. Link the requirement it implements; if none fits, the PRD is missing one.
 
 `mason new task` warns on stderr when none of the initiative's requirements in force is accepted yet, and still creates the task: a task drafted before its requirements are accepted may need rework. `mason where <slug>` shows what is missing.
@@ -133,7 +135,7 @@ A chain is a record of the sparky pack's type `chain`: one path in series from t
 
 - **Only the person who decides accepts a decision or answers a question.** An agent records its proposal with status `proposed`, lays out the options, and waits. Only that person sets `leaning` or `accepted`, with `mason status`, which records the session and actor.
 - A question is settled by an accepted decision or a held belief. An agent never adds `answers` to a held belief unless the person has confirmed it.
-- **Findings never decide.** A finding is prose that informs a decision or a belief. It has no edges that commit anyone to anything. If something in a finding should be relied on, draw it out as a belief backed by evidence.
+- **Findings never decide.** A finding is prose that informs a decision or a belief. It has no edges that commit anyone to anything. If something in a finding should be relied on, draw it out as a belief backed by evidence. The one exception is a task's `covers` link: a task in force relies on the findings it covers, and the pin seals each one's revision, so a covered finding changes only through `mason revise`.
 - Evidence never changes once written. A correction is new evidence.
 
 ## Commands

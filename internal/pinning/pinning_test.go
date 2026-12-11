@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -374,5 +375,27 @@ func TestSyncKeepsACommentBelowAPinnedBlockListLinkOnce(t *testing.T) {
 	}
 	if n := strings.Count(got, "# keep this note\n"); n != 1 {
 		t.Errorf("the comment appears %d times:\n%s", n, got)
+	}
+}
+
+// A task's covers link to a finding is pinned like implements: a
+// non-breaking revision moves the pin, a breaking one holds it for a re-check.
+func TestCoversRepinsOnlyAcrossNonBreakingRevisions(t *testing.T) {
+	finding := func(change string) string {
+		return "---\nid: fnd_k3m9qx\ntitle: A finding\nrevisions:\n  - {rev: 1, date: 2026-11-22, fp: \"fp1:000000000001\"}\n  - {rev: 2, date: 2026-11-23, fp: \"fp1:000000000002\", change: " + change + "}\ncreated: 2026-11-22\n---\n\nSome words.\n"
+	}
+	covering := "---\nid: task_9w4hzd\ntitle: Take it up\nstatus: accepted\ncovers:\n  - {to: fnd_k3m9qx, rev: 1, fp: \"fp1:000000000001\"}\ncreated: 2026-11-22\n---\n\n## Intent\n\n## Value\n\n## Scope\n\n## Acceptance criteria\n"
+	quiet := actions(Sync(load(t, map[string]string{"finding/fnd_k3m9qx.md": finding("non_breaking"), "task/task_9w4hzd.md": covering}), nil, today))
+	if !strings.Contains(quiet, "re-pin `covers[0]` to fnd_k3m9qx@r2") {
+		t.Errorf("revision 2 is non-breaking, so the pin should move:\n%s", quiet)
+	}
+	w := testws.New(t, map[string]string{"finding/fnd_k3m9qx.md": finding("breaking"), "task/task_9w4hzd.md": covering})
+	held := actions(Sync(w.Load(), nil, today))
+	if strings.Contains(held, "re-pin") {
+		t.Errorf("revision 2 is breaking, so the link needs a re-check, not a quiet re-pin:\n%s", held)
+	}
+	sync(t, w)
+	if stale := w.Stale(); !slices.Equal(stale, []string{"task_9w4hzd covers -> fnd_k3m9qx"}) {
+		t.Errorf("after the sync the covers link should be the one stale link, got %v", stale)
 	}
 }

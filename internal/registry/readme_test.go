@@ -120,8 +120,10 @@ func TestReadmeRowRule(t *testing.T) {
 }
 
 // TestDraftTaskNamesRecordDecision checks that the core ships record-decision
-// and that foreman's draft-task names it. It proves the skill is named, not how
-// the prose routes decisions through it.
+// and that foreman's draft-task and group-findings name it. It proves the skill
+// is named, not how the prose routes decisions through it. group-findings also
+// reads mason show's link headings, which cmd/mason's TestShowEndsWithTheLinkLists
+// pins down; this checks it still names them.
 func TestDraftTaskNamesRecordDecision(t *testing.T) {
 	root := filepath.Join("..", "..")
 	plugins := loadPlugins(t, root)
@@ -137,11 +139,16 @@ func TestDraftTaskNamesRecordDecision(t *testing.T) {
 	if !ok {
 		t.Fatal("the marketplace lists no foreman plugin")
 	}
-	raw, err := os.ReadFile(filepath.Join(foreman.dir, "skills", "draft-task", "SKILL.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), "`loremason:record-decision`") {
-		t.Error("draft-task doesn't name `loremason:record-decision` for the decisions it proposes")
+	for _, skill := range []string{"draft-task", "group-findings"} {
+		raw, err := os.ReadFile(filepath.Join(foreman.dir, "skills", skill, "SKILL.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), "`loremason:record-decision`") {
+			t.Errorf("%s doesn't name `loremason:record-decision` for the decisions it proposes", skill)
+		}
+		if skill == "group-findings" && !strings.Contains(string(raw), "/^links (in|out):$/") {
+			t.Error("group-findings no longer matches mason show's `links in:` and `links out:` headings")
+		}
 	}
 }
