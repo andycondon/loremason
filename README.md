@@ -99,7 +99,7 @@ If you added the marketplace before it offered three plugins, refresh it first, 
 
 | Plugin | Brings |
 |---|---|
-| `loremason` (the core) | the skills `new-initiative`, `new-task`, `capture-question`, `record-finding`, `recheck` and `part-intake`; the agents `part-intake`, `part-spot-check` and `reviewer`; the session-start hook |
+| `loremason` (the core) | the skills `new-initiative`, `new-task`, `capture-question`, `record-decision`, `record-finding`, `recheck` and `part-intake`; the agents `part-intake`, `part-spot-check` and `reviewer`; the session-start hook |
 | `foreman` | the skills `draft-task`, `review-task`, `promote-task` and `review-change`; the agents `task-drafter`, `task-reviewer`, `planner` and `implementer` |
 | `sparky` | the skill `review-design` |
 
@@ -122,6 +122,7 @@ The plugins ship the skills, the agents and a session-start hook. The skills cal
 | `loremason:new-task` | "Write up a task to add retries" | a task, part of the initiative and attached to this session, with its intent, value, scope and acceptance criteria |
 | `foreman:draft-task` | "Draft a task from what we just discussed" | a proposed task drafted by `foreman:task-drafter`, with open questions and any history it proposes as a decision or finding |
 | `foreman:review-task` | "Review task_… against the shape" | nothing: `foreman:task-reviewer` reports one finding per problem |
+| `loremason:record-decision` | "Record that we keep the old API" | a proposed decision, part of the initiative: who stated or proposed it, the choice, why, and the options with their costs; it checks for conflicts with other decisions first |
 | `loremason:record-finding` | "Record that the cache is never warm on deploy" | a finding, attached to this session |
 | `loremason:recheck` | "Re-check what `mason stale` lists" | for each link: drop it, retarget it, record that it still holds, or revise the record |
 | `foreman:promote-task` | `/foreman:promote-task <task> [owner/repo]` (run only by you) | a GitHub issue that takes the task's content, and a link from the hollowed task to it |
