@@ -14,6 +14,7 @@ import (
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/pinning"
+	"github.com/andycondon/loremason/internal/words"
 	"github.com/andycondon/loremason/internal/workspace"
 )
 
@@ -45,7 +46,7 @@ var rehashCmd = &cli.Command{
 				return err
 			}
 			if errs, _ := res.Diagnostics.Count(); errs > 0 {
-				env.Warnf("the graph has %s; run mason validate", plural(errs, "error"))
+				env.Warnf("the graph has %s; run mason validate", words.Plural(errs, "error"))
 			}
 			n, err := res.Graph.Lookup(args[0])
 			if err != nil {

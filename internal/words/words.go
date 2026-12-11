@@ -1,7 +1,10 @@
 // Package words holds wording helpers shared across packages, check included.
 package words
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // OrList joins names as "a, b or c".
 func OrList(names []string) string {
@@ -17,4 +20,27 @@ func Article(word string) string {
 		return "an " + word
 	}
 	return "a " + word
+}
+
+// Plural writes a count with its noun, adding an s unless the count is one:
+// "2 warnings".
+func Plural(n int, noun string) string {
+	if n != 1 {
+		noun += "s"
+	}
+	return fmt.Sprintf("%d %s", n, noun)
+}
+
+// OrDash writes a status as listed: "-" when the record has none.
+func OrDash(status string) string {
+	if status == "" {
+		return "-"
+	}
+	return status
+}
+
+// RecordLine writes a record as listed plain: ID, type, status ("-" when it
+// has none) and title, two spaces apart.
+func RecordLine(id, typ, status, title string) string {
+	return fmt.Sprintf("%s  %s  %s  %s", id, typ, OrDash(status), title)
 }

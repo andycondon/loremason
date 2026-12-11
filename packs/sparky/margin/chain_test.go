@@ -107,8 +107,8 @@ func TestFindRefuses(t *testing.T) {
 		want string
 	}{
 		{"nothing", "no record is called `nothing`"},
-		{testChainID + "/e3", "`" + testChainID + "/e3` is an element of " + testChainID + "; run `mason margin " + testChainID + "`"},
-		{"task_t1t1t1", "task_t1t1t1 is a task, not a chain; `mason margin` takes a chain"},
+		{testChainID + "/e3", "`" + testChainID + "/e3` is an element of " + testChainID + "; run `sparky margin " + testChainID + "`"},
+		{"task_t1t1t1", "task_t1t1t1 is a task, not a chain; `sparky margin` takes a chain"},
 	}
 	for _, c := range cases {
 		_, err := Find(g, c.name, nil)

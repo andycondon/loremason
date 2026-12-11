@@ -3,7 +3,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -11,16 +10,16 @@ import (
 	"github.com/andycondon/loremason/internal/check"
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/index"
+	"github.com/andycondon/loremason/internal/version"
 	"github.com/andycondon/loremason/internal/workspace"
 )
 
-// Version is the loremason version. Release builds may override it with
-// -ldflags "-X main.Version=…".
-var Version = "0.0.1"
+// program is the name open gives the version check; the app has the same.
+const program = "mason"
 
 var app = &cli.App{
-	Name:    "mason",
-	Version: Version,
+	Name:    program,
+	Version: version.Loremason,
 	Summary: "mason creates and checks the records of a context graph, keeps the links\nbetween them pinned, and answers questions about them.",
 	Footer: "The workspace is the nearest folder, here or above, with a .loremason folder.\n" +
 		"Set " + workspaceEnv + " to use another.\n" +
@@ -33,7 +32,8 @@ var app = &cli.App{
 		"part_of from it when the type's part_of is only an initiative and --part-of is left\n" +
 		"out, `new initiative` makes the new initiative the session's if it has none, and\n" +
 		"`where` with no argument shows it. With no session, pass --part-of.",
-	Commands: []*cli.Command{initCmd, validateCmd, newCmd, issueBodyCmd, hollowCmd, syncCmd, reviseCmd, statusCmd, recheckCmd, rehashCmd, findCmd, showCmd, gateCmd, dependentsCmd, staleCmd, reopenedCmd, whereCmd, marginCmd, sessionCmd},
+	Commands: []*cli.Command{initCmd, validateCmd, newCmd, issueBodyCmd, hollowCmd, syncCmd, reviseCmd, statusCmd, recheckCmd, rehashCmd, findCmd, showCmd, gateCmd, dependentsCmd, staleCmd, reopenedCmd, whereCmd, sessionCmd},
+	Moved:    map[string]string{"margin": "sparky margin"},
 }
 
 func main() {
@@ -51,11 +51,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 // loremason. It fails when the environment's issue fetch setting (see
 // issueSettings) is not on or off, so every command rejects it alike.
 func open(env *cli.Env) (*workspace.Workspace, error) {
-	w, err := workspace.Find(".", os.Getenv(workspaceEnv))
-	var unmarked *workspace.NotMarkedError
-	if errors.As(err, &unmarked) {
-		return nil, fmt.Errorf("%s is %w", workspaceEnv, err)
-	} else if err != nil {
+	w, err := workspace.FindFrom(".", workspaceEnv, os.Getenv(workspaceEnv))
+	if err != nil {
 		return nil, err
 	}
 	if _, err := loadTypes(); err != nil {
@@ -64,17 +61,10 @@ func open(env *cli.Env) (*workspace.Workspace, error) {
 	if _, err := issueSettings(w); err != nil {
 		return nil, err
 	}
-	if err := w.CheckVersion(Version); err != nil {
+	if err := w.CheckVersion(program, version.Loremason); err != nil {
 		env.Warnf("%v", err)
 	}
 	return w, nil
-}
-
-func plural(n int, noun string) string {
-	if n != 1 {
-		noun += "s"
-	}
-	return fmt.Sprintf("%d %s", n, noun)
 }
 
 // load checks the workspace and opens the index over the result, for a

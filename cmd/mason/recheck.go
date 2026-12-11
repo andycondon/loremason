@@ -19,6 +19,7 @@ import (
 	"github.com/andycondon/loremason/internal/pinning"
 	"github.com/andycondon/loremason/internal/record"
 	"github.com/andycondon/loremason/internal/textdiff"
+	"github.com/andycondon/loremason/internal/words"
 )
 
 var recheckCmd = &cli.Command{
@@ -49,7 +50,7 @@ var recheckCmd = &cli.Command{
 				return err
 			}
 			if errs, _ := res.Diagnostics.Count(); errs > 0 {
-				env.Warnf("the graph has %s; run mason validate", plural(errs, "error"))
+				env.Warnf("the graph has %s; run mason validate", words.Plural(errs, "error"))
 			}
 			p, err := newProvider(w)
 			if err != nil {

@@ -61,7 +61,7 @@ func (r *refusal) Error() string {
 		for i, t := range r.tasks {
 			parts[i] = fmt.Sprintf("%s (%s) is %s", t.ID, t.Title, t.Status)
 		}
-		return plural(len(r.tasks), "task record") + " track " + r.url + ": " + strings.Join(parts, ", ")
+		return words.Plural(len(r.tasks), "task record") + " track " + r.url + ": " + strings.Join(parts, ", ")
 	case unread:
 		return fmt.Sprintf("%s is accepted, but its issue %s couldn't be read: %s", r.task.ID, r.url, r.why)
 	case deleted:
@@ -214,7 +214,7 @@ func runGate(_ *workspace.Workspace, x *index.Index, p observe.Provider, args []
 	if r != nil {
 		title, body = r.Title, r.Body
 	}
-	fmt.Fprintln(w, recordLine(d.ID, d.Type, d.Status, title))
+	fmt.Fprintln(w, words.RecordLine(d.ID, d.Type, d.Status, title))
 	if r != nil {
 		fmt.Fprintln(w, "issue  "+r.URL)
 		if r.MovedFrom != "" {

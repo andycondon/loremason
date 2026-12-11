@@ -169,11 +169,11 @@ func Find(g *graph.Graph, name string, broken map[string]bool) (Chain, error) {
 	}
 	if n.IsSubrecord() {
 		if rec := n.Record(); rec.Kind.Name == chainType {
-			return Chain{}, fmt.Errorf("`%s` is an element of %s; run `mason margin %s`", name, rec.ID, rec.ID)
+			return Chain{}, fmt.Errorf("`%s` is an element of %s; run `sparky margin %s`", name, rec.ID, rec.ID)
 		}
 	}
 	if n.Kind.Name != chainType {
-		return Chain{}, fmt.Errorf("%s is a %s, not a chain; `mason margin` takes a chain", n.ID, n.Kind.Name)
+		return Chain{}, fmt.Errorf("%s is a %s, not a chain; `sparky margin` takes a chain", n.ID, n.Kind.Name)
 	}
 	if n.File.Record == nil || broken[n.File.Path] {
 		return Chain{}, fmt.Errorf("%s has errors; fix them first (see `mason validate`)", n.File.Path)

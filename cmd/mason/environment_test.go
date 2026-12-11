@@ -99,7 +99,7 @@ func TestSessionAndActor(t *testing.T) {
 }
 
 // TestInternalPackagesReadNoEnvironment keeps the environment and the clock at
-// the top of the stack: cmd/mason reads them and passes plain values down.
+// the top of the stack: the commands read them and pass plain values down.
 // Test-support packages (those layout.TestSupport names) are exempt, as are
 // test files; it walks internal/ and packs/.
 func TestInternalPackagesReadNoEnvironment(t *testing.T) {
@@ -150,7 +150,7 @@ func TestInternalPackagesReadNoEnvironment(t *testing.T) {
 				return true
 			}
 			if x, ok := sel.X.(*ast.Ident); ok && banned[names[x.Name]][sel.Sel.Name] {
-				t.Errorf("%s: %s.%s; read it in cmd/mason and pass the value", fset.Position(sel.Pos()), x.Name, sel.Sel.Name)
+				t.Errorf("%s: %s.%s; read it in the command and pass the value", fset.Position(sel.Pos()), x.Name, sel.Sel.Name)
 			}
 			return true
 		})

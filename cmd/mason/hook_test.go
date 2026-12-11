@@ -112,7 +112,7 @@ func TestHookRefusesUnsafeSessionID(t *testing.T) {
 
 func TestHookContextLine(t *testing.T) {
 	out, _ := runHook(t, `{"session_id":"abc"}`, false, true)
-	if !strings.Contains(out, "not on PATH") || !strings.Contains(out, "go install github.com/andycondon/loremason/cmd/mason@latest") {
+	if !strings.Contains(out, "not on PATH") || !strings.Contains(out, "go install github.com/andycondon/loremason/cmd/...@latest") {
 		t.Errorf("mason missing: %q", out)
 	}
 	const hint = "loremason: no initiative for this session yet; name one with mason session <slug>.\n"
@@ -216,7 +216,7 @@ func TestHookNamesTheInitiativeEndToEnd(t *testing.T) {
 	}
 	bin := t.TempDir()
 	mason := filepath.Join(bin, "mason")
-	build := exec.Command("go", "build", "-ldflags", "-X main.Version="+testws.Version, "-o", mason, ".")
+	build := exec.Command("go", "build", "-ldflags", "-X github.com/andycondon/loremason/internal/version.Loremason="+testws.Version, "-o", mason, ".")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}

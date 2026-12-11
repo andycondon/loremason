@@ -114,7 +114,7 @@ A bill of materials (BOM) is a set of lines, each a record of type `bom_line`. A
 
 ## Margin checks
 
-A chain is a record of the sparky pack's type `chain`: one path in series from the supply to a load, with the numbers the design relies on. `mason margin <chain>` computes the voltage at each step and the current through it, and compares them with the ratings. Make one with `mason new chain`.
+A chain is a record of the sparky pack's type `chain`: one path in series from the supply to a load, with the numbers the design relies on. `sparky margin <chain>` computes the voltage at each step and the current through it, and compares them with the ratings. Make one with `mason new chain`.
 
 - **A chain is one path.** Its `elements` run in order: a `supply` first, then `series` elements (a contact, a cable, a fuse), then a `load` last. A branch is a separate chain. The chain's `current` is the current at full load, such as `4 A`.
 - **Use worst-case values**: the maximum resistance, the maximum drop, the maximum current rating, the minimum supply voltage. A pass then holds for every part within its ratings. The check reads the label of a cited number and enforces this: the worst case is `max` for `resistance`, `drop` and `current_rating`, and `min` for `voltage`. A number labelled otherwise (`typ`, `nom`, or the wrong end) is refused and its step is not checked. A refused supply `voltage`, `resistance` or `drop` leaves every later step not checked too, since their inputs are unknown. A number with no label is used, with a warning. A number labelled twice, in one cell or across matching rows, counts as having both labels, so it is accepted when one of them is the worst case. To use a typical value on purpose, write a stated value with `source:` saying why; a label is never read for a stated value.
@@ -127,7 +127,7 @@ A chain is a record of the sparky pack's type `chain`: one path in series from t
 - **The Ratings table keeps its Item, Value and Condition headings.** Cite an Item as written.
 - **A drop cited from a row at another current is used as written, not scaled.** That is conservative only when the row's current is at least the chain's.
 - **The result never passes by accident.** It is `pass` only when every step passes. A value that is missing, doesn't parse or doesn't match its citation makes its step not checked, and the result `not checked`. A short step makes the result `short`.
-- `mason margin <chain>` prints each step's figures and the result (a load's line shows its margin), and exits 0 only on `pass`. It reads records only: it needs no datasheet files, and no network.
+- `sparky margin <chain>` prints each step's figures and the result (a load's line shows its margin), and exits 0 only on `pass`. It reads records only: it needs no datasheet files, and no network.
 
 ## Who decides
 
@@ -153,7 +153,7 @@ Run `go run ./cmd/mason --help` (or `mason --help` once installed) for the full 
 | `dependents` | see what is built on a record |
 | `stale`, `reopened` | see what needs a re-check, including links following a newer acknowledgement of an issue or file |
 | `where` | see where an initiative stands (the session's, if you name none), with a section for each record type that has a heading, such as the bill of materials; `--refresh` asks GitHub about its promoted tasks now |
-| `margin` | compute a chain's voltage and current margins, from the supply to each load; exits 0 only when every step passes (the sparky pack's; runs from mason until the `sparky` binary) |
+| `sparky margin` | compute a chain's voltage and current margins, from the supply to each load; exits 0 only when every step passes (the sparky pack's command, not `mason`'s) |
 | `session` | name the session's initiative, or show it |
 
 The workspace is the nearest folder, here or above, with a `.loremason/` folder; set `LOREMASON_WORKSPACE` to use another. Inside Claude Code, `mason` reads the session from `CLAUDE_CODE_SESSION_ID`; `LOREMASON_SESSION` overrides it and names the session elsewhere. So `new` attaches the findings, evidence and tasks it writes to the session's activity, and `recheck -m` and `rehash -m` the evidence they write. Name the session's initiative once with `mason session <initiative>`, or by starting one with `mason new initiative`. After that, `mason new` fills `--part-of` for questions, tasks, decisions, design docs, PRDs, plans, BOM lines and chains, and `mason where` needs no argument. With no session, pass `--part-of` on records; a finding, evidence or task is then written unattached, with a note. A requirement still needs `--part-of`. See the implementation part, section 6.

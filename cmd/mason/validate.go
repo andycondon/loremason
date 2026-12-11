@@ -11,6 +11,7 @@ import (
 	"github.com/andycondon/loremason/internal/index"
 	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/page"
+	"github.com/andycondon/loremason/internal/words"
 )
 
 var validateCmd = &cli.Command{
@@ -67,7 +68,7 @@ func validate(env *cli.Env, args []string) error {
 		fmt.Fprintln(env.Stdout, d)
 	}
 	errs, warnings := all.Count()
-	fmt.Fprintf(env.Stdout, "%s: %s, %s\n", plural(res.Records, "record"), plural(errs, "error"), plural(warnings, "warning"))
+	fmt.Fprintf(env.Stdout, "%s: %s, %s\n", words.Plural(res.Records, "record"), words.Plural(errs, "error"), words.Plural(warnings, "warning"))
 	if errs > 0 {
 		return cli.ErrFailed
 	}
@@ -85,7 +86,7 @@ func validateRecord(env *cli.Env, res *check.Result, disk check.Disk, name strin
 		fmt.Fprintln(env.Stdout, d)
 	}
 	errs, warnings := all.Count()
-	fmt.Fprintf(env.Stdout, "%s and the held files it touches: %s, %s\n", path, plural(errs, "error"), plural(warnings, "warning"))
+	fmt.Fprintf(env.Stdout, "%s and the held files it touches: %s, %s\n", path, words.Plural(errs, "error"), words.Plural(warnings, "warning"))
 	if errs > 0 {
 		return cli.ErrFailed
 	}

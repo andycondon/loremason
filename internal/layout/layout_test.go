@@ -124,11 +124,34 @@ func mayImportTracker(f goFile) bool {
 	return f.Pkg == "cmd/mason" || trackerCode(f.Pkg)
 }
 
-// mayImportPack reports whether f may import a file of pack p: f is in
-// cmd/mason, or f is in p itself. Test files included. A core file (outside
-// packs/ and cmd/) never may; a file of another pack never may.
-func mayImportPack(f goFile, p string) bool {
-	return f.Pkg == "cmd/mason" || packOf(f.Pkg) == p
+// packSchema reports whether imp is the schema of pack p: packs/<p>/schema
+// or a folder below it.
+func packSchema(imp, p string) bool {
+	root := "packs/" + p + "/schema"
+	return imp == root || strings.HasPrefix(imp, root+"/")
+}
+
+// mayImportPack reports whether f may import imp, a folder of a pack: f is in
+// that pack, or in cmd/<pack> (the pack's own binary), or f is in cmd/mason
+// and imp is the pack's schema, which mason builds into its registry. Test
+// files included. A core file never may; a file of another pack never may.
+func mayImportPack(f goFile, imp string) bool {
+	p := packOf(imp)
+	if p == "" {
+		return true
+	}
+	if packOf(f.Pkg) == p || f.Pkg == "cmd/"+p {
+		return true
+	}
+	return f.Pkg == "cmd/mason" && packSchema(imp, p)
+}
+
+// schemaLeaks reports whether f is a non-test file of pack p's schema (or
+// below it) that imports another folder of the pack. mason links the schema,
+// so it must not reach the pack's code. Test files may.
+func schemaLeaks(f goFile, imp string) bool {
+	p := packOf(imp)
+	return p != "" && !f.Test && packSchema(f.Pkg, p) && !packSchema(imp, p)
 }
 
 // sortBreaches puts out in path order.
@@ -150,7 +173,7 @@ func packBreaches(files []goFile) []breach {
 	var out []breach
 	for _, f := range files {
 		for _, imp := range f.Imports {
-			if p := packOf(imp); p != "" && !mayImportPack(f, p) {
+			if p := packOf(imp); p != "" && (!mayImportPack(f, imp) || schemaLeaks(f, imp)) {
 				out = append(out, breach{f.Pkg, f.Name, imp})
 			}
 		}
@@ -179,7 +202,7 @@ func importBreaches(files []goFile) []breach {
 
 // coreParseCalls returns every call of registry.Parse whose first argument
 // is the core schema package's FS, in a non-test file outside
-// internal/registry, cmd/mason and test support (TestSupport), as breaches
+// internal/registry, a cmd/ folder and test support (TestSupport), as breaches
 // naming the call. It reads the call's selectors through each file's import
 // names with go/ast, not text.
 func coreParseCalls(root string, files []goFile) ([]breach, error) {
@@ -190,7 +213,7 @@ func coreParseCalls(root string, files []goFile) ([]breach, error) {
 	var out []breach
 	fset := token.NewFileSet()
 	for _, g := range files {
-		if g.Test || g.Pkg == "internal/registry" || g.Pkg == "cmd/mason" || TestSupport(g.Pkg) {
+		if g.Test || g.Pkg == "internal/registry" || strings.HasPrefix(g.Pkg, "cmd/") || TestSupport(g.Pkg) {
 			continue
 		}
 		if !slices.Contains(g.Imports, "internal/registry") || !slices.Contains(g.Imports, "schema") {
@@ -284,16 +307,19 @@ func TestImportRules(t *testing.T) {
 		if trackerCode(b.Import) {
 			t.Errorf("%s; only cmd/mason and tracker code may import tracker code", b)
 		} else {
-			t.Errorf("%s; only cmd/mason and the pack itself may import a pack", b)
+			t.Errorf("%s; only the pack, its own cmd/ folder, and cmd/mason for the schema, may import a pack, and a pack's schema may not import the rest of its pack", b)
 		}
 	}
-	seen, seenMason, seenPack := false, false, false
+	seen, seenMason, seenSparky, seenPack := false, false, false, false
 	for _, f := range files {
 		if f.Pkg == "cmd/mason" && f.Test && slices.ContainsFunc(f.Imports, trackerCode) {
 			seen = true
 		}
 		if f.Pkg == "cmd/mason" && slices.ContainsFunc(f.Imports, func(i string) bool { return packOf(i) != "" }) {
 			seenMason = true
+		}
+		if f.Pkg == "cmd/sparky" && slices.ContainsFunc(f.Imports, func(i string) bool { return packOf(i) == "sparky" && !packSchema(i, "sparky") }) {
+			seenSparky = true
 		}
 		if p := packOf(f.Pkg); p != "" && f.Test &&
 			slices.ContainsFunc(f.Imports, func(i string) bool { return packOf(i) == p }) &&
@@ -305,7 +331,10 @@ func TestImportRules(t *testing.T) {
 		t.Error("read no cmd/mason test file importing tracker code; the walk is missing files")
 	}
 	if !seenMason {
-		t.Error("read no cmd/mason file importing a pack; the walk is missing files")
+		t.Error("read no cmd/mason file importing a pack schema; the walk is missing files")
+	}
+	if !seenSparky {
+		t.Error("read no cmd/sparky file importing pack code; the walk is missing files")
 	}
 	if !seenPack {
 		t.Error("read no pack test file importing the core and its own pack; the walk is missing files")
@@ -343,6 +372,10 @@ func TestImportRulesCatchABreach(t *testing.T) {
 		{"mason command test", goFile{"cmd/mason", "main_test.go", true, []string{"internal/issuecache"}}, nil},
 		{"issues test", goFile{"internal/issues", "issues_test.go", true, []string{"internal/issuecache"}}, nil},
 		{"tracker test helper", goFile{"internal/tracker/trackertest", "fake.go", false, []string{"internal/tracker"}}, nil},
+		{"sparky command source imports tracker code", goFile{"cmd/sparky", "main.go", false, []string{"internal/tracker"}},
+			[]string{"cmd/sparky (main.go) imports internal/tracker"}},
+		{"sparky command test imports a cache helper", goFile{"cmd/sparky", "main_test.go", true, []string{"internal/issuecache/cachetest"}},
+			[]string{"cmd/sparky (main_test.go) imports internal/issuecache/cachetest"}},
 		{"core file imports a lookalike", goFile{"internal/index", "index.go", false, []string{"internal/trackerx"}}, nil},
 	}
 	for _, tt := range tests {
@@ -530,8 +563,30 @@ func TestPackImportRulesCatchABreach(t *testing.T) {
 			[]string{"packs/b (b_test.go) imports packs/a/schema"}},
 		{"lookalike pack imports pack code", goFile{"packs/ab", "ab.go", false, []string{code}},
 			[]string{"packs/ab (ab.go) imports packs/a/code"}},
-		{"mason command", goFile{"cmd/mason", "main.go", false, []string{schema, code}}, nil},
-		{"mason command test", goFile{"cmd/mason", "main_test.go", true, []string{schema, code}}, nil},
+		{"mason command imports pack schema", goFile{"cmd/mason", "main.go", false, []string{schema}}, nil},
+		{"mason command test imports pack schema", goFile{"cmd/mason", "main_test.go", true, []string{schema}}, nil},
+		{"mason command imports a lookalike of the schema", goFile{"cmd/mason", "main.go", false, []string{"packs/a/schemax"}},
+			[]string{"cmd/mason (main.go) imports packs/a/schemax"}},
+		{"lookalike command imports pack code", goFile{"cmd/ab", "main.go", false, []string{code}},
+			[]string{"cmd/ab (main.go) imports packs/a/code"}},
+		{"command below a pack command imports pack code", goFile{"cmd/a/sub", "main.go", false, []string{code}},
+			[]string{"cmd/a/sub (main.go) imports packs/a/code"}},
+		{"pack schema source imports pack code", goFile{"packs/a/schema/sub", "x.go", false, []string{code}},
+			[]string{"packs/a/schema/sub (x.go) imports packs/a/code"}},
+		{"pack schema test imports pack code", goFile{"packs/a/schema", "schema_test.go", true, []string{code}}, nil},
+		{"pack schema source imports its own schema folder", goFile{"packs/a/schema", "x.go", false, []string{"packs/a/schema/sub"}}, nil},
+		{"mason command imports pack code", goFile{"cmd/mason", "main.go", false, []string{code}},
+			[]string{"cmd/mason (main.go) imports packs/a/code"}},
+		{"mason command test imports pack code", goFile{"cmd/mason", "main_test.go", true, []string{code}},
+			[]string{"cmd/mason (main_test.go) imports packs/a/code"}},
+		{"pack command imports its code and schema", goFile{"cmd/a", "main.go", false, []string{code, schema}}, nil},
+		{"pack command test imports its code and schema", goFile{"cmd/a", "main_test.go", true, []string{code, schema}}, nil},
+		{"pack command imports another pack's schema", goFile{"cmd/b", "main.go", false, []string{schema}},
+			[]string{"cmd/b (main.go) imports packs/a/schema"}},
+		{"pack command imports another pack's code", goFile{"cmd/b", "main.go", false, []string{code}},
+			[]string{"cmd/b (main.go) imports packs/a/code"}},
+		{"pack command test imports another pack's code", goFile{"cmd/b", "main_test.go", true, []string{code}},
+			[]string{"cmd/b (main_test.go) imports packs/a/code"}},
 		{"pack test imports the core and its schema", goFile{"packs/a/code", "code_test.go", true, []string{"internal/graph", schema}}, nil},
 		{"pack test support imports pack code", goFile{"packs/a/atest", "atest.go", false, []string{code}}, nil},
 	}
@@ -562,6 +617,8 @@ func TestPackImportRulesReadAFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
+		"cmd/mason (mason.go) imports packs/a/code",
+		"cmd/mason (mason_test.go) imports packs/a/code",
 		"internal/core (core.go) imports packs/a/code",
 		"internal/core (core_test.go) imports packs/a/schema",
 		"packs/b (b.go) imports packs/a/code",
@@ -576,7 +633,7 @@ func TestPackImportRulesReadAFixture(t *testing.T) {
 	}
 }
 
-func TestOnlyTheMasonCommandBuildsTheTypes(t *testing.T) {
+func TestOnlyCommandsBuildTheTypes(t *testing.T) {
 	root := moduleRoot(t)
 	files, err := readModule(root)
 	if err != nil {
@@ -587,7 +644,7 @@ func TestOnlyTheMasonCommandBuildsTheTypes(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, b := range calls {
-		t.Errorf("%s (%s) calls %s; only cmd/mason builds the types from the core schema, and a core test takes coretypes.Registry()", b.Pkg, b.File, b.Import)
+		t.Errorf("%s (%s) calls %s; only a cmd/ folder builds the types from the core schema, and a core test takes coretypes.Registry()", b.Pkg, b.File, b.Import)
 	}
 
 	files, err = readModule("testdata/packs")

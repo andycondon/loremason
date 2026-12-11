@@ -8,6 +8,7 @@ import (
 
 	"github.com/andycondon/loremason/internal/check"
 	"github.com/andycondon/loremason/internal/cli"
+	"github.com/andycondon/loremason/internal/words"
 	"github.com/andycondon/loremason/packs/sparky/margin"
 )
 
@@ -43,7 +44,7 @@ var marginCmd = &cli.Command{
 // problems and warnings under it, the chain's own problems, and the result.
 func printMargin(out io.Writer, r margin.Report) {
 	n := r.Chain.Node
-	fmt.Fprintf(out, "%s\ncurrent  %s\n\n", recordLine(n.ID, n.Kind.Name, n.Status(), n.Fields.Text("title")), orUnknown(r.Chain.Current.Raw))
+	fmt.Fprintf(out, "%s\ncurrent  %s\n\n", words.RecordLine(n.ID, n.Kind.Name, n.Status(), n.Fields.Text("title")), orUnknown(r.Chain.Current.Raw))
 	var wl, wr, wt int
 	for _, s := range r.Steps {
 		e := s.Element
@@ -120,7 +121,7 @@ func stepFigures(s margin.Step) string {
 func resultLine(r margin.Report) string {
 	out := statusLine(r)
 	if n := r.Warnings(); n > 0 {
-		out += ", with " + plural(n, "warning")
+		out += ", with " + words.Plural(n, "warning")
 	}
 	return out
 }

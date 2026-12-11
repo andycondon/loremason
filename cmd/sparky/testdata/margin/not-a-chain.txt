@@ -1,0 +1,5 @@
+$ sparky margin task_a1a1a1
+exit 1
+--- stdout
+--- stderr
+sparky: task_a1a1a1 is a task, not a chain; `sparky margin` takes a chain

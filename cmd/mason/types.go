@@ -10,7 +10,7 @@ import (
 )
 
 // packs are the type packs built into mason: their schemas, never their
-// commands. Until the sparky binary step, margin.go also imports sparky's code.
+// commands. Pack commands live in their own binaries.
 var packs = []registry.Pack{sparkyschema.Pack}
 
 // loadTypes builds the one registry the commands use: the core's types and

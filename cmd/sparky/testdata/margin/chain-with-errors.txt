@@ -1,0 +1,5 @@
+$ sparky margin chain_c1c1c1
+exit 1
+--- stdout
+--- stderr
+sparky: graph/chain/chain_c1c1c1.md has errors; fix them first (see `mason validate`)

@@ -19,7 +19,7 @@ flowchart LR
   ext -->|write| part[Part record<br/>cited values]
   held -.->|spot-check a sample| part
   part --> chain[Chain<br/>supply to load]
-  chain -->|mason margin| report[Margin report]
+  chain -->|sparky margin| report[Margin report]
   part --> bom[BOM lines]
   bom -.->|later| kicad[KiCad netlist + BOM]
 ```
@@ -33,7 +33,7 @@ The solid arrows exist today. The dotted line to KiCad doesn't yet.
 | Held datasheets | Each datasheet is filed with a checksum, so a value can cite the exact file it came from. |
 | Part records | Each value in a part's Ratings cites a datasheet row and carries a label: `min`, `typ`, `nom`, `max` or `unlabelled`. |
 | Part intake | Extract the sheet, write the record from the extraction alone, then spot-check a sample of values against the sheet. |
-| Chains and `mason margin` | A series power path from supply to load, checked for voltage margin and current against cited worst-case values. |
+| Chains and `sparky margin` | A series power path from supply to load, checked for voltage margin and current against cited worst-case values. |
 | Bill of materials (BOM) lines | BOM entries, plus links to design files kept in a product's own repository. |
 
 ## What the tools should do
@@ -57,7 +57,7 @@ The solid arrows exist today. The dotted line to KiCad doesn't yet.
    - *Feed or replace the extract step?* Feed it if it saves the agent work with no new errors. Replace part of it only if it matches the records with no misses.
    - *Does the held checksum still cover what the agent reads?* Yes, if a pinned Docling version gives the same output from the same file twice. Otherwise its output gets held too.
 2. **An atopile spike** on one existing chain. It passes if:
-   - the chain compiles to atopile assertions that give the same verdict as `mason margin`;
+   - the chain compiles to atopile assertions that give the same verdict as `sparky margin`;
    - every value in the atopile source names its part record and datasheet row;
    - a written mapping covers `min`, `max`, a value with one bound, and a `typ` with none, and a value it can't map is reported, not guessed.
 

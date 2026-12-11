@@ -395,3 +395,15 @@ func TestCreateWritesEveryTypeAsItsGolden(t *testing.T) {
 		}
 	}
 }
+
+func TestPartTemplateNamesNoCommand(t *testing.T) {
+	part, err := coretypes.Registry().Find("part")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, word := range []string{"mason", "sparky"} {
+		if strings.Contains(part.Body, word) {
+			t.Errorf("the part template names %q", word)
+		}
+	}
+}

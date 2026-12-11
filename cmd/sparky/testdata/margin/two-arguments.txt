@@ -1,0 +1,5 @@
+$ sparky margin chain_c1c1c1 chain_c1c1c1
+exit 2
+--- stdout
+--- stderr
+sparky: margin takes one chain; see `sparky margin --help`

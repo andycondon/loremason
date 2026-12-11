@@ -1,0 +1,5 @@
+$ sparky margin chain_c1c1c1
+exit 1
+--- stdout
+--- stderr
+sparky: LOREMASON_WORKSPACE is <tmp>, which has no .loremason folder

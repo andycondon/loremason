@@ -13,6 +13,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 
 	"github.com/andycondon/loremason/internal/suggest"
@@ -25,6 +26,10 @@ type App struct {
 	Summary  string // what the program does, shown at the top of its help
 	Footer   string // shown after the list of commands, such as notes on configuration
 	Commands []*Command
+	// Moved maps a command this app no longer has to the one that replaced
+	// it, such as "margin" to "sparky margin". Typing one runs nothing, names
+	// the new command and exits 2. Help doesn't list them.
+	Moved map[string]string
 }
 
 // Command is one of an app's commands.
@@ -83,7 +88,7 @@ var ErrFailed = errors.New("failed")
 
 type usageError struct {
 	msg string
-	env bool // the mistake is in the environment, not the command line
+	env bool // print no pointer to the help: the mistake is in the environment, or the command moved
 }
 
 func (e *usageError) Error() string { return e.msg }
@@ -95,8 +100,9 @@ func Usagef(format string, args ...any) error {
 }
 
 // Envf returns an error for a mistake in the environment the command ran in,
-// such as a bad variable. It exits with code 2 like Usagef, but doesn't point
-// at the command's help, since nothing on the command line was wrong.
+// such as a bad variable, or for a command that has moved. It exits with code
+// 2 like Usagef, but doesn't point at the command's help, since the help
+// wouldn't put either right.
 func Envf(format string, args ...any) error {
 	return &usageError{msg: fmt.Sprintf(format, args...), env: true}
 }
@@ -124,8 +130,11 @@ func (a *App) Run(args []string, stdout, stderr io.Writer) int {
 	}
 	name := fs.Arg(0)
 	c := a.command(name)
+	if now, ok := a.Moved[name]; c == nil && ok {
+		return a.exit(env, "", Envf("`%s %s` is now `%s`", a.Name, name, now))
+	}
 	if c == nil {
-		return a.exit(env, "", &usageError{msg: fmt.Sprintf("unknown command `%s`%s", name, suggest.Hint(suggest.Near(name, a.names())))})
+		return a.exit(env, "", &usageError{msg: fmt.Sprintf("unknown command `%s`%s", name, suggest.Hint(suggest.Near(name, a.nearNames())))})
 	}
 	return a.exit(env, c.Name, c.run(a, env, fs.Args()[1:]))
 }
@@ -286,6 +295,17 @@ func (a *App) names() []string {
 	for _, c := range a.Commands {
 		names = append(names, c.Name)
 	}
+	return names
+}
+
+// nearNames is the names a mistyped command is compared with: the commands and
+// the ones that have moved.
+func (a *App) nearNames() []string {
+	names := a.names()
+	for name := range a.Moved {
+		names = append(names, name)
+	}
+	sort.Strings(names)
 	return names
 }
 

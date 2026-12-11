@@ -34,3 +34,29 @@ func TestArticle(t *testing.T) {
 		}
 	}
 }
+
+func TestPlural(t *testing.T) {
+	for _, c := range []struct {
+		n    int
+		want string
+	}{{0, "0 warnings"}, {1, "1 warning"}, {2, "2 warnings"}} {
+		if got := Plural(c.n, "warning"); got != c.want {
+			t.Errorf("Plural(%d) = %q, want %q", c.n, got, c.want)
+		}
+	}
+}
+
+func TestOrDash(t *testing.T) {
+	if OrDash("") != "-" || OrDash("accepted") != "accepted" {
+		t.Errorf("OrDash: %q, %q", OrDash(""), OrDash("accepted"))
+	}
+}
+
+func TestRecordLine(t *testing.T) {
+	if got, want := RecordLine("a_1", "task", "", "T"), "a_1  task  -  T"; got != want {
+		t.Errorf("RecordLine = %q, want %q", got, want)
+	}
+	if got, want := RecordLine("a_1", "task", "done", "T"), "a_1  task  done  T"; got != want {
+		t.Errorf("RecordLine = %q, want %q", got, want)
+	}
+}

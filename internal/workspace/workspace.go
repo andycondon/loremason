@@ -212,6 +212,18 @@ func Find(dir, override string) (*Workspace, error) {
 	return open(root)
 }
 
+// FindFrom is Find with the override a setting gave. setting is the setting's
+// name, such as an environment variable, for the error when the override isn't
+// a workspace.
+func FindFrom(dir, setting, override string) (*Workspace, error) {
+	w, err := Find(dir, override)
+	var unmarked *NotMarkedError
+	if errors.As(err, &unmarked) {
+		return nil, fmt.Errorf("%s is %w", setting, err)
+	}
+	return w, err
+}
+
 // Nearest returns the root of the nearest workspace at or above dir, or "" when
 // there is none. Unlike Find, it doesn't read the config, so a broken
 // workspace still counts.
@@ -365,10 +377,10 @@ func realPath(dir string) (string, error) {
 }
 
 // CheckVersion returns an error when the workspace's config names a
-// loremason version other than running.
-func (w *Workspace) CheckVersion(running string) error {
+// loremason version other than running, which is program's.
+func (w *Workspace) CheckVersion(program, running string) error {
 	if w.Config.Version != running {
-		return fmt.Errorf("this is mason %s, but the workspace uses %s", running, w.Config.Version)
+		return fmt.Errorf("this is %s %s, but the workspace uses %s", program, running, w.Config.Version)
 	}
 	return nil
 }
