@@ -1,0 +1,91 @@
+$ mason --help
+exit 0
+--- stdout
+mason creates and checks the records of a context graph, keeps the links
+between them pinned, and answers questions about them.
+
+Usage:
+  mason <command> [arguments]
+
+Commands:
+  init         make a folder (by default this one) a workspace
+  validate     check every record in the workspace, or only the one named
+  new          create a record and print its path
+  issue-body   print a task's body, to file as an issue
+  hollow       replace a task's content with a link to the issue that now holds it
+  sync         pin links, record fingerprints and regenerate the pages
+  revise       open a new revision before changing a record's meaning
+  status       set the status of one or more records, leaving a trail on each
+  recheck      show what changed in a link's target, or with -m record that it still holds: re-pins each pinned link and records the current acknowledgement on each link that follows an outside source; a closed or fallen target is refused
+  rehash       show how the source an artifact names changed since it was acknowledged, or with -m acknowledge the change, with the reason as evidence: a held file or an issue
+  find         list the records whose title or body has all of the words
+  show         print a record's text and its links in both directions
+  gate         say whether a task may be planned or built: print its content and exit 0 when it is an accepted task, else print why not and exit 1
+  dependents   list the records that rely on a record, directly or through others
+  stale        list the links that need a re-check, grouped by the record that changed: stale pins, reopened or orphaned commitments, doubted beliefs, sources acknowledged again
+  reopened     list the commitments resting on a belief that has fallen
+  where        show where an initiative stands
+  session      name the initiative this session works under, or show it
+
+Run `mason <command> --help` for a command's arguments and flags.
+
+The workspace is the nearest folder, here or above, with a .loremason folder.
+Set LOREMASON_WORKSPACE to use another.
+
+To name a session, set LOREMASON_SESSION (inside Claude Code, CLAUDE_CODE_SESSION_ID names it).
+`new` attaches each finding, evidence and task it writes to the session's activity, and
+`recheck -m` and `rehash -m` attach the evidence they write. LOREMASON_ACTOR says who ran it.
+
+`mason session <initiative>` names the session's initiative once. `new` then fills in
+part_of from it when the type's part_of is only an initiative and --part-of is left
+out, `new initiative` makes the new initiative the session's if it has none, and
+`where` with no argument shows it. With no session, pass --part-of.
+
+Flags:
+  --version   print the version and exit
+  --help      show this help
+--- stderr
+$ mason issue-body --help
+exit 0
+--- stdout
+Usage:
+  mason issue-body <task ID> [flags]
+
+print a task's body, to file as an issue
+
+Flags:
+  --help   show this help
+--- stderr
+$ mason hollow --help
+exit 0
+--- stdout
+Usage:
+  mason hollow <task ID> [flags]
+
+replace a task's content with a link to the issue that now holds it
+
+Flags:
+  --tracked-in <artifact>   the artifact for the issue that holds the task's content
+  --help                    show this help
+--- stderr
+$ mason new task --help
+exit 0
+--- stdout
+Usage:
+  mason new <record type> [flags]
+
+create a record and print its path
+
+Flags:
+  --blocked-by <record>       a record to link along blocked_by, one of any; repeatable; an initiative may be named by its slug
+  --covers <record>           a record to link along covers, one of finding; repeatable
+  --derived-from <record>     a record to link along derived_from, one of design_doc; repeatable
+  --generated-by <record>     a record to link along generated_by, one of activity; once
+  --implements <record>       a record to link along implements, one of requirement; repeatable
+  --initiative <initiative>   the initiative of the session's activity, for evidence, finding or task
+  --mentions <record>         a record to link along mentions, one of any; repeatable; an initiative may be named by its slug
+  --part-of <record>          a record to link along part_of, one of initiative; repeatable; an initiative may be named by its slug
+  --relies-on <record>        a record to link along relies_on, one of belief; repeatable
+  --title <title>             the record's title
+  --help                      show this help
+--- stderr

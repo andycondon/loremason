@@ -1,0 +1,31 @@
+$ mason issue-body task_9w4hzd
+exit 0
+--- stdout
+
+## Intent
+
+Say which file could not be read.
+
+## Value
+
+_Why it is worth doing: what it makes possible, or what goes wrong without it._
+
+## Scope
+
+Validate only.
+
+## Acceptance criteria
+
+```gherkin
+Feature: reporting
+  Scenario: an unreadable file
+    Given a file that cannot be read
+    When validate runs
+    Then it names the file
+```
+
+See task_k3m9qx, [notes](../notes.md) and [site](https://example.com).
+--- stderr
+mason: warning: task_9w4hzd: record ID task_k3m9qx won't work in an issue
+mason: warning: task_9w4hzd: relative link ../notes.md won't work in an issue
+mason: warning: task_9w4hzd: Value still holds only the template; it will be filed as is

@@ -5,8 +5,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/andycondon/loremason/internal/issues"
 	"github.com/andycondon/loremason/internal/workspace"
+	"github.com/andycondon/loremason/packs/foreman/issues"
 )
 
 // issueSettings returns the issue settings for this run: the workspace's issues config, with fetchEnv winning when set.

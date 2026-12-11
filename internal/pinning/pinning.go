@@ -44,6 +44,14 @@ type Plan struct {
 	edits map[*graph.File]*fileEdit
 }
 
+// Warn passes each of the plan's warnings to warnf, one per call, as a
+// command shows them before it applies the plan.
+func (p *Plan) Warn(warnf func(format string, args ...any)) {
+	for _, w := range p.Warnings {
+		warnf("%s", w)
+	}
+}
+
 // Broken is the set of files, by path, that have errors. Tools that write
 // leave them alone, since rewriting a file they couldn't fully read could
 // lose what's in it.

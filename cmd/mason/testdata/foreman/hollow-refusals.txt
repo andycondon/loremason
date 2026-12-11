@@ -1,0 +1,50 @@
+$ mason hollow task_9w4hzd
+exit 2
+--- stdout
+--- stderr
+mason: hollow needs --tracked-in, the artifact for the issue; see `mason hollow --help`
+$ mason hollow task_9w4hzd --tracked-in art_nope00
+exit 2
+--- stdout
+--- stderr
+mason: --tracked-in: no record is called `art_nope00`; see `mason hollow --help`
+$ mason hollow task_9w4hzd --tracked-in task_9w4hzd
+exit 1
+--- stdout
+--- stderr
+mason: task_9w4hzd isn't an issue with a url
+$ mason hollow
+exit 2
+--- stdout
+--- stderr
+mason: hollow takes one task ID; see `mason hollow --help`
+=== graph/task/task_9w4hzd.md
+---
+id: task_9w4hzd
+title: Report files
+status: accepted
+progress: todo
+created: <date>
+---
+
+## Intent
+
+Say which file could not be read.
+
+## Value
+
+People find the file.
+
+## Scope
+
+Validate only.
+
+## Acceptance criteria
+
+```gherkin
+Feature: reporting
+  Scenario: an unreadable file
+    Given a file that cannot be read
+    When validate runs
+    Then it names the file
+```

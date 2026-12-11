@@ -1,0 +1,5 @@
+$ mason issue-body task_9w4hzd
+exit 1
+--- stdout
+--- stderr
+mason: task_9w4hzd isn't ready to promote: write Intent first

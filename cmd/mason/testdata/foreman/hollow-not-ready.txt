@@ -1,0 +1,35 @@
+$ mason hollow task_9w4hzd --tracked-in art_a1a1a1
+exit 1
+--- stdout
+--- stderr
+mason: task_9w4hzd isn't ready to promote: write Intent first
+=== graph/task/task_9w4hzd.md
+---
+id: task_9w4hzd
+title: Report files
+status: accepted
+progress: todo
+created: <date>
+---
+
+## Intent
+
+
+
+## Value
+
+People find the file.
+
+## Scope
+
+Validate only.
+
+## Acceptance criteria
+
+```gherkin
+Feature: reporting
+  Scenario: an unreadable file
+    Given a file that cannot be read
+    When validate runs
+    Then it names the file
+```

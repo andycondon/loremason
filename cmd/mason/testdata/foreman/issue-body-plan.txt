@@ -1,0 +1,10 @@
+$ mason issue-body plan_k2x8wd
+exit 1
+--- stdout
+--- stderr
+mason: plan_k2x8wd is of type plan, which can't be tracked in an issue
+$ mason issue-body
+exit 2
+--- stdout
+--- stderr
+mason: issue-body takes one task ID; see `mason issue-body --help`

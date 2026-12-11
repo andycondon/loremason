@@ -28,7 +28,7 @@ flowchart LR
 
 ## What crosses the line today
 
-The tracker packages already know nothing of the graph (`internal/tracker`'s own doc says so). The leaks run the other way: the core knows about issues.
+The tracker packages already know nothing of the graph (`packs/foreman/tracker`'s own doc says so). The leaks run the other way: the core knows about issues.
 
 ```mermaid
 flowchart LR

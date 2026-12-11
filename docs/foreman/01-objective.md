@@ -34,9 +34,9 @@ Every arrow exists today; the acceptance gate is a convention, below. A task can
 | `task`, `plan`, `step` types | `schema/types.yaml` | Records with links to requirements, design docs, beliefs and blockers. A plan derives from one task. |
 | Intent-first shape | `task` type: `sections`, `ready_sections` | Intent, Value, Scope, Acceptance criteria (Gherkin, for people to read rather than to run). `validate` reports a missing section. |
 | Tracking declarations | `task` type: `tracked_by`, `tracked_fp` | A task linked to an issue artifact holds no content or progress of its own. |
-| Tracker interface | `internal/tracker`, `tracker/github` | Create, get, ask what changed in a batch, and parse a URL. GitHub through `gh`. |
-| Issue cache | `internal/issuecache`, `internal/issues` | Fetched copies with an expiry. Offline-tolerant. Spots edits to an issue's content. |
-| Commands | `issue-body`, `hollow`, `where`, `show`, `find`, `recheck` | Promotion's local half, and showing and re-checking promoted tasks. |
+| Tracker interface | `packs/foreman/tracker`, `tracker/github` | Create, get, ask what changed in a batch, and parse a URL. GitHub through `gh`. |
+| Issue cache | `packs/foreman/issuecache`, `packs/foreman/issues` | Fetched copies with an expiry. Offline-tolerant. Spots edits to an issue's content. |
+| Commands | `issue-body`, `hollow` (in `packs/foreman`, run by `mason`); `where`, `show`, `find`, `recheck` | Promotion's local half, and showing and re-checking promoted tasks. |
 | Skills | `draft-task`, `group-findings`, `new-task`, `review-task`, `promote-task` | When and how to use the agents and commands. |
 | Agents | `task-drafter`, `task-reviewer`, `planner`, `implementer`, `reviewer` | Draft and review a task; cut a plan into briefs; build; review the result. |
 

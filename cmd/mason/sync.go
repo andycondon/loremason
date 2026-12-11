@@ -111,7 +111,7 @@ func syncWorkspace(env *cli.Env, w *workspace.Workspace, o syncOpts) (syncResult
 		return syncResult{}, err
 	}
 	if !o.ActionsOnly {
-		printWarnings(env, plan)
+		plan.Warn(env.Warnf)
 		for _, path := range plan.Skipped {
 			fmt.Fprintf(env.Stdout, "%s: skipped, since it has errors; see `mason validate`\n", path)
 		}
@@ -213,7 +213,7 @@ var reviseCmd = &cli.Command{
 			if err != nil {
 				return err
 			}
-			printWarnings(env, plan)
+			plan.Warn(env.Warnf)
 			if err := pinning.Apply(w.Root, plan); err != nil {
 				return err
 			}
@@ -226,9 +226,3 @@ var reviseCmd = &cli.Command{
 }
 
 func today() string { return time.Now().Format(time.DateOnly) }
-
-func printWarnings(env *cli.Env, p *pinning.Plan) {
-	for _, w := range p.Warnings {
-		env.Warnf("%s", w)
-	}
-}

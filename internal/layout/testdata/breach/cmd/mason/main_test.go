@@ -1,5 +1,5 @@
 package main
 
-import "example.com/m/internal/issues"
+import "example.com/m/packs/foreman/tracker"
 
-var _ = issues.X
+var _ = tracker.X

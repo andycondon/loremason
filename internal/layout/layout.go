@@ -26,11 +26,11 @@ func packTestSupport(pkg string) bool {
 
 // TestSupport reports whether pkg (module-relative) is test support:
 // internal/testws and below (testws/coretypes included),
-// internal/issuecache/cachetest, or packTestSupport. The one place the
+// packs/foreman/issuecache/cachetest, or packTestSupport. The one place the
 // pattern is named; coreParseCalls and cmd/mason's environment test
 // both use it.
 func TestSupport(pkg string) bool {
-	for _, r := range []string{"internal/testws", "internal/issuecache/cachetest"} {
+	for _, r := range []string{"internal/testws", "packs/foreman/issuecache/cachetest"} {
 		if pkg == r || strings.HasPrefix(pkg, r+"/") {
 			return true
 		}

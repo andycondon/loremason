@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/andycondon/loremason/internal/issuecache/cachetest"
 	"github.com/andycondon/loremason/internal/testws"
-	"github.com/andycondon/loremason/internal/tracker"
-	"github.com/andycondon/loremason/internal/tracker/trackertest"
+	"github.com/andycondon/loremason/packs/foreman/issuecache/cachetest"
+	"github.com/andycondon/loremason/packs/foreman/tracker"
+	"github.com/andycondon/loremason/packs/foreman/tracker/trackertest"
 )
 
 var update = flag.Bool("update", false, "rewrite the promoted golden files with what mason prints")

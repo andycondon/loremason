@@ -2,6 +2,7 @@ package pinning
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -59,6 +60,16 @@ func actions(p *Plan) string {
 		out = append(out, a.String())
 	}
 	return strings.Join(out, "\n")
+}
+
+func TestWarnPassesEachWarningOnce(t *testing.T) {
+	p := &Plan{Warnings: []Action{{"graph/task/task_9w4hzd.md", "drop a 50% sign"}, {"graph/task/task_k3m9qx.md", "second"}}}
+	var got []string
+	p.Warn(func(format string, args ...any) { got = append(got, fmt.Sprintf(format, args...)) })
+	want := []string{"graph/task/task_9w4hzd.md: drop a 50% sign", "graph/task/task_k3m9qx.md: second"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
 }
 
 func TestRepinOnlyAcrossNonBreakingRevisions(t *testing.T) {

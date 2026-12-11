@@ -98,6 +98,6 @@ Later electrical commands land in `sparky`, so `mason --help` doesn't grow with 
 2. **Type packs and the plugin split.** Sparky's `chain` is the first pack type.
 3. **The outside-source hook.** The acknowledgement moves onto the artifact (`issue_fp` moves from tasks to issue artifacts), and a held file's drift flags its dependents.
 4. **The `sparky` binary.** `margin` moves into it. Done.
-5. **The foreman package.** Foreman's commands and tracker code move into `packs/foreman/`, compiled into `mason`.
+5. **The foreman package.** Foreman's commands and tracker code move into `packs/foreman/`, compiled into `mason`. Done.
 
 Foreman's lifecycle work runs alongside: see [its next steps](foreman/01-objective.md#next-steps).

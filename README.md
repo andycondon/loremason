@@ -173,6 +173,8 @@ The skills run these for you, but every record is a plain file and `mason` works
 | `mason hollow <task> --tracked-in <artifact>` | Promote a task: replace its content with a link to the issue artifact. The issue becomes the source of truth. `mason new task --tracked-in` is refused; use this |
 | `mason reopened` | List the work resting on an assumption that has turned out wrong |
 
+`issue-body` and `hollow` are foreman's commands. They run in `mason`, which compiles in foreman's package, [`packs/foreman/`](packs/foreman/), with its tracker code (GitHub through `gh`, and the issue cache).
+
 An `<id>` is a record's ID, such as `task_v6420t`. Link flags on `mason new` also take an initiative's slug. Run `mason <command> --help` for a command's flags.
 
 A first run by hand, in a scratch folder:

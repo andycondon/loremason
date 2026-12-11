@@ -1,0 +1,5 @@
+$ mason new task --title Ship it --tracked-in art_a1a1a1 --part-of search
+exit 2
+--- stdout
+--- stderr
+mason: --tracked-in can't be used with a task: a task's content moves to the issue when it is promoted; write the task, then run `mason hollow <task> --tracked-in <artifact>`; see `mason new --help`
