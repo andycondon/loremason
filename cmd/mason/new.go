@@ -13,6 +13,7 @@ import (
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/diag"
 	"github.com/andycondon/loremason/internal/graph"
+	"github.com/andycondon/loremason/internal/index"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/words"
 	"github.com/andycondon/loremason/internal/workspace"
@@ -133,10 +134,44 @@ var newCmd = &cli.Command{
 					return withCleanup(err, removeIf(filepath.Join(w.Root, filepath.FromSlash(created.Path))))
 				}
 			}
+			if sp := types().Spec; sp != nil && typ.Name == sp.Work {
+				warnUnaccepted(env, w, given["part_of"])
+			}
 			fmt.Fprintln(env.Stdout, filepath.Join(w.Root, filepath.FromSlash(created.Path)))
 			return nil
 		}
 	},
+}
+
+// warnUnaccepted warns once for each initiative in inis that has no accepted
+// requirement in force, as `mason where` reads them. It only warns: when the
+// index can't be read, it says the requirements couldn't be checked.
+func warnUnaccepted(env *cli.Env, w *workspace.Workspace, inis []string) {
+	p, err := newProvider(w)
+	var x *index.Index
+	if err == nil {
+		x, err = index.Open(w.Root, types(), w.Config.Allow, p)
+	}
+	if err != nil {
+		env.Warnf("couldn't check whether the requirements are accepted: %v", err)
+		return
+	}
+	defer x.Close()
+	for _, ini := range inis {
+		sp, err := x.Spec(ini)
+		if err != nil {
+			env.Warnf("couldn't check whether the requirements are accepted: %v", err)
+			return
+		}
+		if sp == nil || sp.AnyAccepted() {
+			continue
+		}
+		name := ini
+		if slugs, err := x.SlugsOf([]string{ini}); err == nil && len(slugs) > 0 {
+			name = slugs[0]
+		}
+		env.Warnf("%s's requirements aren't accepted yet; `mason where %s` shows what is missing", name, name)
+	}
 }
 
 // partOfFilling says what a record with no --part-of gets.

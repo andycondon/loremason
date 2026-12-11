@@ -111,6 +111,17 @@ type SpecWork struct {
 	ImplementsAny bool
 }
 
+// AnyAccepted reports whether a requirement in Requirements is accepted: one
+// in force, on the initiative or on a PRD in force, whatever that PRD's status.
+func (s *Spec) AnyAccepted() bool {
+	for _, r := range s.Requirements {
+		if r.Accepted {
+			return true
+		}
+	}
+	return false
+}
+
 // Stage decides the stage, in the order of the constants. A work is done
 // when judge(id, Work, k.Refreshed) says so (works are members, so the
 // refresh covers them). It changes nothing in s.
@@ -222,9 +233,9 @@ var specWorks = `SELECT ` + summaryCols + `, n.work, EXISTS (SELECT 1 FROM edges
 	FROM nodes n JOIN members m ON m.id = n.id
 	WHERE m.initiative = :ini AND n.type = :work AND n.in_force = 1 ORDER BY n.id`
 
-// readSpec reads the spec of the initiative with ID ini from the index, or nil
+// Spec reads the spec of the initiative with ID ini from the index, or nil
 // when the registry has no spec (Registry.Spec).
-func (x *Index) readSpec(ini string) (*Spec, error) {
+func (x *Index) Spec(ini string) (*Spec, error) {
 	sp := x.reg.Spec
 	if sp == nil {
 		return nil, nil
