@@ -5,10 +5,11 @@
 // place, that each header has the shape its schema gives, that each link
 // points at something of a type its edge allows, that revisions and pins
 // are consistent and sealed revisions haven't changed, that each record's body
-// has the sections its type requires, that a record in force doesn't link only
-// to records its type calls out of date (Type.OutdatedLinks), that a record
-// whose type declares a list holds it as the records give it, and that no two
-// records look like the same thing. Held files' paths must stay inside the
+// has the sections its type requires and no two sections of the same name at
+// the same level, that a record in force doesn't link only to records its type
+// calls out of date (Type.OutdatedLinks), that a record whose type declares a
+// list holds it as the records give it, and that no two records look like the
+// same thing. Held files' paths must stay inside the
 // workspace, and no two records may hold the same file.
 //
 // HeldFilesOnDisk is the one check that reads files other than records: it
@@ -72,6 +73,7 @@ func Graph(g *graph.Graph, loaded diag.List, reg *registry.Registry) *Result {
 		c.timeNoOffset(f)
 		c.sections(f)
 		c.list(f)
+		c.repeatedSections(f)
 		c.outdatedLinks(f)
 		c.statusFrom(f)
 		c.tracked(f)

@@ -1,0 +1,6 @@
+graph/decision/dec_s6s6s6.md:16: warning: dec_s6s6s6 has another `## Consequences` section after the one at line 12; a rule that reads a section by name sees only the first, so run `mason revise dec_s6s6s6 --non-breaking` (or `--breaking`), then merge them or rename one
+graph/evidence/ev_e5e5e5.md:13: warning: ev_e5e5e5 has another `## Source` section after the one at line 9; a rule that reads a section by name sees only the first, but ev_e5e5e5 never changes, so leave it, or replace it with a new record
+graph/finding/fnd_r4r4r4.md:15: warning: fnd_r4r4r4 has another `### detail` section after `### Detail` at line 11 (case ignored); a reference to it by name can't say which one is meant, so merge them or rename one
+graph/finding/fnd_r4r4r4.md:19: warning: fnd_r4r4r4 has another `### Detail` section after the one at line 11; a reference to it by name can't say which one is meant, so merge them or rename one
+graph/task/task_c2c2c2.md:24: warning: task_c2c2c2 has another `## INTENT` section after `## Intent` at line 8 (case ignored); a rule that reads a section by name sees only the first, so merge them or rename one
+graph/task/task_n1n1n1.md:28: warning: task_n1n1n1 has another `## Notes` section after the one at line 24; a rule that reads a section by name sees only the first, so merge them or rename one
