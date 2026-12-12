@@ -209,7 +209,7 @@ In another session, `mason session smoke-test` names the initiative once. `--par
 | `issues.expiry` | How long a fetched issue is used before GitHub is asked again, a Go duration such as `5m` or `1h`. Default `5m` |
 | `issues.fetch` | `on` (the default) or `off`. `off` stops `where`, `show`, `find` and `gate` asking GitHub |
 
-[docs/conventions.md](docs/conventions.md) is the short guide to working in a workspace: IDs, links, revising, re-checking, and who decides. Each core type's fields are defined by a JSON Schema in [`schema/`](schema/), and a pack's in `packs/<name>/schema/` (the sparky pack's chain is in [`packs/sparky/schema/`](packs/sparky/schema/)). [`schema/types.yaml`](schema/types.yaml), and a pack's own `types.yaml`, hold the rest: ID prefixes, which edges point where, and which fields make up a record's meaning.
+[docs/conventions.md](docs/conventions.md) is the short guide to working in a workspace: IDs, links, revising, re-checking, how work moves from ideas to done, and who decides. Each core type's fields are defined by a JSON Schema in [`schema/`](schema/), and a pack's in `packs/<name>/schema/` (the sparky pack's chain is in [`packs/sparky/schema/`](packs/sparky/schema/)). [`schema/types.yaml`](schema/types.yaml), and a pack's own `types.yaml`, hold the rest: ID prefixes, which edges point where, and which fields make up a record's meaning.
 
 ## How it works
 
@@ -233,7 +233,7 @@ claude --plugin-dir plugins/core --plugin-dir plugins/foreman --plugin-dir plugi
 
 With `--plugin-dir`, edits to skills, agents and the hook take effect in the next session or after `/reload-plugins`. Run `mason` against a scratch workspace while you develop, never your real one.
 
-[docs/development.md](docs/development.md) covers how the code is organised, the principles it follows, and the loop for building a milestone.
+[docs/development.md](docs/development.md) covers how the code is organised, the principles it follows, and the loop for building a task.
 
 ## Licence
 

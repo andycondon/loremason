@@ -260,6 +260,23 @@ func TestSyncWritesRevisionOneOnceTheBodyIsWritten(t *testing.T) {
 	}
 }
 
+// A note written by hand in an activity's body, such as a fix made without a
+// task and its commit, is kept by sync and draws nothing from validate.
+func TestSyncKeepsANoteInAnActivitysBody(t *testing.T) {
+	const note = "- Fixed a broken link in the README, commit 3f2a9c1.\n"
+	w := testws.New(t, map[string]string{
+		"activity/actv_3h7npc.md": activityRecord("actv_3h7npc", "a") + "\n" + note,
+	})
+	sync(t, w)
+	sync(t, w)
+	if got := w.Read("activity/actv_3h7npc.md"); !strings.HasSuffix(got, "---\n\n"+note) {
+		t.Errorf("the note didn't survive sync:\n%s", got)
+	}
+	if got := problems(t, w); got != "" {
+		t.Errorf("validate reports the activity:\n%s", got)
+	}
+}
+
 // A task still holding its template is the target of a propagating link.
 func TestLinkToATemplateRecordStaysBare(t *testing.T) {
 	task := "---\nid: task_9w4hzd\ntitle: Report them\nstatus: proposed\nprogress: todo\npart_of: []\nimplements: []\nderived_from: []\ncreated: 2026-11-22\n---\n\n" + coretypes.Registry().ByPrefix("task").Body
