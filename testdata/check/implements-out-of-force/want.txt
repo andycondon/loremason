@@ -1,0 +1,2 @@
+graph/task/task_t2t2t2.md:7: warning: no `implements` link leads to a record in force under a prd in force, though ini_a1a1a1 has a prd in force: prd_b1b1b1; add one
+graph/task/task_t3t3t3.md:7: warning: no `implements` link leads to a record in force under a prd in force, though ini_a1a1a1 has a prd in force: prd_b1b1b1; add one

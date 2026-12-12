@@ -69,12 +69,15 @@ func scopeMembers(g *graph.Graph, scope *graph.Node, kind string) []*graph.Node 
 }
 
 // RequiredLinks returns a warning for each record whose type declares
-// requires_link (Type.RequiresLink), has no link by its edge, and is part
-// of a scope (Node.Scopes) with members in force of its scope_has type,
-// while its work can still change: w := n.Work(), and it warns when
-// w != graph.WorkGone && !w.Done(closed != nil && closed(n)). The warning
-// is at the edge's key line, or the record's first line when the field is
-// absent, and names each scope with its members, in link order. Misplaced
+// requires_link (Type.RequiresLink), has no link by its edge that counts
+// (Node.RequiredLinkMet: one to a record in force under a scope_has record
+// in force), and is part of a scope (Node.Scopes) with members in force of
+// its scope_has type, while its work can still change: w := n.Work(), and it
+// warns when w != graph.WorkGone && !w.Done(closed != nil && closed(n)). The
+// warning is at the edge's key line, or the record's first line when the
+// field is absent, and names each scope with its members, in link order. A
+// record whose links all lead elsewhere warns as one with none does, worded
+// to say its links don't count. Misplaced
 // and unreadable files aren't checked. It is a second pass outside Graph:
 // it needs to know whether a tracked record's work is closed, which only a
 // provider holds.
@@ -91,7 +94,7 @@ func RequiredLinks(g *graph.Graph, closed Closed) diag.List {
 		if w == graph.WorkGone || w.Done(closed != nil && closed(n)) {
 			continue
 		}
-		if len(n.Links(rule.Edge)) > 0 {
+		if n.RequiredLinkMet(*rule) {
 			continue
 		}
 		var parts []string
@@ -121,6 +124,10 @@ func RequiredLinks(g *graph.Graph, closed Closed) diag.List {
 		pos := f.At(1)
 		if _, ok := n.Fields.Get(rule.Edge); ok {
 			pos = f.At(n.Fields.KeyLine(rule.Edge))
+		}
+		if len(n.Links(rule.Edge)) > 0 {
+			ds.Warnf(pos, "no `%s` link leads to a record in force under %s in force, though %s; add one", rule.Edge, words.Article(rule.ScopeHas), strings.Join(parts, "; "))
+			continue
 		}
 		ds.Warnf(pos, "no `%s` link, though %s; add one", rule.Edge, strings.Join(parts, "; "))
 	}

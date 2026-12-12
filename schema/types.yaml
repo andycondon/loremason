@@ -70,7 +70,7 @@
 # where             A heading under which `mason where` lists the initiative's records of this type, each
 #                   with its status; only records in force are listed. The sections come in type-name
 #                   order. No two types share a heading, and none is one of mason where's own
-#                   (spec stage, in progress, next up, blocked, promoted, open questions,
+#                   (stage, in progress, next up, blocked, promoted, open questions,
 #                   needs a re-check, notes). Optional.
 # shown             On a type: header fields; on a sub-record kind: entry fields. `mason show` prints each
 #                   as a name and value, in this order. Each must be a single value in the schema, not a
@@ -114,14 +114,15 @@
 # requires_link     A record should have a link by `edge` once a record it is part_of has a member
 #                   in force of type `scope_has` (a task should implement a requirement once its
 #                   initiative has a PRD). Validate warns about a record in force whose work isn't
-#                   done and has no link by the edge, naming those members; any link counts,
-#                   whatever its target. A tracked record's work is done when its provider holds it
-#                   as closed. Optional.
-# spec              Top level. The types mason where reads an initiative's spec stage from:
-#                   work, a type with a requires_link (a task): its scope_has is the PRD type, and
-#                   its edge's single target type is the requirement type; and design {type, edge},
-#                   a design record in force that links by edge to a PRD in force. Only the core's
-#                   types.yaml holds it. Optional: with none, where shows no stage.
+#                   done and has no link by the edge that counts, naming those members. A link
+#                   counts when it leads to a record in force that is part_of a record in force
+#                   of type `scope_has` (a requirement in force under a PRD in force); mason where
+#                   reads the same rule. A tracked record's work is done when its provider holds
+#                   it as closed. Optional.
+# spec              Top level. The types mason where reads an initiative's stage from: work, a
+#                   type with a requires_link (a task): its scope_has is the PRD type, and its
+#                   edge's single target type is the requirement type. Only the core's types.yaml
+#                   holds it. Optional: with none, where shows no stage.
 # held_file         The type's records describe a file kept in the workspace or in a product's
 #                   checkout: path names the header field holding its path (workspace-relative, or
 #                   <product>:<path> inside a product's checkout), sha256 the one holding its SHA-256.
@@ -531,4 +532,4 @@ types:
     body: |
       What to do, what to work from, and the one check that shows it worked.
 
-spec: {work: task, design: {type: design_doc, edge: elaborates}}
+spec: {work: task}

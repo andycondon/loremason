@@ -58,6 +58,7 @@ Start reading at `internal/graph/graph.go`, then `load.go`, then `internal/check
 - References (`bel_7k3m9q/s1@r2`) are read and written only in `graph/ref.go`.
 - The file layout (`graph/<folder>/<id>.md`) lives only in `graph/layout.go`.
 - How a record stands as something a task waits on (`graph.Work`) is decided only in `internal/graph/work.go`.
+- Whether a record's requires_link link counts (`graph.Node.RequiredLinkMet`) is decided only in `internal/graph/requiredlink.go`; validate's warning and mason where's stage both read it.
 - Field paths (`support[0].direction`) are written only by `record.Path`.
 - A revision entry is read and written only in `graph/revision.go`, and a pinned link (`{to, rev, fp, via}`) only in `graph/pin.go`. Tools decide what they say; those files decide how it's written.
 - A markdown table in a body section is read only in graph/table.go (Node.Table).

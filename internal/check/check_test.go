@@ -39,7 +39,8 @@ func lines(ds diag.List) string {
 }
 
 // Each folder in testdata/check, at the top of the repo, is a workspace for
-// one rule. Its want.txt holds every diagnostic the check reports there.
+// one rule. Its want.txt holds every diagnostic the check reports there,
+// RequiredLinks' included, with no provider.
 func TestFixtures(t *testing.T) {
 	dirs, _ := filepath.Glob("../../testdata/check/*")
 	if len(dirs) < 10 {
@@ -50,6 +51,7 @@ func TestFixtures(t *testing.T) {
 			res, _ := run(t, dir)
 			ds := append(diag.List{}, res.Diagnostics...)
 			ds = append(ds, HeldFilesOnDisk(Disk{Workspace: os.DirFS(dir)}, res.Graph)...)
+			ds = append(ds, RequiredLinks(res.Graph, nil)...)
 			ds.Sort()
 			got := lines(ds)
 			path := filepath.Join(dir, "want.txt")

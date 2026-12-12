@@ -3,7 +3,7 @@ exit 0
 --- stdout
 ini_a1b2c3  initiative  active  Search
 
-spec stage
+stage
   every stage met
     rests on  task_p1p1p1  task  accepted  Promoted one  (promoted, issue closed)
       shown from the copy fetched 3h ago; GitHub couldn't be reached in time (5s)

@@ -3,9 +3,10 @@ exit 0
 --- stdout
 ini_a1b2c3  initiative  active  Search
 
-spec stage
+stage
   building
-    missing  1 task not done (1 in progress)
+    missing  2 tasks not done (1 in progress)
+    missing  task_a1a1a1  task  accepted  Build the index
     missing  task_p1p1p1  task  accepted  Promoted one  (promoted, issue open)
 
 in progress

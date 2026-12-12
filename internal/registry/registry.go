@@ -146,7 +146,7 @@ type Type struct {
 	DropField        string              `yaml:"drop_field"`        // the header field whose presence means the record was given up on
 	SessionAttached  bool                `yaml:"session_attached"`  // mason new attaches records of this type to the session's activity
 	OutdatedLinks    *LinkRule           `yaml:"outdated_links"`    // a record in force whose links by Edge to To all lead to one of Status has drifted; validate warns
-	RequiresLink     *RequiresLink       `yaml:"requires_link"`     // a record should link by Edge once its scope has a ScopeHas in force; validate warns
+	RequiresLink     *RequiresLink       `yaml:"requires_link"`     // a record should have a link that counts by Edge once its scope has a ScopeHas in force; validate warns (see RequiresLink)
 	HeldFile         *HeldFileSpec       `yaml:"held_file"`         // the header fields holding the path (workspace-relative or <product>:<path>) and SHA-256 of the file the record describes
 	Where            string              `yaml:"where"`             // the heading mason where lists the type's records under, with their status; "" for none
 
@@ -176,26 +176,23 @@ type LinkRule struct {
 	Status []string `yaml:"status"` // statuses of To, at least one, none twice
 }
 
-// RequiresLink says a record should have a link by Edge once a record it is
-// part of has a member in force of type ScopeHas.
+// RequiresLink says a record should have a link by Edge that counts once a
+// record it is part of has a member in force of type ScopeHas. A link counts
+// only when it leads to a record in force that is part_of, directly, a record
+// in force of type ScopeHas (a requirement in force under a PRD in force);
+// graph.Node.RequiredLinkMet holds that definition, and validate's warning
+// and mason where's stage both read it. Every type Edge leads to can
+// therefore be part_of a ScopeHas; checkRequiresLink refuses one that can't.
 type RequiresLink struct {
 	Edge     string `yaml:"edge"`      // an edge of the type
 	ScopeHas string `yaml:"scope_has"` // a record type with a part_of edge
 }
 
-// Spec names the types mason where reads an initiative's spec stage from.
+// Spec names the types mason where reads an initiative's stage from.
 type Spec struct {
-	Work        string     `yaml:"work"` // a type with a RequiresLink
-	Design      SpecDesign `yaml:"design"`
-	PRD         string     `yaml:"-"` // Types[Work].RequiresLink.ScopeHas; set by checkSpec
-	Requirement string     `yaml:"-"` // the single `to` type of Work's RequiresLink.Edge; set by checkSpec
-}
-
-// SpecDesign is the design part of Spec: a record of Type in force with a
-// link by Edge to a PRD in force passes the design stage.
-type SpecDesign struct {
-	Type string `yaml:"type"`
-	Edge string `yaml:"edge"` // an edge of Type whose targets include Spec.PRD
+	Work        string `yaml:"work"` // a type with a RequiresLink
+	PRD         string `yaml:"-"`    // Types[Work].RequiresLink.ScopeHas; set by checkSpec
+	Requirement string `yaml:"-"`    // the single `to` type of Work's RequiresLink.Edge; set by checkSpec
 }
 
 // Edge is a kind of link.
@@ -763,8 +760,11 @@ func (r *Registry) checkOutdatedLinks(t *Type) error {
 }
 
 // checkRequiresLink reports a requires_link whose edge isn't one of the
-// type's, whose scope_has isn't a record type or has no part_of edge, or on
-// a type with no part_of edge to scope by.
+// type's, whose scope_has isn't a record type or has no part_of edge, on a
+// type with no part_of edge to scope by, or whose edge leads to any type or
+// to a type that can't be part_of a scope_has record: a link counts only when
+// its target is part_of one (graph.Node.RequiredLinkMet), so such a link
+// could never clear the warning.
 func (r *Registry) checkRequiresLink(t *Type) error {
 	rule := t.RequiresLink
 	if rule == nil {
@@ -783,6 +783,14 @@ func (r *Registry) checkRequiresLink(t *Type) error {
 	if _, ok := scope.Edges["part_of"]; !ok {
 		return fmt.Errorf("types.yaml: %s's requires_link names `%s` as scope_has, but %s has no part_of edge, so none is ever a member", t.Name, rule.ScopeHas, rule.ScopeHas)
 	}
+	for _, to := range t.Edges[rule.Edge].To {
+		if to == "any" {
+			return fmt.Errorf("types.yaml: %s's requires_link edge `%s` leads to any type, but only types that can be part_of a `%s` can count, so name them", t.Name, rule.Edge, rule.ScopeHas)
+		}
+		if target := r.Types[to]; target == nil || !target.edgeTo("part_of", rule.ScopeHas) {
+			return fmt.Errorf("types.yaml: %s's requires_link edge `%s` leads to `%s`, which can't be part_of a `%s`, so no link by it can ever count", t.Name, rule.Edge, to, rule.ScopeHas)
+		}
+	}
 	return nil
 }
 
@@ -796,10 +804,6 @@ func (r *Registry) checkSpec() error {
 	if w == nil {
 		return fmt.Errorf("types.yaml: spec names `%s` as work, which isn't a record type", s.Work)
 	}
-	d := r.Types[s.Design.Type]
-	if d == nil {
-		return fmt.Errorf("types.yaml: spec names `%s` as design, which isn't a record type", s.Design.Type)
-	}
 	if w.RequiresLink == nil {
 		return fmt.Errorf("types.yaml: spec's work `%s` has no requires_link", s.Work)
 	}
@@ -809,9 +813,6 @@ func (r *Registry) checkSpec() error {
 	}
 	s.PRD = w.RequiresLink.ScopeHas
 	s.Requirement = e.To[0]
-	if !d.edgeTo(s.Design.Edge, s.PRD) {
-		return fmt.Errorf("types.yaml: spec's design edge `%s` isn't an edge of %s that can lead to `%s`", s.Design.Edge, s.Design.Type, s.PRD)
-	}
 	if w.Progress == nil {
 		return fmt.Errorf("types.yaml: %s is spec's work, so it needs progress", s.Work)
 	}
@@ -1029,7 +1030,7 @@ func (h WhereHeadings) All() []string {
 }
 
 // FixedWhereHeadings are the headings mason where prints for its own sections.
-var FixedWhereHeadings = WhereHeadings{"spec stage", "in progress", "next up", "blocked", "promoted", "open questions", "needs a re-check", "notes"}
+var FixedWhereHeadings = WhereHeadings{"stage", "in progress", "next up", "blocked", "promoted", "open questions", "needs a re-check", "notes"}
 
 // WhereTypes lists the types that declare a where heading, by name.
 func (r *Registry) WhereTypes() []*Type {

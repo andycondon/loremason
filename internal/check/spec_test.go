@@ -76,8 +76,9 @@ func TestOutdatedLinksWarn(t *testing.T) {
 }
 
 // A record whose type declares requires_link warns when it has no link by the
-// edge, its work can still change, and a scope it is part of has a member in
-// force of the scope_has type.
+// edge that leads to a record in force under a scope_has record in force, its
+// work can still change, and a scope it is part of has a member in force of
+// the scope_has type.
 func TestRequiredLinksWarn(t *testing.T) {
 	ini := rec("ini_a1a1a1", "Search", "slug: search", "status: active", "purpose: Find things", "goals: []")
 	prd := func(id, status string) string {
@@ -106,6 +107,7 @@ func TestRequiredLinksWarn(t *testing.T) {
 	}
 	const msg = "no `implements` link, though "
 	warnOne := "graph/task/task_t1t1t1.md:7: warning: " + msg + "ini_a1a1a1 has a prd in force: prd_b2b2b2; add one"
+	outOfForce := "graph/task/task_t1t1t1.md:7: warning: no `implements` link leads to a record in force under a prd in force, though ini_a1a1a1 has a prd in force: prd_b2b2b2; add one"
 	trackedLines := []string{"status: accepted", "part_of: [ini_a1a1a1]", "implements: []", "tracked_in: [art_a1a1a1]"}
 	tracked := edit(func(m map[string]string) {
 		m["artifact/art_a1a1a1.md"] = issueArtifact("")
@@ -119,9 +121,22 @@ func TestRequiredLinksWarn(t *testing.T) {
 	}{
 		{"accepted PRD, task implements nothing", base(), nil, []string{warnOne}},
 		{"implements a requirement", withTask("status: accepted", "progress: todo", "part_of: [ini_a1a1a1]", "implements: [req_r1r1r1]"), nil, nil},
-		{"only link to a superseded requirement", edit(func(m map[string]string) {
+		{"only link is out of force", edit(func(m map[string]string) {
 			m["requirement/req_r1r1r1.md"] = req("superseded")
 			m["task/task_t1t1t1.md"] = task("status: accepted", "progress: todo", "part_of: [ini_a1a1a1]", "implements: [req_r1r1r1]")
+		}), nil, []string{outOfForce}},
+		{"only link is to a requirement under no PRD", edit(func(m map[string]string) {
+			m["requirement/req_r1r1r1.md"] = rec("req_r1r1r1", "Finds things", "statement: Finds things", "status: proposed", "part_of: [ini_a1a1a1]")
+			m["task/task_t1t1t1.md"] = task("status: accepted", "progress: todo", "part_of: [ini_a1a1a1]", "implements: [req_r1r1r1]")
+		}), nil, []string{outOfForce}},
+		{"only link is to a requirement under a superseded PRD", edit(func(m map[string]string) {
+			m["prd/prd_c3c3c3.md"] = prd("prd_c3c3c3", "superseded")
+			m["requirement/req_r1r1r1.md"] = rec("req_r1r1r1", "Finds things", "statement: Finds things", "status: proposed", "part_of: [prd_c3c3c3]")
+			m["task/task_t1t1t1.md"] = task("status: accepted", "progress: todo", "part_of: [ini_a1a1a1]", "implements: [req_r1r1r1]")
+		}), nil, []string{outOfForce}},
+		{"one link out of force, one in force", edit(func(m map[string]string) {
+			m["requirement/req_r2r2r2.md"] = rec("req_r2r2r2", "Old", "statement: Old", "status: superseded", "part_of: [prd_b2b2b2]")
+			m["task/task_t1t1t1.md"] = task("status: accepted", "progress: todo", "part_of: [ini_a1a1a1]", "implements: [req_r2r2r2, req_r1r1r1]")
 		}), nil, nil},
 		{"proposed PRD", edit(func(m map[string]string) { m["prd/prd_b2b2b2.md"] = prd("prd_b2b2b2", "proposed") }), nil, []string{warnOne}},
 		{"superseded PRD", edit(func(m map[string]string) { m["prd/prd_b2b2b2.md"] = prd("prd_b2b2b2", "superseded") }), nil, nil},

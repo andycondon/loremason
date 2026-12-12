@@ -15,8 +15,6 @@ func TestStageString(t *testing.T) {
 	}{
 		{StageIdeation, "ideation"},
 		{StagePRD, "PRD"},
-		{StageRequirements, "requirements accepted"},
-		{StageDesign, "design doc"},
 		{StageTasks, "tasks"},
 		{StageBuilding, "building"},
 		{StageMet, "every stage met"},
@@ -56,7 +54,6 @@ func met() Spec {
 	return Spec{
 		PRDs:         []SpecPRD{sprd("prd_b2b2b2", true)},
 		Requirements: []SpecRequirement{sreq("req_r1r1r1", true, true, "prd_b2b2b2")},
-		Designed:     true,
 		Works:        []SpecWork{swork("task_t1t1t1", graph.WorkFinished, true)},
 	}
 }
@@ -65,7 +62,6 @@ func TestSpecStage(t *testing.T) {
 	const t1 = "task_t1t1t1"
 	m := func(kind MissingKind, s Summary) Missing { return Missing{Kind: kind, Record: s} }
 	prd := func(id string) Summary { return sprd(id, false).Summary }
-	req := func(id string) Summary { return sreq(id, false, false).Summary }
 	tsk := func(id string) Summary { return swork(id, graph.WorkNone, false).Summary }
 	tracked := func() Spec {
 		s := met()
@@ -91,41 +87,49 @@ func TestSpecStage(t *testing.T) {
 		{"no PRD", func() Spec { return Spec{} }, Known{},
 			StageReport{Stage: StageIdeation, Missing: []Missing{{Kind: NoPRD}}}},
 		{"requirements, no PRD", func() Spec {
-			return Spec{Requirements: []SpecRequirement{sreq("req_r1r1r1", true, false)}, Designed: true}
+			return Spec{Requirements: []SpecRequirement{sreq("req_r1r1r1", true, false)}}
 		}, Known{}, StageReport{Stage: StageIdeation, Missing: []Missing{{Kind: NoPRD}}}},
-		{"proposed PRD, proposed requirement", func() Spec {
+		{"proposed PRD with requirements", func() Spec {
 			return Spec{PRDs: []SpecPRD{sprd("prd_b2b2b2", false)}, Requirements: []SpecRequirement{sreq("req_r1r1r1", false, false, "prd_b2b2b2")}}
-		}, Known{}, StageReport{Stage: StagePRD, Missing: []Missing{m(PRDNotAccepted, prd("prd_b2b2b2")), m(RequirementNotAccepted, req("req_r1r1r1"))}}},
-		{"PRD stage lists each unaccepted PRD's requirements once", func() Spec {
+		}, Known{}, StageReport{Stage: StagePRD, Missing: []Missing{m(PRDNotAccepted, prd("prd_b2b2b2"))}}},
+		{"accepted PRD, no requirements", func() Spec { s := met(); s.Requirements = nil; return s }, Known{},
+			StageReport{Stage: StagePRD, Missing: []Missing{m(PRDNoRequirements, sprd("prd_b2b2b2", true).Summary)}}},
+		{"accepted PRD, only a requirement on the initiative", func() Spec {
+			s := met()
+			s.Requirements = []SpecRequirement{sreq("req_r1r1r1", true, true)}
+			return s
+		}, Known{}, StageReport{Stage: StagePRD, Missing: []Missing{m(PRDNoRequirements, sprd("prd_b2b2b2", true).Summary)}}},
+		{"accepted and proposed PRD", func() Spec {
+			s := met()
+			s.PRDs = append(s.PRDs, sprd("prd_c3c3c3", false))
+			s.Requirements = append(s.Requirements, sreq("req_r2r2r2", false, true, "prd_c3c3c3"))
+			return s
+		}, Known{}, StageReport{Stage: StagePRD, Missing: []Missing{m(PRDNotAccepted, prd("prd_c3c3c3"))}}},
+		{"PRD stage, kind then ID", func() Spec {
 			return Spec{
-				PRDs: []SpecPRD{sprd("prd_b2b2b2", true), sprd("prd_c3c3c3", false), sprd("prd_d4d4d4", false)},
+				PRDs: []SpecPRD{sprd("prd_b2b2b2", true), sprd("prd_c3c3c3", false), sprd("prd_d4d4d4", false), sprd("prd_e5e5e5", true)},
 				Requirements: []SpecRequirement{
-					sreq("req_r1r1r1", false, false, "prd_c3c3c3", "prd_d4d4d4"),
+					sreq("req_r1r1r1", true, true, "prd_b2b2b2", "prd_c3c3c3"),
 					sreq("req_r2r2r2", false, false),
-					sreq("req_r3r3r3", true, false, "prd_c3c3c3"),
-					sreq("req_r4r4r4", false, false, "prd_b2b2b2"),
 				},
 			}
-		}, Known{}, StageReport{Stage: StagePRD, Missing: []Missing{m(PRDNotAccepted, prd("prd_c3c3c3")), m(PRDNotAccepted, prd("prd_d4d4d4")), m(RequirementNotAccepted, req("req_r1r1r1"))}}},
-		{"accepted PRD, no requirements", func() Spec { s := met(); s.Requirements = nil; return s }, Known{},
-			StageReport{Stage: StageRequirements, Missing: []Missing{{Kind: NoRequirements}}}},
-		{"some requirements not accepted, one leaning", func() Spec {
+		}, Known{}, StageReport{Stage: StagePRD, Missing: []Missing{
+			m(PRDNotAccepted, prd("prd_c3c3c3")), m(PRDNotAccepted, prd("prd_d4d4d4")),
+			m(PRDNoRequirements, prd("prd_d4d4d4")), m(PRDNoRequirements, sprd("prd_e5e5e5", true).Summary)}}},
+		{"accepted PRD, requirements, no tasks", func() Spec { s := met(); s.Works = nil; s.Requirements[0].Implemented = false; return s }, Known{},
+			StageReport{Stage: StageTasks, Missing: []Missing{m(Unimplemented, sreq("req_r1r1r1", true, false).Summary)}}},
+		{"superseded-only link implements nothing", func() Spec {
 			s := met()
-			leaning := sreq("req_r2r2r2", false, false, "prd_b2b2b2")
-			leaning.Status = "leaning"
-			s.Requirements = []SpecRequirement{sreq("req_r1r1r1", true, true, "prd_b2b2b2"), leaning, sreq("req_r3r3r3", false, false, "prd_b2b2b2")}
+			s.Works = append(s.Works, swork("task_t2t2t2", graph.WorkUnfinished, false))
 			return s
-		}, Known{}, StageReport{Stage: StageRequirements, Missing: []Missing{
-			m(RequirementNotAccepted, Summary{ID: "req_r2r2r2", Type: "requirement", Title: "T req_r2r2r2", Status: "leaning", Path: "graph/requirement/req_r2r2r2.md"}),
-			m(RequirementNotAccepted, req("req_r3r3r3"))}}},
-		{"no design", func() Spec { s := met(); s.Designed = false; return s }, Known{},
-			StageReport{Stage: StageDesign, Missing: []Missing{{Kind: NoDesign}}}},
+		}, Known{}, StageReport{Stage: StageTasks, Missing: []Missing{m(ImplementsNothing, tsk("task_t2t2t2"))}}},
 		{"tasks, kind then ID", func() Spec {
 			s := met()
 			s.Requirements = []SpecRequirement{
 				sreq("req_r1r1r1", true, true, "prd_b2b2b2"),
 				sreq("req_r2r2r2", true, false, "prd_b2b2b2"),
 				sreq("req_r3r3r3", true, false),
+				sreq("req_r4r4r4", false, false, "prd_b2b2b2"),
 			}
 			s.Works = []SpecWork{
 				swork("task_t1t1t1", graph.WorkFinished, false),
@@ -138,7 +142,7 @@ func TestSpecStage(t *testing.T) {
 		}, Known{Refreshed: map[string]observe.Shown{"task_t5t5t5": closed}},
 			StageReport{Stage: StageTasks, Missing: []Missing{
 				m(Unimplemented, Summary{ID: "req_r2r2r2", Type: "requirement", Title: "T req_r2r2r2", Status: "accepted", Path: "graph/requirement/req_r2r2r2.md"}),
-				m(Unimplemented, Summary{ID: "req_r3r3r3", Type: "requirement", Title: "T req_r3r3r3", Status: "accepted", Path: "graph/requirement/req_r3r3r3.md"}),
+				m(Unimplemented, Summary{ID: "req_r4r4r4", Type: "requirement", Title: "T req_r4r4r4", Status: "proposed", Path: "graph/requirement/req_r4r4r4.md"}),
 				m(ImplementsNothing, tsk("task_t2t2t2")), m(ImplementsNothing, tsk("task_t4t4t4"))}}},
 		{"a work not done", func() Spec {
 			s := met()
@@ -153,13 +157,18 @@ func TestSpecStage(t *testing.T) {
 		{"tracked, closed, no notice", tracked, one(closed), StageReport{Stage: StageMet}},
 		{"tracked, closed with a notice", tracked, one(noticed),
 			StageReport{Stage: StageMet, RestsOn: []Rested{{Work: sum(t1, "task", "accepted"), Shown: &noticed}}}},
-		{"a noticed closed copy at an earlier stage isn't rested on", func() Spec { s := tracked(); s.Designed = false; return s }, one(noticed),
-			StageReport{Stage: StageDesign, Missing: []Missing{{Kind: NoDesign}}}},
+		{"a noticed closed copy at an earlier stage isn't rested on", func() Spec { s := tracked(); s.PRDs = []SpecPRD{sprd("prd_b2b2b2", false)}; return s }, one(noticed),
+			StageReport{Stage: StagePRD, Missing: []Missing{m(PRDNotAccepted, prd("prd_b2b2b2"))}}},
 		{"building lists only the work not done", func() Spec {
 			s := met()
 			s.Works = []SpecWork{swork(t1, graph.WorkTracked, true), swork("task_t2t2t2", graph.WorkUnfinished, true)}
 			return s
 		}, one(noticed), StageReport{Stage: StageBuilding, Missing: []Missing{m(NotDone, tsk("task_t2t2t2"))}}},
+		{"building lists every work not done", func() Spec {
+			s := met()
+			s.Works = []SpecWork{swork(t1, graph.WorkTracked, true), swork("task_t2t2t2", graph.WorkUnfinished, true), swork("task_t3t3t3", graph.WorkFinished, true)}
+			return s
+		}, one(open), StageReport{Stage: StageBuilding, Missing: []Missing{{Kind: NotDone, Record: tsk(t1), Shown: &open}, m(NotDone, tsk("task_t2t2t2"))}}},
 		{"every exit met", met, Known{}, StageReport{Stage: StageMet}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -194,6 +203,29 @@ func TestSpecAnyAccepted(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			if got := (&Spec{Requirements: c.reqs}).AnyAccepted(); got != c.want {
 				t.Errorf("AnyAccepted = %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestStageReportBuilding(t *testing.T) {
+	nd := func(id string) Missing { return Missing{Kind: NotDone, Record: sum(id, "task", "accepted")} }
+	three := StageReport{Stage: StageBuilding, Missing: []Missing{nd("task_t1t1t1"), nd("task_t2t2t2"), nd("task_t3t3t3")}}
+	for _, c := range []struct {
+		name       string
+		rep        StageReport
+		inProgress []Summary
+		want       BuildingCount
+	}{
+		{"three not done, one in progress", three, []Summary{sum("task_t2t2t2", "task", "accepted"), sum("task_t9t9t9", "task", "accepted")}, BuildingCount{NotDone: 3, InProgress: 1}},
+		{"none in progress", three, nil, BuildingCount{NotDone: 3}},
+		{"another stage", StageReport{Stage: StageTasks, Missing: []Missing{{Kind: ImplementsNothing, Record: sum("task_t1t1t1", "task", "accepted")}}},
+			[]Summary{sum("task_t1t1t1", "task", "accepted")}, BuildingCount{}},
+		{"met", StageReport{Stage: StageMet}, nil, BuildingCount{}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if got := c.rep.Building(c.inProgress); got != c.want {
+				t.Errorf("Building = %+v, want %+v", got, c.want)
 			}
 		})
 	}
