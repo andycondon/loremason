@@ -100,7 +100,7 @@ If you added the marketplace before it offered three plugins, refresh it first, 
 | Plugin | Brings |
 |---|---|
 | `loremason` (the core) | the skills `new-initiative`, `new-task`, `capture-question`, `record-decision`, `record-finding`, `recheck` and `part-intake`; the agents `part-intake`, `part-spot-check` and `reviewer`; the session-start hook |
-| `foreman` | the skills `draft-task`, `review-task`, `promote-task` and `review-change`; the agents `task-drafter`, `task-reviewer`, `planner` and `implementer` |
+| `foreman` | the skills `draft-task`, `group-findings`, `review-task`, `promote-task` and `review-change`; the agents `task-drafter`, `task-reviewer`, `planner` and `implementer` |
 | `sparky` | the skill `review-design` |
 
 **Upgrading from the single plugin.** Before the split, the `loremason` plugin held everything. It is now the core alone, so after it updates, install `foreman@loremason` to keep `draft-task`, `review-task`, `promote-task`, the planner and the implementer. Until a pack is installed, the session-start hook says so in a workspace that has tasks.
@@ -121,6 +121,7 @@ The plugins ship the skills, the agents and a session-start hook. The skills cal
 | `loremason:capture-question` | "Capture a question: do we keep the old API?" | a question, part of the initiative |
 | `loremason:new-task` | "Write up a task to add retries" | a task, part of the initiative and attached to this session, with its intent, value, scope and acceptance criteria |
 | `foreman:draft-task` | "Draft a task from what we just discussed" | a proposed task drafted by `foreman:task-drafter`, with open questions and any history it proposes as a decision or finding |
+| `foreman:group-findings` | "Group the findings of billing-rewrite into tasks" | nothing until you pick: groups of the initiative's findings that no task covers yet, each with why; then a proposed task per picked group, drafted by `foreman:task-drafter`, that covers its findings |
 | `foreman:review-task` | "Review task_… against the shape" | nothing: `foreman:task-reviewer` reports one finding per problem |
 | `loremason:record-decision` | "Record that we keep the old API" | a proposed decision, part of the initiative: who stated or proposed it, the choice, why, and the options with their costs; it checks for conflicts with other decisions first |
 | `loremason:record-finding` | "Record that the cache is never warm on deploy" | a finding, attached to this session |

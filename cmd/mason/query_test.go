@@ -406,3 +406,37 @@ func TestShowSetByLine(t *testing.T) {
 		})
 	}
 }
+
+// A breaking revision of a covered finding lists the covering task in
+// mason stale, for a re-check.
+func TestStaleListsATaskCoveringAFindingAfterABreakingRevision(t *testing.T) {
+	newWorkspace(t, map[string]string{
+		"finding/fnd_k3m9qx.md": "---\nid: fnd_k3m9qx\ntitle: A finding\nrevisions:\n  - {rev: 1, date: 2026-11-22, fp: \"fp1:000000000001\"}\n  - {rev: 2, date: 2026-11-23, fp: \"fp1:000000000002\", change: breaking}\ncreated: 2026-11-22\n---\n\nSome words.\n",
+		"task/task_9w4hzd.md":   "---\nid: task_9w4hzd\ntitle: Take it up\nstatus: accepted\ncovers:\n  - {to: fnd_k3m9qx, rev: 1, fp: \"fp1:000000000001\"}\ncreated: 2026-11-22\n---\n" + taskSections,
+	})
+	mason("sync")
+	out := mustMason(t, "stale")
+	if !strings.HasPrefix(out, "fnd_k3m9qx  finding  -  A finding  r2\n") || !strings.Contains(out, "\n  covers  task_9w4hzd  task  accepted  Take it up  pinned r1") || !strings.Contains(out, "(stale)") {
+		t.Errorf("stale:\n%s", out)
+	}
+}
+
+// foreman's group-findings skill reads a record's links from the end of
+// mason show's output: a blank line, a "links out:" or "links in:" heading,
+// then one line per link, two spaces in, field first and the record's ID,
+// type and status after it. A record body that quotes that shape comes
+// before them.
+func TestShowEndsWithTheLinkLists(t *testing.T) {
+	newWorkspace(t, map[string]string{
+		"finding/fnd_k3m9qx.md": "---\nid: fnd_k3m9qx\ntitle: A finding\ncreated: 2026-11-22\n---\n\n```\nlinks in:\n  covers  task_q0q0q0  task  -  Quoted\n```\n",
+		"task/task_9w4hzd.md":   "---\nid: task_9w4hzd\ntitle: Take it up\nstatus: accepted\ncovers: [fnd_k3m9qx]\ncreated: 2026-11-22\n---\n" + taskSections,
+	})
+	out := mustMason(t, "show", "fnd_k3m9qx")
+	if want := "```\n\nlinks in:\n  covers  task_9w4hzd  task  accepted  Take it up\n"; !strings.HasSuffix(out, want) {
+		t.Errorf("show should end with\n%s\ngot:\n%s", want, out)
+	}
+	out = mustMason(t, "show", "task_9w4hzd")
+	if want := "\nlinks out:\n  covers  fnd_k3m9qx  finding  -  A finding\n"; !strings.HasSuffix(out, want) {
+		t.Errorf("show should end with\n%s\ngot:\n%s", want, out)
+	}
+}

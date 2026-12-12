@@ -42,6 +42,9 @@
     "derived_from": {
       "$ref": "common.json#/$defs/links"
     },
+    "covers": {
+      "$ref": "common.json#/$defs/links"
+    },
     "generated_by": {
       "$ref": "common.json#/$defs/single_link"
     },

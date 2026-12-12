@@ -427,6 +427,7 @@ types:
       part_of: {to: [initiative], propagates: false}
       implements: {to: [requirement], propagates: true}
       derived_from: {to: [design_doc], propagates: true}
+      covers: {to: [finding], propagates: true}
       generated_by: {to: [activity], propagates: false}
       blocked_by: {to: [any], propagates: false}
       relies_on: {to: [belief], propagates: true}
