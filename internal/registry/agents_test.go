@@ -548,3 +548,134 @@ func TestDraftPRDIsCore(t *testing.T) {
 		t.Error("the conventions' PRD stage doesn't name the draft-prd skill")
 	}
 }
+
+// TestDraftCodeModelIsForemans fails if foreman stops shipping draft-code-model
+// and its drafter, or their text loses a rule the skill's runs rest on: the
+// gate on the task's record before the tracker, the refusals and stops before
+// the agent, the ask for a product, the plan that opens with two diagrams,
+// the re-draft revised in place with its evidence record, the rule for when
+// a code model is worth writing, and the product repo left unchanged. It
+// also holds the guides to naming the skill without stating its rule. It
+// proves the text is there and in that order, not how a session follows it.
+func TestDraftCodeModelIsForemans(t *testing.T) {
+	root := filepath.Join("..", "..")
+	foreman, ok := findPlugin(loadPlugins(t, root), "foreman")
+	if !ok {
+		t.Fatal("the marketplace lists no foreman plugin")
+	}
+	if !slices.Contains(foreman.skills, "draft-code-model") {
+		t.Fatalf("foreman ships the skills %q, want draft-code-model among them", foreman.skills)
+	}
+	if !slices.Contains(foreman.agents, "code-model-drafter") {
+		t.Fatalf("foreman ships the agents %q, want code-model-drafter among them", foreman.agents)
+	}
+	read := func(path string) string {
+		t.Helper()
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	skill := read(filepath.Join(foreman.dir, "skills", "draft-code-model", "SKILL.md"))
+	agent := read(filepath.Join(foreman.dir, "agents", "code-model-drafter.md"))
+	if strings.Contains(skill, "context: fork") {
+		t.Error("draft-code-model forks; it runs in the session so it can refuse and ask before the drafter starts")
+	}
+	order := []string{
+		"a code model is worth writing:** when a task adds or changes types or interfaces worth seeing before the code",
+		"## 1. Check the task",
+		"No task is named, so no code model is drafted.",
+		"Run `mason gate <task>`",
+		"never from the tracker",
+		"stop as for an issue that couldn't be read",
+		"a task needs accepting before it is modelled",
+		"Write no plan, start no agent and change nothing in the product repo.",
+		"has no acceptance criteria to model",
+		"## 2. Check the task's code models",
+		"**An accepted plan:** refuse, naming it",
+		"`loremason:recheck`",
+		"**A proposed plan:** the mode is `revise <plan>`",
+		"no second plan is written",
+		"**No plan in force**",
+		"Plans out of force are left as they are.",
+		"## 3. Find the product repo",
+		"**A workspace inside its product's repo**",
+		"`git rev-parse --show-toplevel`",
+		"where the path holds a `/` or ends in a file extension",
+		"Plugin-qualified names (`foreman:planner`, `loremason:new-task`), fingerprints (`fp1:3a9c0e1b77d2`) and URLs",
+		"ask the person which product the task is for, and wait for the answer",
+		"isn't in the workspace's products, so no code model is drafted.",
+		"repo couldn't be read at <folder>",
+		"leave their lines out of the `status` output",
+		"## 4. Run the drafter",
+		"`foreman:code-model-drafter` agent on Opus",
+		"## 5. After the drafter",
+		"`mason new evidence --title \"Code-model re-draft of <plan>@r<rev>, <count + 1>\" --about <plan>`",
+		"leaving out the workspace's own folders",
+		"drafting must change nothing there",
+		"## 6. Report",
+		"from the issue at its new address, naming it",
+		"by setting `status: accepted` in its header",
+		"## Rules",
+		"Never accept a plan",
+	}
+	at, prev := 0, "the start"
+	for _, want := range order {
+		j := strings.Index(skill[at:], want)
+		if j < 0 {
+			t.Errorf("draft-code-model has no %q after %q", want, prev)
+			continue
+		}
+		at, prev = at+j+len(want), want
+	}
+	for _, want := range []string{
+		"model: opus",
+		"disallowedTools: Write",
+		"mason gate <task ID>",
+		"### Refused",
+		"mason new plan --title \"Code model: <the task's title>\" --derived-from <task ID> --part-of <slug>`",
+		"a proposed plan isn't sealed, so no `mason revise`. Write no second plan",
+		"The body opens with the two diagrams",
+		"before any prose",
+		"Mark new ones green",
+		"changed ones amber",
+		"those used as they are grey",
+		"with each point where it refuses",
+		"For a task with no command, show one run of the skill or process instead",
+		"`## Typed model`",
+		"`## Tests per scenario`",
+		"`## Files touched`",
+		"`## Overlaps with other plans`",
+		"Run nothing there that writes",
+		"Change nothing in the product repo",
+	} {
+		if !strings.Contains(agent, want) {
+			t.Errorf("code-model-drafter doesn't contain %q", want)
+		}
+	}
+
+	// The guides name the skill and say what counts in loremason, but
+	// leave the general rule to the skill; the conventions say nothing on
+	// code models.
+	dev := read(filepath.Join(root, "docs", "development.md"))
+	_, steps, _ := strings.Cut(dev, "## Building a task")
+	steps, _, _ = strings.Cut(steps, "\n## ")
+	for _, want := range []string{"`foreman:draft-code-model`", "In loremason, that is"} {
+		if !strings.Contains(steps, want) {
+			t.Errorf("the development guide's build steps don't contain %q", want)
+		}
+	}
+	lowerSteps := strings.ToLower(steps)
+	for _, unwanted := range []string{"code model first", "worth seeing before the code", "every task"} {
+		if strings.Contains(lowerSteps, unwanted) {
+			t.Errorf("the development guide's build steps say %q; the rule lives with draft-code-model", unwanted)
+		}
+	}
+	if conventions := strings.ToLower(read(filepath.Join(root, "docs", "conventions.md"))); strings.Contains(conventions, "code model") || strings.Contains(conventions, "draft-code-model") {
+		t.Error("the conventions mention code models; the rule lives with draft-code-model and mason gate")
+	}
+	if !strings.Contains(read(filepath.Join(root, "README.md")), "| `foreman:draft-code-model` |") {
+		t.Error("the README's skills table has no row for foreman:draft-code-model")
+	}
+}
