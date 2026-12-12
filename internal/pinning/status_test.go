@@ -283,7 +283,7 @@ func TestSetStatusNames(t *testing.T) {
 	if got := sp.Reason(sp.Outcomes[2]); got != "`task_aaaaa2@r2` names a revision; name the record, `task_aaaaa2`" {
 		t.Errorf("reason = %q", got)
 	}
-	if got := sp.Reason(sp.Outcomes[3]); got != "`fnd_bbbbbb` is a finding; mason status sets only these types: decision, prd, requirement, task" {
+	if got := sp.Reason(sp.Outcomes[3]); got != "`fnd_bbbbbb` is a finding; mason status sets only these types: decision, idea, prd, requirement, task" {
 		t.Errorf("reason = %q", got)
 	}
 	if sp.Outcomes[4].From != "accepted" || sp.Outcomes[4].To != "accepted" {

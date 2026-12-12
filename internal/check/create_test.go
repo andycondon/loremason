@@ -18,14 +18,25 @@ var titles = []string{
 	"[list]", "{title} {today}", "日本語", "- dash", "@at", strings.Repeat("long title ", 30) + "end",
 }
 
-// A record of every type, made by graph.Create, passes every check.
+// A record of every type, made by graph.Create, passes every check. A type
+// whose part_of can be an initiative is given one, as mason new always gives
+// it: some types (an idea) need it.
 func TestNewRecordsPassEveryCheck(t *testing.T) {
 	w := testws.New(t, nil)
 	reg := coretypes.Registry()
+	iniType := reg.Types["initiative"]
+	ini, err := graph.Create(w.Root, iniType, "Home", time.Now(), graph.CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range reg.Names() {
 		typ := reg.Types[name]
+		var opts graph.CreateOptions
+		if e, ok := typ.Edges["part_of"]; ok && e.Allows(&iniType.Kind) {
+			opts.Links = map[string][]string{"part_of": {ini.ID}}
+		}
 		for _, title := range titles {
-			created, err := graph.Create(w.Root, typ, title, time.Now(), graph.CreateOptions{})
+			created, err := graph.Create(w.Root, typ, title, time.Now(), opts)
 			rel := created.Path
 			if err != nil {
 				t.Fatalf("%s %q: %v", name, title, err)

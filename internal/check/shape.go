@@ -16,6 +16,7 @@ import (
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/record"
 	"github.com/andycondon/loremason/internal/suggest"
+	"github.com/andycondon/loremason/internal/words"
 )
 
 // shape checks a header against its type's JSON Schema, and turns each
@@ -121,6 +122,13 @@ func explain(fl failure, k jsonschema.ErrorKind) string {
 		return notAllowed(fl, k)
 	case *kind.Type:
 		return wrongType(fl, k)
+	case *kind.MinItems:
+		if k.Got == 0 {
+			return fmt.Sprintf("`%s` is empty; it needs at least %s", fl.at, words.Plural(k.Want, "item"))
+		}
+		return fmt.Sprintf("`%s` has %s; it needs at least %s", fl.at, words.Plural(k.Got, "item"), words.Plural(k.Want, "item"))
+	case *kind.MaxItems:
+		return fmt.Sprintf("`%s` has %s; it takes at most %s", fl.at, words.Plural(k.Got, "item"), words.Plural(k.Want, "item"))
 	case *kind.Format:
 		return fmt.Sprintf("`%s` is %q, but %v", fl.at, k.Got, k.Err)
 	case *kind.Pattern:

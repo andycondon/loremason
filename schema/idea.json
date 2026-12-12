@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/andycondon/loremason/schema/idea.json",
+  "title": "idea",
+  "description": "A loose thought that may feed a PRD, part of one initiative. It is never accepted: it is open until it is dropped. The body is the document.",
+  "type": "object",
+  "required": [
+    "id",
+    "title",
+    "created",
+    "status",
+    "part_of"
+  ],
+  "properties": {
+    "id": {
+      "$ref": "common.json#/$defs/id"
+    },
+    "title": {
+      "$ref": "common.json#/$defs/line"
+    },
+    "status": {
+      "enum": [
+        "open",
+        "dropped"
+      ]
+    },
+    "part_of": {
+      "description": "the one initiative the idea is part of",
+      "$ref": "common.json#/$defs/links",
+      "minItems": 1,
+      "maxItems": 1
+    },
+    "generated_by": {
+      "$ref": "common.json#/$defs/single_link"
+    },
+    "attributed_to": {
+      "$ref": "common.json#/$defs/links"
+    },
+    "mentions": {
+      "$ref": "common.json#/$defs/links"
+    },
+    "status_set": {
+      "$ref": "common.json#/$defs/status_set"
+    },
+    "created": {
+      "$ref": "common.json#/$defs/date"
+    },
+    "aliases": {
+      "$ref": "common.json#/$defs/aliases"
+    },
+    "revisions": {
+      "description": "a list of revisions",
+      "type": "array",
+      "items": {
+        "description": "a map with rev",
+        "type": "object",
+        "required": [
+          "rev"
+        ],
+        "properties": {
+          "rev": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "date": {
+            "$ref": "common.json#/$defs/date"
+          },
+          "fp": {
+            "$ref": "common.json#/$defs/fingerprint"
+          },
+          "change": {
+            "$ref": "common.json#/$defs/change"
+          },
+          "commit": {
+            "$ref": "common.json#/$defs/commit"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "extra": {
+      "$ref": "common.json#/$defs/extra"
+    }
+  },
+  "additionalProperties": false
+}

@@ -369,7 +369,7 @@ func TestNewInitiativeFlagAgainstAnExistingActivity(t *testing.T) {
 func TestNewInitiativeFlagOnAnotherTypeIsAnError(t *testing.T) {
 	w := sessionWorkspace(t)
 	code, _, errOut := mason("new", "belief", "--title", "X", "--initiative", "search")
-	if code != 2 || !strings.Contains(errOut, "--initiative only applies to evidence, finding or task") {
+	if code != 2 || !strings.Contains(errOut, "--initiative only applies to evidence, finding, idea or task") {
 		t.Errorf("exit %d, stderr %q", code, errOut)
 	}
 	for _, dir := range []string{"belief", "activity"} {

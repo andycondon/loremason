@@ -1,0 +1,6 @@
+graph/idea/idea_aaaaa4.md:1: error: `part_of` is missing
+graph/idea/idea_aaaaa5.md:5: error: `part_of` is empty; it needs at least 1 item
+graph/idea/idea_aaaaa6.md:5: error: `part_of` has 2 items; it takes at most 1 item
+graph/idea/idea_aaaaa7.md:5: error: `part_of[0]` points at `idea_aaaaa1`, which is of type idea; it must point at initiative
+graph/prd/prd_aaaaaa.md:6: error: `draws_on[3]` points at `ini_bbbbbb`, which is of type initiative; it must point at idea
+graph/prd/prd_aaaaaa.md:6: error: `draws_on[4]` points at `idea_zzzzzz`, which doesn't exist
