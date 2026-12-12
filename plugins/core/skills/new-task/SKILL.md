@@ -19,7 +19,7 @@ A task says what behavior is wanted, not how to build it.
 
    Leave a section empty rather than guess, and ask the user for what's missing.
 
-   Keep how the task was shaped (quotes, options weighed, why) out of the task. Put a decision (proposed, for the user to accept) or a finding (`record-finding` skill) in its place, and link it with `mentions`.
+   Keep how the task was shaped (quotes, options weighed, why) out of the task. Put a decision (`record-decision` skill, proposed, for the user to accept) or a finding (`record-finding` skill) in its place, and link it with `mentions`.
 5. Run `mason sync`, then `mason validate`. Fix what it reports about the record you just wrote. Report any other error without editing those records.
 6. If `mason new` printed a note that the task isn't attached to a session, the task is still valid. Mention the note.
 7. If `mason new` printed a warning that the initiative's requirements aren't accepted yet, the task is still created. Tell the user, and carry on.

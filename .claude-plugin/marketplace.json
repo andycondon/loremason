@@ -5,7 +5,7 @@
     {
       "name": "loremason",
       "source": "./plugins/core",
-      "description": "The loremason core: skills for initiatives, tasks, questions, findings, re-checks and part records from datasheets, the part-intake agents, a generic reviewer, and the session-start line, in a loremason workspace."
+      "description": "The loremason core: skills for initiatives, tasks, questions, decisions, findings, re-checks and part records from datasheets, the part-intake agents, a generic reviewer, and the session-start line, in a loremason workspace."
     },
     {
       "name": "foreman",
