@@ -98,7 +98,7 @@ func (c *checker) constraints(e *graph.Edge) {
 	}
 	// The target's status matters once the source is in force and sealed by
 	// its own status, such as an accepted decision; a draft may point ahead.
-	if len(e.Def.TargetStatus) > 0 && e.From.InForce() && e.From.SealedByStatus() && !slices.Contains(e.Def.TargetStatus, t.Record().Status()) {
+	if len(e.Def.TargetStatus) > 0 && e.From.InForce() && e.From.SealedByStatus() && !slices.Contains(e.Def.TargetStatus, t.HeldStatus().Status) {
 		c.ds.Warnf(e.At.Pos, "`%s` points at %s, which is %s; it should be %s", e.At.Field, t.ID, statusOf(t), words.OrList(e.Def.TargetStatus))
 	}
 }
@@ -113,9 +113,10 @@ func (c *checker) linksTo(from *graph.Node, edge string, to *graph.Node) bool {
 	return false
 }
 
-// statusOf is a node's record's status for a message, or "of no status".
+// statusOf is the status a node's record reads as (graph.Node.HeldStatus)
+// for a message, or "of no status".
 func statusOf(n *graph.Node) string {
-	if s := n.Record().Status(); s != "" {
+	if s := n.HeldStatus().Status; s != "" {
 		return s
 	}
 	return "of no status"

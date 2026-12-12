@@ -36,13 +36,14 @@ type Link struct {
 // Detail is everything stored about one record.
 type Detail struct {
 	Summary
-	Header    string             // the record's header as JSON; "" for a sub-record, or when its file couldn't be read
-	Body      string             // "" for a sub-record, or when its file couldn't be read
-	Shown     []graph.ShownField // the record's shown fields, in the type's order
-	StatusSet *graph.StatusSet   // what mason status last set, while the status still matches; nil otherwise
-	Out       []Link             // links the record makes, by field then target
-	In        []Link             // links to the record, by field then source record; one made by an entry has Local set
-	Entries   []EntryList        // the record's entries by list name, each list in file order
+	Header     string             // the record's header as JSON; "" for a sub-record, or when its file couldn't be read
+	Body       string             // "" for a sub-record, or when its file couldn't be read
+	Shown      []graph.ShownField // the record's shown fields, in the type's order
+	StatusSet  *graph.StatusSet   // what mason last set the status to, while the status still matches; nil otherwise
+	StatusFrom string             // the ID of the record whose status the record reads as (a requirement's PRD); "" when it is its own
+	Out        []Link             // links the record makes, by field then target
+	In         []Link             // links to the record, by field then source record; one made by an entry has Local set
+	Entries    []EntryList        // the record's entries by list name, each list in file order
 }
 
 // Entry is a sub-record as show lists it.
@@ -223,8 +224,8 @@ func (x *Index) Show(id string) (*Detail, error) {
 	}
 	d := &Detail{}
 	var shown, statusSet string
-	err = x.db.QueryRow(`SELECT `+summaryCols+`, n.header, n.body, n.shown, n.status_set FROM nodes n WHERE n.id = ?`, id).Scan(
-		&d.ID, &d.Type, &d.Title, &d.Status, &d.Path, &d.Header, &d.Body, &shown, &statusSet)
+	err = x.db.QueryRow(`SELECT `+summaryCols+`, n.header, n.body, n.shown, n.status_set, n.status_from FROM nodes n WHERE n.id = ?`, id).Scan(
+		&d.ID, &d.Type, &d.Title, &d.Status, &d.Path, &d.Header, &d.Body, &shown, &statusSet, &d.StatusFrom)
 	if err != nil {
 		return nil, err
 	}

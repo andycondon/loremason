@@ -13,11 +13,13 @@
       "pattern": "^[a-z][a-z0-9]*$"
     },
     "status_set": {
-      "description": "what mason status last set: the status, and the session and actor it ran under; written by mason",
+      "description": "what mason last set the status to: the status, the command that set it when it wasn't mason status (by), the record whose change set it (changed), and the session and actor it ran under; written by mason",
       "type": "object",
       "required": ["status"],
       "properties": {
         "status": {"$ref": "#/$defs/line"},
+        "by": {"enum": ["new", "revise"]},
+        "changed": {"$ref": "#/$defs/id"},
         "session": {"$ref": "#/$defs/line"},
         "actor": {"$ref": "#/$defs/ref"}
       },

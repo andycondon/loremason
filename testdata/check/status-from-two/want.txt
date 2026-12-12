@@ -1,0 +1,1 @@
+graph/requirement/req_a1a1a1.md:5: error: req_a1a1a1 takes its status from one record, but `part_of` leads to 2: prd_a1a1a1 and prd_b2b2b2; keep one

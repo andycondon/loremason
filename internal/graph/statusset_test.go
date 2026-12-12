@@ -17,6 +17,10 @@ func TestStatusSetOut(t *testing.T) {
 	if got, want := record.Render("status_set", StatusSet{Status: "accepted", Actor: "who_a1a1a1"}.Out()), "status_set: {status: accepted, actor: who_a1a1a1}\n"; got != want {
 		t.Errorf("no session = %q, want %q", got, want)
 	}
+	reopened := StatusSet{Status: "proposed", By: SetByRevise, Changed: Ref{Name: "req_a1a1a1"}, Session: "s1"}
+	if got, want := record.Render("status_set", reopened.Out()), "status_set: {status: proposed, by: revise, changed: req_a1a1a1, session: s1}\n"; got != want {
+		t.Errorf("reopened = %q, want %q", got, want)
+	}
 }
 
 // statusSetNode loads a task whose header has the given lines, ignoring
@@ -38,6 +42,18 @@ func TestStatusSetRoundTrip(t *testing.T) {
 		got, ok := n.StatusSet()
 		if !ok || got != want {
 			t.Errorf("session %q: got %+v, %v; want %+v", session, got, ok, want)
+		}
+	}
+}
+
+// A trail mason new or mason revise left reads back with its command and the
+// record whose change set it.
+func TestStatusSetRoundTripsByAndChanged(t *testing.T) {
+	for _, by := range []SetBy{SetByNew, SetByRevise} {
+		want := StatusSet{Status: "proposed", By: by, Changed: Ref{Name: "req_a1a1a1"}, Actor: "who_a1a1a1"}
+		n := statusSetNode(t, "status: proposed", record.Render("status_set", want.Out()))
+		if got, ok := n.StatusSet(); !ok || got != want {
+			t.Errorf("%s: got %+v, %v; want %+v", by, got, ok, want)
 		}
 	}
 }

@@ -281,13 +281,13 @@ func mentionsRecords(mentions string) map[string]string {
 	return map[string]string{
 		"decision/dec_a1a1a1.md": rec("dec_a1a1a1", "D", "status: superseded"),
 		"decision/dec_b2b2b2.md": rec("dec_b2b2b2", "D", "status: superseded"),
-		mentionsReq:              rec("req_r1r1r1", "R", "statement: Reads files", "status: accepted", "mentions: "+mentions),
+		mentionsReq:              rec("req_r1r1r1", "R", "statement: Reads files", "status: proposed", "mentions: "+mentions),
 	}
 }
 
 func TestValidateWarnsAboutMentionsOfOnlySupersededDecisions(t *testing.T) {
 	rows := map[string]string{
-		mentionsReq:  rec("req_r1r1r1", "R", "statement: Reads files", "status: accepted", "mentions: [dec_a1a1a1, dec_b2b2b2]"),
+		mentionsReq:  rec("req_r1r1r1", "R", "statement: Reads files", "status: proposed", "mentions: [dec_a1a1a1, dec_b2b2b2]"),
 		mentionsTask: rec("task_t1t1t1", "T", "status: accepted", "progress: todo", "mentions: [dec_a1a1a1, dec_b2b2b2]"),
 	}
 	for rel, record := range rows {

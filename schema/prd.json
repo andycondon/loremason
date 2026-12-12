@@ -35,6 +35,9 @@
     "mentions": {
       "$ref": "common.json#/$defs/links"
     },
+    "status_set": {
+      "$ref": "common.json#/$defs/status_set"
+    },
     "created": {
       "$ref": "common.json#/$defs/date"
     },

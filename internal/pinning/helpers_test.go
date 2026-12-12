@@ -50,7 +50,7 @@ func tryRevise(t *testing.T, w *testws.Workspace, id string, breaking bool) (*Pl
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := Revise(n, breaking, res.Broken(), today, "")
+	p, err := Revise(n, breaking, res.Broken(), today, "", Trail{})
 	if err != nil {
 		return nil, err
 	}

@@ -30,9 +30,18 @@
 #                   status: statuses (from the type's schema) at which it is sealed;
 #                   settled: true seals it once a link settles it (a question has no status);
 #                   Status names statuses of the record that holds the status (see status_from).
-# status_from       An edge of the type: a record with no status of its own takes its status
-#                   from that edge's target (a step has its plan's). Its in-force state and
-#                   sealed key follow that status. Optional.
+# status_from       Where a record takes its status from when its own is empty or in force: `edge`,
+#                   an edge of the type, leads to the record that holds it (a step has its plan's,
+#                   a requirement its PRD's). A closed or fallen own status (rejected) stands.
+#                   to: the edge's target types that hold the status (empty: every target; a
+#                   field that holds a list needs it). otherwise: a status of the type, read when
+#                   no holder resolves (a requirement with no PRD is proposed). reopens:
+#                   {at, to}: `mason new` and `mason revise` on the record set a holder whose
+#                   status is in `at` to `to`, with a trail naming the record, and write no
+#                   revision; each holder type needs a status_set_field. Its in-force state and
+#                   sealed key follow the status it reads. Validate warns about a record that
+#                   stores an in-force status it takes from a holder, and `mason sync` removes
+#                   it; a record with two holders is an error. Optional.
 # closed            Statuses (from the type's schema) that mean the record is no longer in force
 #                   (a belief: withdrawn). A committing record in one of them isn't
 #                   reopened by a fallen target. A propagating link from a record in force to a
@@ -341,6 +350,7 @@ types:
       generated_by: {to: [activity], propagates: false}
       attributed_to: {to: [actor], propagates: false}
       relies_on: {to: [belief], propagates: true}
+    status_set_field: status_set
     template: |
       status: proposed
       part_of: []
@@ -349,6 +359,9 @@ types:
     prefix: req
     layer: committing
     closed: [rejected, deprecated, superseded]
+    status_from: {edge: part_of, to: [prd], otherwise: proposed, reopens: {at: [accepted], to: proposed}}
+    sealed: {status: [accepted, rejected, deprecated, superseded]}
+    status_set_field: status_set
     outdated_links: {edge: mentions, to: decision, status: [superseded]}
     revisable: true
     revisions_inline: true
@@ -359,7 +372,6 @@ types:
       relies_on: {to: [belief], propagates: true}
     template: |
       statement: {title}
-      status: proposed
       part_of: []
 
   decision:
@@ -521,7 +533,7 @@ types:
   step:
     prefix: step
     layer: committing
-    status_from: part_of
+    status_from: {edge: part_of}
     sealed: {status: [accepted, rejected, deprecated, superseded]}
     revisable: true
     revisions_inline: true

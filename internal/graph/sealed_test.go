@@ -3,6 +3,8 @@ package graph
 import (
 	"slices"
 	"testing"
+
+	"github.com/andycondon/loremason/internal/registry"
 )
 
 // recorded is the revisions header of a record whose revision 1 has a
@@ -73,7 +75,7 @@ func TestStatusDoesNotSealARevisionWithNoFingerprint(t *testing.T) {
 
 // A cycle of status_from edges has no status holder, instead of looping: the
 // record is in force and sealed by nothing.
-func TestStatusHolderSurvivesACycle(t *testing.T) {
+func TestHeldStatusSurvivesACycle(t *testing.T) {
 	g := load(t,
 		file("step_2c7rq1", withRevs("follows: step_8v0ynf")...),
 		file("step_8v0ynf", withRevs("follows: step_2c7rq1")...),
@@ -83,18 +85,18 @@ func TestStatusHolderSurvivesACycle(t *testing.T) {
 	// Two steps that take their status from each other, on a copy of the type
 	// so the shared registry is left alone.
 	cyclic := *g.Node("step_2c7rq1").Type()
-	cyclic.StatusFrom = "follows"
+	cyclic.StatusFrom = &registry.StatusFrom{Edge: "follows"}
 	g.Node("step_2c7rq1").File.Type = &cyclic
 	g.Node("step_8v0ynf").File.Type = &cyclic
 
 	a := g.Node("step_2c7rq1")
-	if a.statusHolder() != nil {
-		t.Errorf("statusHolder = %v, want nil on a cycle", a.statusHolder())
+	if h := a.HeldStatus(); h.Holder != nil || h.Status != "" {
+		t.Errorf("HeldStatus = %+v, want no holder and no status on a cycle", h)
 	}
 	if !a.InForce() || a.SealedByStatus() || len(a.stateSeals()) != 0 {
 		t.Errorf("a cycle: in force %v, sealed by status %v, seals %v", a.InForce(), a.SealedByStatus(), a.stateSeals())
 	}
-	if h := g.Node("step_4b9dxc").statusHolder(); h == nil || h.ID != "plan_k2x8wd" {
+	if h := g.Node("step_4b9dxc").HeldStatus().Holder; h == nil || h.ID != "plan_k2x8wd" {
 		t.Errorf("a step's status holder = %v, want its plan", h)
 	}
 }

@@ -192,6 +192,11 @@ var reviseCmd = &cli.Command{
 			if *breaking == *nonBreaking {
 				return cli.Usagef("say whether the change is --breaking (it removes or narrows something) or --non-breaking (it only adds or clarifies)")
 			}
+			// The trail a reopened record gets (a requirement's PRD).
+			key, actor, err := sessionAndActor()
+			if err != nil {
+				return err
+			}
 			w, err := open(env)
 			if err != nil {
 				return err
@@ -209,7 +214,7 @@ var reviseCmd = &cli.Command{
 			if err != nil {
 				return err
 			}
-			plan, err := pinning.Revise(n, *breaking, res.Broken(), today(), vcs.Commit(w.Root, n.File.Path))
+			plan, err := pinning.Revise(n, *breaking, res.Broken(), today(), vcs.Commit(w.Root, n.File.Path), pinning.Trail{Session: key, Actor: actor})
 			if err != nil {
 				return err
 			}

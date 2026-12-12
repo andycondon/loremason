@@ -1,0 +1,3 @@
+graph/requirement/req_a1a1a1.md:5: warning: req_a1a1a1 stores status `accepted`, but it takes its status from prd_a1a1a1, which is proposed; mason sync removes it
+graph/requirement/req_b2b2b2.md:5: warning: req_b2b2b2 stores status `accepted`, but it is part of no prd, so it reads as proposed
+graph/requirement/req_c3c3c3.md:1: warning: revision 1 isn't written down yet, and its status (rejected) will seal it once it is; run `mason sync`

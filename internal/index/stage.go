@@ -133,7 +133,9 @@ type SpecWork struct {
 }
 
 // AnyAccepted reports whether a requirement in Requirements is accepted: one
-// in force, on the initiative or on a PRD in force, whatever that PRD's status.
+// in force, on the initiative or on a PRD in force, reading the status it
+// holds (graph.Node.HeldStatus), so one under a PRD is accepted only when the
+// PRD is.
 func (s *Spec) AnyAccepted() bool {
 	for _, r := range s.Requirements {
 		if r.Accepted {

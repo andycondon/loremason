@@ -175,7 +175,7 @@ func TestShowReportsPins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Link{{Field: "implements", Pin: &Pin{Rev: 1, FP: "fp1:000000000001"}, Other: Summary{ID: "req_5txk3a", Type: "requirement", Title: "Unreadable files", Status: "accepted", Path: "graph/requirement/req_5txk3a.md"}}}
+	want := []Link{{Field: "implements", Pin: &Pin{Rev: 1, FP: "fp1:000000000001"}, Other: Summary{ID: "req_5txk3a", Type: "requirement", Title: "Unreadable files", Status: "proposed", Path: "graph/requirement/req_5txk3a.md"}}}
 	if !reflect.DeepEqual(d.Out, want) {
 		t.Errorf("Out = %+v, want %+v", d.Out, want)
 	}
@@ -250,7 +250,7 @@ func TestDependentsGoFurtherDown(t *testing.T) {
 	// requirement. A finding that only mentions the belief isn't a dependent.
 	x := open(t, newWS(t, map[string]string{
 		"belief/bel_7k3m9q.md":      testws.Belief,
-		"requirement/req_5txk3a.md": record("req_5txk3a", "Req", "status: accepted", "relies_on: [bel_7k3m9q]"),
+		"requirement/req_5txk3a.md": record("req_5txk3a", "Req", "status: proposed", "relies_on: [bel_7k3m9q]"),
 		"task/task_9w4hzd.md":       record("task_9w4hzd", "Task", "status: accepted", "implements: [req_5txk3a]"),
 		"finding/fnd_6r4czy.md":     record("fnd_6r4czy", "Finding", "mentions: [bel_7k3m9q]"),
 	}))
@@ -259,10 +259,10 @@ func TestDependentsGoFurtherDown(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Dependent{
-		{Summary: Summary{ID: "req_5txk3a", Type: "requirement", Title: "Req", Status: "accepted", Path: "graph/requirement/req_5txk3a.md"}, Depth: 1, Field: "relies_on",
+		{Summary: Summary{ID: "req_5txk3a", Type: "requirement", Title: "Req", Status: "proposed", Path: "graph/requirement/req_5txk3a.md"}, Depth: 1, Field: "relies_on",
 			On: Summary{ID: "bel_7k3m9q", Type: "belief", Title: "validate and encodings", Status: "held", Path: "graph/belief/bel_7k3m9q.md"}},
 		{Summary: Summary{ID: "task_9w4hzd", Type: "task", Title: "Task", Status: "accepted", Path: "graph/task/task_9w4hzd.md"}, Depth: 2, Field: "implements",
-			On: Summary{ID: "req_5txk3a", Type: "requirement", Title: "Req", Status: "accepted", Path: "graph/requirement/req_5txk3a.md"}},
+			On: Summary{ID: "req_5txk3a", Type: "requirement", Title: "Req", Status: "proposed", Path: "graph/requirement/req_5txk3a.md"}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Dependents = %+v\nwant %+v", got, want)
@@ -277,7 +277,7 @@ func TestDependentsListEachOnceAtItsShortestDepth(t *testing.T) {
 	// the requirement: depth 1 wins. Containment doesn't propagate.
 	x := open(t, newWS(t, map[string]string{
 		"belief/bel_7k3m9q.md":      testws.Belief,
-		"requirement/req_5txk3a.md": record("req_5txk3a", "Req", "status: accepted", "relies_on: [bel_7k3m9q]"),
+		"requirement/req_5txk3a.md": record("req_5txk3a", "Req", "status: proposed", "relies_on: [bel_7k3m9q]"),
 		"task/task_9w4hzd.md":       record("task_9w4hzd", "Task", "status: accepted", "implements: [req_5txk3a]", "relies_on: [bel_7k3m9q]"),
 		"question/q_3fz8km.md": `---
 id: q_3fz8km

@@ -65,7 +65,8 @@ Start reading at `internal/graph/graph.go`, then `load.go`, then `internal/check
 - A quantity with its unit, and the quantities and labels a rating cell holds, are read only in `packs/sparky/margin/quantity.go`.
 - Product ids and held paths (`iot:docs/a.pdf`) are read only in `internal/graph/heldfile.go`.
 - Whether a file is safe to write is decided once, by `check` (`Result.Broken`), and every writing tool takes that set.
-- The status trail (`{status, session, actor}`) is read and written only in `internal/graph/statusset.go`.
+- The status trail (`{status, by, changed, session, actor}`) is read and written only in `internal/graph/statusset.go`.
+- The status a record reads as, when its type takes it from another record (`status_from`: a step's plan, a requirement's PRD), is decided only in `internal/graph/heldstatus.go` (`graph.Node.HeldStatus`); in force, seals, validate, sync and the index's status column read it.
 
 When a rule is also stated in a schema, a test keeps the two in agreement, as `TestParseRefAgreesWithTheSchema` does.
 

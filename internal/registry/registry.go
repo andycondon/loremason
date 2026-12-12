@@ -20,6 +20,7 @@ import (
 	"github.com/andycondon/loremason/internal/id"
 	"github.com/andycondon/loremason/internal/record"
 	"github.com/andycondon/loremason/internal/suggest"
+	"github.com/andycondon/loremason/internal/words"
 	"github.com/andycondon/loremason/schema"
 )
 
@@ -127,7 +128,7 @@ type Type struct {
 	RevisionsInline  bool                `yaml:"revisions_inline"`  // old wording is kept in the file, not left to git
 	Meaning          []string            `yaml:"meaning"`           // fields a fingerprint covers; "body" for the body
 	Fixed            bool                `yaml:"fixed"`             // the record never changes once written; it keeps its own fp (evidence)
-	StatusFrom       string              `yaml:"status_from"`       // an edge of the type: a record with no status of its own takes its status from that edge's target (a step from its plan)
+	StatusFrom       *StatusFrom         `yaml:"status_from"`       // where a record whose own status is empty or in force takes its status from (a step from its plan); nil for none
 	Sealed           Sealed              `yaml:"sealed"`            // when the current revision is sealed by state, not only by a pin
 	Closed           []string            `yaml:"closed"`            // statuses meaning the record is no longer in force; each is one of the schema's statuses
 	Fallen           []string            `yaml:"fallen"`            // statuses meaning the record no longer holds; each is one of the schema's statuses
@@ -166,6 +167,28 @@ type Type struct {
 type Sealed struct {
 	Status  []string `yaml:"status"`
 	Settled bool     `yaml:"settled"`
+}
+
+// StatusFrom says where a record of the type gets its status when its own
+// is empty or in force: from the record its Edge leads to (a step from its
+// plan, a requirement from its PRD). A closed or fallen own status stands.
+// graph.Node.HeldStatus holds the rule.
+type StatusFrom struct {
+	Edge      string   `yaml:"edge"`      // an edge of the type
+	To        []string `yaml:"to"`        // the edge's target types that hold the status; empty: every target
+	Otherwise string   `yaml:"otherwise"` // the status read when no target of To resolves; "" keeps the own status
+	Reopens   *Reopen  `yaml:"reopens"`   // what changing the record does to its holder's status; nil: nothing
+}
+
+// Holds reports whether a record of type name can hold the status: To is
+// empty, or lists it.
+func (s *StatusFrom) Holds(name string) bool { return len(s.To) == 0 || slices.Contains(s.To, name) }
+
+// Reopen says what changing a record (mason new, mason revise) does to the
+// record it takes its status from: a holder in one of At is set to To.
+type Reopen struct {
+	At []string `yaml:"at"` // holder statuses that get reopened (accepted)
+	To string   `yaml:"to"` // the status the holder is set to (proposed)
 }
 
 // LinkRule names links of one edge to records of one type, and the
@@ -305,6 +328,29 @@ func (k *Kind) StatusName() string {
 		return k.StatusField
 	}
 	return "status"
+}
+
+// StatusHolders returns the types a record of the type can take its status
+// from: StatusFrom.To, or every target of the StatusFrom edge when To is
+// empty; nil when the type has no StatusFrom.
+func (t *Type) StatusHolders() []string {
+	from := t.StatusFrom
+	switch {
+	case from == nil:
+		return nil
+	case len(from.To) > 0:
+		return from.To
+	}
+	return t.Edges[from.Edge].To
+}
+
+// NoStatusHolder says that a record of the type has no record to take its
+// status from, in the words of its edge, such as "part of no prd".
+func (t *Type) NoStatusHolder() string {
+	if t.StatusFrom == nil {
+		return ""
+	}
+	return fmt.Sprintf("%s no %s", strings.ReplaceAll(t.StatusFrom.Edge, "_", " "), words.OrList(t.StatusHolders()))
 }
 
 // SingleLink reports whether name is an edge of the type whose field takes one
@@ -617,23 +663,49 @@ func (t *Type) checkStatuses() error {
 	return nil
 }
 
-// checkSealed reports a status_from that isn't an edge of the type, and a
-// sealed status that neither the type's schema nor, with status_from, a target
-// of that edge allows.
+// checkSealed reports a status_from whose edge isn't one of the type's,
+// whose To isn't among that edge's targets, whose edge holds a list while To
+// is empty, whose Otherwise isn't one of the type's statuses, or whose Reopens
+// names a status a holder type lacks or leads to a holder type with no
+// status_set_field; and a sealed status that neither the type's schema nor,
+// with status_from, a holder type allows.
 func (r *Registry) checkSealed(t *Type) error {
 	s := t.Sealed
 	statuses := t.statuses()
-	if t.StatusFrom != "" {
-		e, ok := t.Edges[t.StatusFrom]
+	if from := t.StatusFrom; from != nil {
+		e, ok := t.Edges[from.Edge]
 		if !ok {
-			return fmt.Errorf("types.yaml: %s takes its status from `%s`, but it has no such edge", t.Name, t.StatusFrom)
+			return fmt.Errorf("types.yaml: %s takes its status from `%s`, but it has no such edge", t.Name, from.Edge)
 		}
-		if !t.SingleLink(t.StatusFrom) {
-			return fmt.Errorf("types.yaml: %s takes its status from `%s`, but that field is a list; a record takes its status from one record", t.Name, t.StatusFrom)
+		if len(from.To) == 0 && !t.SingleLink(from.Edge) {
+			return fmt.Errorf("types.yaml: %s takes its status from `%s`, but that field is a list; a record takes its status from one record, so name the holder types in `to`", t.Name, from.Edge)
 		}
-		for _, to := range e.To {
-			if target := r.Types[to]; target != nil {
-				statuses = append(statuses, target.statuses()...)
+		for _, to := range from.To {
+			if !slices.Contains(e.To, to) {
+				return fmt.Errorf("types.yaml: %s takes its status from `%s` to `%s`, but that edge doesn't lead to %s", t.Name, from.Edge, to, to)
+			}
+		}
+		if from.Otherwise != "" && !slices.Contains(t.statuses(), from.Otherwise) {
+			return fmt.Errorf("types.yaml: %s reads `%s` otherwise, but its schema has no such status", t.Name, from.Otherwise)
+		}
+		if ro := from.Reopens; ro != nil && (len(ro.At) == 0 || ro.To == "") {
+			return fmt.Errorf("types.yaml: %s reopens its holder, but names no `at` or no `to` status", t.Name)
+		}
+		for _, to := range t.StatusHolders() {
+			target := r.Types[to]
+			if target == nil {
+				continue
+			}
+			statuses = append(statuses, target.statuses()...)
+			if ro := from.Reopens; ro != nil {
+				for _, st := range append(slices.Clone(ro.At), ro.To) {
+					if !slices.Contains(target.statuses(), st) {
+						return fmt.Errorf("types.yaml: %s reopens its %s at or to `%s`, but that type's schema has no such status", t.Name, to, st)
+					}
+				}
+				if target.StatusSetField == "" {
+					return fmt.Errorf("types.yaml: %s reopens its %s, but %s has no status_set_field to hold the trail", t.Name, to, to)
+				}
 			}
 		}
 	}
