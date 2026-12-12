@@ -66,6 +66,7 @@ const (
 	RuleTypeCheck                // a check every type passes failed
 	RuleLint                     // a lint rule failed
 	RuleSpec                     // a type of the pack has a requires_link whose scope_has is spec's PRD type, but isn't spec's work
+	RuleTakenInBy                // a type of the pack declares taken_in_by, and another type already does
 )
 
 // SchemaError is a refusal of a pack: which pack, which file or type, and what

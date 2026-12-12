@@ -908,6 +908,87 @@ func TestListDeclarationIsChecked(t *testing.T) {
 	}
 }
 
+// TestTakenInBy: the shipped idea is taken in by a PRD's draws_on and is the
+// registry's one loose type; Parse refuses a taken_in_by naming no record
+// type, an edge that type lacks or that can't lead to the declaring type, and
+// a second type declaring it, from the core or a pack; with none, Loose says so.
+func TestTakenInBy(t *testing.T) {
+	r := coreTypes(t)
+	if got := typ(t, "idea").TakenInBy; got == nil || *got != (TakenInBy{Type: "prd", Edge: "draws_on"}) {
+		t.Errorf("idea taken_in_by %+v", got)
+	}
+	if lt, ok := r.Loose(); !ok || lt.Name != "idea" {
+		t.Errorf("Loose() = %v, %v, want idea", lt, ok)
+	}
+	for _, name := range r.Names() {
+		if err := r.checkTakenInBy(r.Types[name]); err != nil {
+			t.Fatalf("%s's own: %v", name, err)
+		}
+	}
+	for _, c := range []struct {
+		name string
+		by   TakenInBy
+		want string
+	}{
+		{"not a record type", TakenInBy{Type: "nothing", Edge: "draws_on"}, "types.yaml: idea's taken_in_by names `nothing`, which isn't a record type"},
+		{"no such edge", TakenInBy{Type: "prd", Edge: "draws"}, "types.yaml: idea's taken_in_by names the edge `draws`, but prd has no such edge"},
+		{"edge can't lead here", TakenInBy{Type: "prd", Edge: "part_of"}, "types.yaml: idea's taken_in_by names the edge `part_of`, but prd's part_of edge can't lead to idea"},
+		{"another type's edge", TakenInBy{Type: "task", Edge: "draws_on"}, "types.yaml: idea's taken_in_by names the edge `draws_on`, but task has no such edge"},
+	} {
+		c2 := *typ(t, "idea")
+		by := c.by
+		c2.TakenInBy = &by
+		if err := r.checkTakenInBy(&c2); err == nil || err.Error() != c.want {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
+	}
+
+	t.Run("a second core type", func(t *testing.T) {
+		_, err := Parse(shippedWith(t, "    drop_field: dropped\n", "    drop_field: dropped\n    taken_in_by: {type: decision, edge: answers}\n"))
+		if want := "types.yaml: idea and question both declare taken_in_by; only one type can"; err == nil || err.Error() != want || errors.As(err, new(*SchemaError)) {
+			t.Errorf("%v, want %q", err, want)
+		}
+	})
+	t.Run("a pack's type", func(t *testing.T) {
+		_, err := Parse(schema.FS, goodPack(t, "good", packEdit{"types.yaml", "    shown: [current]\n", "    shown: [current]\n    taken_in_by: {type: prd, edge: mentions}\n"}))
+		var se *SchemaError
+		if !errors.As(err, &se) || se.Rule != RuleTakenInBy || se.Origin.Pack != "good" || se.Type != "widget" ||
+			err.Error() != "pack good, types.yaml, type widget: it declares taken_in_by, but idea already does; only one type can" {
+			t.Errorf("%v", err)
+		}
+	})
+	t.Run("two packs' types, the later pack refused", func(t *testing.T) {
+		core := shippedWith(t, "    taken_in_by: {type: prd, edge: draws_on}\n", "")
+		ed := packEdit{"types.yaml", "    shown: [current]\n", "    shown: [current]\n    taken_in_by: {type: task, edge: mentions}\n"}
+		// zeta sorts after alpha, so a walk by name alone would blame pack first.
+		first := variant(t, "first", "zeta", "zet", ed)
+		second := variant(t, "second", "alpha", "alp", ed)
+		for _, c := range []struct {
+			packs        []Pack
+			pack, typ, o string
+		}{
+			{[]Pack{first, second}, "second", "alpha", "zeta"},
+			{[]Pack{second, first}, "first", "zeta", "alpha"},
+		} {
+			_, err := Parse(core, c.packs...)
+			var se *SchemaError
+			want := "pack " + c.pack + ", types.yaml, type " + c.typ + ": it declares taken_in_by, but " + c.o + " already does; only one type can"
+			if !errors.As(err, &se) || se.Rule != RuleTakenInBy || se.Origin.Pack != c.pack || se.Type != c.typ || err.Error() != want {
+				t.Errorf("%v, want %q", err, want)
+			}
+		}
+	})
+	t.Run("none declares it", func(t *testing.T) {
+		r, err := Parse(shippedWith(t, "    taken_in_by: {type: prd, edge: draws_on}\n", ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if lt, ok := r.Loose(); ok || lt != nil {
+			t.Errorf("Loose() = %v, %v, want nil, false", lt, ok)
+		}
+	})
+}
+
 func TestSpecNamesTheShippedTypes(t *testing.T) {
 	s := coreTypes(t).Spec
 	if s == nil {
@@ -1233,8 +1314,10 @@ func TestParseRefusesWhatTheChecksRefuse(t *testing.T) {
 		{"kind shows its status", "        shown: [quantity]\n", "        shown: [status]\n", "types.yaml: the candidates list of bom_line shows `status`, but show prints it already"},
 		{"part shows its status field", "    status_field: lifecycle\n", "    status_field: lifecycle\n    shown: [lifecycle]\n", "types.yaml: part shows `lifecycle`, but show prints it already"},
 		{"kind shows a link", "        shown: [quantity]\n", "        shown: [part]\n", "types.yaml: the candidates list of bom_line shows `part`, but it is a link"},
-		{"a type takes a fixed where heading", "    status_field: lifecycle\n", "    status_field: lifecycle\n    where: blocked\n", "types.yaml: part has the where heading `blocked`, which is one of mason where's fixed headings (stage, in progress, next up, blocked, promoted, open questions, needs a re-check, notes)"},
-		{"a type takes the stage heading", "    status_field: lifecycle\n", "    status_field: lifecycle\n    where: stage\n", "types.yaml: part has the where heading `stage`, which is one of mason where's fixed headings (stage, in progress, next up, blocked, promoted, open questions, needs a re-check, notes)"},
+		{"a type takes a fixed where heading", "    status_field: lifecycle\n", "    status_field: lifecycle\n    where: blocked\n", "types.yaml: part has the where heading `blocked`, which is one of mason where's fixed headings (stage, loose ideas, in progress, next up, blocked, promoted, open questions, needs a re-check, notes)"},
+		{"a type takes the loose ideas heading", "    status_field: lifecycle\n", "    status_field: lifecycle\n    where: Loose Ideas\n", "types.yaml: part has the where heading `Loose Ideas`, which is one of mason where's fixed headings (stage, loose ideas, in progress, next up, blocked, promoted, open questions, needs a re-check, notes)"},
+		{"taken_in_by names no such edge", "taken_in_by: {type: prd, edge: draws_on}", "taken_in_by: {type: prd, edge: takes}", "types.yaml: idea's taken_in_by names the edge `takes`, but prd has no such edge"},
+		{"a type takes the stage heading", "    status_field: lifecycle\n", "    status_field: lifecycle\n    where: stage\n", "types.yaml: part has the where heading `stage`, which is one of mason where's fixed headings (stage, loose ideas, in progress, next up, blocked, promoted, open questions, needs a re-check, notes)"},
 		{"spec names a work that isn't a type", "spec: {work: task}", "spec: {work: chore}", "types.yaml: spec names `chore` as work, which isn't a record type"},
 		{"two types share a where heading", "    status_field: lifecycle\n", "    status_field: lifecycle\n    where: bill of materials\n", "types.yaml: bom_line and part both use the where heading `bill of materials`"},
 		{"status_set_field names no such field", "    status_field: lifecycle\n", "    status_field: lifecycle\n    status_set_field: gone\n", "types.yaml: part has status_set_field `gone`, but its schema has no such field"},
@@ -1265,7 +1348,7 @@ func TestWhereHeadingsDontCollide(t *testing.T) {
 			t.Errorf("type %s has the where heading %q, which mason where already uses", ty.Name, ty.Where)
 		}
 	}
-	if got := FixedWhereHeadings.All(); len(got) != 8 || got[0] != "stage" || got[1] != "in progress" || got[7] != "notes" {
+	if got := FixedWhereHeadings.All(); len(got) != 9 || got[0] != "stage" || got[1] != "loose ideas" || got[2] != "in progress" || got[8] != "notes" {
 		t.Errorf("FixedWhereHeadings = %v", got)
 	}
 }

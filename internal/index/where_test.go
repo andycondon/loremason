@@ -453,6 +453,151 @@ func TestWhereReadsTheSpec(t *testing.T) {
 	})
 }
 
+// ---- Where: loose ideas ----
+
+// idea is an idea with a status, part of an initiative.
+func idea(id, title, ini, status string) string {
+	return record(id, title, "status: "+status, "part_of: ["+ini+"]")
+}
+
+// prdDrawingOn is a PRD with a status, part of an initiative, drawing on
+// ideas.
+func prdDrawingOn(id, ini, status string, ideas ...string) string {
+	return withList(record(id, "PRD "+id, "status: "+status, "part_of: "+ini, "draws_on: ["+strings.Join(ideas, ", ")+"]"))
+}
+
+func TestWhereListsLooseIdeas(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"idea/idea_c2c2c2.md":        idea("idea_c2c2c2", "Second thought", iniA, "open"),
+		"idea/idea_c1c1c1.md":        idea("idea_c1c1c1", "First thought", iniA, "open"),
+	})
+	valid(t, w)
+	got := where(t, open(t, w), "alpha").Loose
+	var titles []string
+	for _, s := range got {
+		titles = append(titles, s.ID+" "+s.Title)
+	}
+	if want := []string{"idea_c1c1c1 First thought", "idea_c2c2c2 Second thought"}; !reflect.DeepEqual(titles, want) {
+		t.Errorf("loose = %v, want %v", titles, want)
+	}
+}
+
+func TestWhereLeavesOutAnIdeaAPRDInForceLinks(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"initiative/" + iniB + ".md": initiative(iniB, "beta"),
+		"idea/idea_c1c1c1.md":        idea("idea_c1c1c1", "Taken in", iniA, "open"),
+		"idea/idea_c2c2c2.md":        idea("idea_c2c2c2", "Taken in elsewhere", iniA, "open"),
+		"idea/idea_c3c3c3.md":        idea("idea_c3c3c3", "Loose", iniA, "open"),
+		"prd/prd_p1p1p1.md":          prdDrawingOn("prd_p1p1p1", iniA, "proposed", "idea_c1c1c1"),
+		"prd/prd_p2p2p2.md":          prdDrawingOn("prd_p2p2p2", iniB, "accepted", "idea_c2c2c2"),
+	})
+	valid(t, w)
+	if got := ids(where(t, open(t, w), "alpha").Loose); got != "idea_c3c3c3" {
+		t.Errorf("loose = %q, want only idea_c3c3c3", got)
+	}
+}
+
+func TestWhereCountsAnIdeaLinkedOnlyByAPRDOutOfForceAsLoose(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"idea/idea_c1c1c1.md":        idea("idea_c1c1c1", "Freed", iniA, "open"),
+		"idea/idea_c2c2c2.md":        idea("idea_c2c2c2", "Also freed", iniA, "open"),
+		"prd/prd_p1p1p1.md":          prdDrawingOn("prd_p1p1p1", iniA, "superseded", "idea_c1c1c1"),
+		"prd/prd_p2p2p2.md":          prdDrawingOn("prd_p2p2p2", iniA, "rejected", "idea_c2c2c2"),
+	})
+	valid(t, w)
+	if got := ids(where(t, open(t, w), "alpha").Loose); got != "idea_c1c1c1 idea_c2c2c2" {
+		t.Errorf("loose = %q, want both ideas", got)
+	}
+}
+
+// Only the taking type's own edge takes an idea in: a PRD in force that only
+// mentions the idea, and a task and question in force that mention it, leave
+// it loose.
+func TestWhereCountsAnIdeaLinkedByAnotherEdgeAsLoose(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"idea/idea_c1c1c1.md":        idea("idea_c1c1c1", "Mentioned by a PRD", iniA, "open"),
+		"idea/idea_c2c2c2.md":        idea("idea_c2c2c2", "Mentioned by a task", iniA, "open"),
+		"idea/idea_c3c3c3.md":        idea("idea_c3c3c3", "Mentioned by a question", iniA, "open"),
+		"prd/prd_p1p1p1.md":          withList(record("prd_p1p1p1", "PRD", "status: accepted", "part_of: "+iniA, "mentions: [idea_c1c1c1]")),
+		"task/task_t1t1t1.md":        task("task_t1t1t1", "T1", iniA, "progress: todo", "mentions: [idea_c2c2c2]"),
+		"question/q_q1q1q1.md":       question("q_q1q1q1", iniA, "mentions: [idea_c3c3c3]"),
+	})
+	valid(t, w)
+	if got := ids(where(t, open(t, w), "alpha").Loose); got != "idea_c1c1c1 idea_c2c2c2 idea_c3c3c3" {
+		t.Errorf("loose = %q, want all three ideas", got)
+	}
+}
+
+// Only the taking type's records take an idea in: a task in force linking to
+// the idea by an edge named like the PRD's leaves it loose.
+func TestWhereCountsAnIdeaLinkedByAnotherTypeAsLoose(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"idea/idea_c1c1c1.md":        idea("idea_c1c1c1", "Drawn on by a task", iniA, "open"),
+		"task/task_t1t1t1.md":        task("task_t1t1t1", "T1", iniA, "progress: todo", "draws_on: [idea_c1c1c1]"),
+	})
+	reg := parseSchema(t, testws.SchemaWith(t, testws.Edits{Replace: map[string][]testws.Edit{"types.yaml": {{
+		Old: "      tracked_in: {to: [artifact], propagates: false}\n",
+		New: "      tracked_in: {to: [artifact], propagates: false}\n      draws_on: {to: [idea], propagates: false}\n"}}}}))
+	x, err := Open(w.Root, reg, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { x.Close() })
+	if got := ids(where(t, x, "alpha").Loose); got != "idea_c1c1c1" {
+		t.Errorf("loose = %q, want idea_c1c1c1", got)
+	}
+}
+
+func TestWhereLeavesOutADroppedIdea(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"idea/idea_c1c1c1.md":        idea("idea_c1c1c1", "Dropped", iniA, "dropped"),
+	})
+	valid(t, w)
+	if got := where(t, open(t, w), "alpha").Loose; len(got) != 0 {
+		t.Errorf("loose = %+v, want none", got)
+	}
+}
+
+func TestWhereLeavesOutAnotherInitiativesIdea(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"initiative/" + iniB + ".md": initiative(iniB, "beta"),
+		"idea/idea_c1c1c1.md":        idea("idea_c1c1c1", "Beta's", iniB, "open"),
+	})
+	valid(t, w)
+	x := open(t, w)
+	if got := where(t, x, "alpha").Loose; len(got) != 0 {
+		t.Errorf("alpha's loose = %+v, want none", got)
+	}
+	if got := ids(where(t, x, "beta").Loose); got != "idea_c1c1c1" {
+		t.Errorf("beta's loose = %q, want idea_c1c1c1", got)
+	}
+}
+
+// With no type declaring taken_in_by, where lists no loose ideas.
+func TestWhereListsNoLooseIdeasWithoutTakenInBy(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"idea/idea_c1c1c1.md":        idea("idea_c1c1c1", "A thought", iniA, "open"),
+	})
+	reg := parseSchema(t, testws.SchemaWith(t, testws.Edits{Replace: map[string][]testws.Edit{"types.yaml": {{
+		Old: "    taken_in_by: {type: prd, edge: draws_on}\n", New: ""}}}}))
+	x, err := Open(w.Root, reg, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { x.Close() })
+	if got := where(t, x, "alpha").Loose; got != nil {
+		t.Errorf("loose = %+v, want nil", got)
+	}
+}
+
 // ---- Where: open questions ----
 
 // questionsWS has the five cases of open questions, in initiative alpha:

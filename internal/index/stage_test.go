@@ -230,3 +230,41 @@ func TestStageReportBuilding(t *testing.T) {
 		})
 	}
 }
+
+// A loose idea changes neither the stage nor what it lists as missing: the
+// stage reads only the spec's types.
+func TestSpecStageIgnoresLooseIdeas(t *testing.T) {
+	files := func(withIdea bool) map[string]string {
+		f := map[string]string{
+			"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+			"prd/prd_b2b2b2.md":          withList(record("prd_b2b2b2", "PRD B", "status: accepted", "part_of: "+iniA), "- req_r1r1r1: s req_r1r1r1"),
+			"requirement/req_r1r1r1.md":  record("req_r1r1r1", "Req req_r1r1r1", "statement: s req_r1r1r1", "part_of: [prd_b2b2b2]"),
+		}
+		if withIdea {
+			f["idea/idea_c1c1c1.md"] = idea("idea_c1c1c1", "A thought", iniA, "open")
+		}
+		return f
+	}
+	stage := func(withIdea bool) (StageReport, *View) {
+		w := newWS(t, files(withIdea))
+		valid(t, w)
+		v := where(t, open(t, w), "alpha")
+		return v.Spec.Stage(Known{}), v
+	}
+	without, _ := stage(false)
+	with, v := stage(true)
+	if ids(v.Loose) != "idea_c1c1c1" {
+		t.Fatalf("loose = %q, want idea_c1c1c1", ids(v.Loose))
+	}
+	if !reflect.DeepEqual(with, without) {
+		t.Errorf("stage with a loose idea = %+v, without = %+v", with, without)
+	}
+	if with.Stage != StageTasks {
+		t.Errorf("stage = %v, want tasks", with.Stage)
+	}
+	for _, m := range with.Missing {
+		if m.Record.ID == "idea_c1c1c1" {
+			t.Errorf("the idea is listed as missing: %+v", m)
+		}
+	}
+}
