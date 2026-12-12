@@ -115,7 +115,11 @@ func (p *Plan) warn(f *graph.File, format string, args ...any) {
 //     Holders that disagree are left alone and reported in Conflicts;
 //  7. record acked on each link that watches an outside source whose
 //     acknowledgement is set (recordAcked), and drop it from a link that no
-//     longer watches one, and its via too when the link has no pin.
+//     longer watches one, and its via too when the link has no pin;
+//  8. remove the stored status of a record that takes its status from
+//     another and stores one in force (dropHeldStatus): a requirement under
+//     a PRD that still says accepted. Sync never writes the status of the
+//     record it comes from.
 //
 // Sync also rewrites a single-link field written as a list to the link (see
 // unlist). Files with errors are skipped, and so are links to them. A file
@@ -150,7 +154,27 @@ func Sync(g *graph.Graph, broken Broken, today string) *Plan {
 	}
 	p.moveOldAcks(g, broken, unwritten)
 	p.recordAcked(g, broken, unwritten)
+	p.dropHeldStatus(g, broken, unwritten)
 	return p
+}
+
+// dropHeldStatus does step 8: for each record whose held status is another
+// record's (graph.HeldStatus.Inherited) and that stores a status in force,
+// it removes the stored field. One that reads its type's Otherwise keeps its
+// field, and so does a closed or fallen one, which stands.
+func (p *Plan) dropHeldStatus(g *graph.Graph, broken Broken, unwritten map[*graph.File]bool) {
+	for _, f := range g.Files {
+		if broken[f.Path] || unwritten[f] {
+			continue
+		}
+		h := f.Node.HeldStatus()
+		if !h.Inherited() || !h.StoredInForce() {
+			continue
+		}
+		e := p.edit(f)
+		e.remove = append(e.remove, f.Node.Kind.StatusName())
+		p.say(f, "remove status %s: it takes its status from %s, which is %s", h.Own, h.Holder.ID, h.Status)
+	}
 }
 
 // recordAcked does step 7. A link that watches an outside source records what
@@ -402,12 +426,24 @@ func allNonBreaking(revs []graph.Revision, after int) bool {
 // quoted can be revised too: the quote keeps naming it, and its fingerprint
 // is kept, which clears the drift warning. commit holds the file as it is
 // now, or is empty when there's no such commit.
-func Revise(n *graph.Node, breaking bool, broken Broken, today, commit string) (*Plan, error) {
+//
+// When the record takes its status from one its type reopens on a change (a
+// requirement under an accepted PRD), the plan also puts that record's status
+// back, with a trail naming n and trail's session and actor (see reopen).
+// A holder whose file can't be read is refused before anything else
+// (unreadHolder), since whether its status seals n is unknown.
+func Revise(n *graph.Node, breaking bool, broken Broken, today, commit string, trail Trail) (*Plan, error) {
+	if err := unreadHolder(n); err != nil {
+		return nil, err
+	}
 	p, rev, err := openRevision(n, breaking, broken, today, commit)
 	if err != nil {
 		return nil, err
 	}
 	p.say(n.File, "open revision %d (%s); make the edit now, then run `mason sync`", rev, revisionKind(breaking))
+	if err := p.reopen(n, broken, graph.SetByRevise, trail); err != nil {
+		return nil, err
+	}
 	return p, nil
 }
 
@@ -864,7 +900,7 @@ func NewRecheck(edges []*graph.Edge, broken Broken, at time.Time, sum func(graph
 	}
 	for _, e := range r.Links {
 		if c := e.Concerns(); c.Has(graph.Reopens) || c.Has(graph.Orphaned) {
-			return nil, &ClosedTargetError{Target: e.Target, Status: e.Target.Status()}
+			return nil, &ClosedTargetError{Target: e.Target, Status: e.Target.HeldStatus().Status}
 		}
 	}
 	for _, e := range r.Links {

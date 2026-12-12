@@ -71,6 +71,7 @@ func Graph(g *graph.Graph, loaded diag.List, reg *registry.Registry) *Result {
 		c.timeNoOffset(f)
 		c.sections(f)
 		c.outdatedLinks(f)
+		c.statusFrom(f)
 		c.tracked(f)
 	}
 	for _, e := range g.Edges {

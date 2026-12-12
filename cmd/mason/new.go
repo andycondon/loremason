@@ -10,10 +10,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/andycondon/loremason/internal/check"
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/diag"
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/index"
+	"github.com/andycondon/loremason/internal/pinning"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/words"
 	"github.com/andycondon/loremason/internal/workspace"
@@ -134,6 +136,10 @@ var newCmd = &cli.Command{
 					return withCleanup(err, removeIf(filepath.Join(w.Root, filepath.FromSlash(created.Path))))
 				}
 			}
+			if err := reopenHolder(env, w, typ, created); err != nil {
+				fmt.Fprintln(env.Stdout, filepath.Join(w.Root, filepath.FromSlash(created.Path)))
+				return err
+			}
 			if sp := types().Spec; sp != nil && typ.Name == sp.Work {
 				warnUnaccepted(env, w, given["part_of"])
 			}
@@ -141,6 +147,45 @@ var newCmd = &cli.Command{
 			return nil
 		}
 	},
+}
+
+// reopenHolder puts back the status of the record the new record takes its
+// status from, when its type says a change does (a requirement added under
+// an accepted PRD puts the PRD back to proposed), and notes each change on
+// stderr. It runs after the record is written; when it fails, the record
+// stays, and the error says how to set the status by hand. The caller holds
+// the lock.
+func reopenHolder(env *cli.Env, w *workspace.Workspace, typ *registry.Type, created graph.Created) error {
+	if typ.StatusFrom == nil || typ.StatusFrom.Reopens == nil {
+		return nil
+	}
+	key, actor, err := sessionAndActor()
+	if err != nil {
+		return err
+	}
+	res, err := check.Run(w.Root, types(), w.Config.Allow)
+	if err != nil {
+		return err
+	}
+	n := res.Graph.Node(created.ID)
+	if n == nil {
+		return fmt.Errorf("%s was written but can't be read back; run mason validate", created.ID)
+	}
+	plan, err := pinning.Reopen(n, res.Broken(), graph.SetByNew, pinning.Trail{Session: key, Actor: actor})
+	if err == nil {
+		err = pinning.Apply(w.Root, plan)
+	}
+	if err != nil {
+		to := typ.StatusFrom.Reopens.To
+		if h := n.HeldStatus(); h.Inherited() {
+			return fmt.Errorf("%s was written, but %s's status wasn't put back to %s: %v; run `mason status %s %s`", created.ID, h.Holder.ID, to, err, to, h.Holder.ID)
+		}
+		return fmt.Errorf("%s was written, but the status it takes wasn't put back to %s: %v", created.ID, to, err)
+	}
+	for _, a := range plan.Actions {
+		fmt.Fprintf(env.Stderr, "note: %s\n", a)
+	}
+	return nil
 }
 
 // warnUnaccepted warns once for each initiative in inis that has no accepted

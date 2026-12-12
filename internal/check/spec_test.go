@@ -35,29 +35,29 @@ func TestOutdatedLinksWarn(t *testing.T) {
 		want    string
 	}{
 		{"requirement, two superseded",
-			with(two("superseded", "superseded"), "requirement/req_r1r1r1.md", req("accepted", "[dec_a1a1a1, dec_b2b2b2]")),
+			with(two("superseded", "superseded"), "requirement/req_r1r1r1.md", req("proposed", "[dec_a1a1a1, dec_b2b2b2]")),
 			"graph/requirement/req_r1r1r1.md:6: warning: every decision that `mentions` leads to is superseded: dec_a1a1a1, dec_b2b2b2" + tail},
 		{"task, two superseded",
 			with(two("superseded", "superseded"), "task/task_t1t1t1.md",
 				rec("task_t1t1t1", "T", "status: accepted", "mentions: [dec_a1a1a1, dec_b2b2b2]")),
 			"graph/task/task_t1t1t1.md:5: warning: every decision that `mentions` leads to is superseded: dec_a1a1a1, dec_b2b2b2" + tail},
 		{"one superseded, one accepted",
-			with(two("superseded", "accepted"), "requirement/req_r1r1r1.md", req("accepted", "[dec_a1a1a1, dec_b2b2b2]")), ""},
+			with(two("superseded", "accepted"), "requirement/req_r1r1r1.md", req("proposed", "[dec_a1a1a1, dec_b2b2b2]")), ""},
 		{"only a finding", map[string]string{
 			"finding/fnd_f1f1f1.md":     rec("fnd_f1f1f1", "F"),
-			"requirement/req_r1r1r1.md": req("accepted", "[fnd_f1f1f1]"),
+			"requirement/req_r1r1r1.md": req("proposed", "[fnd_f1f1f1]"),
 		}, ""},
-		{"only rejected", with(one("rejected"), "requirement/req_r1r1r1.md", req("accepted", "[dec_a1a1a1]")), ""},
-		{"only deprecated", with(one("deprecated"), "requirement/req_r1r1r1.md", req("accepted", "[dec_a1a1a1]")), ""},
+		{"only rejected", with(one("rejected"), "requirement/req_r1r1r1.md", req("proposed", "[dec_a1a1a1]")), ""},
+		{"only deprecated", with(one("deprecated"), "requirement/req_r1r1r1.md", req("proposed", "[dec_a1a1a1]")), ""},
 		{"superseded and rejected",
-			with(two("superseded", "rejected"), "requirement/req_r1r1r1.md", req("accepted", "[dec_a1a1a1, dec_b2b2b2]")), ""},
+			with(two("superseded", "rejected"), "requirement/req_r1r1r1.md", req("proposed", "[dec_a1a1a1, dec_b2b2b2]")), ""},
 		{"superseded requirement, only superseded mentions",
 			with(one("superseded"), "requirement/req_r1r1r1.md", req("superseded", "[dec_a1a1a1]")), ""},
-		{"a superseded decision and a finding", with(with(one("superseded"), "finding/fnd_f1f1f1.md", rec("fnd_f1f1f1", "F")), "requirement/req_r1r1r1.md", req("accepted", "[dec_a1a1a1, fnd_f1f1f1]")), "graph/requirement/req_r1r1r1.md:6: warning: every decision that `mentions` leads to is superseded: dec_a1a1a1" + tail},
-		{"only a superseded requirement", map[string]string{"requirement/req_s2s2s2.md": rec("req_s2s2s2", "S", "statement: Old", "status: superseded"), "requirement/req_r1r1r1.md": req("accepted", "[req_s2s2s2]")}, ""},
+		{"a superseded decision and a finding", with(with(one("superseded"), "finding/fnd_f1f1f1.md", rec("fnd_f1f1f1", "F")), "requirement/req_r1r1r1.md", req("proposed", "[dec_a1a1a1, fnd_f1f1f1]")), "graph/requirement/req_r1r1r1.md:6: warning: every decision that `mentions` leads to is superseded: dec_a1a1a1" + tail},
+		{"only a superseded requirement", map[string]string{"requirement/req_s2s2s2.md": rec("req_s2s2s2", "S", "statement: Old", "status: superseded"), "requirement/req_r1r1r1.md": req("proposed", "[req_s2s2s2]")}, ""},
 		{"a mention of a question's option and nothing else", map[string]string{
 			"question/q_q1q1q1.md":      rec("q_q1q1q1", "Q", "question: What?", "options: [{id: o1, title: One}]"),
-			"requirement/req_r1r1r1.md": req("accepted", "[q_q1q1q1/o1]"),
+			"requirement/req_r1r1r1.md": req("proposed", "[q_q1q1q1/o1]"),
 		}, ""},
 	}
 	for _, c := range cases {
@@ -65,7 +65,7 @@ func TestOutdatedLinksWarn(t *testing.T) {
 	}
 
 	// A dangling mention is an error elsewhere; it doesn't stop the rest counting.
-	records := with(one("superseded"), "requirement/req_r1r1r1.md", req("accepted", "[dec_zzzzzz, dec_a1a1a1]"))
+	records := with(one("superseded"), "requirement/req_r1r1r1.md", req("proposed", "[dec_zzzzzz, dec_a1a1a1]"))
 	_, got := run(t, testws.New(t, records).Root)
 	if !strings.Contains(got, "is superseded: dec_a1a1a1"+tail) {
 		t.Errorf("dangling mention: want the warning for dec_a1a1a1 in:\n%s", got)

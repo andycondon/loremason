@@ -1026,10 +1026,12 @@ func TestNewTaskWarnsWhenNoRequirementIsAccepted(t *testing.T) {
 		{"some accepted", specWith(func(f map[string]string) {
 			f[pathReq2] = specReq("req_c4c4c4", "Ranks by date", "proposed", "prd_b2b2b2")
 		}), "", false},
+		// A requirement takes its PRD's status, so one that still stores
+		// accepted under a proposed PRD reads as proposed.
 		{"accepted requirement on a proposed PRD", specWith(func(f map[string]string) {
 			proposedOnly(f)
 			f[pathReq] = specReq("req_c3c3c3", "Results in a second", "accepted", "prd_b2b2b2")
-		}), "", false},
+		}), "", true},
 		{"superseded requirement, others proposed", specWith(func(f map[string]string) {
 			proposedOnly(f)
 			f[pathReq] = specReq("req_c3c3c3", "Results in a second", "superseded", "prd_b2b2b2")
@@ -1038,10 +1040,11 @@ func TestNewTaskWarnsWhenNoRequirementIsAccepted(t *testing.T) {
 		{"accepted requirement of a superseded PRD", specWith(func(f map[string]string) {
 			f[pathPRD] = specPRD("prd_b2b2b2", "Search", "superseded")
 		}), "", true},
+		// A requirement part of no PRD reads as proposed.
 		{"accepted requirement on the initiative, no PRD", specWith(func(f map[string]string) {
 			delete(f, pathPRD)
 			f[pathReq] = specReq("req_c3c3c3", "Results in a second", "accepted", ini)
-		}), "", false},
+		}), "", true},
 		{"another record type", specWith(proposedOnly), "finding", false},
 	}
 	for _, c := range cases {
@@ -1091,6 +1094,7 @@ func TestNewTaskInNoInitiativeFailsWithoutTheWarning(t *testing.T) {
 func TestNewTaskWarnsDespiteABrokenRecordElsewhere(t *testing.T) {
 	w := newWorkspace(t, specWith(func(f map[string]string) {
 		delete(f, pathTask)
+		f[pathPRD] = specPRD("prd_b2b2b2", "Search", "proposed")
 		f[pathReq] = specReq("req_c3c3c3", "Results in a second", "proposed", "prd_b2b2b2")
 	})())
 	w.Write("nonesuch/x.md", "---\nid: x\n---\n")

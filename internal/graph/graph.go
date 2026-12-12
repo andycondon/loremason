@@ -270,8 +270,8 @@ func (n *Node) Seals(rev int) (active, pending []Seal) {
 func (n *Node) stateSeals() []Seal {
 	s := n.Type().Sealed
 	var seals []Seal
-	if h := n.statusHolder(); h != nil && slices.Contains(s.Status, h.Status()) {
-		seals = append(seals, Seal{Status: h.Status(), Holder: h, of: n.Record()})
+	if h := n.HeldStatus(); h.Status != "" && slices.Contains(s.Status, h.Status) {
+		seals = append(seals, Seal{Status: h.Status, Holder: h.Holder, of: n.Record()})
 	}
 	if s.Settled && n.settledByAnswer() {
 		seals = append(seals, Seal{Answered: true})
@@ -309,42 +309,13 @@ func (n *Node) Quoted(rev int) bool {
 	return false
 }
 
-// statusHolder returns the node whose status decides the record's state: the
-// record itself, or, for a record with no status of its own whose type has a
-// status_from edge, the record that edge leads to (the first it resolves,
-// followed further if that has none either). It is nil when the edges lead
-// round a cycle.
-func (n *Node) statusHolder() *Node {
-	rec := n.Record()
-	seen := map[*Node]bool{}
-	for !seen[rec] {
-		seen[rec] = true
-		from := rec.Type().StatusFrom
-		if rec.Status() != "" || from == "" {
-			return rec
-		}
-		next := rec
-		for _, e := range rec.Links(from) {
-			if e.Target != nil {
-				next = e.Target.Record()
-				break
-			}
-		}
-		if next == rec {
-			return rec
-		}
-		rec = next
-	}
-	return nil
-}
-
 // SealedByStatus reports whether the status of the record, or of the one it
 // takes its status from, is one its type's sealed key lists, as an accepted
 // decision's is. Unlike the seals Seals gives, it ignores settling and whether the
 // fingerprint is recorded.
 func (n *Node) SealedByStatus() bool {
-	h := n.statusHolder()
-	return h != nil && slices.Contains(n.Type().Sealed.Status, h.Status())
+	h := n.HeldStatus()
+	return h.Status != "" && slices.Contains(n.Type().Sealed.Status, h.Status)
 }
 
 // Sealed reports whether anything seals the revision: see SealedBy.
@@ -489,15 +460,15 @@ func (e *Edge) Concerns() Concern {
 }
 
 // InForce reports whether the node's record is still in force: its status
-// holder's status (see statusHolder) is neither one its type lists as closed
-// nor as fallen. A type with no such statuses is always in force.
+// held status (see HeldStatus) is neither one its holder's type lists as
+// closed nor as fallen. A type with no such statuses is always in force.
 func (n *Node) InForce() bool {
-	h := n.statusHolder()
-	if h == nil {
-		return true
+	h := n.HeldStatus()
+	t := n.Type()
+	if h.Holder != nil {
+		t = h.Holder.Type()
 	}
-	t := h.Type()
-	return !t.IsClosed(h.Status()) && !t.IsFallen(h.Status())
+	return !t.IsClosed(h.Status) && !t.IsFallen(h.Status)
 }
 
 // DoubtedBy returns the evidence that makes a belief doubted, sorted by ID:
@@ -599,7 +570,7 @@ func (e *Edge) NotClearedBy(pin Pin, at time.Time) string {
 		return ""
 	}
 	if t.Type().IsFallen(t.Status()) || !t.InForce() {
-		return fmt.Sprintf("%s is %s", t.ID, t.statusHolder().Status())
+		return fmt.Sprintf("%s is %s", t.ID, t.HeldStatus().Status)
 	}
 	if cur := t.Current(); cur != nil && pin.Rev == cur.Rev && pin.FP != t.Fingerprint() {
 		return fmt.Sprintf("%s changed without a new revision; run mason validate", t.ID)

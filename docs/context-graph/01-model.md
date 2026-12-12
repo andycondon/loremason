@@ -219,7 +219,7 @@ Walk-through:
 - A **requirement** is `part_of` a PRD. A **design doc** `elaborates` the PRD or its requirements. A **task** `implements` requirements and is `derived_from` the design doc.
 - `derived_from` links a commitment to what it was built from: a task to the design doc, a plan to its task. Staleness flows down it, and also down `part_of`, `elaborates` and `implements`: revise a requirement and the design doc and tasks built directly on it are re-checked. Each re-check either re-pins (still holds) or makes a new revision, and only a new revision passes the check further down.
 - One task has one **plan** (`validate` warns when a task has more than one in force). A plan is `part_of` its initiative, like every commitment; it has many **steps**, each `part_of` the plan. A task is the unit that ships (outcome criteria, reviewed). A step is the unit a small model executes.
-- `status` is the maturity status. Every record shown under `commitment` carries one; steps don't.
+- `status` is the maturity status. Every record shown under `commitment` carries one; steps don't. A step takes its plan's status, and a requirement in force its PRD's: one under an accepted PRD is accepted. A requirement holds a status of its own only once it is rejected, deprecated or superseded, and one filed on an initiative with no PRD reads as proposed. Adding or revising a requirement under an accepted PRD puts the PRD back to proposed until it is accepted again; the tasks that implement its requirements keep their statuses.
 - Some fields live only in the schema (part 3): a task's `progress` (todo, in progress, blocked, done) and its `blocked_by` and `tracked_in` (the artifacts, such as issues, that track it; any `tracked_in` link makes a task promoted, a target that isn't an issue is a validation error, and a promoted task's content lives only in the issue), a question's `dropped` text (having it means the question was dropped), an activity's `session`, and the `role` on `involves`.
 
 Edges not drawn:
@@ -494,7 +494,7 @@ Everything is a *record*, and each record has a type, written in `snake_case`. A
 | `initiative` | scope | One planning effort: a title, a purpose, goals, optionally the product it targets by default, the actors involved and their roles, and a status. Work (commitments, questions, activities) is `part_of` it; knowledge (evidence, beliefs, sources, findings) belongs to none, and is reached through the activity that produced it. Its README is a generated view; "where are we" is the `mason where` query. | This design effort |
 | `commitment` | committing | Abstract type: the shared shape of everything in the committing layer that is chosen rather than true or false (a maturity `status`, `relies_on` links). Never stored as a type itself. | |
 | `prd` | committing | A document. Product requirements document: the goal for one cohesive feature, and why. | |
-| `requirement` | committing | One requirement within a PRD. | |
+| `requirement` | committing | One requirement within a PRD. Takes the PRD's status while in force. | |
 | `decision` | committing | Answers a question by choosing one of its options. Records the criteria used, who decided (`decided_by`), and optionally how to check it is being followed (`confirmation`). | |
 | `design_doc` | committing | A document. How a whole PRD is built: components, interfaces, data flow. Pairs with the PRD (what and why, then how). | |
 | `task` | committing | A slice of the requirements and design doc, sized to ship as one change. What gets promoted to an issue. | |

@@ -23,13 +23,15 @@ const (
 	HasErrors                          // its file has errors already (Result.Broken)
 	WouldBreak                         // the change would add an error, to its file or another
 	ChangedMeanwhile                   // a file changed on disk while the command ran
+	TakesItsStatus                     // an in-force status on a record that takes its status from another (a requirement from its PRD)
 )
 
 // Outcome is one name given, and what became of it.
 type Outcome struct {
 	Name      string      // as given
 	Node      *graph.Node // nil for NotFound and NamesRevision
-	From, To  string
+	From      string      // the status the record read as (graph.Node.HeldStatus), such as its PRD's
+	To        string
 	Result    ResultKind
 	Err       error     // for NotFound, Lookup's error, with its suggestion
 	At        diag.List // for WouldBreak, the added errors
@@ -53,6 +55,8 @@ func (o Outcome) reason(covered []string) string {
 			o.Node.ID, words.Article(kind), strings.Join(covered, ", "))
 	case HasErrors:
 		return "its file has errors; fix them first (see `mason validate`)"
+	case TakesItsStatus:
+		return takesItsStatus(o.Node)
 	case ChangedMeanwhile:
 		return "changed while the command ran; run it again"
 	case WouldBreak:
@@ -74,6 +78,36 @@ func (o Outcome) reason(covered []string) string {
 		return s
 	}
 	return ""
+}
+
+// takesStatusFrom reports whether n, once in status to, would take its status
+// from another record, or from its type's StatusFrom.Otherwise: to is in
+// force for its type, and it has a record to take it from or an Otherwise.
+// mason status leaves such a status to the record it comes from.
+func takesStatusFrom(n *graph.Node, to string) bool {
+	t := n.Type()
+	from := t.StatusFrom
+	if from == nil || t.IsClosed(to) || t.IsFallen(to) {
+		return false
+	}
+	return len(n.StatusSources()) > 0 || from.Otherwise != ""
+}
+
+// takesItsStatus is TakesItsStatus's reason, in the words of a seal ("its
+// prd prd_y is proposed"). A record whose own status is closed or fallen
+// (rejected) holds it, and mason status won't put it back in force: that is
+// a hand edit.
+func takesItsStatus(n *graph.Node) string {
+	t := n.Type()
+	if own := n.Status(); t.IsClosed(own) || t.IsFallen(own) {
+		return fmt.Sprintf("it is %s, which stands; putting it back in force is a hand edit", own)
+	}
+	if src := n.StatusSources(); len(src) > 0 {
+		h := src[0]
+		name := h.Type().Name
+		return fmt.Sprintf("its %s %s is %s; set the %s's status instead", name, h.ID, h.HeldStatus().Status, name)
+	}
+	return fmt.Sprintf("it is %s, so it reads as %s until one takes it in", t.NoStatusHolder(), t.StatusFrom.Otherwise)
 }
 
 // StatusPlan is what SetStatus decided: the writes, and an outcome per name
@@ -100,7 +134,10 @@ type Judge func(*Plan) (added diag.List, changed []string, err error)
 // field (registry.StatusSetTypes), for the NotCovered reason. It checks each name in this order: a name that
 // carries a revision (task_x@r2) is NamesRevision, as Result.About refuses
 // one; a name Lookup can't find is NotFound; a
-// sub-record or a type with no status_set_field is NotCovered; a file in
+// sub-record or a type with no status_set_field is NotCovered; a status in
+// force on a record that would take its status from another, or from its
+// type's StatusFrom.Otherwise, is TakesItsStatus (a requirement under a PRD
+// can only be rejected, deprecated or superseded on its own); a file in
 // broken is HasErrors; a record already in to is Already. Names that lead
 // to one node are taken once, at the first, and so is a name with no record.
 //
@@ -152,13 +189,15 @@ func SetStatus(g *graph.Graph, names []string, to string, trail Trail, covered [
 			continue
 		}
 		taken[n] = true
-		o.Node, o.From = n, n.Status()
+		o.Node, o.From = n, n.HeldStatus().Status
 		switch {
 		case n.IsSubrecord() || n.Type().StatusSetField == "":
 			o.Result = NotCovered
+		case takesStatusFrom(n, to):
+			o.Result = TakesItsStatus
 		case broken[n.File.Path]:
 			o.Result = HasErrors
-		case o.From == to:
+		case n.Status() == to:
 			o.Result = Already
 		default:
 			left = append(left, len(outs))
@@ -172,18 +211,7 @@ func SetStatus(g *graph.Graph, names []string, to string, trail Trail, covered [
 		for i, k := range idx {
 			n := outs[k].Node
 			f := n.File
-			e := p.edit(f)
-			if e.set == nil {
-				e.set = map[string]string{}
-			}
-			field := n.Kind.StatusName()
-			if v, ok := n.Fields.Get(field); ok {
-				e.set[field] = v.Rewrite(record.Str(to).WithCommentsOf(v))
-			} else {
-				e.set[field] = record.Render(field, record.Str(to))
-			}
-			setField := n.Type().StatusSetField
-			e.set[setField] = record.Render(setField, graph.StatusSet{Status: to, Session: trail.Session, Actor: trail.Actor}.Out())
+			p.setStatus(n, graph.StatusSet{Status: to, Session: trail.Session, Actor: trail.Actor})
 			refreshed[i] = p.refreshUnsealed(f)
 			p.say(f, "status %s -> %s", outs[k].From, to)
 		}
@@ -303,4 +331,73 @@ func SetStatus(g *graph.Graph, names []string, to string, trail Trail, covered [
 		}
 	}
 	return &StatusPlan{Plan: p, Outcomes: outs, Covered: covered}, nil
+}
+
+// setStatus plans writing s.Status into n's status field, keeping the
+// field's comments, and s as the trail in its type's status_set_field.
+func (p *Plan) setStatus(n *graph.Node, s graph.StatusSet) {
+	e := p.edit(n.File)
+	if e.set == nil {
+		e.set = map[string]string{}
+	}
+	field := n.Kind.StatusName()
+	if v, ok := n.Fields.Get(field); ok {
+		e.set[field] = v.Rewrite(record.Str(s.Status).WithCommentsOf(v))
+	} else {
+		e.set[field] = record.Render(field, record.Str(s.Status))
+	}
+	setField := n.Type().StatusSetField
+	e.set[setField] = record.Render(setField, s.Out())
+}
+
+// Reopen plans what changing n does to the record it takes its status from,
+// alone: mason new runs it on the record it created. See (*Plan).reopen. A
+// holder whose file is in broken is refused. With nothing to reopen, the
+// plan is empty.
+func Reopen(n *graph.Node, broken Broken, by graph.SetBy, trail Trail) (*Plan, error) {
+	p := newPlan()
+	if err := p.reopen(n, broken, by, trail); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// reopen plans setting the record n takes its status from (graph.Node.Reopens)
+// to its type's StatusFrom.Reopens.To, with a trail naming n and the command
+// (by), when there is one. It writes no revision, records no fingerprint and
+// moves no pin, so only the links to n itself go stale when n's meaning
+// changes. A holder whose file is in broken is refused, and so is one whose
+// file can't be read (unreadHolder).
+func (p *Plan) reopen(n *graph.Node, broken Broken, by graph.SetBy, trail Trail) error {
+	if err := unreadHolder(n); err != nil {
+		return err
+	}
+	h := n.Reopens()
+	if h == nil {
+		return nil
+	}
+	if broken[h.File.Path] {
+		return fmt.Errorf("%s has errors, and changing %s puts its status back to %s; fix them first (see `mason validate`)", h.File.Path, n.ID, n.Type().StatusFrom.Reopens.To)
+	}
+	to := n.Type().StatusFrom.Reopens.To
+	p.setStatus(h, graph.StatusSet{Status: to, By: by, Changed: graph.Ref{Name: n.ID}, Session: trail.Session, Actor: trail.Actor})
+	p.say(h.File, "status %s -> %s, since %s changed; accept it again with `mason status %s %s`", h.Status(), to, n.ID, h.Status(), h.ID)
+	return nil
+}
+
+// unreadHolder refuses a change to n when its type reopens a holder
+// (StatusFrom.Reopens) and the record n takes its status from has a file
+// that couldn't be read or parsed: that record's status, and so whether the
+// change reopens it, is unknown. It returns nil otherwise.
+func unreadHolder(n *graph.Node) error {
+	from := n.Type().StatusFrom
+	if from == nil || from.Reopens == nil {
+		return nil
+	}
+	h := n.HeldStatus()
+	if !h.Inherited() || h.Holder.File.Record != nil {
+		return nil
+	}
+	return fmt.Errorf("%s can't be read, so it isn't known whether changing %s puts %s's status back to %s; fix it first (see `mason validate`)",
+		h.Holder.File.Path, n.ID, h.Holder.ID, from.Reopens.To)
 }

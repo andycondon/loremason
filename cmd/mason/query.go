@@ -99,6 +99,9 @@ var showCmd = &cli.Command{
 				for _, s := range d.Shown {
 					fmt.Fprintf(w, "%s  %s\n", s.Name, s.Value)
 				}
+				if d.StatusFrom != "" {
+					fmt.Fprintf(w, "status  %s (from %s)\n", d.Status, d.StatusFrom)
+				}
 				if d.StatusSet != nil {
 					fmt.Fprintln(w, setByLine(*d.StatusSet))
 				}
@@ -124,17 +127,22 @@ var showCmd = &cli.Command{
 	},
 }
 
-// setByLine is show's line for a status mason status set.
+// setByLine is show's line for a status mason set: by mason status, or by
+// mason new or mason revise of the record whose change set it.
 func setByLine(s graph.StatusSet) string {
+	by := "mason " + s.By.String()
+	if s.Changed.Name != "" {
+		by += " of " + s.Changed.String()
+	}
 	switch {
 	case s.Session != "" && s.Actor != "":
-		return "set by  mason status, session " + s.Session + ", actor " + s.Actor
+		return "set by  " + by + ", session " + s.Session + ", actor " + s.Actor
 	case s.Session != "":
-		return "set by  mason status, session " + s.Session + "; no actor recorded"
+		return "set by  " + by + ", session " + s.Session + "; no actor recorded"
 	case s.Actor != "":
-		return "set by  mason status, actor " + s.Actor + "; no session recorded"
+		return "set by  " + by + ", actor " + s.Actor + "; no session recorded"
 	}
-	return "set by  mason status; no session or actor recorded"
+	return "set by  " + by + "; no session or actor recorded"
 }
 
 var dependentsCmd = &cli.Command{

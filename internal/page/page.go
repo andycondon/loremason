@@ -66,6 +66,7 @@ func README(o *index.Overview) []byte {
 	}
 	section(&b, "Design docs", dir, o.DesignDocs)
 	section(&b, "PRDs", dir, o.PRDs)
+	section(&b, "Requirements", dir, o.Requirements)
 	section(&b, "Tasks", dir, o.Tasks)
 	if len(o.Tracked) > 0 {
 		b.WriteString("\n## Promoted tasks\n\n")

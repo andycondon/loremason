@@ -151,3 +151,18 @@ func TestREADMESortsEntriesByTitleIgnoringCase(t *testing.T) {
 		t.Errorf("tasks should read apple, banana, Cherry:\n%s", got)
 	}
 }
+
+// The page lists an initiative's requirements, each with the status it
+// holds: its PRD's.
+func TestPageListsTheHeldStatus(t *testing.T) {
+	w := workspace(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"prd/prd_a1a1a1.md":          record("prd_a1a1a1", "Search", "status: proposed", "part_of: "+iniA),
+		"requirement/req_a1a1a1.md":  record("req_a1a1a1", "Results in a second", "statement: Results in a second", "status: accepted", "part_of: [prd_a1a1a1]"),
+	})
+	got := string(README(overview(t, w, "alpha")))
+	want := "\n## Requirements\n\n- [Results in a second](../../graph/requirement/req_a1a1a1.md): proposed\n"
+	if !strings.Contains(got, want) {
+		t.Errorf("want %q in:\n%s", want, got)
+	}
+}

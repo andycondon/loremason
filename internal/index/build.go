@@ -35,7 +35,8 @@ CREATE TABLE nodes (
 	shown TEXT NOT NULL,
 	local TEXT NOT NULL,
 	record TEXT NOT NULL,
-	status_set TEXT NOT NULL
+	status_set TEXT NOT NULL,
+	status_from TEXT NOT NULL
 );
 CREATE TABLE aliases (alias TEXT PRIMARY KEY, id TEXT NOT NULL);
 CREATE TABLE edges (
@@ -189,7 +190,7 @@ type writer struct {
 func (w *writer) canonical(n *graph.Node) bool { return w.g.Node(n.ID) == n }
 
 func (w *writer) nodes() error {
-	node, err := w.tx.Prepare(`INSERT INTO nodes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	node, err := w.tx.Prepare(`INSERT INTO nodes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
@@ -233,12 +234,23 @@ func (w *writer) nodes() error {
 				}
 				statusSet = string(data)
 			}
+			// A record's status column is the status it reads as
+			// (graph.Node.HeldStatus), and status_from names the record it
+			// takes it from; a sub-record keeps its own.
+			status, statusFrom := n.Status(), ""
+			if !n.IsSubrecord() {
+				h := n.HeldStatus()
+				status = h.Status
+				if h.Inherited() {
+					statusFrom = h.Holder.ID
+				}
+			}
 			linkMet := false
 			if rule := n.Type().RequiresLink; rule != nil && !n.IsSubrecord() {
 				linkMet = n.RequiredLinkMet(*rule)
 			}
-			if _, err := node.Exec(n.ID, n.Kind.Name, title, n.Status(), n.Progress(), n.Open(), n.InForce(), uint8(n.Work()), linkMet, n.Tracked(), rev, fp, n.File.Path, header, body,
-				n.ListField(), n.Seq(), string(shown), n.Local, n.Record().ID, statusSet); err != nil {
+			if _, err := node.Exec(n.ID, n.Kind.Name, title, status, n.Progress(), n.Open(), n.InForce(), uint8(n.Work()), linkMet, n.Tracked(), rev, fp, n.File.Path, header, body,
+				n.ListField(), n.Seq(), string(shown), n.Local, n.Record().ID, statusSet, statusFrom); err != nil {
 				return err
 			}
 			if !n.IsSubrecord() {

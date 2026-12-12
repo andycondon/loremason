@@ -1,6 +1,7 @@
 package registry
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -8,13 +9,13 @@ import (
 
 // Decisions, questions and steps are sealed as types.yaml says.
 func TestSealedKeysOfTheShippedTypes(t *testing.T) {
-	if s := typ(t, "decision").Sealed; !slices.Contains(s.Status, "accepted") || typ(t, "decision").StatusFrom != "" {
+	if s := typ(t, "decision").Sealed; !slices.Contains(s.Status, "accepted") || typ(t, "decision").StatusFrom != nil {
 		t.Errorf("decision: %+v", s)
 	}
 	if !typ(t, "question").Sealed.Settled {
 		t.Error("a question is sealed once settled")
 	}
-	if st := typ(t, "step"); st.StatusFrom != "part_of" || !slices.Contains(st.Sealed.Status, "accepted") {
+	if st := typ(t, "step"); st.StatusFrom == nil || st.StatusFrom.Edge != "part_of" || !slices.Contains(st.Sealed.Status, "accepted") {
 		t.Errorf("step: %+v", st.Sealed)
 	}
 }
@@ -35,7 +36,10 @@ func TestCheckSealedRefusesABadKey(t *testing.T) {
 		{"a status_from edge that holds a list", "step", Sealed{Status: []string{"accepted"}}, "follows", "is a list"},
 	} {
 		d := *typ(t, c.typ)
-		d.Sealed, d.StatusFrom = c.seal, c.from
+		d.Sealed, d.StatusFrom = c.seal, nil
+		if c.from != "" {
+			d.StatusFrom = &StatusFrom{Edge: c.from}
+		}
 		err := r.checkSealed(&d)
 		if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), c.typ) {
 			t.Errorf("%s: got %v, want one naming %s and %q", c.name, err, c.typ, c.want)
@@ -100,5 +104,45 @@ func TestCheckPropagationRefusesANonCommittingSource(t *testing.T) {
 	sub.Subrecords = map[string]*SubKind{"support": {Kind: Kind{Name: "support_link", Edges: map[string]Edge{"evidence": {Propagates: true}}}}}
 	if err := sub.checkPropagation(); err == nil || !strings.Contains(err.Error(), "support_link") {
 		t.Errorf("sub-record: got %v", err)
+	}
+}
+
+// A requirement takes its status from a PRD, reads proposed with none, and
+// reopens an accepted PRD; each part of status_from is checked.
+func TestStatusFromChecks(t *testing.T) {
+	r := coreTypes(t)
+	req := typ(t, "requirement")
+	if f := req.StatusFrom; f == nil || f.Edge != "part_of" || !slices.Equal(f.To, []string{"prd"}) || f.Otherwise != "proposed" ||
+		f.Reopens == nil || !slices.Equal(f.Reopens.At, []string{"accepted"}) || f.Reopens.To != "proposed" {
+		t.Errorf("requirement: %+v", f)
+	}
+	for _, c := range []struct {
+		name string
+		from StatusFrom
+		want string
+	}{
+		{"an edge the type lacks", StatusFrom{Edge: "belongs_to", To: []string{"prd"}}, "no such edge"},
+		{"a list with no to", StatusFrom{Edge: "part_of"}, "is a list"},
+		{"a to the edge doesn't lead to", StatusFrom{Edge: "part_of", To: []string{"plan"}}, "doesn't lead to plan"},
+		{"an otherwise the type lacks", StatusFrom{Edge: "part_of", To: []string{"prd"}, Otherwise: "done"}, "reads `done` otherwise"},
+		{"a reopen status the holder lacks", StatusFrom{Edge: "part_of", To: []string{"prd"}, Reopens: &Reopen{At: []string{"done"}, To: "proposed"}}, "`done`"},
+		{"a reopen with no to", StatusFrom{Edge: "part_of", To: []string{"prd"}, Reopens: &Reopen{At: []string{"accepted"}}}, "no `at` or no `to`"},
+	} {
+		d := *req
+		f := c.from
+		d.StatusFrom = &f
+		err := r.checkSealed(&d)
+		if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "requirement") {
+			t.Errorf("%s: got %v, want one naming requirement and %q", c.name, err, c.want)
+		}
+	}
+
+	// A holder type with no status_set_field has nowhere for the trail.
+	rr := &Registry{Types: maps.Clone(r.Types)} // the parsed core is shared
+	prd := *rr.Types["prd"]
+	prd.StatusSetField = ""
+	rr.Types["prd"] = &prd
+	if err := rr.checkSealed(rr.Types["requirement"]); err == nil || !strings.Contains(err.Error(), "no status_set_field") {
+		t.Errorf("holder with no status_set_field: %v", err)
 	}
 }

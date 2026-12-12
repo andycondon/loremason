@@ -68,9 +68,13 @@ type Overview struct {
 	People     []Person // in the order the record lists them
 	DesignDocs []PageEntry
 	PRDs       []PageEntry
-	Tasks      []PageEntry
-	Tracked    []Tracked   // member tasks with a tracking link, by title (see sortByTitle)
-	Findings   []PageEntry // findings produced in the initiative's activities; not members, and with no status
+	// Requirements are the members of the spec's requirement type
+	// (registry.Spec), each with the status it holds (a PRD's); none
+	// without a spec.
+	Requirements []PageEntry
+	Tasks        []PageEntry
+	Tracked      []Tracked   // member tasks with a tracking link, by title (see sortByTitle)
+	Findings     []PageEntry // findings produced in the initiative's activities; not members, and with no status
 }
 
 // Person is someone an initiative involves, and their role in it.
@@ -548,6 +552,11 @@ func (x *Index) Overview(slug string) (*Overview, error) {
 		to  *[]PageEntry
 	}{{"design_doc", &o.DesignDocs}, {"prd", &o.PRDs}, {"task", &o.Tasks}} {
 		if *list.to, err = x.entries(id, list.typ); err != nil {
+			return nil, err
+		}
+	}
+	if sp := x.reg.Spec; sp != nil {
+		if o.Requirements, err = x.entries(id, sp.Requirement); err != nil {
 			return nil, err
 		}
 	}
