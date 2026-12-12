@@ -12,13 +12,13 @@ import (
 	"time"
 
 	"github.com/andycondon/loremason/internal/index"
-	"github.com/andycondon/loremason/internal/issuecache/cachetest"
-	"github.com/andycondon/loremason/internal/issues"
 	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
-	"github.com/andycondon/loremason/internal/tracker"
-	"github.com/andycondon/loremason/internal/tracker/trackertest"
+	"github.com/andycondon/loremason/packs/foreman/issuecache/cachetest"
+	"github.com/andycondon/loremason/packs/foreman/issues"
+	"github.com/andycondon/loremason/packs/foreman/tracker"
+	"github.com/andycondon/loremason/packs/foreman/tracker/trackertest"
 )
 
 func TestGateJudge(t *testing.T) {

@@ -10,12 +10,12 @@ import (
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/index"
-	"github.com/andycondon/loremason/internal/issues"
 	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/pinning"
-	"github.com/andycondon/loremason/internal/tracker"
-	"github.com/andycondon/loremason/internal/tracker/github"
 	"github.com/andycondon/loremason/internal/workspace"
+	"github.com/andycondon/loremason/packs/foreman/issues"
+	"github.com/andycondon/loremason/packs/foreman/tracker"
+	"github.com/andycondon/loremason/packs/foreman/tracker/github"
 )
 
 // newTracker returns the tracker the views read issues through: GitHub through gh. Tests stand in a trackertest.Fake.

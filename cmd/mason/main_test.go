@@ -5,9 +5,9 @@ import (
 	"testing"
 
 	"github.com/andycondon/loremason/internal/testws"
-	"github.com/andycondon/loremason/internal/tracker"
-	"github.com/andycondon/loremason/internal/tracker/trackertest"
 	"github.com/andycondon/loremason/internal/version"
+	"github.com/andycondon/loremason/packs/foreman/tracker"
+	"github.com/andycondon/loremason/packs/foreman/tracker/trackertest"
 )
 
 // These tests cover the wiring: that each command calls the domain, prints

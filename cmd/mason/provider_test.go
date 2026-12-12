@@ -15,9 +15,9 @@ import (
 	"github.com/andycondon/loremason/internal/observe/observetest"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
-	"github.com/andycondon/loremason/internal/tracker"
-	"github.com/andycondon/loremason/internal/tracker/trackertest"
 	"github.com/andycondon/loremason/internal/workspace"
+	"github.com/andycondon/loremason/packs/foreman/tracker"
+	"github.com/andycondon/loremason/packs/foreman/tracker/trackertest"
 )
 
 // These tests prove the wiring of provider.go: how the commands refresh issues,

@@ -11,12 +11,12 @@ import (
 
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/index"
-	"github.com/andycondon/loremason/internal/issuecache/cachetest"
 	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/observe/observetest"
 	"github.com/andycondon/loremason/internal/testws"
-	"github.com/andycondon/loremason/internal/tracker"
-	"github.com/andycondon/loremason/internal/tracker/trackertest"
+	"github.com/andycondon/loremason/packs/foreman/issuecache/cachetest"
+	"github.com/andycondon/loremason/packs/foreman/tracker"
+	"github.com/andycondon/loremason/packs/foreman/tracker/trackertest"
 )
 
 // These tests only prove the commands are wired to the index and the pages.

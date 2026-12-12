@@ -363,10 +363,11 @@ func TestCheckReadsOnlyRecords(t *testing.T) {
 	}
 	forbidden := map[string]bool{
 		"net": true, "net/http": true, "os/exec": true,
-		"github.com/andycondon/loremason/internal/tracker":    true,
-		"github.com/andycondon/loremason/internal/issues":     true,
-		"github.com/andycondon/loremason/internal/issuecache": true,
-		"github.com/andycondon/loremason/internal/index":      true,
+		"github.com/andycondon/loremason/packs/foreman":            true,
+		"github.com/andycondon/loremason/packs/foreman/tracker":    true,
+		"github.com/andycondon/loremason/packs/foreman/issues":     true,
+		"github.com/andycondon/loremason/packs/foreman/issuecache": true,
+		"github.com/andycondon/loremason/internal/index":           true,
 	}
 	for _, d := range deps {
 		if forbidden[d] {

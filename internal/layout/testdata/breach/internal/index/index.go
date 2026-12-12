@@ -1,5 +1,5 @@
 package index
 
-import "example.com/m/internal/issues"
+import "example.com/m/packs/foreman"
 
-var _ = issues.X
+var _ = foreman.X

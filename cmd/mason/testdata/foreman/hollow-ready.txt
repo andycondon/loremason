@@ -1,0 +1,64 @@
+$ mason sync
+exit 0
+--- stdout
+graph/plan/plan_k2x8wd.md: write revision 1
+graph/task/task_9w4hzd.md: write revision 1
+graph/plan/plan_k2x8wd.md: pin `derived_from` to task_9w4hzd@r1
+--- stderr
+$ mason hollow task_9w4hzd --tracked-in art_a1a1a1
+exit 0
+--- stdout
+graph/task/task_9w4hzd.md: open revision 2 (non-breaking) for the hollowed content
+graph/task/task_9w4hzd.md: link to art_a1a1a1, drop progress, and replace the body with a line pointing at the issue
+graph/task/task_9w4hzd.md: record the fingerprint of revision 2
+graph/plan/plan_k2x8wd.md: re-pin `derived_from[0]` to task_9w4hzd@r2: every revision since r1 is non-breaking
+--- stderr
+mason: warning: graph/task/task_9w4hzd.md: no commit holds revision 1's text, since the file has changes not yet committed (or isn't in git), so its old wording won't be recoverable; commit before revising to keep it
+$ mason stale
+exit 0
+--- stdout
+--- stderr
+$ mason validate
+exit 0
+--- stdout
+3 records: 0 errors, 0 warnings
+--- stderr
+$ mason hollow task_9w4hzd --tracked-in art_a1a1a1
+exit 1
+--- stdout
+--- stderr
+mason: task_9w4hzd is already promoted
+=== graph/task/task_9w4hzd.md
+---
+id: task_9w4hzd
+title: Report files
+status: accepted
+revisions:
+  - rev: 1
+    date: <date>
+    fp: "fp1:d3af1932d078"
+  - rev: 2
+    date: <date>
+    fp: "fp1:23e5c80b68ed"
+    change: non_breaking
+tracked_in:
+  - art_a1a1a1
+created: <date>
+---
+
+Promoted to [o/r#1](https://github.com/o/r/issues/1).
+=== graph/plan/plan_k2x8wd.md
+---
+id: plan_k2x8wd
+title: A plan
+status: accepted
+derived_from:
+  - {to: task_9w4hzd, rev: 2, fp: "fp1:23e5c80b68ed"}
+revisions:
+  - rev: 1
+    date: <date>
+    fp: "fp1:547be4150a0e"
+created: <date>
+---
+
+Do it.

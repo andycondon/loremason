@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/andycondon/loremason/internal/issuecache/cachetest"
 	"github.com/andycondon/loremason/internal/testws"
-	"github.com/andycondon/loremason/internal/tracker"
-	"github.com/andycondon/loremason/internal/tracker/trackertest"
+	"github.com/andycondon/loremason/packs/foreman/issuecache/cachetest"
+	"github.com/andycondon/loremason/packs/foreman/tracker"
+	"github.com/andycondon/loremason/packs/foreman/tracker/trackertest"
 )
 
 // TestStageGolden is the review copy of what `mason where` prints for each

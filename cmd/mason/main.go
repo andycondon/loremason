@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 
 	"github.com/andycondon/loremason/internal/check"
 	"github.com/andycondon/loremason/internal/cli"
@@ -32,8 +33,9 @@ var app = &cli.App{
 		"part_of from it when the type's part_of is only an initiative and --part-of is left\n" +
 		"out, `new initiative` makes the new initiative the session's if it has none, and\n" +
 		"`where` with no argument shows it. With no session, pass --part-of.",
-	Commands: []*cli.Command{initCmd, validateCmd, newCmd, issueBodyCmd, hollowCmd, syncCmd, reviseCmd, statusCmd, recheckCmd, rehashCmd, findCmd, showCmd, gateCmd, dependentsCmd, staleCmd, reopenedCmd, whereCmd, sessionCmd},
-	Moved:    map[string]string{"margin": "sparky margin"},
+	Commands: slices.Concat([]*cli.Command{initCmd, validateCmd, newCmd}, foremanCmds,
+		[]*cli.Command{syncCmd, reviseCmd, statusCmd, recheckCmd, rehashCmd, findCmd, showCmd, gateCmd, dependentsCmd, staleCmd, reopenedCmd, whereCmd, sessionCmd}),
+	Moved: map[string]string{"margin": "sparky margin"},
 }
 
 func main() {

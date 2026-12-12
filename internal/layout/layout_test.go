@@ -98,30 +98,19 @@ func readModule(root string) ([]goFile, error) {
 // breach is one import the rules forbid.
 type breach struct{ Pkg, File, Import string }
 
-// String is "internal/index (index_test.go) imports internal/issuecache".
+// String is "internal/index (index_test.go) imports packs/foreman/issuecache".
 func (b breach) String() string {
 	return fmt.Sprintf("%s (%s) imports %s", b.Pkg, b.File, b.Import)
 }
 
-// trackerRoots are the folders that hold tracker code.
-var trackerRoots = []string{"internal/tracker", "internal/issuecache", "internal/issues"}
+// compiledIn is the pack whose code mason compiles in: foreman, which holds
+// the tracker code. Every folder of it is tracker code.
+const compiledIn = "foreman"
 
-// trackerCode reports whether pkg is internal/tracker, internal/issuecache
-// or internal/issues, or a folder below one, by whole path segments (so
-// internal/trackerx isn't).
+// trackerCode reports whether pkg is tracker code: foreman's pack,
+// packs/foreman and below, by whole path segments (so packs/foremanx isn't).
 func trackerCode(pkg string) bool {
-	for _, r := range trackerRoots {
-		if pkg == r || strings.HasPrefix(pkg, r+"/") {
-			return true
-		}
-	}
-	return false
-}
-
-// mayImportTracker reports whether f may import tracker code: f is in
-// cmd/mason, or f is in tracker code. Test files included.
-func mayImportTracker(f goFile) bool {
-	return f.Pkg == "cmd/mason" || trackerCode(f.Pkg)
+	return packOf(pkg) == compiledIn
 }
 
 // packSchema reports whether imp is the schema of pack p: packs/<p>/schema
@@ -133,8 +122,10 @@ func packSchema(imp, p string) bool {
 
 // mayImportPack reports whether f may import imp, a folder of a pack: f is in
 // that pack, or in cmd/<pack> (the pack's own binary), or f is in cmd/mason
-// and imp is the pack's schema, which mason builds into its registry. Test
-// files included. A core file never may; a file of another pack never may.
+// and imp is the pack's schema, which mason builds into its registry, or any
+// folder of the pack mason compiles in (compiledIn), which mason wires in.
+// Test files included. A core file never may; a file of another pack never
+// may.
 func mayImportPack(f goFile, imp string) bool {
 	p := packOf(imp)
 	if p == "" {
@@ -143,7 +134,7 @@ func mayImportPack(f goFile, imp string) bool {
 	if packOf(f.Pkg) == p || f.Pkg == "cmd/"+p {
 		return true
 	}
-	return f.Pkg == "cmd/mason" && packSchema(imp, p)
+	return f.Pkg == "cmd/mason" && (packSchema(imp, p) || p == compiledIn)
 }
 
 // schemaLeaks reports whether f is a non-test file of pack p's schema (or
@@ -168,7 +159,8 @@ func sortBreaches(out []breach) {
 }
 
 // packBreaches returns every import of a pack's code or schema by a file that
-// may not, in path order.
+// may not, in path order. Tracker code is a pack's (compiledIn), so this is
+// also every import of tracker code by a file that may not.
 func packBreaches(files []goFile) []breach {
 	var out []breach
 	for _, f := range files {
@@ -180,24 +172,6 @@ func packBreaches(files []goFile) []breach {
 	}
 	sortBreaches(out)
 	return out
-}
-
-// importBreaches returns every import of tracker code by a file that may
-// not, in path order, followed by packBreaches(files).
-func importBreaches(files []goFile) []breach {
-	var out []breach
-	for _, f := range files {
-		if mayImportTracker(f) {
-			continue
-		}
-		for _, imp := range f.Imports {
-			if trackerCode(imp) {
-				out = append(out, breach{f.Pkg, f.Name, imp})
-			}
-		}
-	}
-	sortBreaches(out)
-	return append(out, packBreaches(files)...)
 }
 
 // coreParseCalls returns every call of registry.Parse whose first argument
@@ -303,20 +277,23 @@ func TestImportRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, b := range importBreaches(files) {
+	for _, b := range packBreaches(files) {
 		if trackerCode(b.Import) {
-			t.Errorf("%s; only cmd/mason and tracker code may import tracker code", b)
+			t.Errorf("%s; only foreman's own packages, cmd/mason, which wires them in, and cmd/foreman, foreman's own binary if it gets one, may import tracker code", b)
 		} else {
 			t.Errorf("%s; only the pack, its own cmd/ folder, and cmd/mason for the schema, may import a pack, and a pack's schema may not import the rest of its pack", b)
 		}
 	}
-	seen, seenMason, seenSparky, seenPack := false, false, false, false
+	seen, seenMason, seenWiring, seenSparky, seenPack := false, false, false, false, false
 	for _, f := range files {
 		if f.Pkg == "cmd/mason" && f.Test && slices.ContainsFunc(f.Imports, trackerCode) {
 			seen = true
 		}
-		if f.Pkg == "cmd/mason" && slices.ContainsFunc(f.Imports, func(i string) bool { return packOf(i) != "" }) {
+		if f.Pkg == "cmd/mason" && slices.ContainsFunc(f.Imports, func(i string) bool { return packSchema(i, packOf(i)) }) {
 			seenMason = true
+		}
+		if f.Pkg == "cmd/mason" && !f.Test && slices.ContainsFunc(f.Imports, func(i string) bool { return trackerCode(i) && !packSchema(i, compiledIn) }) {
+			seenWiring = true
 		}
 		if f.Pkg == "cmd/sparky" && slices.ContainsFunc(f.Imports, func(i string) bool { return packOf(i) == "sparky" && !packSchema(i, "sparky") }) {
 			seenSparky = true
@@ -333,6 +310,9 @@ func TestImportRules(t *testing.T) {
 	if !seenMason {
 		t.Error("read no cmd/mason file importing a pack schema; the walk is missing files")
 	}
+	if !seenWiring {
+		t.Error("read no cmd/mason source file wiring in foreman's code; the walk is missing files")
+	}
 	if !seenSparky {
 		t.Error("read no cmd/sparky file importing pack code; the walk is missing files")
 	}
@@ -347,11 +327,14 @@ func TestImportRulesReadAFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		"internal/index (index.go) imports internal/issues",
-		"internal/index (index_test.go) imports internal/issues",
+		"cmd/sparky (main.go) imports packs/foreman",
+		"internal/index (index.go) imports packs/foreman",
+		"internal/index (index_test.go) imports packs/foreman",
+		"internal/index (tracker.go) imports packs/foreman/tracker",
+		"internal/index (tracker_test.go) imports packs/foreman/tracker",
 	}
 	var got []string
-	for _, b := range importBreaches(files) {
+	for _, b := range packBreaches(files) {
 		got = append(got, b.String())
 	}
 	if !slices.Equal(got, want) {
@@ -365,23 +348,38 @@ func TestImportRulesCatchABreach(t *testing.T) {
 		file goFile
 		want []string
 	}{
-		{"core file imports the cache", goFile{"internal/index", "index.go", false, []string{"internal/issuecache"}},
-			[]string{"internal/index (index.go) imports internal/issuecache"}},
-		{"core test imports a cache helper", goFile{"internal/index", "index_test.go", true, []string{"internal/issuecache/cachetest"}},
-			[]string{"internal/index (index_test.go) imports internal/issuecache/cachetest"}},
-		{"mason command test", goFile{"cmd/mason", "main_test.go", true, []string{"internal/issuecache"}}, nil},
-		{"issues test", goFile{"internal/issues", "issues_test.go", true, []string{"internal/issuecache"}}, nil},
-		{"tracker test helper", goFile{"internal/tracker/trackertest", "fake.go", false, []string{"internal/tracker"}}, nil},
-		{"sparky command source imports tracker code", goFile{"cmd/sparky", "main.go", false, []string{"internal/tracker"}},
-			[]string{"cmd/sparky (main.go) imports internal/tracker"}},
-		{"sparky command test imports a cache helper", goFile{"cmd/sparky", "main_test.go", true, []string{"internal/issuecache/cachetest"}},
-			[]string{"cmd/sparky (main_test.go) imports internal/issuecache/cachetest"}},
-		{"core file imports a lookalike", goFile{"internal/index", "index.go", false, []string{"internal/trackerx"}}, nil},
+		{"core source imports foreman's package", goFile{"internal/index", "index.go", false, []string{"packs/foreman"}},
+			[]string{"internal/index (index.go) imports packs/foreman"}},
+		{"core test imports foreman's package", goFile{"internal/index", "index_test.go", true, []string{"packs/foreman"}},
+			[]string{"internal/index (index_test.go) imports packs/foreman"}},
+		{"core source imports tracker code directly", goFile{"internal/index", "index.go", false, []string{"packs/foreman/tracker"}},
+			[]string{"internal/index (index.go) imports packs/foreman/tracker"}},
+		{"core test imports tracker code directly", goFile{"internal/index", "index_test.go", true, []string{"packs/foreman/tracker"}},
+			[]string{"internal/index (index_test.go) imports packs/foreman/tracker"}},
+		{"core file imports the cache", goFile{"internal/index", "index.go", false, []string{"packs/foreman/issuecache"}},
+			[]string{"internal/index (index.go) imports packs/foreman/issuecache"}},
+		{"core test imports a cache helper", goFile{"internal/index", "index_test.go", true, []string{"packs/foreman/issuecache/cachetest"}},
+			[]string{"internal/index (index_test.go) imports packs/foreman/issuecache/cachetest"}},
+		{"mason command wires in foreman's package", goFile{"cmd/mason", "main.go", false, []string{"packs/foreman", "packs/foreman/tracker/github"}}, nil},
+		{"mason command test", goFile{"cmd/mason", "main_test.go", true, []string{"packs/foreman/issuecache"}}, nil},
+		{"issues test", goFile{"packs/foreman/issues", "issues_test.go", true, []string{"packs/foreman/issuecache"}}, nil},
+		{"tracker test helper", goFile{"packs/foreman/tracker/trackertest", "fake.go", false, []string{"packs/foreman/tracker"}}, nil},
+		{"foreman's own binary imports tracker code", goFile{"cmd/foreman", "main.go", false, []string{"packs/foreman", "packs/foreman/tracker"}}, nil},
+		{"foreman's own binary imports sparky's code", goFile{"cmd/foreman", "main.go", false, []string{"packs/sparky/margin"}},
+			[]string{"cmd/foreman (main.go) imports packs/sparky/margin"}},
+		{"sparky command source imports tracker code", goFile{"cmd/sparky", "main.go", false, []string{"packs/foreman/tracker"}},
+			[]string{"cmd/sparky (main.go) imports packs/foreman/tracker"}},
+		{"sparky command test imports a cache helper", goFile{"cmd/sparky", "main_test.go", true, []string{"packs/foreman/issuecache/cachetest"}},
+			[]string{"cmd/sparky (main_test.go) imports packs/foreman/issuecache/cachetest"}},
+		{"sparky's pack imports foreman's package", goFile{"packs/sparky/margin", "check.go", false, []string{"packs/foreman"}},
+			[]string{"packs/sparky/margin (check.go) imports packs/foreman"}},
+		{"core file imports a lookalike", goFile{"internal/index", "index.go", false, []string{"internal/foreman"}}, nil},
+		{"core file imports the old tracker folder", goFile{"internal/index", "index.go", false, []string{"internal/tracker"}}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var got []string
-			for _, b := range importBreaches([]goFile{tt.file}) {
+			for _, b := range packBreaches([]goFile{tt.file}) {
 				got = append(got, b.String())
 			}
 			if !slices.Equal(got, tt.want) {
@@ -389,8 +387,10 @@ func TestImportRulesCatchABreach(t *testing.T) {
 			}
 		})
 	}
-	if trackerCode("internal/trackerx") {
-		t.Error("internal/trackerx is not tracker code")
+	for _, pkg := range []string{"packs/foremanx", "internal/foreman", "packs"} {
+		if trackerCode(pkg) {
+			t.Errorf("%s is not tracker code", pkg)
+		}
 	}
 }
 
@@ -664,16 +664,16 @@ func TestOnlyCommandsBuildTheTypes(t *testing.T) {
 
 func TestTestSupport(t *testing.T) {
 	for pkg, want := range map[string]bool{
-		"internal/testws":               true,
-		"internal/testws/coretypes":     true,
-		"internal/issuecache/cachetest": true,
-		"packs/a/atest":                 true,
-		"packs/sparky/sparkytest":       true,
-		"internal/issuecache":           false,
-		"packs/a/code":                  false,
-		"packs/a/btest":                 false,
-		"internal/testwsx":              false,
-		"packs":                         false,
+		"internal/testws":                    true,
+		"internal/testws/coretypes":          true,
+		"packs/foreman/issuecache/cachetest": true,
+		"packs/a/atest":                      true,
+		"packs/sparky/sparkytest":            true,
+		"packs/foreman/issuecache":           false,
+		"packs/a/code":                       false,
+		"packs/a/btest":                      false,
+		"internal/testwsx":                   false,
+		"packs":                              false,
 	} {
 		if got := TestSupport(pkg); got != want {
 			t.Errorf("TestSupport(%q) = %v, want %v", pkg, got, want)

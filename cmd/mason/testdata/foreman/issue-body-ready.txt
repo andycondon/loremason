@@ -1,0 +1,26 @@
+$ mason issue-body task_9w4hzd
+exit 0
+--- stdout
+
+## Intent
+
+Say which file could not be read.
+
+## Value
+
+People find the file.
+
+## Scope
+
+Validate only.
+
+## Acceptance criteria
+
+```gherkin
+Feature: reporting
+  Scenario: an unreadable file
+    Given a file that cannot be read
+    When validate runs
+    Then it names the file
+```
+--- stderr

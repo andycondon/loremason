@@ -1,0 +1,33 @@
+// Package foreman holds foreman's commands, issue-body and hollow, which
+// mason runs. Foreman is the pack mason compiles in: its tracker code is in
+// the folders below this one, and only cmd/mason wires it in. The commands
+// take what they need from mason through Mason, so this package imports no
+// command.
+package foreman
+
+import (
+	"github.com/andycondon/loremason/internal/cli"
+	"github.com/andycondon/loremason/internal/pinning"
+	"github.com/andycondon/loremason/internal/registry"
+	"github.com/andycondon/loremason/internal/workspace"
+)
+
+// Mason is what foreman's commands take from mason, which wires them in.
+type Mason struct {
+	// Open finds the workspace, as each of mason's commands does.
+	Open func(env *cli.Env) (*workspace.Workspace, error)
+	// Types is the registry mason checks records with.
+	Types func() *registry.Registry
+	// Today is today's date, as revisions record it.
+	Today func() string
+	// Sync pins links and regenerates the pages, as mason sync does, after a
+	// command's own write. Conflicts, when not nil, are artifacts it left
+	// alone; the caller says so.
+	Sync func(env *cli.Env, w *workspace.Workspace) (conflicts *pinning.AckConflictError, err error)
+}
+
+// Commands returns foreman's commands, in the order mason lists them:
+// issue-body, then hollow.
+func Commands(m Mason) []*cli.Command {
+	return []*cli.Command{issueBody(m), hollow(m)}
+}
