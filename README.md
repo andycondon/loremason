@@ -99,7 +99,7 @@ If you added the marketplace before it offered three plugins, refresh it first, 
 
 | Plugin | Brings |
 |---|---|
-| `loremason` (the core) | the skills `new-initiative`, `new-task`, `capture-question`, `capture-idea`, `record-decision`, `record-finding`, `recheck` and `part-intake`; the agents `part-intake`, `part-spot-check` and `reviewer`; the session-start hook |
+| `loremason` (the core) | the skills `new-initiative`, `new-task`, `capture-question`, `capture-idea`, `record-decision`, `record-finding`, `recheck`, `part-intake` and `review-prd`; the agents `part-intake`, `part-spot-check` and `reviewer`; the session-start hook |
 | `foreman` | the skills `draft-task`, `group-findings`, `review-task`, `promote-task` and `review-change`; the agents `task-drafter`, `task-reviewer`, `planner` and `implementer` |
 | `sparky` | the skill `review-design` |
 
@@ -123,6 +123,7 @@ The plugins ship the skills, the agents and a session-start hook. The skills cal
 | `loremason:new-task` | "Write up a task to add retries" | a task, part of the initiative and attached to this session, with its intent, value, scope and acceptance criteria |
 | `foreman:draft-task` | "Draft a task from what we just discussed" | a proposed task drafted by `foreman:task-drafter`, with open questions and any history it proposes as a decision or finding |
 | `foreman:group-findings` | "Group the findings of billing-rewrite into tasks" | nothing until you pick: groups of the initiative's findings that no task covers yet, each with why; then a proposed task per picked group, drafted by `foreman:task-drafter`, that covers its findings |
+| `loremason:review-prd` | "Review the PRD of billing-rewrite" | nothing: `loremason:reviewer` reviews the PRD and its requirements against the initiative's accepted decisions, and any tech spec against the PRD and its requirements, with the spec checklist, and ends with a verdict; pass the round and the last report for a second or third round |
 | `foreman:review-task` | "Review task_… against the shape" | nothing: `foreman:task-reviewer` reports one finding per problem |
 | `loremason:record-decision` | "Record that we keep the old API" | a proposed decision, part of the initiative: who stated or proposed it, the choice, why, and the options with their costs; it checks for conflicts with other decisions first |
 | `loremason:record-finding` | "Record that the cache is never warm on deploy" | a finding, attached to this session |
@@ -132,13 +133,13 @@ The plugins ship the skills, the agents and a session-start hook. The skills cal
 | `foreman:review-change` | "Review the change for task_…" | nothing: `loremason:reviewer` reviews the change against the task with foreman's checklist (type names, tests, doc comments, a verification for each acceptance criterion) |
 | `sparky:review-design` | "Review the design in chain_…" | nothing: `loremason:reviewer` reviews the record with sparky's checklist (every value cited, the worst case used where a limit matters) |
 
-Each skill that writes a record finishes with `mason sync` and `mason validate` and reports the new record's ID. A lens (`foreman:review-change`, `sparky:review-design`) runs the core's reviewer, so it needs the core plugin: without it, the lens says so, names the command that installs it, and stops.
+Each skill that writes a record finishes with `mason sync` and `mason validate` and reports the new record's ID. A pack's lens (`foreman:review-change`, `sparky:review-design`) runs the core's reviewer, so it needs the core plugin: without it, the lens says so, names the command that installs it, and stops. The core's own lens, `loremason:review-prd`, needs no pack.
 
 | Agent | Does |
 |---|---|
 | `foreman:planner` | Cuts an accepted task's accepted code model into small step briefs, in waves that can run in parallel, and reports any gaps |
 | `foreman:implementer` | Builds one accepted task or brief against its acceptance criteria, committing as it goes; refuses a task that isn't accepted or has no record |
-| `loremason:reviewer` | Reviews a change against its intent, and tries to break it; a pack's lens (`foreman:review-change`, `sparky:review-design`) gives it a checklist for its domain |
+| `loremason:reviewer` | Reviews a change against its intent, and tries to break it; a lens (`loremason:review-prd`, `foreman:review-change`, `sparky:review-design`) gives it a checklist for its domain |
 | `foreman:task-drafter` | Drafts one task from a conversation, as proposed, and flags a scope with more than one outcome |
 | `foreman:task-reviewer` | Checks a task against the shape and changes nothing |
 | `loremason:part-intake` | Reads one datasheet into an extraction file, then, in a separate run, writes the part record from that file alone, each value with its page and how it was read |
