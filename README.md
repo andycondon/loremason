@@ -67,12 +67,13 @@ Keep CLAUDE.md for how to work, and let loremason hold what the project knows an
 
 ## Quick start
 
-**1. Install `mason`.** It needs [Go](https://go.dev/dl/) 1.21 or later. The toolchain named in `go.mod` (Go 1.27) is fetched automatically.
+**1. Install `mason` and `sparky`.** One command installs both. It needs [Go](https://go.dev/dl/) 1.21 or later. The toolchain named in `go.mod` (Go 1.27) is fetched automatically.
 
 ```sh
-go install github.com/andycondon/loremason/cmd/mason@latest
-export PATH="$(go env GOPATH)/bin:$PATH"   # add to your shell profile if `mason` isn't found
+go install github.com/andycondon/loremason/cmd/...@latest
+export PATH="$(go env GOPATH)/bin:$PATH"   # add to your shell profile if `mason` or `sparky` isn't found
 mason --version
+sparky --version
 ```
 
 **2. Make your project a workspace.** At the root of your project's repo:
@@ -145,7 +146,7 @@ The skills run these for you, but every record is a plain file and `mason` works
 | `mason find <words>` | List the records whose title or body has all the words. `--links` writes each record as a Markdown link to its file |
 | `mason session [initiative]` | Name this session's initiative, or with no argument show it |
 | `mason where [initiative]` | Show what's in progress, next, blocked and open in an initiative, a section for each type with a heading (such as a bill of materials), and its notes. With no argument, it uses the session's initiative. `--links` writes each record as a Markdown link to its file. Promoted tasks are listed from their issues; `--refresh` asks GitHub about all of them now, ignoring the expiry |
-| `mason margin <chain>` | Compute a chain's voltage and current margins from the supply to each load, from its elements and the part records they cite, and print each step and the result. Exits 0 only when every step passes |
+| `sparky margin <chain>` | The `sparky` command, which installs with `mason`. Compute a chain's voltage and current margins from the supply to each load, from its elements and the part records they cite, and print each step and the result. Exits 0 only when every step passes |
 | `mason dependents <id>` | List what relies on a record, directly or through others |
 | `mason stale` | List links that need a re-check because their target changed or a newer acknowledgement of it was recorded |
 | `mason recheck <id> <target>` | Show what changed in a link's target, or with `-m` record that it still holds (an issue or file change is acknowledged with `rehash` first) |
@@ -177,11 +178,11 @@ In another session, `mason session smoke-test` names the initiative once. `--par
 
 | Variable | Means |
 |---|---|
-| `LOREMASON_WORKSPACE` | Use this workspace instead of searching up from the current folder |
+| `LOREMASON_WORKSPACE` | Use this workspace instead of searching up from the current folder. `sparky` reads this variable and no other |
 | `LOREMASON_SESSION` | The session's name; `new` attaches each finding, evidence and task it writes to the session's activity, and `recheck -m` and `rehash -m` attach the evidence they write. Overrides `CLAUDE_CODE_SESSION_ID`; use it outside Claude Code |
 | `CLAUDE_CODE_SESSION_ID` | The session's name inside Claude Code, which sets it. Used when `LOREMASON_SESSION` is unset or blank |
 | `LOREMASON_ACTOR` | Who ran the session |
-| `LOREMASON_ISSUES_FETCH` | `on` or `off`: whether `where`, `show`, `find` and `gate` may ask GitHub about promoted tasks' issues in this run. Wins over `issues.fetch` in the config. Every command refuses any other value |
+| `LOREMASON_ISSUES_FETCH` | `on` or `off`: whether `where`, `show`, `find` and `gate` may ask GitHub about promoted tasks' issues in this run. Wins over `issues.fetch` in the config. Every `mason` command refuses any other value |
 
 `.loremason/config.yaml` takes two keys for promoted tasks' issues:
 
@@ -208,7 +209,7 @@ Each record is a Markdown file with YAML front matter under `graph/<type>/`, lin
 go test ./...                       # run the tests
 go test ./internal/check -update    # rewrite the expected diagnostics of the check fixtures
 go run ./cmd/mason --version        # run without installing
-go install ./cmd/mason              # install from your clone
+go install ./cmd/...                # install mason and sparky from your clone
 claude --plugin-dir .               # run Claude Code with the plugin loaded from your clone
 ```
 

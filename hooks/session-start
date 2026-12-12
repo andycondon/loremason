@@ -35,7 +35,7 @@ inherited=$(usable "$raw")
 sid=${inherited:-$claude}
 
 if ! command -v mason >/dev/null 2>&1; then
-	printf '%s\n' "loremason: the mason command is not on PATH; install it with: go install github.com/andycondon/loremason/cmd/mason@latest"
+	printf '%s\n' "loremason: the mason command is not on PATH; install mason and sparky with: go install github.com/andycondon/loremason/cmd/...@latest"
 	exit 0
 fi
 

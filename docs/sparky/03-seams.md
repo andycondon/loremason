@@ -20,15 +20,15 @@ flowchart LR
 
 The core turns a datasheet into a part record with cited values, and that's useful to any project with parts. Sparky starts where electrical rules start: a chain of parts from supply to load, checked for margin.
 
-- **Electrical-specific:** the margin check (`internal/margin`) and the `chain` type.
+- **Electrical-specific:** the margin check (`packs/sparky/margin`) and the `chain` type.
 - **Generic:** part records, held datasheets, BOM lines, product file references, reading a table out of a record, and part intake. A software project uses these too, and a mechanical pack would need part intake as well: fasteners and bearings have datasheets.
-- **The seam already exists in code.** `internal/margin` depends only on the graph, record, registry and check packages, and `mason margin` is a thin wrapper around it.
+- **The seam already exists in code.** `packs/sparky/margin` depends only on the graph, record, registry and check packages, and `sparky margin` is a thin wrapper around it.
 
 ## How sparky splits out
 
-1. **Fence.** Already in place: `internal/margin` imports only core packages. The import-rules test keeps it that way.
-2. **Pack.** The `chain` type and the margin check become the sparky pack.
-3. **Binary.** A `sparky` binary takes `margin` and later electrical commands, such as power systems. `mason` keeps only the `chain` schema. Sparky is the first pack to split out, because it splits cleanly.
+1. **Fence.** Already in place: `packs/sparky/margin` imports only core packages. The import-rules test keeps it that way.
+2. **Pack.** Done: the `chain` type and the margin check are the sparky pack.
+3. **Binary.** Done: the `sparky` binary (`cmd/sparky`) takes `margin`, and `mason` no longer has it. It will take later electrical commands, such as power systems. `mason` keeps only the `chain` schema. Sparky is the first pack to split out, because it splits cleanly.
 
 See [the structure](../packs.md#the-structure) and [the build order](../packs.md#build-order).
 

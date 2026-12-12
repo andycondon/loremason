@@ -1,0 +1,14 @@
+$ sparky margin chain_c1c1c1
+exit 1
+--- stdout
+chain_c1c1c1  chain  -  5 V rail
+current  4 A
+
+  e1  supply  Wall adapter  4.7 V  stated: bench measurement  current 4 A of 5 A
+  e2  series  Jack          drop 120 mV (30 mohm × 4 A; Contact resistance, part_a1b2c3)  leaves 4.58 V  current 4 A
+  e3  series  Cable         drop 110 mV (stated: 16 AWG)  leaves 4.47 V  current 4 A
+  e4  load    Buffer        4.47 V reaches it  needs 4.5 V (stated: datasheet)  margin -30 mV  current 4 A
+      SHORT: 4.47 V reaches it, below its 4.5 V minimum, short by 30 mV
+
+result: short at e4 (Buffer)
+--- stderr

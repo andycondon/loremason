@@ -1105,7 +1105,7 @@ func (r *Registry) SubschemaAt(url string) *jsonschema.Schema {
 }
 
 // Parse builds the registry from the core's schema files in core and then each
-// pack's, in order. cmd/mason builds the program's registry with it; tests use
+// pack's, in order. Each command builds its registry with it; tests use
 // it for edited schemas (testws.SchemaWith). A pack that breaks a rule is refused with a
 // *SchemaError, or a *Clash when it shares a name, prefix, folder, where
 // heading or schema address with a type that came first.

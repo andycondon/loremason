@@ -502,3 +502,32 @@ func TestAProductFolderWithSpacesAroundItIsRefused(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+func TestFindFromNamesTheSettingForABadOverride(t *testing.T) {
+	plain := t.TempDir()
+	_, err := FindFrom(newWorkspace(t, "version: 1\n"), "MY_SETTING", plain)
+	var unmarked *NotMarkedError
+	if !errors.As(err, &unmarked) || err.Error() != "MY_SETTING is "+plain+", which has no .loremason folder" {
+		t.Errorf("got %v", err)
+	}
+	here := newWorkspace(t, "version: 1\n")
+	if w, err := FindFrom(here, "MY_SETTING", ""); err != nil || w.Root != here {
+		t.Errorf("no override: %v, %v", w, err)
+	}
+	if _, err := FindFrom(plain, "MY_SETTING", ""); err == nil || strings.Contains(err.Error(), "MY_SETTING") {
+		t.Errorf("no workspace: got %v", err)
+	}
+}
+
+func TestCheckVersionNamesTheProgram(t *testing.T) {
+	w, err := Find(newWorkspace(t, "version: 1.2.3\n"), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.CheckVersion("sparky", "1.2.3"); err != nil {
+		t.Errorf("same version: %v", err)
+	}
+	if err := w.CheckVersion("sparky", "9"); err == nil || err.Error() != "this is sparky 9, but the workspace uses 1.2.3" {
+		t.Errorf("got %v", err)
+	}
+}

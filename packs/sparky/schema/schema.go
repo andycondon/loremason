@@ -10,5 +10,6 @@ import (
 //go:embed types.yaml *.json
 var fsys embed.FS
 
-// Pack is the sparky pack's schema, as cmd/mason builds it into mason.
+// Pack is the sparky pack's schema, as the mason and sparky commands build it
+// into their registries.
 var Pack = registry.Pack{Name: "sparky", FS: fsys}

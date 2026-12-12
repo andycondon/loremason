@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/andycondon/loremason/internal/cli"
+	"github.com/andycondon/loremason/internal/version"
 	"github.com/andycondon/loremason/internal/workspace"
 )
 
@@ -34,7 +35,7 @@ var initCmd = &cli.Command{
 					next = "cd " + shellQuote(clean) + " && " + next
 				}
 			}
-			w, err := workspace.Create(dir, Version, *nested)
+			w, err := workspace.Create(dir, version.Loremason, *nested)
 			switch {
 			case errors.Is(err, workspace.ErrExists), errors.Is(err, workspace.ErrNotFolder):
 				return cli.Usagef("%v", err)

@@ -8,9 +8,9 @@ import (
 	"github.com/andycondon/loremason/internal/session"
 )
 
-// The environment variables mason reads. This file is the only place that
-// names them, and cmd/mason the only place that reads the environment; the
-// packages under internal/ take plain values.
+// The environment variables mason reads. This file is the only place in
+// mason that names them, and the commands (cmd/) the only places that read the
+// environment; the packages under internal/ take plain values.
 const (
 	// workspaceEnv points at a workspace explicitly.
 	workspaceEnv = "LOREMASON_WORKSPACE"

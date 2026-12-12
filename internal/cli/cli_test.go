@@ -471,3 +471,36 @@ func TestReadyIsPerCommand(t *testing.T) {
 		t.Errorf("app help: exit %d, calls %v, stdout %q", code, calls, out)
 	}
 }
+
+func TestMovedCommandRunsNothingAndNamesTheNewOne(t *testing.T) {
+	ran := false
+	app := greet(new([]string))
+	app.Commands = append(app.Commands, &Command{
+		Name: "kept", Summary: "kept",
+		Setup: func(*flag.FlagSet) Action { return func(*Env, []string) error { ran = true; return nil } },
+	})
+	app.Moved = map[string]string{"old": "other old", "kept": "elsewhere"}
+	for _, args := range [][]string{{"old"}, {"old", "x", "--y"}, {"old", "--help"}, {"old", "--", "a"}} {
+		var out, errb bytes.Buffer
+		code := app.Run(args, &out, &errb)
+		if code != 2 || out.Len() != 0 || errb.String() != "greet: `greet old` is now `other old`\n" {
+			t.Errorf("%v: code %d, out %q, err %q", args, code, out.String(), errb.String())
+		}
+	}
+	// A command the app still has wins over Moved.
+	var out, errb bytes.Buffer
+	if code := app.Run([]string{"kept"}, &out, &errb); code != 0 || !ran {
+		t.Errorf("kept: code %d, ran %v, err %q", code, ran, errb.String())
+	}
+	// A mistyped moved command still gets a hint.
+	out.Reset()
+	errb.Reset()
+	if code := app.Run([]string{"ol"}, &out, &errb); code != 2 || !strings.Contains(errb.String(), "did you mean `old`?") {
+		t.Errorf("ol: code %d, err %q", code, errb.String())
+	}
+	out.Reset()
+	app.Run([]string{"--help"}, &out, &errb)
+	if strings.Contains(out.String(), "old") {
+		t.Errorf("help lists a moved command:\n%s", out.String())
+	}
+}

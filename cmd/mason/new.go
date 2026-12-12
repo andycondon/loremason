@@ -298,7 +298,7 @@ func resolveLinks(env *cli.Env, root string, allowed graph.Allowed, typ *registr
 				return nil, err
 			}
 			if errs, _ := ds.Count(); errs > 0 {
-				env.Warnf("the graph has %s; run mason validate", plural(errs, "error"))
+				env.Warnf("the graph has %s; run mason validate", words.Plural(errs, "error"))
 			}
 		}
 		for _, text := range given {

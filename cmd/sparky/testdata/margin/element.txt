@@ -1,0 +1,5 @@
+$ sparky margin chain_c1c1c1/e3
+exit 1
+--- stdout
+--- stderr
+sparky: `chain_c1c1c1/e3` is an element of chain_c1c1c1; run `sparky margin chain_c1c1c1`

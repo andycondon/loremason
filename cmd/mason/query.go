@@ -11,6 +11,7 @@ import (
 	"github.com/andycondon/loremason/internal/index"
 	"github.com/andycondon/loremason/internal/mdlink"
 	"github.com/andycondon/loremason/internal/observe"
+	"github.com/andycondon/loremason/internal/words"
 	"github.com/andycondon/loremason/internal/workspace"
 )
 
@@ -238,7 +239,7 @@ func queryIn(run func(w *workspace.Workspace, x *index.Index, p observe.Provider
 		defer x.Close()
 		warnCache(env, x)
 		if n := x.Problems(); n > 0 {
-			env.Warnf("the graph has %s; run mason validate", plural(n, "error"))
+			env.Warnf("the graph has %s; run mason validate", words.Plural(n, "error"))
 		}
 		return run(w, x, p, args, env.Stdout)
 	}
@@ -256,28 +257,14 @@ func linksFlag(fs *flag.FlagSet) *bool {
 	return fs.Bool("links", false, "write each record as a Markdown link to its file, with its ID after the title")
 }
 
-// statusOrDash is a status as listed: "-" when the record has none.
-func statusOrDash(status string) string {
-	if status == "" {
-		return "-"
-	}
-	return status
-}
-
-// recordLine is a record as listed plain: ID, type, status ("-" when it has
-// none) and title, two spaces apart.
-func recordLine(id, typ, status, title string) string {
-	return fmt.Sprintf("%s  %s  %s  %s", id, typ, statusOrDash(status), title)
-}
-
 // line is the one format for a record in a list. Plain, it is ID, type,
 // status and title, two spaces apart. With links, it is
 // "[title](file:///path) (ID)  type  status". A record with no status shows
 // "-". A record with no known file, or a format with no workspace, is plain.
 func (f recordFormat) line(s index.Summary) string {
-	status := statusOrDash(s.Status)
+	status := words.OrDash(s.Status)
 	if !f.links || f.ws == nil || s.Path == "" {
-		return recordLine(s.ID, s.Type, s.Status, s.Title)
+		return words.RecordLine(s.ID, s.Type, s.Status, s.Title)
 	}
 	return fmt.Sprintf("[%s](%s) (%s)  %s  %s", mdlink.Text(s.Title), mdlink.FileURL(f.ws.File(s.Path)), s.ID, s.Type, status)
 }
@@ -301,7 +288,7 @@ func printEntries(w io.Writer, f recordFormat, lists []index.EntryList) {
 	for _, l := range lists {
 		fmt.Fprintf(w, "\n%s:\n", l.List)
 		for _, it := range l.Entries {
-			parts := []string{it.Local, statusOrDash(it.Status)}
+			parts := []string{it.Local, words.OrDash(it.Status)}
 			if it.Title != "" {
 				parts = append(parts, it.Title)
 			}

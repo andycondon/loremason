@@ -7,6 +7,7 @@ import (
 	"github.com/andycondon/loremason/internal/testws"
 	"github.com/andycondon/loremason/internal/tracker"
 	"github.com/andycondon/loremason/internal/tracker/trackertest"
+	"github.com/andycondon/loremason/internal/version"
 )
 
 // These tests cover the wiring: that each command calls the domain, prints
@@ -44,9 +45,9 @@ func useTracker(t *testing.T, tr tracker.Tracker) {
 
 func useVersion(t *testing.T, v string) {
 	t.Helper()
-	old := Version
-	Version = v
-	t.Cleanup(func() { Version = old })
+	old := version.Loremason
+	version.Loremason = v
+	t.Cleanup(func() { version.Loremason = old })
 }
 
 // This is mason's own help, which is part of its documentation.
@@ -74,7 +75,6 @@ const help = "mason creates and checks the records of a context graph, keeps the
 	"  stale        list the links that need a re-check, grouped by the record that changed: stale pins, reopened or orphaned commitments, doubted beliefs, sources acknowledged again\n" +
 	"  reopened     list the commitments resting on a belief that has fallen\n" +
 	"  where        show where an initiative stands\n" +
-	"  margin       compute a chain's voltage and current margins, from the supply to each load\n" +
 	"  session      name the initiative this session works under, or show it\n" +
 	"\n" +
 	"Run `mason <command> --help` for a command's arguments and flags.\n" +
@@ -102,7 +102,17 @@ func TestHelp(t *testing.T) {
 }
 
 func TestVersion(t *testing.T) {
-	if code, out, _ := mason("--version"); code != 0 || out != "mason "+Version+"\n" {
+	if code, out, _ := mason("--version"); code != 0 || out != "mason "+version.Loremason+"\n" {
 		t.Errorf("exit %d: %q", code, out)
+	}
+}
+
+func TestMarginHasMovedToSparky(t *testing.T) {
+	newWorkspace(t, marginRecords("5.5 V"))
+	for _, args := range [][]string{{"margin", chainID}, {"margin"}, {"margin", "--help"}, {"margin", "-x", "y", "z"}} {
+		code, out, errOut := mason(args...)
+		if code != 2 || out != "" || errOut != "mason: `mason margin` is now `sparky margin`\n" {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, code, out, errOut)
+		}
 	}
 }

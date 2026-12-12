@@ -1,4 +1,5 @@
 /mason
+/sparky
 /dist/
 *.test
 *.out

@@ -1,0 +1,17 @@
+$ sparky margin chain_c1c1c1
+exit 1
+--- stdout
+chain_c1c1c1  chain  -  5 V rail
+current  ?
+
+  e1  supply  Wall adapter  5.5 V  stated: bench measurement  current ? of 5 A
+      NOT CHECKED: the chain's current isn't known
+  e2  series  Jack          drop ? (Contact resistance, part_a1b2c3)  leaves ?  current ?
+      NOT CHECKED: the chain's current isn't known
+  e3  series  Cable         drop 110 mV (stated: 16 AWG)  leaves ?  current ?
+  e4  load    Buffer        ? reaches it  needs 4.5 V (stated: datasheet)  margin ?  current ?
+      NOT CHECKED: e4 (Buffer) can't be checked because the voltage reaching it isn't known
+NOT CHECKED: the chain's `current` is empty: give the current at full load, such as 4 A
+
+result: not checked: e1 (Wall adapter), e2 (Jack), e4 (Buffer)
+--- stderr

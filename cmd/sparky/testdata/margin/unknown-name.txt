@@ -1,0 +1,5 @@
+$ sparky margin chain_zzzzzz
+exit 1
+--- stdout
+--- stderr
+sparky: no record is called `chain_zzzzzz`

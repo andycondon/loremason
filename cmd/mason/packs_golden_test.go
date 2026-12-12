@@ -102,15 +102,6 @@ func TestPacksGolden(t *testing.T) {
 				return files
 			},
 			run: func(t *testing.T, w *testws.Workspace, sb *strings.Builder) {
-				git, err := exec.LookPath("git")
-				if err != nil {
-					t.Fatal(err)
-				}
-				bin := t.TempDir()
-				if err := os.Symlink(git, filepath.Join(bin, "git")); err != nil {
-					t.Fatal(err)
-				}
-				t.Setenv("PATH", bin)
 				goldenRun(t, sb, "validate")
 			}},
 		{name: "validate-every-type",
@@ -189,6 +180,7 @@ func TestPacksGolden(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			w := newWorkspace(t, c.files(t))
+			onlyGitOnThePath(t)
 			t.Setenv("LOREMASON_SESSION", "sess-1")
 			var sb strings.Builder
 			goldenRun(t, &sb, "session", "search")
@@ -213,4 +205,19 @@ func TestPacksGolden(t *testing.T) {
 			}
 		})
 	}
+}
+
+// onlyGitOnThePath makes git the only program on the PATH, so a case proves
+// mason works with no sparky installed.
+func onlyGitOnThePath(t *testing.T) {
+	t.Helper()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	if err := os.Symlink(git, filepath.Join(bin, "git")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
 }

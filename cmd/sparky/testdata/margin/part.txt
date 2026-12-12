@@ -1,0 +1,5 @@
+$ sparky margin part_a1b2c3
+exit 1
+--- stdout
+--- stderr
+sparky: part_a1b2c3 is a part, not a chain; `sparky margin` takes a chain
