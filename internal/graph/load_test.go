@@ -49,6 +49,27 @@ func TestLoadRecordsWhatEachFileIs(t *testing.T) {
 	}
 }
 
+func TestLoadFormerFolder(t *testing.T) {
+	g, ds := loadFiles(t, map[string]string{
+		"design-doc/dd_c5r1tw.md": file("dd_c5r1tw"),
+		"design-doc/ts_k3m9qx.md": file("ts_k3m9qx"),
+		"tech-spec/dd_7k3m9q.md":  file("dd_7k3m9q"),
+		"tech-spec/ts_4d9snc.md":  file("ts_4d9snc"),
+	})
+	if len(g.Files) != 4 || len(ds) != 0 {
+		t.Fatalf("%d files:\n%s", len(g.Files), lines(ds))
+	}
+	for _, f := range g.Files {
+		inFormer := strings.HasPrefix(f.Path, "graph/design-doc/")
+		if f.Type.Name != "tech_spec" || f.Folder != f.Type || f.Misplaced() || f.InFormerFolder() != inFormer {
+			t.Errorf("%s: type %s, folder %s, misplaced %v, in former folder %v", f.Path, f.Type.Name, f.Folder.Name, f.Misplaced(), f.InFormerFolder())
+		}
+		if want := "graph/tech-spec/" + f.Node.ID + ".md"; MovedPath(f) != want {
+			t.Errorf("MovedPath = %s, want %s", MovedPath(f), want)
+		}
+	}
+}
+
 func TestLoadSkipsHiddenFiles(t *testing.T) {
 	g, ds := loadFiles(t, map[string]string{
 		".cache/x.md":               "anything",

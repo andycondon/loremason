@@ -11,8 +11,8 @@ func TestQuotePinDoesNotSeal(t *testing.T) {
 	g := load(t,
 		file("fnd_k3m9qx", "revisions:", "  - {rev: 1}", "  - {rev: 2}"),
 		file("ev_p4n2xa", "from:", pin("fnd_k3m9qx")),
-		file("dd_c5r1tw", "status: proposed", "revisions:", "  - {rev: 1}", "  - {rev: 2}"),
-		file("task_9w4hzd", "status: accepted", "derived_from:", pin("dd_c5r1tw")),
+		file("ts_c5r1tw", "status: proposed", "revisions:", "  - {rev: 1}", "  - {rev: 2}"),
+		file("task_9w4hzd", "status: accepted", "derived_from:", pin("ts_c5r1tw")),
 	)
 	quote := edge(t, g, "ev_p4n2xa", "from")
 	if quote.State.Pin == nil || quote.Seals() {
@@ -29,7 +29,7 @@ func TestQuotePinDoesNotSeal(t *testing.T) {
 	if !built.Seals() || !built.Concerns().Has(Stale) {
 		t.Errorf("a pin on a propagating edge seals, and is stale behind: seals %v, stale %v", built.Seals(), built.Concerns().Has(Stale))
 	}
-	if dd := g.Node("dd_c5r1tw"); !dd.Sealed(1) || len(dd.SealedBy(1)) != 1 {
-		t.Error("a design doc's pinned revision is sealed")
+	if dd := g.Node("ts_c5r1tw"); !dd.Sealed(1) || len(dd.SealedBy(1)) != 1 {
+		t.Error("a tech spec's pinned revision is sealed")
 	}
 }

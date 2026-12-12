@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/andycondon/loremason/schema/design-doc.json",
-  "title": "design_doc",
-  "description": "Components, interfaces and data flow. The body is the document.",
+  "$id": "https://github.com/andycondon/loremason/schema/tech-spec.json",
+  "title": "tech_spec",
+  "description": "How one initiative meets its requirements: only what several of its tasks share. Optional. The body is the document.",
   "type": "object",
   "required": [
     "id",

@@ -79,10 +79,10 @@ func TestSyncPinsAQuoteToTheRevisionItNames(t *testing.T) {
 // document's current revision.
 func TestSyncPinsEvidenceToEachDocumentType(t *testing.T) {
 	docs := map[string]string{
-		"finding/fnd_k3m9qx.md":   "---\nid: fnd_k3m9qx\ntitle: F\ncreated: 2026-11-22\n---\n\nText.\n",
-		"prd/prd_k3m9qx.md":       "---\nid: prd_k3m9qx\ntitle: P\nstatus: proposed\ncreated: 2026-11-22\n---\n\nText.\n",
-		"design-doc/dd_k3m9qx.md": "---\nid: dd_k3m9qx\ntitle: D\nstatus: proposed\ncreated: 2026-11-22\n---\n\nText.\n",
-		"plan/plan_k3m9qx.md":     "---\nid: plan_k3m9qx\ntitle: L\nstatus: proposed\ncreated: 2026-11-22\n---\n\nText.\n",
+		"finding/fnd_k3m9qx.md":  "---\nid: fnd_k3m9qx\ntitle: F\ncreated: 2026-11-22\n---\n\nText.\n",
+		"prd/prd_k3m9qx.md":      "---\nid: prd_k3m9qx\ntitle: P\nstatus: proposed\ncreated: 2026-11-22\n---\n\nText.\n",
+		"tech-spec/ts_k3m9qx.md": "---\nid: ts_k3m9qx\ntitle: D\nstatus: proposed\ncreated: 2026-11-22\n---\n\nText.\n",
+		"plan/plan_k3m9qx.md":    "---\nid: plan_k3m9qx\ntitle: L\nstatus: proposed\ncreated: 2026-11-22\n---\n\nText.\n",
 	}
 	for path, text := range docs {
 		id := strings.TrimSuffix(path[strings.Index(path, "/")+1:], ".md")

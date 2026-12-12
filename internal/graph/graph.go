@@ -31,7 +31,7 @@ type Graph struct {
 type File struct {
 	Path   string         // relative to the workspace, with forward slashes
 	Type   *registry.Type // from the ID's prefix when that's known, or else the folder
-	Folder *registry.Type // the type its folder holds
+	Folder *registry.Type // the type its folder holds, or once held (registry.Type.Formerly)
 	Node   *Node
 	Record *record.Record // nil when the file couldn't be read or parsed
 	Sum    [32]byte       // SHA-256 of the file as it was read, so a writer can tell it hasn't changed since
@@ -850,6 +850,11 @@ func (f *File) ListedSingleLinks() []string {
 // Misplaced reports whether the ID's prefix names a type other than the
 // folder's. The file is then checked against neither type's schema.
 func (f *File) Misplaced() bool { return f.Type != f.Folder }
+
+// InFormerFolder reports whether the file is in the folder its folder's type
+// was once kept in (registry.Type.Formerly), not the type's own; MovedPath
+// says where it belongs.
+func (f *File) InFormerFolder() bool { return folderOf(f.Path) != f.Folder.Folder() }
 
 // Rejected reports whether reading the file already reported an error at
 // line, so a check doesn't report it twice.

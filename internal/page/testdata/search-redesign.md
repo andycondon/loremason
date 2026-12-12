@@ -18,9 +18,9 @@ Search is slow today.
 - CI bot, interested
 - Andy, decides
 
-## Design docs
+## Tech specs
 
-- [Index layout](../../graph/design-doc/dd_c5r1tw.md): accepted
+- [Index layout](../../graph/tech-spec/ts_c5r1tw.md): accepted
 
 ## PRDs
 

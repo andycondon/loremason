@@ -101,7 +101,11 @@ func syncWorkspace(env *cli.Env, w *workspace.Workspace, o syncOpts) (syncResult
 	if err != nil {
 		return syncResult{}, err
 	}
-	defer x.Close()
+	defer func() {
+		if x != nil {
+			x.Close()
+		}
+	}()
 	if !o.ActionsOnly {
 		warnCache(env, x)
 	}
@@ -139,6 +143,22 @@ func syncWorkspace(env *cli.Env, w *workspace.Workspace, o syncOpts) (syncResult
 		// records, so they aren't written either.
 		if err := commit(w.Root, plan, o.Between); err != nil {
 			return syncResult{}, err
+		}
+		if plan.Moves() > 0 {
+			// The pages link to records by path, so plan them again from
+			// where the moved files are now. A dry run, and the actions
+			// printed before the commit, name the pages as planned before
+			// the move: the same pages, with the old paths in their links.
+			x.Close()
+			_, again, err := load(w)
+			if err != nil {
+				x = nil // closed already; the deferred close skips it
+				return syncResult{}, err
+			}
+			x = again
+			if pages, _, err = page.Plan(w.Root, x); err != nil {
+				return syncResult{}, err
+			}
 		}
 		if err := pages.Apply(w.Root); err != nil {
 			return syncResult{}, err

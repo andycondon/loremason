@@ -4,8 +4,14 @@
 #
 # prefix            ID prefix: bel for bel_7k3m9q.
 # layer             knowing, committing or scope.
+# formerly          The folder and ID prefixes the type's records had under a name it no longer has:
+#                   {folder, prefixes}. Records keep their IDs under a former prefix, which names the
+#                   type as its own prefix does. A record still in the former folder loads as the
+#                   type's, validate warns, and mason sync moves it to the type's own folder. The
+#                   former folder isn't a type's folder: mason new and Find don't know it. Neither
+#                   may be any type's prefix or folder, own or former. Optional.
 # revisable         Whether the record keeps a `revisions` list.
-# document          Marks a type as prose we wrote (finding, design doc, PRD, plan). Evidence can quote
+# document          Marks a type as prose we wrote (finding, tech spec, PRD, plan). Evidence can quote
 #                   any of them: an edge's `to` may name `document`. Loading checks that a document
 #                   is revisable with revisions left to git, has title and body in `meaning`, and has
 #                   generated_by (to activity) and attributed_to (to actor) edges and schema fields.
@@ -409,8 +415,9 @@ types:
       chooses: []
       criteria: []
 
-  design_doc:
-    prefix: dd
+  tech_spec:
+    prefix: ts
+    formerly: {folder: design-doc, prefixes: [dd]}
     layer: committing
     document: true
     closed: [rejected, deprecated, superseded]
@@ -448,7 +455,7 @@ types:
     edges:
       part_of: {to: [initiative], propagates: false}
       implements: {to: [requirement], propagates: true}
-      derived_from: {to: [design_doc], propagates: true}
+      derived_from: {to: [tech_spec], propagates: true}
       covers: {to: [finding], propagates: true}
       generated_by: {to: [activity], propagates: false}
       blocked_by: {to: [any], propagates: false}

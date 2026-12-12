@@ -18,13 +18,56 @@ func TestNew(t *testing.T) {
 	w := newWorkspace(t, map[string]string{
 		"initiative/" + sessionIni + ".md": "---\nid: " + sessionIni + "\ntitle: Search\nslug: search\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
 	})
-	code, out, errOut := mason("new", "design-doc", "--title", "Reading files safely", "--part-of", "search")
+	code, out, errOut := mason("new", "tech-spec", "--title", "Reading files safely", "--part-of", "search")
 	path := strings.TrimSuffix(out, "\n")
-	if code != 0 || errOut != "" || filepath.Dir(path) != filepath.Join(w.Root, "graph", "design-doc") {
+	if code != 0 || errOut != "" || filepath.Dir(path) != filepath.Join(w.Root, "graph", "tech-spec") {
 		t.Fatalf("exit %d, stderr %q, stdout %q", code, errOut, out)
 	}
 	if data, err := os.ReadFile(path); err != nil || !strings.Contains(string(data), "title: Reading files safely\n") {
 		t.Errorf("%v\n%s", err, data)
+	}
+}
+
+func TestNewTechSpec(t *testing.T) {
+	newWorkspace(t, map[string]string{
+		"initiative/" + sessionIni + ".md": "---\nid: " + sessionIni + "\ntitle: Search\nslug: search\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
+	})
+	code, out, errOut := mason("new", "tech_spec", "--title", "How search works", "--part-of", "search")
+	path := strings.TrimSuffix(out, "\n")
+	id := strings.TrimSuffix(filepath.Base(path), ".md")
+	if code != 0 || errOut != "" || !strings.HasPrefix(id, "ts_") {
+		t.Fatalf("exit %d, stderr %q, stdout %q", code, errOut, out)
+	}
+	code, out, errOut = mason("show", id)
+	if code != 0 || !strings.Contains(out, "tech_spec") || !strings.Contains(out, sessionIni) {
+		t.Errorf("show: exit %d, stderr %q\n%s", code, errOut, out)
+	}
+	code, out, errOut = mason("new", "task", "--title", "Index the files", "--part-of", "search", "--derived-from", id)
+	if code != 0 {
+		t.Fatalf("new task: exit %d, stderr %q", code, errOut)
+	}
+	task := strings.TrimSuffix(filepath.Base(strings.TrimSuffix(out, "\n")), ".md")
+	if code, out, errOut := mason("show", task); code != 0 || !regexp.MustCompile(`derived_from\W+`+id).MatchString(out) {
+		t.Errorf("show the task: exit %d, stderr %q\n%s", code, errOut, out)
+	}
+	if code, _, errOut := mason("sync"); code != 0 {
+		t.Fatalf("sync: exit %d, stderr %q", code, errOut)
+	}
+	if code, out, errOut := mason("validate"); code != 0 || !strings.Contains(out, " 0 errors") {
+		t.Errorf("validate: exit %d\n%s%s", code, out, errOut)
+	}
+}
+
+func TestNewDesignDocRefused(t *testing.T) {
+	w := newWorkspace(t, nil)
+	for _, name := range []string{"design_doc", "design-doc"} {
+		code, out, errOut := mason("new", name, "--title", "Reading files safely")
+		if code != 2 || out != "" || !strings.Contains(errOut, "unknown record type `"+name+"`") {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q", name, code, out, errOut)
+		}
+	}
+	if entries, _ := os.ReadDir(filepath.Join(w.Root, "graph")); len(entries) != 0 {
+		t.Errorf("a record was written: %v", entries)
 	}
 }
 
@@ -147,7 +190,7 @@ func TestNewLeavesOtherTypesUnattached(t *testing.T) {
 		"initiative/" + sessionIni + ".md": "---\nid: " + sessionIni + "\ntitle: Search\nslug: search\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
 	})
 	t.Setenv("LOREMASON_SESSION", "sess-1")
-	code, out, errOut := mason("new", "design-doc", "--title", "Reading files safely", "--part-of", "search")
+	code, out, errOut := mason("new", "tech-spec", "--title", "Reading files safely", "--part-of", "search")
 	if code != 0 || errOut != "" {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
@@ -454,7 +497,7 @@ func TestValidateAcceptsGeneratedByAndAttributedTo(t *testing.T) {
 		"activity/actv_k3m9qx.md": "---\nid: actv_k3m9qx\ntitle: Session\nsession: s\nstarted_at: 2026-11-22\ncreated: 2026-11-22\n---\n",
 		"actor/who_4d9snc.md":     "---\nid: who_4d9snc\ntitle: Someone\nkind: person\ncreated: 2026-11-22\n---\n",
 		"finding/fnd_k3m9qx.md":   "---\nid: fnd_k3m9qx\ntitle: F\ngenerated_by: actv_k3m9qx\nattributed_to: [who_4d9snc]\ncreated: 2026-11-22\n---\n\nText.\n",
-		"design-doc/dd_c5r1tw.md": "---\nid: dd_c5r1tw\ntitle: D\nstatus: proposed\ngenerated_by: actv_k3m9qx\nattributed_to: [who_4d9snc]\ncreated: 2026-11-22\n---\n\nText.\n",
+		"tech-spec/ts_c5r1tw.md":  "---\nid: ts_c5r1tw\ntitle: D\nstatus: proposed\ngenerated_by: actv_k3m9qx\nattributed_to: [who_4d9snc]\ncreated: 2026-11-22\n---\n\nText.\n",
 	})
 	mason("sync")
 	if code, out, errOut := mason("validate"); code != 0 {

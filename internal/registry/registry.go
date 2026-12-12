@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"hash"
 	"io/fs"
@@ -40,9 +41,10 @@ type Registry struct {
 	Spec        *Spec            `yaml:"spec"`         // nil when types.yaml has none
 	Types       map[string]*Type `yaml:"types"`
 
-	byPrefix map[string]*Type
-	byFolder map[string]*Type
-	compiler *jsonschema.Compiler
+	byPrefix       map[string]*Type // every type's prefix, and its former ones
+	byFolder       map[string]*Type
+	byFormerFolder map[string]*Type // the folders types were once kept in (Type.Formerly)
+	compiler       *jsonschema.Compiler
 
 	owners    map[string]Owner // every type and sub-record kind name
 	byAddress map[string]Owner // the address of each pack schema
@@ -151,6 +153,7 @@ type Type struct {
 	HeldFile         *HeldFileSpec       `yaml:"held_file"`         // the header fields holding the path (workspace-relative or <product>:<path>) and SHA-256 of the file the record describes
 	Where            string              `yaml:"where"`             // the heading mason where lists the type's records under, with their status; "" for none
 	List             *ListSpec           `yaml:"list"`              // the list of member records mason sync writes into the body (a PRD's requirements); nil for none
+	Formerly         *Former             `yaml:"formerly"`          // the folder and ID prefixes the type's records had under a name it no longer has; nil for none
 
 	// Origin is who declared the type; Parse sets it.
 	Origin   Origin             `yaml:"-"`
@@ -159,6 +162,16 @@ type Type struct {
 	// Settleable is set when a link can settle the type's records: some edge
 	// that settles names it as a target (a question).
 	Settleable bool `yaml:"-"`
+}
+
+// Former is where a type's records were kept, and the ID prefixes they had,
+// under a name the type no longer has. Records still under those prefixes
+// keep their IDs; a record still in Folder loads as the type's, and mason
+// sync moves it to the type's own folder. Folder is never a type's folder, so
+// Find doesn't know it.
+type Former struct {
+	Folder   string   `yaml:"folder"`
+	Prefixes []string `yaml:"prefixes"`
 }
 
 // Sealed says when a record's current revision is sealed by state. Status
@@ -1107,8 +1120,9 @@ func (t *Type) checkFixed() error {
 // Validate checks a record's fields, as plain values, against the type's schema.
 func (t *Type) Validate(fields map[string]any) error { return t.Schema.Validate(fields) }
 
-// Find returns a type by its name or its folder's name, so design_doc and
-// design-doc both work. When there's none, the error suggests what was meant.
+// Find returns a type by its name or its folder's name, so tech_spec and
+// tech-spec both work. A former folder (Type.Formerly) isn't one. When
+// there's none, the error suggests what was meant.
 func (r *Registry) Find(name string) (*Type, error) {
 	if t := r.Types[name]; t != nil {
 		return t, nil
@@ -1160,8 +1174,13 @@ func (r *Registry) WhereTypes() []*Type {
 // ByPrefix returns the type with an ID prefix, or nil.
 func (r *Registry) ByPrefix(p string) *Type { return r.byPrefix[p] }
 
-// ByFolder returns the type a folder holds, or nil.
+// ByFolder returns the type a folder holds, or nil. A former folder isn't
+// one; see FormerFolder.
 func (r *Registry) ByFolder(f string) *Type { return r.byFolder[f] }
+
+// FormerFolder returns the type whose records a former folder (Type.Formerly)
+// held, or nil.
+func (r *Registry) FormerFolder(f string) *Type { return r.byFormerFolder[f] }
 
 // Folders lists the type folders in order.
 func (r *Registry) Folders() []string {
@@ -1229,7 +1248,7 @@ func Parse(core fs.FS, packs ...Pack) (*Registry, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &Registry{byPrefix: map[string]*Type{}, byFolder: map[string]*Type{}, compiler: jsonschema.NewCompiler(),
+	r := &Registry{byPrefix: map[string]*Type{}, byFolder: map[string]*Type{}, byFormerFolder: map[string]*Type{}, compiler: jsonschema.NewCompiler(),
 		owners: map[string]Owner{}, byAddress: map[string]Owner{}, hasher: sha256.New()}
 	if err := hashFS(r.hasher, core); err != nil {
 		return nil, err
@@ -1279,6 +1298,11 @@ func Parse(core fs.FS, packs ...Pack) (*Registry, error) {
 		}
 		if err := t.checkAll(); err != nil {
 			return nil, err
+		}
+	}
+	for _, name := range r.Names() {
+		if err := r.addFormer(r.Types[name]); err != nil {
+			return nil, fmt.Errorf("types.yaml: %s: %w", name, err)
 		}
 	}
 	for _, name := range r.Names() {
@@ -1337,6 +1361,52 @@ func Parse(core fs.FS, packs ...Pack) (*Registry, error) {
 	}
 	r.hash = hex.EncodeToString(r.hasher.Sum(nil))
 	return r, nil
+}
+
+var (
+	formerFolder = regexp.MustCompile(`^[a-z]+(-[a-z]+)*$`)
+	formerPrefix = regexp.MustCompile(`^[a-z]+$`)
+)
+
+// addFormer adds the former folder and prefixes of t (Type.Formerly) to the
+// registry: each prefix so that IDs under it name t, and the folder so that
+// FormerFolder finds t. It refuses one that another type, or t itself,
+// already has as a prefix or folder, its own or former, with a *Clash, and a
+// folder or prefix that isn't one, with an error. t's own prefix and folder
+// are already added.
+func (r *Registry) addFormer(t *Type) error {
+	f := t.Formerly
+	if f == nil {
+		return nil
+	}
+	self := Owner{t.Origin, t.Name}
+	if f.Folder == "" && len(f.Prefixes) == 0 {
+		return errors.New("formerly names no folder and no prefix")
+	}
+	if f.Folder != "" {
+		if !formerFolder.MatchString(f.Folder) {
+			return fmt.Errorf("formerly's folder `%s` isn't a folder name: lowercase words joined by -", f.Folder)
+		}
+		if other := r.byFolder[f.Folder]; other != nil {
+			return &Clash{ClashFolder, f.Folder, Owner{other.Origin, other.Name}, self}
+		}
+		if other := r.byFormerFolder[f.Folder]; other != nil {
+			return &Clash{ClashFolder, f.Folder, Owner{other.Origin, other.Name}, self}
+		}
+	}
+	for _, p := range f.Prefixes {
+		if !formerPrefix.MatchString(p) {
+			return fmt.Errorf("formerly's prefix `%s` isn't an ID prefix: lowercase letters", p)
+		}
+		if other := r.byPrefix[p]; other != nil {
+			return &Clash{ClashPrefix, p, Owner{other.Origin, other.Name}, self}
+		}
+		r.byPrefix[p] = t
+	}
+	if f.Folder != "" {
+		r.byFormerFolder[f.Folder] = t
+	}
+	return nil
 }
 
 // checkAll runs the checks every type passes, once its schema is set.

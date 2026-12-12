@@ -31,7 +31,7 @@ Every arrow exists today; the acceptance gate is a convention, below. A task can
 
 | Piece | Where | What it does |
 |---|---|---|
-| `task`, `plan`, `step` types | `schema/types.yaml` | Records with links to requirements, design docs, beliefs and blockers. A plan derives from one task. |
+| `task`, `plan`, `step` types | `schema/types.yaml` | Records with links to requirements, tech specs, beliefs and blockers. A plan derives from one task. |
 | Intent-first shape | `task` type: `sections`, `ready_sections` | Intent, Value, Scope, Acceptance criteria (Gherkin, for people to read rather than to run). `validate` reports a missing section. |
 | Tracking declarations | `task` type: `tracked_by`, `tracked_fp` | A task linked to an issue artifact holds no content or progress of its own. |
 | Tracker interface | `packs/foreman/tracker`, `tracker/github` | Create, get, ask what changed in a batch, and parse a URL. GitHub through `gh`. |

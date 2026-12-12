@@ -99,9 +99,9 @@ func TestKeptText(t *testing.T) {
 // ---- A record's meaning ----
 
 func TestKeepsWordingInline(t *testing.T) {
-	g := load(t, file("bel_7k3m9q"), file("dd_c5r1tw"))
-	if !g.Node("bel_7k3m9q").KeepsWordingInline() || g.Node("dd_c5r1tw").KeepsWordingInline() {
-		t.Error("a belief keeps its old wording; a design doc leaves it to git")
+	g := load(t, file("bel_7k3m9q"), file("ts_c5r1tw"))
+	if !g.Node("bel_7k3m9q").KeepsWordingInline() || g.Node("ts_c5r1tw").KeepsWordingInline() {
+		t.Error("a belief keeps its old wording; a tech spec leaves it to git")
 	}
 }
 

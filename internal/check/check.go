@@ -105,7 +105,8 @@ func (r *Result) Broken() map[string]bool {
 }
 
 // placement checks that the filename is an ID whose prefix matches the
-// folder, and that the id field matches the filename.
+// folder, and that the id field matches the filename. A file in its type's
+// former folder is only a warning, so it isn't broken and sync moves it.
 func (c *checker) placement(f *graph.File) {
 	rid := f.Node.ID
 	if prefix, ok := id.Prefix(rid); !ok {
@@ -114,6 +115,8 @@ func (c *checker) placement(f *graph.File) {
 		c.ds.Errorf(f.At(1), "no record type has the prefix `%s_`; records in this folder start with `%s_`", prefix, f.Folder.Prefix)
 	} else if f.Misplaced() {
 		c.ds.Errorf(f.At(1), "`%s_` is the prefix of type %s, so this file belongs in graph/%s/", prefix, t.Name, t.Folder())
+	} else if f.InFormerFolder() {
+		c.ds.Warnf(f.At(1), "`graph/%s/` is the former folder of %s; mason sync moves this file to %s", f.Type.Formerly.Folder, f.Type.Name, graph.MovedPath(f))
 	}
 	if got := f.Node.Fields.Text("id"); got != "" && got != rid {
 		c.ds.Errorf(f.At(f.Node.Fields.KeyLine("id")), "the id `%s` doesn't match the filename `%s.md`", got, rid)

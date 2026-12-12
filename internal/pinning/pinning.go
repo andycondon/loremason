@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -67,10 +68,23 @@ type fileEdit struct {
 	set       map[string]string               // fields to write, rendered, by name
 	remove    []string                        // fields to delete
 	body      *string                         // the whole new body, when it is replaced
+	to        string                          // the path, relative to the workspace, the file moves to; "" when it stays
 }
 
 // Empty reports whether the plan changes nothing.
 func (p *Plan) Empty() bool { return len(p.Actions) == 0 }
+
+// Moves returns how many files the plan moves to another path, so a caller
+// that reads the files again afterwards knows to.
+func (p *Plan) Moves() int {
+	n := 0
+	for _, e := range p.edits {
+		if e.to != "" {
+			n++
+		}
+	}
+	return n
+}
 
 func newPlan() *Plan { return &Plan{edits: map[*graph.File]*fileEdit{}} }
 
@@ -92,7 +106,10 @@ func (p *Plan) warn(f *graph.File, format string, args ...any) {
 }
 
 // Sync plans what `mason sync` does, in an order that matters, because a
-// propagating link's pin seals the revision it names:
+// propagating link's pin seals the revision it names. Ahead of every step it
+// moves each file in its type's former folder (graph.File.InFormerFolder) to
+// its type's own (graph.MovedPath), the bare template too. Its ID stays, so
+// no link to it changes. Then:
 //
 //  0. leave alone each file that is still the bare template `mason new`
 //     wrote (graph.Node.Unwritten), with one warning: no revision, no
@@ -138,6 +155,10 @@ func Sync(g *graph.Graph, broken Broken, today string) *Plan {
 		if broken[f.Path] {
 			p.Skipped = append(p.Skipped, f.Path)
 			continue
+		}
+		if f.InFormerFolder() {
+			p.edit(f).to = graph.MovedPath(f)
+			p.say(f, "move to %s", graph.MovedPath(f))
 		}
 		if f.Node.Unwritten() {
 			unwritten[f] = true
@@ -1028,7 +1049,12 @@ func (e *ChangedError) Error() string {
 type output struct {
 	file *graph.File
 	path string // under the root, as given
+	to   string // under the root, the path the file moves to; "" when it stays
 	data []byte
+	// The files beside it that move with it, those named after it, by what
+	// follows its name: ".comments.json" for a review thread
+	// <id>.md.comments.json.
+	companions []string
 }
 
 // Prepared is a plan's files, edited in memory and not yet written.
@@ -1059,13 +1085,38 @@ func Apply(root string, p *Plan) error {
 }
 
 // Prepare makes every edit in memory, and returns a *ChangedError naming the
-// files that no longer have the checksum the plan read.
+// files that no longer have the checksum the plan read. It refuses to move a
+// file to a path where something already is, naming both, and writes
+// nothing.
 func Prepare(root string, p *Plan) (*Prepared, error) {
 	pr := &Prepared{}
 	var changed ChangedError
+	var taken []error
 	for _, f := range slices.SortedFunc(maps.Keys(p.edits), func(a, b *graph.File) int { return strings.Compare(a.Path, b.Path) }) {
+		e := p.edits[f]
 		path := filepath.Join(root, filepath.FromSlash(f.Path))
-		data, err := p.edits[f].apply(path)
+		to := ""
+		if e.to != "" {
+			to = filepath.Join(root, filepath.FromSlash(e.to))
+			if err := movedTo(f.Path, e.to, to); err != nil {
+				taken = append(taken, err)
+				continue
+			}
+		}
+		var companions []string
+		if to != "" {
+			c, err := companionsOf(path)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", f.Path, err)
+			}
+			companions = c
+			for _, c := range companions {
+				if err := movedTo(f.Path+c, e.to+c, to+c); err != nil {
+					taken = append(taken, err)
+				}
+			}
+		}
+		data, err := e.apply(path)
 		if errors.Is(err, errChanged) {
 			changed.Paths = append(changed.Paths, f.Path)
 			continue
@@ -1073,7 +1124,10 @@ func Prepare(root string, p *Plan) (*Prepared, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", f.Path, err)
 		}
-		pr.outs = append(pr.outs, output{f, path, data})
+		pr.outs = append(pr.outs, output{f, path, to, data, companions})
+	}
+	if len(taken) > 0 {
+		return nil, errors.Join(taken...)
 	}
 	if len(changed.Paths) > 0 {
 		return nil, &changed
@@ -1081,10 +1135,44 @@ func Prepare(root string, p *Plan) (*Prepared, error) {
 	return pr, nil
 }
 
+// companionsOf returns the files beside the file at path that are named after
+// it, <name>.<more>, by what follows its name. They move with it.
+func companionsOf(path string) ([]string, error) {
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		return nil, err
+	}
+	prefix := filepath.Base(path) + "."
+	var out []string
+	for _, d := range entries {
+		if name := d.Name(); strings.HasPrefix(name, prefix) {
+			out = append(out, strings.TrimPrefix(name, filepath.Base(path)))
+		}
+	}
+	return out, nil
+}
+
+// movedTo returns an error naming both paths when something is already at
+// to, the path (rel, relative to the workspace) the file at from moves to.
+func movedTo(from, rel, to string) error {
+	_, err := os.Lstat(to)
+	switch {
+	case err == nil:
+		return fmt.Errorf("%s: can't move it to %s, which already exists; nothing written. Compare the two, keep one, and run mason sync again", from, rel)
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	default:
+		return fmt.Errorf("%s: can't move it to %s: %w", from, rel, err)
+	}
+}
+
 // Commit writes every prepared file, each through a temporary file. It reads
 // every file again first, and if any has changed since the plan read it
 // removes the temporary files and returns a *ChangedError, leaving every
-// file as it was.
+// file as it was. It checks again that nothing has appeared where a file, or
+// one named after it, moves. A file that moves is written at its new path,
+// creating its folder, and then removed from its old one; the files named
+// after it follow, and the old folder is removed once it is empty.
 func (pr *Prepared) Commit() (err error) {
 	type staged struct {
 		output
@@ -1099,7 +1187,7 @@ func (pr *Prepared) Commit() (err error) {
 		}
 	}()
 	for _, o := range pr.outs {
-		real, tmp, err := stage(o.path, o.data)
+		real, tmp, err := stage(o.path, o.to, o.data)
 		if tmp != "" {
 			st = append(st, staged{o, real, tmp})
 		}
@@ -1121,11 +1209,69 @@ func (pr *Prepared) Commit() (err error) {
 		return &changed
 	}
 	for _, s := range st {
-		if err := os.Rename(s.tmp, s.real); err != nil {
+		if s.to != "" {
+			rel := graph.MovedPath(s.file)
+			if err := movedTo(s.file.Path, rel, s.to); err != nil {
+				return err
+			}
+			for _, c := range s.companions {
+				if err := movedTo(s.file.Path+c, rel+c, s.to+c); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	for _, s := range st {
+		if s.to == "" {
+			if err := os.Rename(s.tmp, s.real); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := move(s.path, s.to, s.real, s.tmp); err != nil {
+			return err
+		}
+		for _, c := range s.companions {
+			if err := os.Rename(s.path+c, s.to+c); err != nil {
+				return err
+			}
+		}
+		os.Remove(filepath.Dir(s.path)) // only once it is empty; a folder still holding files stays
+	}
+	return nil
+}
+
+// move puts the record file at path, whose new content is staged in tmp, at
+// to. A symlink stays a symlink: the file it points at (real) gets the new
+// content, and a link to it, relative when the old one was, replaces the old
+// link.
+func move(path, to, real, tmp string) error {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if info.Mode()&fs.ModeSymlink == 0 {
+		if err := os.Rename(tmp, to); err != nil {
+			return err
+		}
+		return os.Remove(path)
+	}
+	link, err := os.Readlink(path)
+	if err != nil {
+		return err
+	}
+	if !filepath.IsAbs(link) {
+		if link, err = filepath.Rel(filepath.Dir(to), filepath.Join(filepath.Dir(path), link)); err != nil {
 			return err
 		}
 	}
-	return nil
+	if err := os.Rename(tmp, real); err != nil {
+		return err
+	}
+	if err := os.Symlink(link, to); err != nil {
+		return err
+	}
+	return os.Remove(path)
 }
 
 var errChanged = errors.New("it changed after it was read; run the command again")
@@ -1138,6 +1284,9 @@ func (e *fileEdit) apply(path string) ([]byte, error) {
 	}
 	if sha256.Sum256(data) != e.file.Sum {
 		return nil, errChanged
+	}
+	if e.onlyMoves() {
+		return data, nil
 	}
 	h, err := splice.Edit(data)
 	if err != nil {
@@ -1182,6 +1331,13 @@ func (e *fileEdit) apply(path string) ([]byte, error) {
 	return h.Bytes(), nil
 }
 
+// onlyMoves reports whether the edit moves the file and changes nothing in
+// it, so the file moves byte for byte.
+func (e *fileEdit) onlyMoves() bool {
+	return e.to != "" && e.revisions == nil && e.fp == nil && len(e.links) == 0 && len(e.unlist) == 0 &&
+		len(e.set) == 0 && len(e.remove) == 0 && e.body == nil
+}
+
 // linkFields lists the fields that hold a link being written.
 func (e *fileEdit) linkFields() []string {
 	var fields []string
@@ -1216,11 +1372,13 @@ func (e *fileEdit) linkField(name string, field record.Value) record.Out {
 	return record.List(items...)
 }
 
-// stage writes data to a temporary file beside the file at path, with its
-// permissions, and returns the real path (a symlink is followed, so the file
-// it points at is the one changed) and the temporary file's name. The name is
-// returned with an error too, so the caller can remove it.
-func stage(path string, data []byte) (real, tmp string, err error) {
+// stage writes data to a temporary file beside the file at path, or beside to
+// when the file moves there, with its permissions, and returns the real path
+// (a symlink is followed, so the file it points at is the one changed, and
+// the temporary file is beside it even when the link moves) and the
+// temporary file's name. It creates to's folder. The name is returned with an
+// error too, so the caller can remove it.
+func stage(path, to string, data []byte) (real, tmp string, err error) {
 	if real, err = filepath.EvalSymlinks(path); err != nil {
 		return "", "", err
 	}
@@ -1228,9 +1386,22 @@ func stage(path string, data []byte) (real, tmp string, err error) {
 	if err != nil {
 		return "", "", err
 	}
+	link, err := os.Lstat(path)
+	if err != nil {
+		return "", "", err
+	}
 	// A hidden name, so a crash can't leave a stray record, and a unique one,
 	// so two processes never rename each other's file.
-	f, err := os.CreateTemp(filepath.Dir(real), "."+filepath.Base(real)+".*.tmp")
+	dir := filepath.Dir(real)
+	if to != "" {
+		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+			return "", "", err
+		}
+		if link.Mode()&fs.ModeSymlink == 0 {
+			dir = filepath.Dir(to)
+		}
+	}
+	f, err := os.CreateTemp(dir, "."+filepath.Base(real)+".*.tmp")
 	if err != nil {
 		return "", "", err
 	}

@@ -183,7 +183,7 @@ func TestEdgePinnable(t *testing.T) {
 		file("bel_7k3m9q", "support:", "  - {id: s1, evidence: ev_p4n2xa}"),
 		file("ev_p4n2xa"),
 		file("ini_2m8vqe"),
-		file("task_9w4hzd", "relies_on: bel_7k3m9q", "part_of: ini_2m8vqe", "derived_from: dd_nope00"),
+		file("task_9w4hzd", "relies_on: bel_7k3m9q", "part_of: ini_2m8vqe", "derived_from: ts_nope00"),
 	)
 	if !edge(t, g, "task_9w4hzd", "relies_on").Pinnable() {
 		t.Error("relies_on propagates, and a belief keeps revisions")

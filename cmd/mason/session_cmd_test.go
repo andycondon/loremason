@@ -102,7 +102,7 @@ func TestSessionUnknownInitiative(t *testing.T) {
 func TestNewFillsPartOfFromTheSession(t *testing.T) {
 	twoInitiatives(t)
 	mason("session", "search")
-	for _, typ := range []string{"task", "design-doc", "question", "decision"} {
+	for _, typ := range []string{"task", "tech-spec", "question", "decision"} {
 		code, out, errOut := mason("new", typ, "--title", "Something")
 		if code != 0 || !strings.Contains(errOut, "note: part_of is search") {
 			t.Fatalf("%s: exit %d, stderr %q", typ, code, errOut)

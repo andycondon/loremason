@@ -1,0 +1,1 @@
+graph/design-doc/dd_d1d1d1.md:1: warning: `graph/design-doc/` is the former folder of tech_spec; mason sync moves this file to graph/tech-spec/dd_d1d1d1.md
