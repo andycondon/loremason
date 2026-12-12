@@ -35,8 +35,11 @@ type App struct {
 // Command is one of an app's commands.
 type Command struct {
 	Name    string
-	Summary string   // one line, shown in the app's help and the command's
-	Args    []string // the arguments it takes, by name, such as "record ID"
+	Summary string // one line, shown in the app's help and the command's
+	// Detail is paragraphs printed after Summary in the command's own help,
+	// never in the app's command list; "" for none.
+	Detail string
+	Args   []string // the arguments it takes, by name, such as "record ID"
 	// Variadic makes the last of Args take one or more values, such as
 	// "words", instead of exactly one. Without it or Optional the command takes
 	// exactly the arguments in Args. The action gets all the values in args.

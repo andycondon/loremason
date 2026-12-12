@@ -31,6 +31,9 @@ type Link struct {
 	Local string  // in Detail.In, the entry of the source record that holds the link ("s1"), with Other the source record; otherwise ""
 	Other Summary // the record at the other end
 	Pin   *Pin    // nil when the link isn't pinned
+	// Concerns says why the link needs a re-check (graph.Edge.Concerns), 0
+	// when it holds.
+	Concerns graph.Concern
 }
 
 // Detail is everything stored about one record.
@@ -297,7 +300,7 @@ func (x *Index) subEntries(id string) ([]EntryList, error) {
 
 // out returns the links the node with the ID makes, a record or an entry.
 func (x *Index) out(id string) ([]Link, error) {
-	rows, err := x.db.Query(`SELECT e.name, e.pinned_rev, e.pinned_fp, `+summaryCols+`
+	rows, err := x.db.Query(`SELECT e.name, e.pinned_rev, e.pinned_fp, e.concerns, `+summaryCols+`
 		FROM edges e JOIN nodes n ON n.id = e.dst
 		WHERE e.name != ?2 AND e.src = ?1
 		ORDER BY e.name, n.id`, id, Containment)
@@ -310,7 +313,7 @@ func (x *Index) out(id string) ([]Link, error) {
 		var l Link
 		var rev sql.NullInt64
 		var fp string
-		if err := rows.Scan(&l.Field, &rev, &fp, &l.Other.ID, &l.Other.Type, &l.Other.Title, &l.Other.Status, &l.Other.Path); err != nil {
+		if err := rows.Scan(&l.Field, &rev, &fp, &l.Concerns, &l.Other.ID, &l.Other.Type, &l.Other.Title, &l.Other.Status, &l.Other.Path); err != nil {
 			return nil, err
 		}
 		if rev.Valid {
@@ -325,7 +328,7 @@ func (x *Index) out(id string) ([]Link, error) {
 // an entry is reported as coming from the entry's record, with Local the
 // entry's local name.
 func (x *Index) in(id string) ([]Link, error) {
-	rows, err := x.db.Query(`SELECT e.name, e.pinned_rev, e.pinned_fp, `+summaryCols+`, s.local
+	rows, err := x.db.Query(`SELECT e.name, e.pinned_rev, e.pinned_fp, e.concerns, `+summaryCols+`, s.local
 		FROM edges e
 		JOIN nodes s ON s.id = e.src
 		JOIN nodes n ON n.id = s.record
@@ -339,7 +342,7 @@ func (x *Index) in(id string) ([]Link, error) {
 		var l Link
 		var rev sql.NullInt64
 		var fp string
-		if err := rows.Scan(&l.Field, &rev, &fp, &l.Other.ID, &l.Other.Type, &l.Other.Title, &l.Other.Status, &l.Other.Path, &l.Local); err != nil {
+		if err := rows.Scan(&l.Field, &rev, &fp, &l.Concerns, &l.Other.ID, &l.Other.Type, &l.Other.Title, &l.Other.Status, &l.Other.Path, &l.Local); err != nil {
 			return nil, err
 		}
 		if rev.Valid {

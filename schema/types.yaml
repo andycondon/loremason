@@ -151,6 +151,11 @@
 #                   and `mason where` lists the initiative's loose ones under "loose ideas", after
 #                   the stage. `type` is a record type whose `edge` can lead to this type. At most
 #                   one type declares it. Optional.
+# code_model        {type, edge}: a record of `type` that links to a record of this type by `edge`, in
+#                   any status, is its code model (a plan derived from a task). `mason gate` passes a
+#                   record that has had one only when one is accepted and its link to the record needs
+#                   no re-check; a record that never had one passes on its status. `type` is a record
+#                   type whose `edge` can lead to this type. Optional.
 # held_file         The type's records describe a file kept in the workspace or in a product's
 #                   checkout: path names the header field holding its path (workspace-relative, or
 #                   <product>:<path> inside a product's checkout), sha256 the one holding its SHA-256.
@@ -477,6 +482,7 @@ types:
     tracked_by: tracked_in
     old_ack_field: issue_fp
     session_attached: true
+    code_model: {type: plan, edge: derived_from}
     edges:
       part_of: {to: [initiative], propagates: false}
       implements: {to: [requirement], propagates: true}

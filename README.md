@@ -40,7 +40,7 @@ A session on a small app. An *initiative* is a feature or goal that groups the w
   → the types, where they live, and which tests prove each criterion
   → you review it before any code is written
 > Plan it
-  → foreman:planner checks the task is accepted (mason gate), then splits the model into small steps, and flags anything it leaves open
+  → foreman:planner checks mason gate lets the task through (accepted, and its code model accepted), then splits the model into small steps, and flags anything it leaves open
 > Build the steps
   → foreman:implementer checks each brief's task the same way, then builds it on a branch, on a cheaper model where it can
 > Review it
@@ -158,7 +158,7 @@ The skills run these for you, but every record is a plain file and `mason` works
 | `mason sync` | Pin links, record fingerprints and regenerate the initiative pages. Run it after editing records. A file that is still the bare template `mason new` wrote is left alone, with a warning, until it is first written; after that sync may add header lines at any time, and if a file changed while sync ran, sync writes nothing (pages included), says so and exits failing; run it again |
 | `mason validate [record]` | Check every record against its schema and the graph, or only the one record named (its own file and the held files it touches, no page checks); exits 1 if the file has errors |
 | `mason show <id>` | Print a record, its shown fields and entries (a bill-of-materials line's candidates), and its links in both directions. `--links` writes each record as a Markdown link to its file; `--review` prints the command that opens it in the review tool set by `review` in the config. A promoted task is shown from its issue; `--refresh` asks GitHub about it now, ignoring the expiry |
-| `mason gate <id or issue address>` | Say whether a task may be planned or built. Exit 0 prints the task's content (a promoted task's from its issue, or a cached copy with a note); exit 1 says why not: not a task, not accepted, no record or two tracking the issue, the issue unread or deleted. It writes nothing and asks GitHub only for an accepted promoted task |
+| `mason gate <id or issue address>` | Say whether a task may be planned or built. Exit 0 prints the task's content (a promoted task's from its issue, or a cached copy with a note); exit 1 says why not: not a task, not accepted, its code model isn't accepted (a plan derived from the task, proposed or out of force), its accepted code model's link needs a re-check because the task was revised since, or isn't pinned yet (run `mason sync`), no record or two tracking the issue, the issue unread or deleted. A task that never had a code model passes on its status. It writes nothing and asks GitHub only for an accepted promoted task whose code model passes |
 | `mason find <words>` | List the records whose title or body has all the words. `--links` writes each record as a Markdown link to its file |
 | `mason session [initiative]` | Name this session's initiative, or with no argument show it |
 | `mason where [initiative]` | Show an initiative's stage and loose ideas, what's in progress, next, blocked and open, a section for each type with a heading (such as a bill of materials), and its notes. With no argument, it uses the session's initiative. `--links` writes each record as a Markdown link to its file. Promoted tasks are listed from their issues; `--refresh` asks GitHub about all of them now, ignoring the expiry |

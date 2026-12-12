@@ -55,8 +55,7 @@ type Change struct {
 
 // RecheckLink is a link that needs a re-check because of its target.
 type RecheckLink struct {
-	Link                   // Other is the record holding the link
-	Concerns graph.Concern // why: stale, reopens, orphaned or doubted
+	Link // Other is the record holding the link; Concerns is never 0
 }
 
 // Overview is what an initiative's README shows.

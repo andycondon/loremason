@@ -154,7 +154,8 @@ type Type struct {
 	HeldFile         *HeldFileSpec       `yaml:"held_file"`         // the header fields holding the path (workspace-relative or <product>:<path>) and SHA-256 of the file the record describes
 	Where            string              `yaml:"where"`             // the heading mason where lists the type's records under, with their status; "" for none
 	List             *ListSpec           `yaml:"list"`              // the list of member records mason sync writes into the body (a PRD's requirements); nil for none
-	TakenInBy        *TakenInBy          `yaml:"taken_in_by"`       // the type whose records in force take a record of this type in by a link (an idea, by a PRD's draws_on); nil for none
+	TakenInBy        *InboundEdge        `yaml:"taken_in_by"`       // the type whose records in force take a record of this type in by a link (an idea, by a PRD's draws_on); nil for none
+	CodeModel        *InboundEdge        `yaml:"code_model"`        // the type whose records, linking to a record of this type, are its code model (a task's plan, by derived_from); nil for none, and mason gate passes the record on its status alone
 	Formerly         *Former             `yaml:"formerly"`          // the folder and ID prefixes the type's records had under a name it no longer has; nil for none
 
 	// Origin is who declared the type; Parse sets it.
@@ -238,14 +239,20 @@ type ListSpec struct {
 	Heading string `yaml:"heading"` // the heading above the list (Requirements)
 }
 
-// TakenInBy says which records take a record of the declaring type in: a
-// record of Type in force that links to it by Edge (a PRD's draws_on takes an
-// idea in). A record of the declaring type in force that none takes in is
-// loose, and mason where lists it. At most one type declares it; see
-// Registry.Loose.
-type TakenInBy struct {
-	Type string `yaml:"type"` // a record type (prd)
-	Edge string `yaml:"edge"` // an edge of Type that can lead to the declaring type (draws_on)
+// InboundEdge names the records of Type that link to a record of the
+// declaring type by Edge. Two per-type keys use it:
+//
+//   - taken_in_by: a record of Type in force that links to it takes it in (a
+//     PRD's draws_on takes an idea in). A record of the declaring type in
+//     force that none takes in is loose, and mason where lists it. At most one
+//     type declares it; see Registry.Loose.
+//   - code_model: the records that link to it are its code model, in any
+//     status (a plan derived from a task). mason gate passes a record that has
+//     had one only when one is accepted and its link to the record is pinned
+//     and needs no re-check.
+type InboundEdge struct {
+	Type string `yaml:"type"` // a record type (prd, plan)
+	Edge string `yaml:"edge"` // an edge of Type that can lead to the declaring type (draws_on, derived_from)
 }
 
 // Spec names the types mason where reads an initiative's stage from.
@@ -951,23 +958,23 @@ func (r *Registry) checkList(t *Type) error {
 	return nil
 }
 
-// checkTakenInBy reports a taken_in_by whose type isn't a record type, or
-// whose edge that type doesn't have or can't lead to the declaring type.
-func (r *Registry) checkTakenInBy(t *Type) error {
-	ti := t.TakenInBy
-	if ti == nil {
+// checkInbound reports an InboundEdge, declared under key, whose type
+// isn't a record type, or whose edge that type doesn't have or can't lead to
+// the declaring type t.
+func (r *Registry) checkInbound(t *Type, key string, ie *InboundEdge) error {
+	if ie == nil {
 		return nil
 	}
-	by := r.Types[ti.Type]
+	by := r.Types[ie.Type]
 	if by == nil {
-		return fmt.Errorf("types.yaml: %s's taken_in_by names `%s`, which isn't a record type", t.Name, ti.Type)
+		return fmt.Errorf("types.yaml: %s's %s names `%s`, which isn't a record type", t.Name, key, ie.Type)
 	}
-	e, ok := by.Edges[ti.Edge]
+	e, ok := by.Edges[ie.Edge]
 	if !ok {
-		return fmt.Errorf("types.yaml: %s's taken_in_by names the edge `%s`, but %s has no such edge", t.Name, ti.Edge, ti.Type)
+		return fmt.Errorf("types.yaml: %s's %s names the edge `%s`, but %s has no such edge", t.Name, key, ie.Edge, ie.Type)
 	}
 	if !e.Allows(&t.Kind) {
-		return fmt.Errorf("types.yaml: %s's taken_in_by names the edge `%s`, but %s's %s edge can't lead to %s", t.Name, ti.Edge, ti.Type, ti.Edge, t.Name)
+		return fmt.Errorf("types.yaml: %s's %s names the edge `%s`, but %s's %s edge can't lead to %s", t.Name, key, ie.Edge, ie.Type, ie.Edge, t.Name)
 	}
 	return nil
 }
@@ -1428,7 +1435,8 @@ func Parse(core fs.FS, packs ...Pack) (*Registry, error) {
 			func() error { return r.checkOutdatedLinks(t) },
 			func() error { return r.checkRequiresLink(t) },
 			func() error { return r.checkList(t) },
-			func() error { return r.checkTakenInBy(t) },
+			func() error { return r.checkInbound(t, "taken_in_by", t.TakenInBy) },
+			func() error { return r.checkInbound(t, "code_model", t.CodeModel) },
 			t.checkPropagation,
 		} {
 			if err := check(); err != nil {

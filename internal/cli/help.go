@@ -24,7 +24,8 @@ func (a *App) help(w io.Writer, fs *flag.FlagSet) {
 	writeFlags(w, fs)
 }
 
-// help writes a command's help: how to call it, what it does, and its flags.
+// help writes a command's help: how to call it, what it does, its Detail
+// when it has one, and its flags.
 func (c *Command) help(a *App, w io.Writer, fs *flag.FlagSet) {
 	call := a.Name + " " + c.Name
 	for i, arg := range c.Args {
@@ -38,6 +39,9 @@ func (c *Command) help(a *App, w io.Writer, fs *flag.FlagSet) {
 		}
 	}
 	fmt.Fprintf(w, "Usage:\n  %s [flags]\n\n%s\n", call, c.Summary)
+	if d := strings.TrimSpace(c.Detail); d != "" {
+		fmt.Fprintf(w, "\n%s\n", d)
+	}
 	writeFlags(w, fs)
 }
 
