@@ -99,7 +99,7 @@ If you added the marketplace before it offered three plugins, refresh it first, 
 
 | Plugin | Brings |
 |---|---|
-| `loremason` (the core) | the skills `new-initiative`, `new-task`, `capture-question`, `record-decision`, `record-finding`, `recheck` and `part-intake`; the agents `part-intake`, `part-spot-check` and `reviewer`; the session-start hook |
+| `loremason` (the core) | the skills `new-initiative`, `new-task`, `capture-question`, `capture-idea`, `record-decision`, `record-finding`, `recheck` and `part-intake`; the agents `part-intake`, `part-spot-check` and `reviewer`; the session-start hook |
 | `foreman` | the skills `draft-task`, `group-findings`, `review-task`, `promote-task` and `review-change`; the agents `task-drafter`, `task-reviewer`, `planner` and `implementer` |
 | `sparky` | the skill `review-design` |
 
@@ -119,6 +119,7 @@ The plugins ship the skills, the agents and a session-start hook. The skills cal
 |---|---|---|
 | `loremason:new-initiative` | "Start an initiative for the billing rewrite" | an initiative, with its purpose and goals |
 | `loremason:capture-question` | "Capture a question: do we keep the old API?" | a question, part of the initiative |
+| `loremason:capture-idea` | "Keep that as an idea: a dry-run mode for every command" | an open idea, part of the initiative and attached to this session, holding the thought in the words it was said |
 | `loremason:new-task` | "Write up a task to add retries" | a task, part of the initiative and attached to this session, with its intent, value, scope and acceptance criteria |
 | `foreman:draft-task` | "Draft a task from what we just discussed" | a proposed task drafted by `foreman:task-drafter`, with open questions and any history it proposes as a decision or finding |
 | `foreman:group-findings` | "Group the findings of billing-rewrite into tasks" | nothing until you pick: groups of the initiative's findings that no task covers yet, each with why; then a proposed task per picked group, drafted by `foreman:task-drafter`, that covers its findings |

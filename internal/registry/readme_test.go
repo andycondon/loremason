@@ -153,6 +153,133 @@ func TestDraftTaskNamesRecordDecision(t *testing.T) {
 	}
 }
 
+// TestCaptureIdeaIsCoreAndNamed checks that the core ships capture-idea, that
+// it names no pack (so it works with the core alone), and that the
+// conventions' Idea bullet links to it. It proves the skill is named, not how
+// its prose runs. TestReadmeSkillsTableHasEachSkill covers its README row.
+func TestCaptureIdeaIsCoreAndNamed(t *testing.T) {
+	root := filepath.Join("..", "..")
+	plugins := loadPlugins(t, root)
+	i := slices.IndexFunc(plugins, func(p shippedPlugin) bool { return p.core })
+	if i < 0 {
+		t.Fatal("the marketplace marks no plugin as the core")
+	}
+	core := plugins[i]
+	if !slices.Contains(core.skills, "capture-idea") {
+		t.Fatalf("the core ships the skills %q, want capture-idea among them", core.skills)
+	}
+	raw, err := os.ReadFile(filepath.Join(core.dir, "skills", "capture-idea", "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range refs(string(raw)) {
+		if r.owner != core.name {
+			t.Errorf("capture-idea names %s:%s, from a pack; it must work with the core alone", r.owner, r.name)
+		}
+	}
+	conventions, err := os.ReadFile(filepath.Join(root, "docs", "conventions.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(string(conventions), "\n")
+	j := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "- **Idea:**") })
+	if j < 0 {
+		t.Fatal("the conventions have no Idea bullet")
+	}
+	if !strings.Contains(lines[j], "with the [`capture-idea`](../plugins/core/skills/capture-idea/SKILL.md) skill") {
+		t.Error("the conventions' Idea bullet doesn't name the capture-idea skill as the way to record an idea")
+	}
+}
+
+// skillsTableProblems checks the README's skills table: each shipped skill has
+// a row starting with `<plugin>:<skill>` in backticks, and each row names a
+// shipped skill. It returns one line per problem.
+func skillsTableProblems(readme string, plugins []shippedPlugin) []string {
+	var problems []string
+	lines := strings.Split(readme, "\n")
+	start := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "| Skill |") })
+	if start < 0 {
+		return []string{"the README has no skills table"}
+	}
+	var rows []string
+	for _, l := range lines[start+2:] {
+		if !strings.HasPrefix(l, "|") {
+			break
+		}
+		cells := strings.Split(l, "|")
+		rows = append(rows, strings.Trim(strings.TrimSpace(cells[1]), "`"))
+	}
+	var shipped []string
+	for _, p := range plugins {
+		for _, s := range p.skills {
+			shipped = append(shipped, p.name+":"+s)
+		}
+	}
+	for _, s := range shipped {
+		if !slices.Contains(rows, s) {
+			problems = append(problems, fmt.Sprintf("the README's skills table has no row for %s", s))
+		}
+	}
+	for _, r := range rows {
+		if !slices.Contains(shipped, r) {
+			problems = append(problems, fmt.Sprintf("the README's skills table has a row for %s, which no plugin ships", r))
+		}
+	}
+	return problems
+}
+
+// TestReadmeSkillsTableHasEachSkill checks the real README's skills table
+// against the real plugins.
+func TestReadmeSkillsTableHasEachSkill(t *testing.T) {
+	root := filepath.Join("..", "..")
+	raw, err := os.ReadFile(filepath.Join(root, "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, problem := range skillsTableProblems(string(raw), loadPlugins(t, root)) {
+		t.Error(problem)
+	}
+}
+
+func TestSkillsTableRule(t *testing.T) {
+	plugins := []shippedPlugin{
+		{name: "loremason", core: true, skills: []string{"new-task", "capture-idea"}},
+		{name: "sparky", skills: []string{"review-design"}},
+	}
+	head := "| Skill | Ask for example | Writes |\n|---|---|---|\n"
+	for _, tc := range []struct {
+		name, readme string
+		want         []string
+	}{
+		{
+			name:   "every skill has a row",
+			readme: head + "| `loremason:new-task` | x | y |\n| `sparky:review-design` | x | y |\n| `loremason:capture-idea` | x | y |\n\nAfter.\n| `loremason:gone` | not in the table |\n",
+		},
+		{
+			name:   "a skill with no row and a row with no skill",
+			readme: head + "| `loremason:new-task` | x | y |\n| `sparky:review-design` | x | y |\n| `loremason:capture-ideas` | x | y |\n",
+			want:   []string{"no row for loremason:capture-idea", "row for loremason:capture-ideas, which no plugin ships"},
+		},
+		{
+			name:   "no table",
+			readme: "| Plugin | Brings |\n",
+			want:   []string{"no skills table"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			problems := skillsTableProblems(tc.readme, plugins)
+			if len(problems) != len(tc.want) {
+				t.Fatalf("problems = %q, want %d", problems, len(tc.want))
+			}
+			for i, w := range tc.want {
+				if !strings.Contains(problems[i], w) {
+					t.Errorf("problem %d = %q, want it to contain %q", i, problems[i], w)
+				}
+			}
+		})
+	}
+}
+
 // TestGateDocsNameTheCodeModelRefusals checks that the README's command-table
 // row for mason gate and the implementation doc's gate row each name the
 // refusal for a code model that isn't accepted and for one whose task was
