@@ -1,6 +1,6 @@
 ---
 name: draft-code-model
-description: "Draft an accepted task's code model as a proposed plan derived from the task, through the code-model-drafter agent: two diagrams first (the types and their relations, new and changed ones marked; one run of the command, or of the skill or process, with each point where it refuses), then the typed model, the test for each scenario, the files touched and the overlaps with other plans. Writes no code. Revises the task's proposed code model in place, and refuses a task that isn't accepted, has no acceptance criteria or already has an accepted code model. Use when an accepted task adds or changes types or interfaces worth seeing before the code. Pass the task's ID or its issue's address, and the product id when the task names none."
+description: "Draft an accepted task's code model as a proposed plan derived from the task, through the code-model-drafter agent: two diagrams first (the types and their relations, new and changed ones marked; one run of the command, or of the skill or process, with each point where it refuses), then the typed model, the test for each scenario, the files touched and the overlaps with other plans. Writes no code. Runs the code-model review on the plan before handing it over. Revises the task's proposed code model in place, and refuses a task that isn't accepted, has no acceptance criteria or already has an accepted code model. Use when an accepted task adds or changes types or interfaces worth seeing before the code. Pass the task's ID or its issue's address, and the product id when the task names none."
 argument-hint: "<task ID or issue address> [<product id>]"
 ---
 
@@ -59,9 +59,14 @@ Start the `foreman:code-model-drafter` agent on Opus. Its brief carries:
 - Run `mason sync` and `mason validate`, and fix what they report about the plan and the evidence record.
 - Run the two `git` commands from step 3 again, leaving out the workspace's own folders as step 3 says. If either output changed, tell the person what changed in the product repo: drafting must change nothing there.
 
-## 6. Report
+## 6. Review the code model
 
-Give the person:
+Once the plan is written or revised, and before anything is handed over, run the `foreman:review-code-model` skill on the plan, passing the product id and its folder from step 3. It reviews the model in up to three rounds, the drafter applying fixes between them, and ends with a hand-over. Run it too when the drafter left the plan unchanged: it refuses a fourth round on its own.
+
+## 7. Report
+
+Hand the model over only now, after the review. Give the person:
+- the review's hand-over, as it gave it: the plan's last round and verdict, its open findings and, after a re-draft, how many rounds earlier drafts had;
 - the plan's ID, and whether it was written or revised (for a re-draft, the evidence record and the re-draft's number), or that nothing changed;
 - the drafter's summary of the two diagrams, the files touched and the overlaps with other plans;
 - each scenario the drafter couldn't name a test for, and each choice it left open;
@@ -71,5 +76,5 @@ Give the person:
 ## Rules
 
 - Write only `proposed`. Never accept a plan, a task or anything else.
-- Change no record but the plan the drafter writes or revises and the re-draft evidence record; leave a plan out of force as it is.
+- Change no record but the plan the drafter writes or revises, the re-draft evidence record and the review's round records; leave a plan out of force as it is.
 - Change nothing in the product repo: no edits, no commits, no builds. A workspace inside the product's repo is the one exception: its records change there, and nothing else does.

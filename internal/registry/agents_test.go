@@ -208,6 +208,16 @@ func TestReviewerIsGenericAndLensesCarryTheChecks(t *testing.T) {
 	}{
 		"plugins/foreman/skills/review-change/SKILL.md": {true, []string{"Untyped data past the boundary", "callers reaching through types", "where `types.yaml` could declare it", "would a test still pass without its rule", "true of today's code", "Each acceptance criterion of the task has a verification"}},
 		"plugins/sparky/skills/review-design/SKILL.md":  {true, []string{"Every value cites its source", "the worst case is used, not the typical"}},
+		"plugins/foreman/skills/review-code-model/SKILL.md": {true, []string{
+			"Each scenario of the task, and each row of a Scenario Outline's examples, is proven by a test",
+			"Cite file:line for each claim checked",
+			"Each test the model names would fail without its change",
+			"compiles and leaves the test suite passing",
+			"Golden output the model adds or changes is deterministic",
+			"no judgment call left",
+			"follows the product repo's development guide",
+			"mark that finding and its entry under Fixes `Contradicts <decision ID>`, give no text to paste in that entry",
+		}},
 		"plugins/core/skills/review-prd/SKILL.md": {false, []string{
 			"Each accepted decision is covered by a requirement under the PRD",
 			"covers nothing here, since it isn't accepted with the PRD",
@@ -614,7 +624,11 @@ func TestDraftCodeModelIsForemans(t *testing.T) {
 		"`mason new evidence --title \"Code-model re-draft of <plan>@r<rev>, <count + 1>\" --about <plan>`",
 		"leaving out the workspace's own folders",
 		"drafting must change nothing there",
-		"## 6. Report",
+		"## 6. Review the code model",
+		"before anything is handed over, run the `foreman:review-code-model` skill on the plan",
+		"## 7. Report",
+		"Hand the model over only now, after the review.",
+		"after a re-draft, how many rounds earlier drafts had",
 		"from the issue at its new address, naming it",
 		"by setting `status: accepted` in its header",
 		"## Rules",
@@ -649,6 +663,9 @@ func TestDraftCodeModelIsForemans(t *testing.T) {
 		"`## Overlaps with other plans`",
 		"Run nothing there that writes",
 		"Change nothing in the product repo",
+		"`fix <plan ID>`",
+		"its revision stays the one the round reviewed",
+		"**A fix marked `Contradicts <decision ID>`:** leave it unapplied",
 	} {
 		if !strings.Contains(agent, want) {
 			t.Errorf("code-model-drafter doesn't contain %q", want)
@@ -677,5 +694,142 @@ func TestDraftCodeModelIsForemans(t *testing.T) {
 	}
 	if !strings.Contains(read(filepath.Join(root, "README.md")), "| `foreman:draft-code-model` |") {
 		t.Error("the README's skills table has no row for foreman:draft-code-model")
+	}
+}
+
+// TestReviewCodeModelIsForemans fails if foreman stops shipping
+// review-code-model, or its text loses a rule its runs rest on: the refusals
+// before any agent starts, the round count read from evidence titles since the
+// latest re-draft, so a fourth round is refused in a later session too; the
+// reproduction in a scratch clone; a review that couldn't reach the repo never
+// saying ready; each round saved as evidence; the drafter applying fixes
+// between rounds but none of round 3's; and a hand-over that names no
+// workspace command. It also holds the README and the development guide to
+// naming it. It proves the text is there and in that order, not how a session
+// follows it.
+func TestReviewCodeModelIsForemans(t *testing.T) {
+	root := filepath.Join("..", "..")
+	foreman, ok := findPlugin(loadPlugins(t, root), "foreman")
+	if !ok {
+		t.Fatal("the marketplace lists no foreman plugin")
+	}
+	if !slices.Contains(foreman.skills, "review-code-model") {
+		t.Fatalf("foreman ships the skills %q, want review-code-model among them", foreman.skills)
+	}
+	read := func(path string) string {
+		t.Helper()
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	skill := read(filepath.Join(foreman.dir, "skills", "review-code-model", "SKILL.md"))
+	if strings.Contains(skill, "context: fork") {
+		t.Error("review-code-model forks; it runs in the session so it can start the reviewer and the drafter in turn")
+	}
+	// The refusals and the count come before the first agent starts.
+	order := []string{
+		"## 1. Check the core is installed",
+		"## 2. Check the plan",
+		"No code model is named, so no review runs.",
+		"isn't a code model: it is derived from no task",
+		"Refused: <plan> is <status>. Only a proposed code model is reviewed",
+		"Each stop here starts no agent, writes no record and leaves the plan as it is.",
+		"## 3. Count the rounds",
+		"`Code-model re-draft of <plan>@r<rev>, <n>`",
+		"`Code-model review round <n> of <plan>@r<rev>`",
+		"observed after the latest re-draft record",
+		"has had three review rounds on r<rev> since its latest draft, so no fourth round runs.",
+		"**Resuming in a later session**",
+		"before step 6, apply them as step 7.4 says, with the previous round's report",
+		"## 4. Find the product repo",
+		"by the same rules as `foreman:draft-code-model`'s step 3",
+		"the review still runs, by reading alone, for one round only",
+		"that round can't say the model is ready",
+		"## 5. Gather the decisions",
+		"## 6. Run a round",
+		"`loremason:reviewer` agent on Opus",
+		"nothing about why the author made their choices",
+		"The reviewer changes no file outside its scratch clone.",
+		"into a scratch directory",
+		"never in the product repo or the workspace",
+		"keeping the plan, the task and each decision with its `mason show` line; instead of Where to reproduce",
+		"`Verdict: not reproduced`",
+		"mark that finding and its entry under Fixes `Contradicts <decision ID>`, give no text to paste in that entry",
+		"the exact text to paste in",
+		"`Verdict: ready` when there are no findings and the claims were reproduced in a clone",
+		"say which of the previous round's findings are fixed, and which are still open",
+		"## 7. After each round",
+		"Check the reviewer changed nothing.",
+		"`mason new evidence --title \"Code-model review round <n> of <plan>@r<rev>\" --about <plan>`",
+		"a round in a review whose repo couldn't be reached is never ready",
+		"**The repo couldn't be reached:** hand over after this one round",
+		"The drafter applies none of round 3's fixes",
+		"`foreman:code-model-drafter` agent on Opus with the mode `fix <plan>`",
+		"If it differs from the revision the round reviewed, stop",
+		"## 8. Hand over",
+		"the last round's number and its verdict",
+		"each finding still open",
+		"how many rounds earlier drafts had",
+		"Name no command for viewing or reviewing the record",
+		"## Rules",
+		"Write no record but one evidence record per round",
+		"Never run a fourth round",
+	}
+	at, prev := 0, "the start"
+	for _, want := range order {
+		j := strings.Index(skill[at:], want)
+		if j < 0 {
+			t.Errorf("review-code-model has no %q after %q", want, prev)
+			continue
+		}
+		at, prev = at+j+len(want), want
+	}
+	// The round titles are read here and the re-draft title is written by
+	// draft-code-model; the two must agree.
+	draft := read(filepath.Join(foreman.dir, "skills", "draft-code-model", "SKILL.md"))
+	if !strings.Contains(draft, "Code-model re-draft of <plan>@r<rev>, ") {
+		t.Error("draft-code-model no longer writes the re-draft title review-code-model counts from")
+	}
+	// The product is found by the same rules in both skills: these
+	// sentences are copied word for word, and must stay so.
+	for _, shared := range []string{
+		"The workspace's products are under `products` in `.loremason/config.yaml`, each id with its checkout's folder. A relative folder is read from the workspace's main checkout (the parent of the folder `git rev-parse --path-format=absolute --git-common-dir` prints), or from the workspace root when git can't give it; an absolute one is used as written.",
+		"**A workspace inside its product's repo** (`products` is absent or empty, and the workspace root is in a git repository): that repository is the product, and its folder is what `git rev-parse --show-toplevel` prints from the workspace root; use the folder's name as the product id. Name no product and ask nothing, unless $ARGUMENTS names an id, which then goes through the rules below.",
+		"Otherwise the product is the id $ARGUMENTS names, or the product the task names in its content. A reference to a product is `<product>:<path>`, where the path holds a `/` or ends in a file extension, such as `shop:internal/cart/cart.go` or `shop:README.md`. Plugin-qualified names (`foreman:planner`, `loremason:new-task`), fingerprints (`fp1:3a9c0e1b77d2`) and URLs (a scheme followed by `//`) aren't product references.",
+		"- **None named, or more than one:** ask the person which product the task is for, and wait for the answer.",
+	} {
+		if !strings.Contains(draft, shared) {
+			t.Errorf("draft-code-model doesn't find the product by %q", shared)
+		}
+		if !strings.Contains(skill, shared) {
+			t.Errorf("review-code-model doesn't find the product by %q, as draft-code-model does", shared)
+		}
+	}
+	// The drafter skips a contradicting fix by its marker on the fix, which
+	// the checklist tells the reviewer to put there, and in fix mode drafts
+	// nothing new.
+	agent := read(filepath.Join(foreman.dir, "agents", "code-model-drafter.md"))
+	for _, want := range []string{
+		"**A fix marked `Contradicts <decision ID>`:** leave it unapplied",
+		"Change nothing beyond the fixes. Then go to Finish.",
+	} {
+		if !strings.Contains(agent, want) {
+			t.Errorf("code-model-drafter doesn't contain %q", want)
+		}
+	}
+	if !strings.Contains(read(filepath.Join(root, "README.md")), "at most three rounds on the plan's revision since its latest re-draft") {
+		t.Error("the README's review-code-model row doesn't say the three rounds count since the latest re-draft")
+	}
+
+	if !strings.Contains(read(filepath.Join(root, "README.md")), "| `foreman:review-code-model` |") {
+		t.Error("the README's skills table has no row for foreman:review-code-model")
+	}
+	dev := read(filepath.Join(root, "docs", "development.md"))
+	_, steps, _ := strings.Cut(dev, "## Building a task")
+	step1, _, _ := strings.Cut(steps, "\n2. ")
+	if !strings.Contains(step1, "`foreman:review-code-model` then reviews the code model before a person does") {
+		t.Error("the development guide's step 1 doesn't say foreman:review-code-model reviews the code model before a person does")
 	}
 }
