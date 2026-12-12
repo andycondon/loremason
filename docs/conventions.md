@@ -73,7 +73,7 @@ Work on an initiative moves through four stages: ideation, PRD, tasks and buildi
 ### The words
 
 - **Idea:** a loose thought that feeds a PRD. It is never accepted. Don't make a task wait on an idea with `blocked_by`: an idea has no progress, so it never releases the task, and `mason where` lists the task as blocked for good. It is `open` until the person drops it (`dropped`), and it is taken in by a PRD in force that links to it with `draws_on`; nothing stores that, it is read from the links. An idea is `part_of` one initiative, and `mason where` lists the initiative's loose ideas, the open ones no PRD in force draws on. Record one from the conversation with the [`capture-idea`](../plugins/core/skills/capture-idea/SKILL.md) skill, or by hand with `mason new idea`.
-- **Tech spec:** how one initiative meets its requirements. It is optional, holds only what several tasks share, and is finished when the initiative is built. Its records are in `graph/tech-spec/`.
+- **Tech spec:** how one initiative meets its requirements. It is optional, holds only what several tasks share, and is finished when the initiative is built. Its records are in `graph/tech-spec/`. Draft one, when the person asks, with the [`draft-tech-spec`](../plugins/core/skills/draft-tech-spec/SKILL.md) skill: it writes it as proposed, revises a proposed one in place, and leaves an accepted one unchanged. A tech spec holds no open questions, options or answers; those are recorded in the graph. `mason status` doesn't set a tech spec's status: accept one by setting `status: accepted` in its header.
 - **Design doc:** how a capability works now. It lives in the product's repo, and is neither a record nor a stage. Building updates it.
 
 ### The ideation stage

@@ -99,7 +99,7 @@ If you added the marketplace before it offered three plugins, refresh it first, 
 
 | Plugin | Brings |
 |---|---|
-| `loremason` (the core) | the skills `new-initiative`, `new-task`, `capture-question`, `capture-idea`, `record-decision`, `record-finding`, `recheck`, `part-intake` and `review-prd`; the agents `part-intake`, `part-spot-check` and `reviewer`; the session-start hook |
+| `loremason` (the core) | the skills `new-initiative`, `new-task`, `capture-question`, `capture-idea`, `record-decision`, `record-finding`, `recheck`, `part-intake`, `review-prd` and `draft-tech-spec`; the agents `part-intake`, `part-spot-check`, `reviewer` and `tech-spec-drafter`; the session-start hook |
 | `foreman` | the skills `draft-task`, `group-findings`, `review-task`, `promote-task` and `review-change`; the agents `task-drafter`, `task-reviewer`, `planner` and `implementer` |
 | `sparky` | the skill `review-design` |
 
@@ -124,6 +124,7 @@ The plugins ship the skills, the agents and a session-start hook. The skills cal
 | `foreman:draft-task` | "Draft a task from what we just discussed" | a proposed task drafted by `foreman:task-drafter`, with open questions and any history it proposes as a decision or finding |
 | `foreman:group-findings` | "Group the findings of billing-rewrite into tasks" | nothing until you pick: groups of the initiative's findings that no task covers yet, each with why; then a proposed task per picked group, drafted by `foreman:task-drafter`, that covers its findings |
 | `loremason:review-prd` | "Review the PRD of billing-rewrite" | nothing: `loremason:reviewer` reviews the PRD and its requirements against the initiative's accepted decisions, and any tech spec against the PRD and its requirements, with the spec checklist, and ends with a verdict; pass the round and the last report for a second or third round |
+| `loremason:draft-tech-spec` | "Draft a tech spec for billing-rewrite from what we just discussed" | a proposed tech spec drafted by `loremason:tech-spec-drafter`: what several of the initiative's tasks share, elaborating its PRD and the requirements it addresses; it revises a proposed one in place, leaves an accepted one unchanged, and shows the questions and choices it met for you to record |
 | `foreman:review-task` | "Review task_… against the shape" | nothing: `foreman:task-reviewer` reports one finding per problem |
 | `loremason:record-decision` | "Record that we keep the old API" | a proposed decision, part of the initiative: who stated or proposed it, the choice, why, and the options with their costs; it checks for conflicts with other decisions first |
 | `loremason:record-finding` | "Record that the cache is never warm on deploy" | a finding, attached to this session |
@@ -142,6 +143,7 @@ Each skill that writes a record finishes with `mason sync` and `mason validate` 
 | `loremason:reviewer` | Reviews a change against its intent, and tries to break it; a lens (`loremason:review-prd`, `foreman:review-change`, `sparky:review-design`) gives it a checklist for its domain |
 | `foreman:task-drafter` | Drafts one task from a conversation, as proposed, and flags a scope with more than one outcome |
 | `foreman:task-reviewer` | Checks a task against the shape and changes nothing |
+| `loremason:tech-spec-drafter` | Drafts or revises an initiative's tech spec, as proposed, holding only what several of its tasks share, and reads design docs in a product repo without changing them |
 | `loremason:part-intake` | Reads one datasheet into an extraction file, then, in a separate run, writes the part record from that file alone, each value with its page and how it was read |
 | `loremason:part-spot-check` | Confirms a sample of a part record's values against the datasheet, seeing only the two |
 

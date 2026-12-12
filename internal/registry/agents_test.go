@@ -307,3 +307,115 @@ func TestReviewPRDIsTheCoresLens(t *testing.T) {
 		}
 	}
 }
+
+// TestDraftTechSpecIsCore checks what is particular to draft-tech-spec: the
+// core ships it and its drafter; it names nothing from a pack, so it works
+// with the core alone; it runs in the session, not as a fork, so it can refuse,
+// warn and wait for the person before the drafter starts; it settles the
+// initiative, refuses one with no PRD or with two tech specs, treats a tech
+// spec in force that isn't proposed as settled, and confirms a revision of a
+// sealed one before the drafter starts; and it records questions and decisions
+// through the core's skills only once the person agrees, under the initiative
+// drafted, without touching a settled tech spec. The drafter keeps the tech spec
+// to what is shared, free of questions and options, and leaves the product
+// repo unchanged. It proves the text is there and in that order, not how a
+// session follows it.
+func TestDraftTechSpecIsCore(t *testing.T) {
+	root := filepath.Join("..", "..")
+	plugins := loadPlugins(t, root)
+	i := slices.IndexFunc(plugins, func(p shippedPlugin) bool { return p.core })
+	if i < 0 {
+		t.Fatal("the marketplace marks no plugin as the core")
+	}
+	core := plugins[i]
+	if !slices.Contains(core.skills, "draft-tech-spec") {
+		t.Fatalf("the core ships the skills %q, want draft-tech-spec among them", core.skills)
+	}
+	if !slices.Contains(core.agents, "tech-spec-drafter") {
+		t.Fatalf("the core ships the agents %q, want tech-spec-drafter among them", core.agents)
+	}
+	read := func(rel string) string {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join(core.dir, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	skill := read("skills/draft-tech-spec/SKILL.md")
+	agent := read("agents/tech-spec-drafter.md")
+	for name, body := range map[string]string{"draft-tech-spec": skill, "tech-spec-drafter": agent} {
+		for _, r := range refs(body) {
+			if r.owner != core.name {
+				t.Errorf("%s names %s:%s, from a pack; it must work with the core alone", name, r.owner, r.name)
+			}
+		}
+	}
+	if strings.Contains(skill, "context: fork") {
+		t.Error("draft-tech-spec forks; it runs in the session so it can ask before the drafter starts")
+	}
+	order := []string{
+		"## 1. Find the initiative",
+		"ask the user which initiative",
+		"no initiative has the slug `<slug>`",
+		"## 2. Check what the initiative has",
+		"has no PRD for a tech spec to elaborate",
+		"isn't accepted yet",
+		"Go on.",
+		"**Two or more tech specs in force:** name them and stop",
+		"**An accepted tech spec, or any other in force that isn't proposed**",
+		"**With any pinned link in:**",
+		"propose whether it is breaking",
+		"Wait for the person to confirm",
+		"**No tech spec in force:** the mode is `new`",
+		"## 3. Run the drafter",
+		"`loremason:tech-spec-drafter` agent on Opus",
+		"## 4. Record what the person agrees to",
+		"If the agent wrote nothing because the tech spec is sealed",
+		"run the drafter again with that flag",
+		"`loremason:capture-question`",
+		"`loremason:record-decision`",
+		"with `--part-of <slug>`",
+		"**In `accepted` mode:** leave the tech spec unchanged",
+		"## 5. Report",
+		"for a tech spec written or revised, that it is `proposed`",
+	}
+	at, prev := 0, "the start"
+	for _, want := range order {
+		j := strings.Index(skill[at:], want)
+		if j < 0 {
+			t.Errorf("draft-tech-spec has no %q after %q", want, prev)
+			continue
+		}
+		at, prev = at+j+len(want), want
+	}
+	for _, want := range []string{
+		"model: opus",
+		"disallowedTools: Write",
+		"Only what two or more of the initiative's tasks share",
+		"name each such thing in your report, with the task it belongs to",
+		"at least one dense diagram",
+		"`## Next steps`",
+		"no open questions, no answers to questions, no options weighed and no \"Decided:\" labels",
+		"a relative folder is read from the workspace root instead",
+		"its product id isn't configured",
+		"its product repo isn't on this machine",
+		"its path doesn't exist in the product repo",
+		"Change nothing in any product repo.",
+		"Leave the status `proposed`.",
+		"never write a second tech spec",
+		"write nothing and run nothing that writes",
+		"undo your edit and report it",
+	} {
+		if !strings.Contains(agent, want) {
+			t.Errorf("tech-spec-drafter doesn't contain %q", want)
+		}
+	}
+	conventions, err := os.ReadFile(filepath.Join(root, "docs", "conventions.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(conventions), "with the [`draft-tech-spec`](../plugins/core/skills/draft-tech-spec/SKILL.md) skill") {
+		t.Error("the conventions' Tech spec bullet doesn't name the draft-tech-spec skill")
+	}
+}
