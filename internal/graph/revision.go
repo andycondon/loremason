@@ -108,14 +108,26 @@ func (n *Node) Wording() map[string]record.Out {
 		}
 	}
 	if n.File.Type.BodyIsMeaning() && n.File.Record != nil {
-		w["body"] = record.Str(fingerprint.NormalizeBody(n.File.Record.Body) + "\n")
+		w["body"] = record.Str(fingerprint.NormalizeBody(n.meaningBody(n.File.Record.Body)) + "\n")
 	}
 	return w
 }
 
 // Fingerprint returns the fingerprint of the record's meaning as it is now.
-// It's zero for sub-records, and for files that couldn't be read.
+// It's zero for sub-records, and for files that couldn't be read. A body's
+// list (see BodyWithList) is left out.
 func (n *Node) Fingerprint() fingerprint.FP {
+	if n.IsSubrecord() || n.File.Record == nil {
+		return fingerprint.FP{}
+	}
+	return n.FingerprintOf(n.File.Record.Body)
+}
+
+// FingerprintOf returns the fingerprint the record's meaning would have with
+// body in place of its own, as sync is about to write it; the header is
+// read as it is now. Like Fingerprint, it's zero for sub-records and
+// unreadable files, and leaves out the body's list.
+func (n *Node) FingerprintOf(body string) fingerprint.FP {
 	if n.IsSubrecord() || n.File.Record == nil {
 		return fingerprint.FP{}
 	}
@@ -125,7 +137,7 @@ func (n *Node) Fingerprint() fingerprint.FP {
 			fields[name] = withoutRevisions(v.Plain())
 		}
 	}
-	return fingerprint.Of(fields, n.File.Record.Body, n.File.Type.BodyIsMeaning())
+	return fingerprint.Of(fields, n.meaningBody(body), n.File.Type.BodyIsMeaning())
 }
 
 // KeptFingerprint returns the fingerprint of a revision's kept wording. ok
@@ -146,6 +158,7 @@ func (n *Node) KeptFingerprint(r Revision) (fp fingerprint.FP, ok bool) {
 			return fingerprint.FP{}, false
 		}
 		body, _ = w.Plain().(string)
+		body = n.meaningBody(body)
 	}
 	return fingerprint.Of(fields, body, n.File.Type.BodyIsMeaning()), true
 }
@@ -182,14 +195,15 @@ func (n *Node) RecordedFingerprint() fingerprint.FP {
 }
 
 // HasTemplateBody reports whether the record's body is still the one `mason
-// new` wrote for its type, ignoring differences in whitespace. A type whose
+// new` wrote for its type, ignoring differences in whitespace and the body's
+// list. A type whose
 // template has no body never has one.
 func (n *Node) HasTemplateBody() bool {
 	t := n.File.Type
 	if n.File.Record == nil || strings.TrimSpace(t.Body) == "" {
 		return false
 	}
-	return fingerprint.NormalizeBody(n.File.Record.Body) == fingerprint.NormalizeBody(t.Body)
+	return fingerprint.NormalizeBody(n.meaningBody(n.File.Record.Body)) == fingerprint.NormalizeBody(t.Body)
 }
 
 // Unwritten reports whether the record is still the bare template `mason

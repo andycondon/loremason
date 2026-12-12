@@ -132,6 +132,14 @@
 #                   type with a requires_link (a task): its scope_has is the PRD type, and its
 #                   edge's single target type is the requirement type. Only the core's types.yaml
 #                   holds it. Optional: with none, where shows no stage.
+# list              The list of member records `mason sync` writes into the body, between two marker
+#                   comments (a PRD's requirements): one line `- <id>: <field>` per record of `type`,
+#                   in force, with an `edge` link to the record, in ID order. `field` is a single text
+#                   value of `type`; `heading` is the level-2 heading above the list. A record with no
+#                   markers gets the heading and the list at the end of its body, or in place of a
+#                   section with that heading. The list and its heading are outside the fingerprint, so
+#                   writing them moves no pin. Validate errors on a list that is missing or out of date.
+#                   Optional.
 # held_file         The type's records describe a file kept in the workspace or in a product's
 #                   checkout: path names the header field holding its path (workspace-relative, or
 #                   <product>:<path> inside a product's checkout), sha256 the one holding its SHA-256.
@@ -351,6 +359,7 @@ types:
       attributed_to: {to: [actor], propagates: false}
       relies_on: {to: [belief], propagates: true}
     status_set_field: status_set
+    list: {type: requirement, edge: part_of, field: statement, heading: Requirements}
     template: |
       status: proposed
       part_of: []

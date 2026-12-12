@@ -47,6 +47,28 @@ func NewWith(t testing.TB, reg *registry.Registry, records map[string]string) *W
 	return w
 }
 
+// ListBlock is the list a record of the named core type carries, as mason
+// sync writes it (graph.ListBlock), with the given lines, each written
+// `- <id>: <text>`.
+func ListBlock(typeName string, lines ...string) string {
+	return graph.ListBlock(coretypes.Registry().Types[typeName].List, listLines(lines))
+}
+
+// ListSection is ListBlock with the heading above it (graph.ListSection),
+// as sync adds it to a body with no list.
+func ListSection(typeName string, lines ...string) string {
+	return graph.ListSection(coretypes.Registry().Types[typeName].List, listLines(lines))
+}
+
+func listLines(lines []string) []graph.ListLine {
+	var out []graph.ListLine
+	for _, l := range lines {
+		id, text, _ := strings.Cut(strings.TrimPrefix(l, "- "), ": ")
+		out = append(out, graph.ListLine{ID: id, Text: text})
+	}
+	return out
+}
+
 // Reg returns the registry the workspace loads with.
 func (w *Workspace) Reg() *registry.Registry { return w.reg }
 

@@ -62,6 +62,7 @@ Start reading at `internal/graph/graph.go`, then `load.go`, then `internal/check
 - Field paths (`support[0].direction`) are written only by `record.Path`.
 - A revision entry is read and written only in `graph/revision.go`, and a pinned link (`{to, rev, fp, via}`) only in `graph/pin.go`. Tools decide what they say; those files decide how it's written.
 - A markdown table in a body section is read only in graph/table.go (Node.Table).
+- A body's member list (a PRD's requirements: its marker comments, its lines, where sync puts it, and what the fingerprint leaves out) is read and written only in `internal/graph/list.go`.
 - A quantity with its unit, and the quantities and labels a rating cell holds, are read only in `packs/sparky/margin/quantity.go`.
 - Product ids and held paths (`iot:docs/a.pdf`) are read only in `internal/graph/heldfile.go`.
 - Whether a file is safe to write is decided once, by `check` (`Result.Broken`), and every writing tool takes that set.

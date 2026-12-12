@@ -37,6 +37,8 @@ func TestEvidenceQuotesEachDocumentType(t *testing.T) {
 	for path, header := range documents {
 		records[path] = document(header)
 	}
+	// A PRD carries its list of requirements, written by sync.
+	records["prd/prd_8h2vnc.md"] += "\n" + testws.ListSection("prd")
 	w := testws.New(t, records)
 	n := 0
 	for path := range documents {
