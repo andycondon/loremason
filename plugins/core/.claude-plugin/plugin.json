@@ -1,6 +1,6 @@
 {
   "name": "loremason",
-  "description": "The loremason core: skills for initiatives, tasks, questions, ideas, decisions, findings, re-checks and part records from datasheets, the part-intake agents, a drafter for an initiative's optional tech spec, a generic reviewer and its review of a PRD, its requirements and any tech spec, and the session-start line, in a loremason workspace.",
+  "description": "The loremason core: skills for initiatives, tasks, questions, ideas, decisions, findings, re-checks and part records from datasheets, the part-intake agents, drafters for an initiative's PRD and its requirements and for its optional tech spec, a generic reviewer and its review of a PRD, its requirements and any tech spec, and the session-start line, in a loremason workspace.",
   "repository": "https://github.com/andycondon/loremason",
   "license": "MIT"
 }

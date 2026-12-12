@@ -136,7 +136,7 @@ Each task goes through the same steps:
 
 The repo is a Claude Code marketplace of three plugins. `.claude-plugin/marketplace.json` lists them, and each has a folder under `plugins/` with its own `.claude-plugin/plugin.json`, `skills/` and `agents/`:
 
-- `plugins/core`, the plugin named `loremason`: the record skills, part intake and its two agents, the generic reviewer and its `review-prd` lens, the `draft-tech-spec` skill and its drafter, and `hooks/`, which holds the session-start hook. It works with no pack installed.
+- `plugins/core`, the plugin named `loremason`: the record skills, part intake and its two agents, the generic reviewer and its `review-prd` lens, the `draft-prd` and `draft-tech-spec` skills and their drafters, and `hooks/`, which holds the session-start hook. It works with no pack installed.
 - `plugins/foreman`, named `foreman`: the task drafter and reviewer, the planner, the implementer, their skills, and the `review-change` lens.
 - `plugins/sparky`, named `sparky`: the `review-design` lens.
 
