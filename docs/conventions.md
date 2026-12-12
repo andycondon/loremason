@@ -42,6 +42,8 @@ Run `mason sync` after writing or editing records; `mason sync --dry-run` shows 
 
 Run `mason validate` before committing. It only reads, and exits 1 on any error. `mason validate <record>` (an ID or alias) checks only that record's file, skips the page checks and exits 1 only if that file has errors. It also checks the held files the record touches (its own, if its type holds one, and those of records it links to), and reads no others; use it when several writers share a workspace, so each reports on its own record.
 
+`mason validate` warns about a record of any type with two sections of the same name at the same level, case ignored, such as two `## Notes` or `## Intent` and `## INTENT`. A rule that reads a section by name reads only level-2 sections, and sees only the first. Merge them or rename one; on a sealed record, run `mason revise` first. A record that never changes, such as evidence whose fingerprint is written down, can't be fixed in place: leave it, or replace it with a new record. Headings inside fenced code, such as Gherkin or Mermaid, or inside an HTML comment (`<!-- ... -->`), aren't sections.
+
 ## Re-checking stale work
 
 `mason stale` lists the links that need a re-check, grouped by the record that changed. Re-check one step at a time, starting at the record directly built on what changed. There are two outcomes:

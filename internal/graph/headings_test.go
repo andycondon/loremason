@@ -53,6 +53,12 @@ func TestHeadingsFenceAndIndentRules(t *testing.T) {
 		{"backticks don't close a tilde fence", "~~~\n```\n## Hidden\n~~~\n## Shown\n", []string{"Shown"}},
 		{"four spaces isn't a heading", "    ## Code\n## Shown\n", []string{"Shown"}},
 		{"three spaces is a heading", "   ## Indented\n", []string{"Indented"}},
+		{"an HTML comment isn't headings", "<!--\n## Hidden\n-->\n## Shown\n", []string{"Shown"}},
+		{"an HTML comment ends at the first line holding -->", "   <!-- note\n## Hidden --> after\n## Shown\n", []string{"Shown"}},
+		{"a one-line HTML comment closes itself", "<!-- note -->\n## Shown\n", []string{"Shown"}},
+		{"a fence inside an HTML comment opens nothing", "<!--\n```\n-->\n## Shown\n", []string{"Shown"}},
+		{"an HTML comment inside a fence opens nothing", "```\n<!--\n```\n## Shown\n", []string{"Shown"}},
+		{"four spaces before <!-- isn't a comment", "    <!--\n## Shown\n", []string{"Shown"}},
 	} {
 		var got []string
 		for _, h := range taskWithBody(t, c.body).Headings() {
@@ -61,6 +67,34 @@ func TestHeadingsFenceAndIndentRules(t *testing.T) {
 		if !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: headings are %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+func TestRepeatedHeadings(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		body string
+		want []Repeat
+	}{
+		{"the same name twice", "\n## Notes\n\n## Notes\n", []Repeat{{Heading{2, "Notes", 7}, Heading{2, "Notes", 9}}}},
+		{"names differing in case", "\n## Intent\n## INTENT\n", []Repeat{{Heading{2, "Intent", 7}, Heading{2, "INTENT", 8}}}},
+		{"each later one is paired with the first", "\n### A\n### a\n### A\n", []Repeat{{Heading{3, "A", 7}, Heading{3, "a", 8}}, {Heading{3, "A", 7}, Heading{3, "A", 9}}}},
+		{"different levels aren't repeats", "\n## Value\n### Value\n", nil},
+		{"distinct names", "\n## Intent\n## Value\n", nil},
+		{"headings in fenced code aren't sections", "\n## Value\n```gherkin\n## Value\n```\n~~~mermaid\n## Value\n~~~\n", nil},
+		{"headings with no text aren't counted", "\n##\n##\n", nil},
+		{"headings in an HTML comment aren't sections", "\n## Notes\n<!--\n## Notes\n-->\n", nil},
+	} {
+		if got := taskWithBody(t, c.body).RepeatedHeadings(); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+func TestRepeatedHeadingsOfAnUnreadableFile(t *testing.T) {
+	g, _ := loadFiles(t, map[string]string{"task/task_u1u1u1.md": "\xff\n"})
+	if got := g.Node("task_u1u1u1").RepeatedHeadings(); got != nil {
+		t.Errorf("repeats are %v", got)
 	}
 }
 
@@ -297,5 +331,23 @@ func TestSectionAndUnreadyUseTheFirstSectionWithAName(t *testing.T) {
 	}
 	if got := n.Unready(); !reflect.DeepEqual(got, []string{"Intent"}) {
 		t.Errorf("Unready = %v, want [Intent]", got)
+	}
+}
+
+func TestSameName(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"Intent", "Intent", true},
+		{"Intent", "INTENT", true},
+		{" Notes ", "notes", true},
+		{"Ärger", "ÄRGER", true},
+		{"Value", "Values", false},
+		{"Acceptance criteria", "Acceptance  criteria", false},
+	} {
+		if got := sameName(c.a, c.b); got != c.want {
+			t.Errorf("sameName(%q, %q) is %v, want %v", c.a, c.b, got, c.want)
+		}
 	}
 }

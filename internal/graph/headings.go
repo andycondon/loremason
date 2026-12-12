@@ -12,17 +12,18 @@ type Heading struct {
 	Line  int    // the file's own line number
 }
 
-// Headings returns the body's headings in order, skipping fenced code. A
-// sub-record, or a record whose file couldn't be read, has none.
+// Headings returns the body's headings in order, skipping fenced code and HTML
+// comments (literal). A sub-record, or a record whose file couldn't be read,
+// has none.
 func (n *Node) Headings() []Heading {
 	if n.IsSubrecord() || n.File == nil || n.File.Record == nil {
 		return nil
 	}
 	var out []Heading
-	var f fence
+	var l literal
 	for i, line := range strings.Split(n.File.Record.Body, "\n") {
 		line = strings.TrimSuffix(line, "\r")
-		if f.skips(line) {
+		if l.skips(line) {
 			continue
 		}
 		level, text, ok := headingLine(line)
@@ -57,27 +58,61 @@ func headingLine(line string) (level int, text string, ok bool) {
 	return level, text, true
 }
 
+// Repeat is a heading whose text matches an earlier heading's at the same
+// level in the same body, ignoring case.
+type Repeat struct {
+	First Heading // the earliest heading with the text
+	Again Heading // a later one
+}
+
+// RepeatedHeadings returns, in order, each heading whose text matches an
+// earlier heading's at the same level (sameName), paired with the first one.
+// Headings in fenced code or HTML comments aren't headings (Headings), and a
+// heading with no text isn't counted. A sub-record and an unreadable file have
+// none.
+func (n *Node) RepeatedHeadings() []Repeat {
+	var firsts []Heading
+	var out []Repeat
+	for _, h := range n.Headings() {
+		if h.Text == "" {
+			continue
+		}
+		i := slices.IndexFunc(firsts, func(f Heading) bool { return f.Level == h.Level && sameName(f.Text, h.Text) })
+		if i >= 0 {
+			out = append(out, Repeat{First: firsts[i], Again: h})
+		} else {
+			firsts = append(firsts, h)
+		}
+	}
+	return out
+}
+
 // Section returns the text under the body's first level-2 heading whose text
-// matches name (without case or surrounding space, as MissingSections
-// matches), up to the next heading of level 1 or 2 or the end of the body,
-// with the space around it trimmed. ok is false when there is no such
-// heading, for a sub-record, and for a file that couldn't be read. It is the
-// one home for matching a heading.
+// matches name (sameName), up to the next heading of level 1 or 2 or the end
+// of the body, with the space around it trimmed. ok is false when there is no
+// such heading, for a sub-record, and for a file that couldn't be read.
 func (n *Node) Section(name string) (text string, ok bool) {
 	if n.IsSubrecord() || n.File == nil || n.File.Record == nil {
 		return "", false
 	}
 	for _, sec := range n.level2Sections() {
-		if strings.EqualFold(strings.TrimSpace(sec.Heading.Text), name) {
+		if sameName(sec.Heading.Text, name) {
 			return sec.text, true
 		}
 	}
 	return "", false
 }
 
+// sameName reports whether two section names match: compared without case or
+// surrounding space. It is the one home for matching a heading, so every rule
+// that reads a section by name, and the warning about repeated ones, agree.
+func sameName(a, b string) bool {
+	return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
+}
+
 // MissingSections returns the names in the type's Sections, in the type's
-// order, for which the body has no level-2 heading with that text (compared
-// without case). It matches through Section. A sub-record, an unreadable file
+// order, for which the body has no level-2 heading with that text (sameName).
+// It matches through Section. A sub-record, an unreadable file
 // or a type with no Sections has none missing.
 func (n *Node) MissingSections() []string {
 	if n.IsSubrecord() || n.File == nil || n.File.Record == nil {
@@ -90,6 +125,33 @@ func (n *Node) MissingSections() []string {
 		}
 	}
 	return missing
+}
+
+// literal tracks the lines of a body that are literal text rather than
+// markdown structure, line by line: fenced code (fence), and HTML comments
+// from a line starting `<!--` to the first line holding `-->`, as CommonMark
+// reads an HTML block. A `#` line inside either isn't a heading.
+type literal struct {
+	fence   fence
+	comment bool // an HTML comment is open
+}
+
+// skips reports whether the next line is literal text: part of fenced code or
+// of an HTML comment, its opening and closing lines included. Call it on every
+// line in order.
+func (l *literal) skips(line string) bool {
+	if l.comment {
+		l.comment = !strings.Contains(line, "-->")
+		return true
+	}
+	if l.fence.skips(line) {
+		return true
+	}
+	if rest, ok := indented(line); ok && strings.HasPrefix(rest, "<!--") {
+		l.comment = !strings.Contains(rest, "-->")
+		return true
+	}
+	return false
 }
 
 // fence tracks fenced code (``` or ~~~, three or more) line by line. It is the
@@ -228,7 +290,7 @@ func (n *Node) TemplateOnly() []string {
 	var out []string
 	for _, s := range n.level2Sections() {
 		name := strings.TrimSpace(s.Heading.Text)
-		if !n.writtenText(s.text) && !slices.ContainsFunc(out, func(o string) bool { return strings.EqualFold(o, name) }) {
+		if !n.writtenText(s.text) && !slices.ContainsFunc(out, func(o string) bool { return sameName(o, name) }) {
 			out = append(out, name)
 		}
 	}
@@ -236,13 +298,13 @@ func (n *Node) TemplateOnly() []string {
 }
 
 // UnwrittenSections returns the sections TemplateOnly returns, in order, less
-// those the type declares optional (OptionalSections, compared ignoring case):
+// those the type declares optional (OptionalSections, sameName):
 // the sections that still hold only the template though nothing says to
 // delete them. The guards are TemplateOnly's.
 func (n *Node) UnwrittenSections() []string {
 	var out []string
 	for _, name := range n.TemplateOnly() {
-		if !slices.ContainsFunc(n.Type().OptionalSections, func(o string) bool { return strings.EqualFold(o, name) }) {
+		if !slices.ContainsFunc(n.Type().OptionalSections, func(o string) bool { return sameName(o, name) }) {
 			out = append(out, name)
 		}
 	}
@@ -271,7 +333,7 @@ func (n *Node) BodyWithoutEmptyOptional() string {
 	var cuts []span
 	for _, s := range n.level2Sections() {
 		name := strings.TrimSpace(s.Heading.Text)
-		if n.writtenText(s.text) || !slices.ContainsFunc(n.Type().OptionalSections, func(o string) bool { return strings.EqualFold(o, name) }) {
+		if n.writtenText(s.text) || !slices.ContainsFunc(n.Type().OptionalSections, func(o string) bool { return sameName(o, name) }) {
 			continue
 		}
 		cuts = append(cuts, span{s.start, s.end})
