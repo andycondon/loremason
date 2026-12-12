@@ -40,13 +40,13 @@ func TestSyncPinsLinksAndTouchesNothingElse(t *testing.T) {
 }
 
 func TestDraftsStayCheap(t *testing.T) {
-	w := testws.New(t, map[string]string{"design-doc/dd_c5r1tw.md": "---\nid: dd_c5r1tw\ntitle: Reading files safely\nstatus: proposed\ncreated: 2026-11-22\n---\n\nFirst draft.\n"})
+	w := testws.New(t, map[string]string{"tech-spec/ts_c5r1tw.md": "---\nid: ts_c5r1tw\ntitle: Reading files safely\nstatus: proposed\ncreated: 2026-11-22\n---\n\nFirst draft.\n"})
 	sync(t, w)
-	w.Edit("design-doc/dd_c5r1tw.md", "First draft.", "Second draft, much better.")
+	w.Edit("tech-spec/ts_c5r1tw.md", "First draft.", "Second draft, much better.")
 	if got := actions(sync(t, w)); !strings.Contains(got, "refresh the fingerprint of revision 1, which nothing seals") {
 		t.Errorf("got %s", got)
 	}
-	if n := w.Node("dd_c5r1tw"); len(n.Revisions) != 1 || n.Current().FP != n.Fingerprint() {
+	if n := w.Node("ts_c5r1tw"); len(n.Revisions) != 1 || n.Current().FP != n.Fingerprint() {
 		t.Errorf("revisions: %+v", n.Revisions)
 	}
 }

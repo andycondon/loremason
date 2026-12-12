@@ -7,8 +7,8 @@ import (
 )
 
 func TestRecordPath(t *testing.T) {
-	doc, _ := coretypes.Registry().Find("design_doc")
-	if got := RecordPath(doc, "dd_c5r1tw"); got != "graph/design-doc/dd_c5r1tw.md" {
+	doc, _ := coretypes.Registry().Find("tech_spec")
+	if got := RecordPath(doc, "ts_c5r1tw"); got != "graph/tech-spec/ts_c5r1tw.md" {
 		t.Errorf("RecordPath = %q", got)
 	}
 }

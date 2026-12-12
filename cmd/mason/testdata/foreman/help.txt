@@ -79,7 +79,7 @@ create a record and print its path
 Flags:
   --blocked-by <record>       a record to link along blocked_by, one of any; repeatable; an initiative may be named by its slug
   --covers <record>           a record to link along covers, one of finding; repeatable
-  --derived-from <record>     a record to link along derived_from, one of design_doc; repeatable
+  --derived-from <record>     a record to link along derived_from, one of tech_spec; repeatable
   --generated-by <record>     a record to link along generated_by, one of activity; once
   --implements <record>       a record to link along implements, one of requirement; repeatable
   --initiative <initiative>   the initiative of the session's activity, for evidence, finding or task

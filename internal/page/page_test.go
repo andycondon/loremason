@@ -29,7 +29,7 @@ func readmeWorkspace(t *testing.T) string {
 		"actor/" + andy + ".md":      "---\nid: " + andy + "\ntitle: Andy\nkind: person\ncreated: 2026-11-22\n---\n",
 		"actor/" + ci + ".md":        "---\nid: " + ci + "\ntitle: CI bot\nkind: software_agent\ncreated: 2026-11-22\n---\n",
 		"initiative/" + iniA + ".md": "---\nid: " + iniA + "\ntitle: Search [redesign]\nslug: search-redesign\nstatus: active\npurpose: Make search fast and findable.\ngoals:\n  - Answer a query in under 100 ms\n  - Rank by what people open\ninvolves:\n  - {to: " + ci + ", role: interested}\n  - {to: " + andy + ", role: decides}\ncreated: 2026-11-22\n---\n\nSearch is slow today.\n",
-		"design-doc/dd_c5r1tw.md":    record("dd_c5r1tw", "Index layout", "status: accepted", "part_of: "+iniA),
+		"tech-spec/ts_c5r1tw.md":     record("ts_c5r1tw", "Index layout", "status: accepted", "part_of: "+iniA),
 		"prd/prd_p1p1p1.md":          record("prd_p1p1p1", "Search PRD", "status: proposed", "part_of: "+iniA),
 		"task/task_t1t1t1.md":        task("task_t1t1t1", "Build the *index*", iniA, "progress: in_progress"),
 		"task/task_t2t2t2.md":        task("task_t2t2t2", "Add the query box", iniA, "progress: done"),
@@ -82,10 +82,31 @@ func TestREADMEIsStable(t *testing.T) {
 	}
 }
 
+func TestPageListsTechSpecs(t *testing.T) {
+	w := workspace(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"tech-spec/ts_c5r1tw.md":     record("ts_c5r1tw", "Index layout", "status: accepted", "part_of: "+iniA),
+		"tech-spec/dd_k3m9qx.md":     record("dd_k3m9qx", "Written as a design doc", "status: proposed", "part_of: "+iniA),
+	})
+	got := string(README(overview(t, w, "alpha")))
+	for _, want := range []string{
+		"## Tech specs\n",
+		"[Index layout](../../graph/tech-spec/ts_c5r1tw.md): accepted",
+		"[Written as a design doc](../../graph/tech-spec/dd_k3m9qx.md): proposed",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the page lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "Design docs") {
+		t.Errorf("the page has a Design docs heading:\n%s", got)
+	}
+}
+
 func TestREADMEOmitsEmptySections(t *testing.T) {
 	w := workspace(t, map[string]string{"initiative/" + iniA + ".md": initiative(iniA, "alpha")})
 	got := string(README(overview(t, w, "alpha")))
-	for _, h := range []string{"## Goals", "## People", "## Design docs", "## PRDs", "## Tasks"} {
+	for _, h := range []string{"## Goals", "## People", "## Tech specs", "## PRDs", "## Tasks"} {
 		if strings.Contains(got, h) {
 			t.Errorf("an empty section is shown: %s\n%s", h, got)
 		}

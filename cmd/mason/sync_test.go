@@ -81,16 +81,59 @@ func TestSyncSkipsFilesWithErrors(t *testing.T) {
 	}
 }
 
+// A sync that moves a record out of its type's former folder writes the pages
+// from where it is now.
+func TestSyncReloadsAfterMove(t *testing.T) {
+	w := newWorkspace(t, map[string]string{
+		"initiative/ini_a1b2c3.md": "---\nid: ini_a1b2c3\ntitle: Gadgets\nslug: gadgets\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
+		"design-doc/dd_c5r1tw.md":  "---\nid: dd_c5r1tw\ntitle: Reading files safely\nstatus: accepted\npart_of: [ini_a1b2c3]\ncreated: 2026-11-22\n---\n\nThe design.\n",
+	})
+	if code, out, _ := mason("sync", "--dry-run"); code != 0 || !strings.Contains(out, "graph/design-doc/dd_c5r1tw.md: would move to graph/tech-spec/dd_c5r1tw.md\n") {
+		t.Fatalf("dry run: exit %d\n%s", code, out)
+	}
+	code, out, errOut := mason("sync")
+	if code != 0 || !strings.Contains(out, "graph/design-doc/dd_c5r1tw.md: move to graph/tech-spec/dd_c5r1tw.md\n") {
+		t.Fatalf("exit %d, stderr %q, stdout:\n%s", code, errOut, out)
+	}
+	pg := w.Read("../" + page.Path("gadgets"))
+	if !strings.Contains(pg, "## Tech specs") || !strings.Contains(pg, "graph/tech-spec/dd_c5r1tw.md") || strings.Contains(pg, "design-doc") {
+		t.Errorf("the page doesn't follow the move:\n%s", pg)
+	}
+	if code, out, _ := mason("sync"); code != 0 || out != "nothing to sync\n" {
+		t.Errorf("second sync: exit %d\n%s", code, out)
+	}
+}
+
+// A reload that fails after the move returns its error rather than closing
+// an index that was never opened.
+func TestSyncReturnsTheReloadErrorAfterAMove(t *testing.T) {
+	w := newWorkspace(t, map[string]string{
+		"initiative/ini_a1b2c3.md": "---\nid: ini_a1b2c3\ntitle: Gadgets\nslug: gadgets\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
+		"design-doc/dd_c5r1tw.md":  "---\nid: dd_c5r1tw\ntitle: Reading files safely\nstatus: accepted\npart_of: [ini_a1b2c3]\ncreated: 2026-11-22\n---\n\nThe design.\n",
+		"question/q_k3m9qx.md":     "---\nid: q_k3m9qx\ntitle: Which way?\nstatus: open\npart_of: [ini_a1b2c3]\ncreated: 2026-11-22\n---\n\nBody.\n",
+	})
+	unreadable := w.Path("question")
+	t.Cleanup(func() { os.Chmod(unreadable, 0o755) })
+	app := &cli.App{Name: "mason", Commands: []*cli.Command{newSyncCmd(func() { os.Chmod(unreadable, 0) })}}
+	var out, errb bytes.Buffer
+	if code := app.Run([]string{"sync"}, &out, &errb); code == 0 || !strings.Contains(errb.String(), "question") {
+		t.Errorf("exit %d, stderr %q, stdout:\n%s", code, errb.String(), out.String())
+	}
+	if got := w.Read("tech-spec/dd_c5r1tw.md"); !strings.Contains(got, "The design.") {
+		t.Errorf("the record didn't move:\n%s", got)
+	}
+}
+
 func TestRevise(t *testing.T) {
 	newWorkspace(t, map[string]string{
-		"design-doc/dd_c5r1tw.md": "---\nid: dd_c5r1tw\ntitle: Reading files safely\nstatus: accepted\ncreated: 2026-11-22\n---\n\nThe design.\n",
-		"task/task_9w4hzd.md":     "---\nid: task_9w4hzd\ntitle: Do it\nstatus: accepted\nderived_from: dd_c5r1tw\ncreated: 2026-11-22\n---\n" + taskSections,
+		"tech-spec/ts_c5r1tw.md": "---\nid: ts_c5r1tw\ntitle: Reading files safely\nstatus: accepted\ncreated: 2026-11-22\n---\n\nThe design.\n",
+		"task/task_9w4hzd.md":    "---\nid: task_9w4hzd\ntitle: Do it\nstatus: accepted\nderived_from: ts_c5r1tw\ncreated: 2026-11-22\n---\n" + taskSections,
 	})
 	mason("sync")
-	// A design doc's old text is left to git, and the workspace isn't in
+	// A tech spec's old text is left to git, and the workspace isn't in
 	// git: the plan's warning goes to stderr.
-	code, out, errOut := mason("revise", "dd_c5r1tw", "--non-breaking")
-	if code != 0 || !strings.HasPrefix(out, "graph/design-doc/dd_c5r1tw.md: ") || !strings.HasPrefix(errOut, "mason: warning: graph/design-doc/dd_c5r1tw.md: no commit holds") {
+	code, out, errOut := mason("revise", "ts_c5r1tw", "--non-breaking")
+	if code != 0 || !strings.HasPrefix(out, "graph/tech-spec/ts_c5r1tw.md: ") || !strings.HasPrefix(errOut, "mason: warning: graph/tech-spec/ts_c5r1tw.md: no commit holds") {
 		t.Errorf("exit %d, stderr %q, stdout:\n%s", code, errOut, out)
 	}
 }

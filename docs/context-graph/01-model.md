@@ -29,7 +29,7 @@ So we need records that are small, typed and linked, so that context can be asse
 The model has two layers.
 
 - The **knowing layer** records what we believe and why. A *source* (a person, an AI agent, a document made outside our records or one we wrote) gives us *evidence* (a verbatim quote or observation), recorded during an *activity* such as an agent's session. Evidence supports *beliefs* (claims we currently hold). Gaps are *questions*, each with *options* for answering it.
-- The **committing layer** records what we chose to do: a PRD (product requirements document) and its requirements, decisions, a design doc, tasks, and plans broken into steps. These are **commitments**: they aren't true or false; they're chosen.
+- The **committing layer** records what we chose to do: a PRD (product requirements document) and its requirements, decisions, an optional tech spec, tasks, and plans broken into steps. These are **commitments**: they aren't true or false; they're chosen.
 
 The main bridge between the layers: a commitment **relies on** its **load-bearing** beliefs, the ones that would change it if they turned out wrong. Its author names them, and only them, when writing it. (Decisions also answer questions, and runs of a plan's steps are recorded as activities; section 3.3 shows every crossing.)
 
@@ -41,7 +41,7 @@ flowchart LR
   end
   subgraph committing ["Committing layer: what we chose to do"]
     direction TB
-    prd["PRD"] --> dd["design doc"] --> task["task"] --> plan["plan"] --> step["step"]
+    prd["PRD"] --> ts["tech spec (optional)"] --> task["task"] --> plan["plan"] --> step["step"]
   end
   knowing -- "beliefs are relied on by commitments" --> committing
 ```
@@ -111,7 +111,7 @@ classDiagram
   }
   class document {
     <<abstract>>
-    finding, design_doc, prd, plan
+    finding, tech_spec, prd, plan
     title, body, revisable
   }
   question "1" *-- "*" option : contains
@@ -138,7 +138,7 @@ Walk-through:
 - **Evidence** comes `from` a source. It holds the verbatim text and when it was observed.
 - An **activity** is something that happened, such as an agent's session. Evidence is `generated_by` the one activity that recorded it, and the activity is `associated_with` the actor responsible. So every piece of evidence answers both *who said it* (`from`) and *which run recorded it* (`generated_by`).
 - A **document** is prose we wrote: a title and a body, revisable with old revisions left in git, `generated_by` the one activity that created its first revision and `attributed_to` the actor who wrote it. It is an abstract shape, like `commitment`, and is never stored as a type itself. When a belief is drawn from a document, the evidence quotes it (`from` the document, at a pinned revision that doesn't seal it, so the document stays free to edit), so the quote stays verbatim if the document is later corrected. A quote lets you revise the quoted revision but doesn't force it: sealed means you must revise, quoted means you may. If the quoted text is edited in place, `validate` warns; `mason revise` (after undoing the edit) keeps the quoted revision, the quote keeps naming it, and the warning clears.
-- The document types are the **finding** (the knowing layer's document: a survey, an analysis, an observation) and, in the committing layer, the design doc, PRD and plan. A finding needs no edges or status until a belief is drawn from it, so ideation stays free. The one direct dependency on a finding is a task's `covers` link: it propagates, and its pin seals the finding's revision, so a covered finding changes only through `mason revise`. Only load-bearing beliefs are drawn out of a document; the rest stays prose. Decisions and tasks are not documents: a decision isn't quoted until a real case needs it, and a task says what to do.
+- The document types are the **finding** (the knowing layer's document: a survey, an analysis, an observation) and, in the committing layer, the tech spec, PRD and plan. A finding needs no edges or status until a belief is drawn from it, so ideation stays free. The one direct dependency on a finding is a task's `covers` link: it propagates, and its pin seals the finding's revision, so a covered finding changes only through `mason revise`. Only load-bearing beliefs are drawn out of a document; the rest stays prose. Decisions and tasks are not documents: a decision isn't quoted until a real case needs it, and a task says what to do.
 - A **belief** holds a claim, a status, and who asserted it. Its **support links** live inside its record. Each link points at one piece of evidence and says `supports` or `disputes`. Because each link has its own ID, an undercut can target exactly one link.
 - A **question** holds its **options** inside its record. Each option links to beliefs for and against it, shaped like a belief's support links. A belief can also answer a question directly (`answers`).
 
@@ -174,8 +174,8 @@ classDiagram
     criteria
     confirmation, optional
   }
-  class design_doc {
-    components, interfaces, data flow
+  class tech_spec {
+    what several tasks share
   }
   class task {
     technical approach
@@ -198,14 +198,14 @@ classDiagram
   commitment <|-- prd
   commitment <|-- requirement
   commitment <|-- decision
-  commitment <|-- design_doc
+  commitment <|-- tech_spec
   commitment <|-- task
   commitment <|-- plan
   requirement --> prd : part_of
-  design_doc --> prd : elaborates
-  design_doc --> requirement : elaborates
+  tech_spec --> prd : elaborates
+  tech_spec --> requirement : elaborates
   task --> requirement : implements
-  task --> design_doc : derived_from
+  task --> tech_spec : derived_from
   plan --> task : derived_from
   step --> plan : part_of
   bom_line "1" *-- "*" candidate : contains
@@ -215,9 +215,9 @@ classDiagram
 
 Walk-through:
 
-- The pipeline runs **PRD → design doc → tasks → plan → steps → implement → review**.
-- A **requirement** is `part_of` a PRD. A **design doc** `elaborates` the PRD or its requirements. A **task** `implements` requirements and is `derived_from` the design doc.
-- `derived_from` links a commitment to what it was built from: a task to the design doc, a plan to its task. Staleness flows down it, and also down `part_of`, `elaborates` and `implements`: revise a requirement and the design doc and tasks built directly on it are re-checked. Each re-check either re-pins (still holds) or makes a new revision, and only a new revision passes the check further down.
+- The pipeline runs **PRD → tech spec (optional) → tasks → plan → steps → implement → review**.
+- A **requirement** is `part_of` a PRD. A **tech spec** `elaborates` the PRD or its requirements; an initiative may have one, or none. A **task** `implements` requirements and may be `derived_from` the tech spec.
+- `derived_from` links a commitment to what it was built from: a task to the tech spec, a plan to its task. Staleness flows down it, and also down `part_of`, `elaborates` and `implements`: revise a requirement and the tech spec and tasks built directly on it are re-checked. Each re-check either re-pins (still holds) or makes a new revision, and only a new revision passes the check further down.
 - One task has one **plan** (`validate` warns when a task has more than one in force). A plan is `part_of` its initiative, like every commitment; it has many **steps**, each `part_of` the plan. A task is the unit that ships (outcome criteria, reviewed). A step is the unit a small model executes.
 - `status` is the maturity status. Every record shown under `commitment` carries one; steps don't. A step takes its plan's status, and a requirement in force its PRD's: one under an accepted PRD is accepted. A requirement holds a status of its own only once it is rejected, deprecated or superseded, and one filed on an initiative with no PRD reads as proposed. Adding or revising a requirement under an accepted PRD puts the PRD back to proposed until it is accepted again; the tasks that implement its requirements keep their statuses.
 - Some fields live only in the schema (part 3): a task's `progress` (todo, in progress, blocked, done) and its `blocked_by` and `tracked_in` (the artifacts, such as issues, that track it; any `tracked_in` link makes a task promoted, a target that isn't an issue is a validation error, and a promoted task's content lives only in the issue), a question's `dropped` text (having it means the question was dropped), an activity's `session`, and the `role` on `involves`.
@@ -401,7 +401,7 @@ The naming rules the diagrams follow, and how records are identified:
   - Revisions add `@`: `plan_k2x8wd@r2`. A bare ID means the latest revision; a link that must notice changes names the revision. The suffix also says which revision came before, so `revision_of` is never stored.
   - A plan's steps keep their IDs across plan revisions.
 - **Edges read as a sentence**, from the record that holds the link to the one it points at: "plan `relies_on` belief".
-- **Prose is plain English**: "a design doc", "a PRD".
+- **Prose is plain English**: "a tech spec", "a PRD".
 
 ## 7. Foundations
 
@@ -448,7 +448,7 @@ These are deliberate extensions, not questions to answer before building. Each o
 
 **Optional fields (a record without one still works):**
 
-- **Pinning a section** of a long record (a design doc, a PRD) rather than the whole record, so a change in one section doesn't re-check work built on another. Pairs with quote selectors.
+- **Pinning a section** of a long record (a tech spec, a PRD) rather than the whole record, so a change in one section doesn't re-check work built on another. Pairs with quote selectors.
 - **A second fingerprint for metadata** (title, tags, links that don't propagate), so a view can say "only metadata changed" without raising anything.
 - **Who made each link:** whether a person wrote it or a tool derived it, so one never silently overwrites the other.
 - **Quote selectors** (W3C Web Annotation). Evidence cites a passage by its exact text plus a little surrounding text, which also makes citing a section rather than a whole document cheap.
@@ -483,7 +483,7 @@ Everything is a *record*, and each record has a type, written in `snake_case`. A
 | `actor` (source kind) | knowing | Something that bears responsibility for an activity, for a thing existing, or for another actor's activity. Kinds: `person`, `organization`, `software_agent` (running software, such as an AI agent, identified across its sessions). Exactly the Agent of PROV (W3C's provenance standard) under another name, so that "agent" always means an AI agent. | A person; the running reviewer agent |
 | `artifact` (source kind) | knowing | Something made outside our records. Kinds: `page` (a web page, or a paper or PDF someone else wrote), `code` (at a commit), `conversation` (a conversation record), `issue` (a GitHub issue), `file` (a file the workspace holds, or a file in a product repository's checkout, with its `path` and `sha256`). A document we wrote ourselves is a `document`, not an artifact. | A web page; `validate` at a commit |
 | `activity` | knowing | Something that happened over time: an AI agent's session, or one run of a step. Has a start and end (`started_at`, `ended_at`) and a `status`. `associated_with` the actor responsible; evidence is `generated_by` it. Exactly PROV's Activity: the *how*, beside actors (*who*) and records (*what*). | The main session on 2026-11-22; one run of a step |
-| `document` (source kind) | knowing and committing | Abstract type: the shared shape of prose we wrote. A title and a body, revisable with old revisions left in git, `generated_by` an activity and `attributed_to` an actor. Evidence can come `from` one, at a pinned revision. The pin doesn't propagate and doesn't seal the revision. Never stored as a type itself; the document types are `finding`, `design_doc`, `prd` and `plan`. Decisions and tasks are not documents. | |
+| `document` (source kind) | knowing and committing | Abstract type: the shared shape of prose we wrote. A title and a body, revisable with old revisions left in git, `generated_by` an activity and `attributed_to` an actor. Evidence can come `from` one, at a pinned revision. The pin doesn't propagate and doesn't seal the revision. Never stored as a type itself; the document types are `finding`, `tech_spec`, `prd` and `plan`. Decisions and tasks are not documents. | |
 | `finding` | knowing | A document we wrote ourselves: a survey, an analysis, an observation. Holds prose, tables and references whole. Can be revised. `generated_by` the activity that produced it. Beliefs drawn from it rest on evidence that quotes it. The knowing layer's document: it needs no edges or status until a belief is drawn from it. The one direct dependency on a finding is a task's `covers` link, which seals the revision it pins. | A survey of data lineage tools |
 | `part` | knowing | One part, known from its datasheets (`datasheets` links to artifacts). Identified by manufacturer and part number, with a `lifecycle` (active, not_recommended, obsolete, unknown). Belongs to no initiative. Isn't session-attached and isn't a source: evidence quotes its datasheet artifact, and a design's records link to the part: a bill-of-materials line's candidate, or `mentions`. | A voltage regulator, from its datasheet |
 | `evidence` | knowing | A dated, verbatim observation from a source: an actor, an artifact or a document we wrote. Never changes. `observed_at` records when it was observed. | The exact error text `validate` printed |
@@ -496,8 +496,8 @@ Everything is a *record*, and each record has a type, written in `snake_case`. A
 | `prd` | committing | A document. Product requirements document: the goal for one cohesive feature, and why. | |
 | `requirement` | committing | One requirement within a PRD. Takes the PRD's status while in force. | |
 | `decision` | committing | Answers a question by choosing one of its options. Records the criteria used, who decided (`decided_by`), and optionally how to check it is being followed (`confirmation`). | |
-| `design_doc` | committing | A document. How a whole PRD is built: components, interfaces, data flow. Pairs with the PRD (what and why, then how). | |
-| `task` | committing | A slice of the requirements and design doc, sized to ship as one change. What gets promoted to an issue. | |
+| `tech_spec` | committing | A document, optional. How one initiative meets its requirements: only what several of its tasks share, finished when the initiative is built. Its records were once `design_doc`s; those keep their `dd_` IDs (`formerly` in `types.yaml`), and `mason sync` moves them from `graph/design-doc/` to `graph/tech-spec/`. How a capability works now is a design doc, kept in the product repo, not in the graph. | |
+| `task` | committing | A slice of the requirements and tech spec, sized to ship as one change. What gets promoted to an issue. | |
 | `plan` | committing | A document. The breakdown of one task into steps. Its content never changes once written: progress is recorded as runs, and a wrong plan gets a new revision. | |
 | `step` | committing | The unit a small model executes: what to do, what to work from, and the one check that shows it worked. Part of a plan; carries no maturity status of its own. | |
 | `bom_line` | committing | One role in an initiative's bill of materials, with a `quantity` and its `candidates`. Its status is its supply (`have`, `need`, `decide`), not a maturity status. Part of the initiative; `serves` a requirement if it names one. Doesn't rely on its parts: a candidate's `part` link doesn't propagate. | An input fuse, with two candidate fuses |

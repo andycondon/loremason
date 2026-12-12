@@ -28,8 +28,8 @@ workspace/
 │   │   └── bel_7k3m9q.md
 │   ├── evidence/
 │   │   └── ev_p4n2xa.md
-│   ├── design-doc/
-│   │   └── dd_c5r1tw.md
+│   ├── tech-spec/
+│   │   └── ts_c5r1tw.md
 │   └── …                  # one folder per record type
 └── initiatives/
     └── search-redesign/
@@ -37,7 +37,7 @@ workspace/
 ```
 
 - **`.loremason/` marks the workspace.** Tools find the workspace by walking up from the current folder until they see it, the way git finds `.git`. An environment variable can point at a workspace explicitly. The same folder holds the pinned version and the index, so one marker does three jobs.
-- **`graph/` holds every record**, one file each, in one folder per record type. The folder name is the type in kebab-case: `design_doc` records live in `design-doc/`. The graph is shared by the whole workspace. Records aren't filed under an initiative, because knowledge outlives the effort that formed it (part 1, section 3.4).
+- **`graph/` holds every record**, one file each, in one folder per record type. The folder name is the type in kebab-case: `tech_spec` records live in `tech-spec/`. The graph is shared by the whole workspace. Records aren't filed under an initiative, because knowledge outlives the effort that formed it (part 1, section 3.4).
 - **Filenames are the ID only.** A filename built from the title would go stale whenever a revision changed the wording.
 - **`initiatives/` holds generated pages**, so browsing an initiative on GitHub still starts at `initiatives/<name>/README.md` (section 7).
 - **`index.db` is never committed.** The files are the truth, and any tool can rebuild the index from them.
@@ -52,7 +52,7 @@ An ID is a short type prefix, an underscore, and six random characters. The char
 | `artifact` | `art_` | `prd` | `prd_` |
 | `activity` | `actv_` | `requirement` | `req_` |
 | `evidence` | `ev_` | `decision` | `dec_` |
-| `belief` | `bel_` | `design_doc` | `dd_` |
+| `belief` | `bel_` | `tech_spec` | `ts_` (formerly `dd_`) |
 | `finding` | `fnd_` | `task` | `task_` |
 | `question` | `q_` | `plan` / `step` | `plan_` / `step_` |
 | `part` | `part_` | `bom_line` | `bom_` |
@@ -96,7 +96,7 @@ part_of: ini_2m8vqe
 implements:
   - {to: req_5txk3a, rev: 1, fp: "fp1:7d0e2a91c4b3"}
 derived_from:
-  - {to: dd_c5r1tw, rev: 2, fp: "fp1:e81f5530a2d9"}
+  - {to: ts_c5r1tw, rev: 2, fp: "fp1:e81f5530a2d9"}
 relies_on:
   - {to: bel_7k3m9q, rev: 1, fp: "fp1:3a9c0e1b77d2"}
 created: 2026-11-22
@@ -134,7 +134,7 @@ Some types put their main content in the body:
 | Type | What the body holds |
 |---|---|
 | `evidence` | The verbatim quote or observation. Never edited. |
-| `finding`, `design_doc`, `prd` | The document itself. |
+| `finding`, `tech_spec`, `prd` | The document itself. |
 | `task` | Intent, value, scope and Gherkin acceptance criteria. |
 | `plan`, `step` | The code model, and each step's exact instructions. |
 | `belief`, `decision`, `question` | Optional reasoning. The claim, choice and wording are header fields. |
@@ -166,12 +166,13 @@ task:
   edges:
     part_of:      {to: [initiative], propagates: false}
     implements:   {to: [requirement], propagates: true, pinned: true}
-    derived_from: {to: [design_doc], propagates: true, pinned: true}
+    derived_from: {to: [tech_spec], propagates: true, pinned: true}
     relies_on:    {to: [belief], propagates: true, pinned: true}
 ```
 
 - **Meaning fields** are the ones a fingerprint covers (section 5).
-- **`document: true`** marks a type as a document: prose we wrote, quotable as evidence. It's set on `finding`, `design_doc`, `prd` and `plan`. A document type must have the shape: revisable (`revisions_inline: false`, so old text stays in git), with `title` and `body` among its meaning fields, `generated_by` (to `activity`) and `attributed_to` (to `actor`) edges, and both as fields in its schema. The registry checks this when it loads, so the next document type needs one line, and a type with the wrong shape is refused. It's the same idea as `commitment`: a shared shape, never stored as a type. An edge's `to` may name `document` beside types and `any`, meaning every document type. Evidence's `from` is `{to: [actor, artifact, document], propagates: false, pinned: true}`.
+- **`document: true`** marks a type as a document: prose we wrote, quotable as evidence. It's set on `finding`, `tech_spec`, `prd` and `plan`. A document type must have the shape: revisable (`revisions_inline: false`, so old text stays in git), with `title` and `body` among its meaning fields, `generated_by` (to `activity`) and `attributed_to` (to `actor`) edges, and both as fields in its schema. The registry checks this when it loads, so the next document type needs one line, and a type with the wrong shape is refused. It's the same idea as `commitment`: a shared shape, never stored as a type. An edge's `to` may name `document` beside types and `any`, meaning every document type. Evidence's `from` is `{to: [actor, artifact, document], propagates: false, pinned: true}`.
+- **`formerly`** names the folder and ID prefixes a type's records had under a name it no longer has: `tech_spec` declares `formerly: {folder: design-doc, prefixes: [dd]}`. An ID under a former prefix names the type as its own prefix does, so records keep their IDs and no link or pin changes. A record still in the former folder loads as the type's; `validate` warns, and the first `mason sync` moves it to the type's own folder, with the files named after it (a review thread `<id>.md.comments.json`), refusing, with nothing written, when a file is already where any of them goes. A record that is a symlink moves as a link to the same file. The former folder isn't a type's folder, so `mason new design_doc` is refused as no type. The registry refuses a former folder or prefix that any type has, own or former, core or pack.
 - **Identity fields** let `validate` warn that a new record looks like an existing one and suggest using that instead. This mainly helps sources: two `artifact` records with the same URL are probably the same thing, and two `activity` records with the same `session` (section 6) are the same session.
 - **`propagates`** says whether a change in the target means this record needs a re-check. Part 1, section 3.2 lists those edges. Writing it down per edge type is how the "per-edge propagation" in part 1, section 8 starts.
 - **Statuses with a meaning** are data too, each list checked against the type's schema:
@@ -224,7 +225,7 @@ A link appears in one of two forms:
 
 A pinned link can carry one more field: `via: ev_…`. It names the evidence recording the last re-check that concluded "still holds" (section 5), so the reason for a re-pin is one click away.
 
-Some edges never propagate. `part_of` to an initiative, `involves`, `answers` and `mentions` are always bare. Evidence `from` a document (a finding, design doc, PRD or plan) is pinned, so the quote can be traced to the revision it was taken from, but it doesn't propagate and it doesn't seal that revision (section 5): revising a document doesn't make its old quotes wrong.
+Some edges never propagate. `part_of` to an initiative, `involves`, `answers` and `mentions` are always bare. Evidence `from` a document (a finding, tech spec, PRD or plan) is pinned, so the quote can be traced to the revision it was taken from, but it doesn't propagate and it doesn't seal that revision (section 5): revising a document doesn't make its old quotes wrong.
 
 ## 5. Revisions, fingerprints and re-checks
 
@@ -246,7 +247,7 @@ revisions:
 
 - **`change`** says whether the revision is `breaking` or `non_breaking` compared with the one before. If it's left out, the revision counts as breaking. Removing or narrowing something is breaking; adding something isn't.
 - **Old text is kept inline for short records** (beliefs, questions, requirements, steps), so a reference to `@r1` can be read without git.
-- **For long documents, the old text stays in git.** That covers findings, design docs, PRDs, tasks, plans and decisions. Their entries hold a `commit` instead of the old text, so a file doesn't fill up with old drafts. Staleness never needs the old text, only the fingerprints, which are always in the file.
+- **For long documents, the old text stays in git.** That covers findings, tech specs, PRDs, tasks, plans and decisions. Their entries hold a `commit` instead of the old text, so a file doesn't fill up with old drafts. Staleness never needs the old text, only the fingerprints, which are always in the file.
 - **A record with no `revisions` list is at revision 1.** That's how a new record starts, so `@r1` can be named straight away. `mason sync` writes the entry, with its date and fingerprint, once the file is written (a file that is still the bare template `mason new` wrote is left alone).
 
 ### Drafting stays cheap: a revision is sealed when something relies on it
@@ -255,7 +256,7 @@ A revision can be edited freely until it is sealed. `mason sync` keeps its recor
 
 | Type | What seals it |
 |---|---|
-| belief, finding, design doc, PRD, requirement, task, plan | The first propagating pin on it (a link that propagates and names this revision) |
+| belief, finding, tech spec, PRD, requirement, task, plan | The first propagating pin on it (a link that propagates and names this revision) |
 | decision | A propagating pin, or its status reaching `accepted` (and after: `rejected`, `deprecated`, `superseded`) |
 | question | A propagating pin, or being settled |
 | step | A propagating pin, or its plan's status reaching `accepted` |
@@ -280,7 +281,7 @@ Doing it in that order means the old wording is always still in the file when it
 
 The seal exists so that a change reaches the work built on it. A quote doesn't need that, because it doesn't propagate and already holds its text. Findings keep evolving after someone quotes them, so sealing on a quote would get in the way of ideation.
 
-This is what keeps the structure out of the way while ideas are forming. A design doc, finding or plan can go through many drafts in a day. Revisions only start once other work is built on it through a link that propagates, or its status says it is in force.
+This is what keeps the structure out of the way while ideas are forming. A tech spec, finding or plan can go through many drafts in a day. Revisions only start once other work is built on it through a link that propagates, or its status says it is in force.
 
 Status changes and new support links are never substance. For tasks and decisions, status is set with `mason status`, in place with no revision, and git keeps their history. Other edits are made in place too. (A status change can still seal, as the table shows.) One flip isn't caught: setting an accepted decision back to `proposed`, editing it, and accepting it again. Git history shows it.
 
@@ -446,7 +447,7 @@ A link to an existing record has no command yet: add the bare ID under the field
 
 **Promoting a task.** Two commands, both local; the `promote-task` skill is what creates the issue with `gh`. `mason issue-body <task>` prints the task's body for the issue, and writes a warning to stderr for each record ID or relative link in it, since neither works in an issue. It exits 1, printing nothing, if the task is already promoted or lacks an Intent or Acceptance criteria with real content (lines beyond the template's own). `mason hollow <task> --tracked-in <artifact>` replaces the body with one line linking the issue, removes `progress`, sets `tracked_in`, and re-pins what depends on the task. Hollowing is a non-breaking revision, so dependents are re-pinned and not flagged; a revision is opened only when `mason revise` would open one, and where `revise` would refuse, `hollow` refuses with the same message and changes nothing. `issue-body` makes the same checks, so it refuses what `hollow` would. A task with a breaking revision still open is refused too ("finish or undo revision N first"), since hollowing it in place would wipe the content that revision is changing and leave its dependents flagged for a change that is gone. Everything local is wiped: the issue is the source of truth afterwards. `mason where` lists promoted tasks with the issue's URL. After `mason hollow`, the skill runs `mason show <task> --refresh`, which fetches the new issue whatever the expiry, writes the first `acked_fp` on the issue's artifact and prints the issue as the views will. If the fetch fails, `show` still exits 0 with a notice; the issue exists and the task is hollow, and the first `where`, `show` or `find` that reaches GitHub records the acknowledgement. A skill that changes an issue afterwards runs the same command.
 
-`mason sync` works in a fixed order, because a propagating pin (or a status that seals) fixes the revision it names: first it writes revision 1 where it's missing (never in a file that is still the bare template `mason new` wrote), then it records fingerprints of revisions that aren't sealed yet, then it pins bare links, then it re-pins across non-breaking revisions. It leaves a file with errors alone and says so, and writes nothing, pages included, if a file changed since it read it (it says which, exits failing, and wants running again; the check narrows the window, it doesn't close it), because re-writing a link list it can't read could lose what a person wrote. `mason sync --dry-run` says what it would do. Rewritten fields always take one form: links as a block list of `{to, rev, fp, via}` maps, revisions as a block list of maps. Every other line keeps its bytes, comments and spacing.
+`mason sync` works in a fixed order, because a propagating pin (or a status that seals) fixes the revision it names: first it moves each record out of its type's former folder (`formerly`), and writes the pages after reading the workspace again; then it writes revision 1 where it's missing (never in a file that is still the bare template `mason new` wrote), then it records fingerprints of revisions that aren't sealed yet, then it pins bare links, then it re-pins across non-breaking revisions. It leaves a file with errors alone and says so, and writes nothing, pages included, if a file changed since it read it (it says which, exits failing, and wants running again; the check narrows the window, it doesn't close it), because re-writing a link list it can't read could lose what a person wrote. `mason sync --dry-run` says what it would do. Rewritten fields always take one form: links as a block list of `{to, rev, fp, via}` maps, revisions as a block list of maps. Every other line keeps its bytes, comments and spacing.
 
 **Sessions attach what they write to an activity.** Knowledge belongs to no initiative (part 1, section 3.4), so a finding's trail to its initiative goes through the activity of the session that wrote it. `mason new` attaches that activity itself for findings, evidence and tasks, so nobody has to remember to. The session and its initiative are named like this:
 - `LOREMASON_SESSION` is any key that names the session. When it is unset or empty, `mason` reads `CLAUDE_CODE_SESSION_ID`, which Claude Code sets in the Bash, hook and MCP subprocesses it starts. So inside Claude Code the session is named with no setup, and `LOREMASON_SESSION` overrides it. The session-start hook (`plugins/core/hooks/session-start`) sets nothing; it only prints context: one line, and a second naming the pack plugins when a workspace has tasks and none is installed.
@@ -456,12 +457,12 @@ A link to an existing record has no command yet: add the bare ID under the field
 **The session's initiative.** It isn't stored anywhere new. It is the `part_of` of the session's activity; without one, the session has none. A flag that names another initiative for a finding, evidence or task is refused. mason reads the activity at its derived path and then the initiative record, without the index, so the hook can ask quickly.
 - **Naming it.** `mason session <initiative>` takes a slug, ID or alias and makes the session's activity `part_of` that initiative. It prints the slug. If the activity already names the same one, nothing changes; if it names another, that's a usage error. `mason session` with no argument prints just the slug, or nothing and exit 0 when there is none. Both forms need a named session (`LOREMASON_SESSION` or `CLAUDE_CODE_SESSION_ID`); without it each is a usage error saying the session isn't named. An empty name is a usage error.
 - **Starting an initiative.** `mason new initiative` in a named session whose activity has no initiative makes the new one the session's, in the same locked write, and notes that on stderr. In a session whose activity already has an initiative, it changes nothing and notes which one the session keeps. With no named session, nothing is bound.
-- **Records default to it.** With no `--part-of`, `mason new` fills `part_of` with the session's initiative and says so on stderr. This happens only for types whose `part_of` targets only `initiative`: question, task, decision, design_doc, prd, plan, bom_line and chain. A type whose `part_of` allows an initiative and other targets, such as a requirement (also a PRD), with no `--part-of` is a usage error: "needs --part-of". A type whose `part_of` can't be an initiative, such as a step, is unchanged. An explicit `--part-of` wins, and it doesn't change the session's initiative; only `mason session`, `new initiative` and the `--initiative` of a finding, evidence or task bind the session. With no session initiative, such a type with no `--part-of` is a usage error: "name one with --part-of, or run mason session <slug>".
+- **Records default to it.** With no `--part-of`, `mason new` fills `part_of` with the session's initiative and says so on stderr. This happens only for types whose `part_of` targets only `initiative`: question, task, decision, tech_spec, prd, plan, bom_line and chain. A type whose `part_of` allows an initiative and other targets, such as a requirement (also a PRD), with no `--part-of` is a usage error: "needs --part-of". A type whose `part_of` can't be an initiative, such as a step, is unchanged. An explicit `--part-of` wins, and it doesn't change the session's initiative; only `mason session`, `new initiative` and the `--initiative` of a finding, evidence or task bind the session. With no session initiative, such a type with no `--part-of` is a usage error: "name one with --part-of, or run mason session <slug>".
 - **The hook names it.** At session start the hook runs `mason session` with the new session ID and prints "loremason: this session's initiative is <slug>." That covers a resumed or compacted session. With no usable ID it doesn't run mason, and prints "loremason: no session ID, so pass --part-of <slug> to mason new." With an ID but no initiative, it prints "loremason: no initiative for this session yet; name one with mason session <slug>." If mason is missing, it prints the install hint; if it fails, the name-one hint above. Either way it exits 0.
 
 A `LOREMASON_ACTOR` that isn't a reference, or a session name (from either variable) that spans lines, is a usage error, since either would break the activity's header.
 
-When `mason new` creates a finding, evidence or task, it attaches the session's activity, creating it on first use. `mason recheck -m` and `mason rehash -m` attach the evidence they write the same way. Findings and evidence have no other path to their initiative; a task has its `part_of`, and the link says which session drafted it. Design docs, PRDs and plans are commitments, already `part_of` the initiative. They have a `generated_by` link that can be filled in by hand, but `mason new` doesn't fill it. A new activity is `part_of` the initiative, has a `started_at`, is `associated_with` the actor when one is given (written as a block list), and holds the key in its `session` field. `started_at` is local time with its offset.
+When `mason new` creates a finding, evidence or task, it attaches the session's activity, creating it on first use. `mason recheck -m` and `mason rehash -m` attach the evidence they write the same way. Findings and evidence have no other path to their initiative; a task has its `part_of`, and the link says which session drafted it. Tech specs, PRDs and plans are commitments, already `part_of` the initiative. They have a `generated_by` link that can be filled in by hand, but `mason new` doesn't fill it. A new activity is `part_of` the initiative, has a `started_at`, is `associated_with` the actor when one is given (written as a block list), and holds the key in its `session` field. `started_at` is local time with its offset.
 - **One activity per session.** Its ID is derived from the session key, so concurrent commands find the same file and never create two. A command that finds the file already there uses it, and a file whose `session` doesn't match the key is an error. `validate` warns when two activities claim one session, since `session` is the activity's identity field.
 - **Without a session, nothing fails.** The record is created unattached and `mason new` prints a one-line note to stderr saying so. `validate` doesn't warn about an unattached record, so a hand-written finding stays free.
 - **A session with no initiative** gives an unattached finding, evidence or task with a note, the same as no session at all. Inside Claude Code the session is always named, because Claude Code sets `CLAUDE_CODE_SESSION_ID`, so an error here would block findings in sessions that aren't tied to an initiative. Types that need a `part_of` are different: with no session initiative and no `--part-of`, they fail, rather than being written with an empty `part_of`.
@@ -472,7 +473,7 @@ Nothing is kept outside the records, so parallel sessions in one checkout don't 
 
 ## 7. Generated pages
 
-Each initiative's `README.md` is built from the records in it and written to `initiatives/<slug>/README.md`, so browsing an initiative on GitHub still starts there. It shows the title, purpose, goals and body of the `initiative` record, who is involved and their roles, and the initiative's design docs, PRDs, requirements and tasks. Each is linked by title to its record file and shows its status (a requirement's is its PRD's), and a task its progress. Promoted tasks are left out of Tasks and listed in a Promoted tasks section after it, each linked to its issue. After those comes a Findings section: the findings the initiative's activities produced (section 6), linked by title and showing no status, since findings have none. It's left out when there are none. Closed records stay listed, because the page is the list of what exists.
+Each initiative's `README.md` is built from the records in it and written to `initiatives/<slug>/README.md`, so browsing an initiative on GitHub still starts there. It shows the title, purpose, goals and body of the `initiative` record, who is involved and their roles, and the initiative's tech specs (under a Tech specs heading), PRDs, requirements and tasks. Each is linked by title to its record file and shows its status (a requirement's is its PRD's), and a task its progress. Promoted tasks are left out of Tasks and listed in a Promoted tasks section after it, each linked to its issue. After those comes a Findings section: the findings the initiative's activities produced (section 6), linked by title and showing no status, since findings have none. It's left out when there are none. Closed records stay listed, because the page is the list of what exists.
 
 After its title, the page has a hidden marker line (line 3) and a visible line saying it's generated and from which record. It's a read-only snapshot: nothing reads it back except to compare it with a fresh render. Its rules:
 - **Kept current.** `mason sync` regenerates it, and `validate` fails when it no longer matches the records, so a hand edit can't quietly drift.

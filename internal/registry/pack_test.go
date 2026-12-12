@@ -176,7 +176,7 @@ func TestParseRefusesAPackThatClashesWithTheCore(t *testing.T) {
 		first string
 	}{
 		{"prefix", goodPack(t, "good", packEdit{"types.yaml", "prefix: wid", "prefix: task"}), ClashPrefix, "task", "task"},
-		{"folder", variant(t, "good", "design-doc", "wid"), ClashFolder, "design-doc", "design_doc"},
+		{"folder", variant(t, "good", "tech-spec", "wid"), ClashFolder, "tech-spec", "tech_spec"},
 		{"where heading", goodPack(t, "good", packEdit{"types.yaml", "layer: committing", "layer: committing\n    where: bill of materials"}), ClashWhere, "bill of materials", "bom_line"},
 	} {
 		_, err := Parse(schema.FS, c.pack)

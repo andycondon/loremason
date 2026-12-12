@@ -85,7 +85,8 @@ type loader struct {
 	ds      diag.List
 }
 
-// readAll reads every record file under dir: graph/<type-folder>/<id>.md.
+// readAll reads every record file under dir: graph/<type-folder>/<id>.md,
+// or graph/<a type's former folder>/<id>.md.
 // Anything else there is reported and skipped. Files the workspace
 // allows are skipped silently.
 func (l *loader) readAll(dir string) error {
@@ -138,7 +139,7 @@ func (l *loader) isTypeFolder(rel string, nested bool) bool {
 	switch {
 	case nested:
 		l.ds.Errorf(start, "records aren't kept in folders inside a type's folder")
-	case l.reg.ByFolder(name) == nil:
+	case l.reg.ByFolder(name) == nil && l.reg.FormerFolder(name) == nil:
 		l.ds.Errorf(start, "no record type has the folder `%s`%s", name, suggest.Hint(suggest.Near(name, l.reg.Folders())))
 	default:
 		return true
@@ -155,9 +156,14 @@ func isRegularFile(p string, d fs.DirEntry) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// read adds one file, and parses it if it can.
+// read adds one file, and parses it if it can. A file in a type's former
+// folder (registry.Type.Formerly) is that type's, as in its own.
 func (l *loader) read(p, rel string) {
-	folder := l.reg.ByFolder(path.Base(path.Dir(rel)))
+	name := folderOf(rel)
+	folder := l.reg.ByFolder(name)
+	if folder == nil {
+		folder = l.reg.FormerFolder(name)
+	}
 	f := &File{Path: rel, Folder: folder, Type: folder}
 	rid := idFromPath(rel)
 	if t := l.reg.TypeOfID(rid); t != nil {

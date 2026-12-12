@@ -64,7 +64,7 @@ func README(o *index.Overview) []byte {
 			b.WriteString("\n")
 		}
 	}
-	section(&b, "Design docs", dir, o.DesignDocs)
+	section(&b, "Tech specs", dir, o.TechSpecs)
 	section(&b, "PRDs", dir, o.PRDs)
 	section(&b, "Requirements", dir, o.Requirements)
 	section(&b, "Tasks", dir, o.Tasks)

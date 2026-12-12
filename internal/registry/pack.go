@@ -256,6 +256,9 @@ func (r *Registry) addPack(p Pack, earlier []string) error {
 		if other := r.byFolder[t.Folder()]; other != nil {
 			return &Clash{ClashFolder, t.Folder(), Owner{other.Origin, other.Name}, self}
 		}
+		if other := r.byFormerFolder[t.Folder()]; other != nil {
+			return &Clash{ClashFolder, t.Folder(), Owner{other.Origin, other.Name}, self}
+		}
 		for _, list := range slices.Sorted(maps.Keys(t.Subrecords)) {
 			if t.Subrecords[list] == nil {
 				return bad(RuleUndeclared, fmt.Errorf("sub-record list %s declares nothing", list))
@@ -325,6 +328,13 @@ func (r *Registry) addPack(p Pack, earlier []string) error {
 		}
 		r.byPrefix[t.Prefix], r.byFolder[t.Folder()] = t, t
 		t.Origin = origin
+		if err := r.addFormer(t); err != nil {
+			var clash *Clash
+			if errors.As(err, &clash) {
+				return err
+			}
+			return bad(RuleTypeCheck, err)
+		}
 		if t.Edges == nil {
 			t.Edges = map[string]Edge{}
 		}

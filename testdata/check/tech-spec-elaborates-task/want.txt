@@ -1,0 +1,1 @@
+graph/tech-spec/ts_d1d1d1.md:6: error: `elaborates[0]` points at `task_t1t1t1`, which is of type task; it must point at prd or requirement
