@@ -7,3 +7,9 @@ created: 2026-11-22
 ---
 
 Body.
+
+## Requirements
+
+<!-- mason: list of requirement records; edit those, then run mason sync -->
+- req_c1c1c1: In force
+<!-- mason: end of list -->

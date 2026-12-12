@@ -89,7 +89,8 @@ func CleanTitle(s string) (string, error) {
 // A link sits in its template field's place; a link given no IDs is left out,
 // its template field included. opts.GeneratedBy counts as the generated_by
 // link, so the field is written once. opts.Body replaces the type's body when
-// set. Render panics when a Values key is a template field or a link.
+// set. A type that declares a list gets it, empty, at the end of the body
+// (see withEmptyList). Render panics when a Values key is a template field or a link.
 func Render(t *registry.Type, rid, title string, now time.Time, opts CreateOptions) string {
 	links := maps.Clone(opts.Links)
 	if opts.GeneratedBy != "" {
@@ -165,6 +166,7 @@ func Render(t *registry.Type, rid, title string, now time.Time, opts CreateOptio
 	if opts.Body != "" {
 		body = strings.TrimRight(opts.Body, "\n") + "\n"
 	}
+	body = withEmptyList(t, body)
 	var b strings.Builder
 	b.WriteString("---\n" + header.String() + "---\n")
 	if body != "" {

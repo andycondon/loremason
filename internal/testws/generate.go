@@ -9,6 +9,8 @@ import (
 
 	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/graph"
+	"github.com/andycondon/loremason/internal/splice"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 )
 
 // Generate writes a valid workspace of about n records into dir, the same
@@ -40,6 +42,39 @@ func Generate(dir string, n int, seed int64) error {
 			made[folder] = true
 		}
 		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			return err
+		}
+	}
+	return writeLists(dir)
+}
+
+// writeLists writes into each record in force the list its type declares
+// (a PRD's requirements), as mason sync writes it: graph decides what the
+// list holds and how it reads.
+func writeLists(dir string) error {
+	g, _, err := graph.Load(dir, coretypes.Registry(), nil)
+	if err != nil {
+		return err
+	}
+	for _, f := range g.Files {
+		if f.Record == nil || !f.Node.InForce() {
+			continue
+		}
+		lb, ok := f.Node.BodyWithList()
+		if !ok || (lb.How != graph.ListAppended && lb.How != graph.ListRewritten && lb.How != graph.ListReplacedSection) {
+			continue
+		}
+		p := filepath.Join(dir, filepath.FromSlash(f.Path))
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		h, err := splice.Edit(data)
+		if err != nil {
+			return err
+		}
+		h.SetBody(lb.Body)
+		if err := os.WriteFile(p, h.Bytes(), 0o644); err != nil {
 			return err
 		}
 	}
@@ -350,7 +385,8 @@ func (g *generator) prd(id string, inis []string) string {
 }
 
 // requirements writes requirements, each with its fingerprint recorded as
-// revision 1, and returns their IDs and fingerprints.
+// revision 1, and returns their IDs and fingerprints. writeLists gives each
+// PRD its list of requirements once the files are written.
 func (g *generator) requirements(n int, prds []string, add func(string) *commitment) ([]string, map[string]string) {
 	fps := map[string]string{}
 	ids := g.many(n, "req", func(id string) string {

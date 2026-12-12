@@ -1,0 +1,4 @@
+graph/prd/prd_a1a1a1.md:14: error: the list of requirements is out of date: this line reads `- req_a1a1a1: Results in a minute`, and should read `- req_a1a1a1: Results in a second`; run `mason sync`
+graph/prd/prd_b2b2b2.md:16: error: the list of requirements is out of date: this line reads `<!-- mason: end of list -->`, and should read `- req_e5e5e5: Ranks by name`; run `mason sync`
+graph/prd/prd_c3c3c3.md:14: error: the list of requirements is out of date: this line reads `<!-- mason: end of list -->`, and should read `_No requirements yet._`; run `mason sync`
+graph/requirement/req_b2b2b2.md:1: warning: revision 1 isn't written down yet, and its status (rejected) will seal it once it is; run `mason sync`

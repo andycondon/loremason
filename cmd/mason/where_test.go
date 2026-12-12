@@ -915,7 +915,7 @@ func TestWhereShowsAPendingIssueChange(t *testing.T) {
 func specFiles() map[string]string {
 	return map[string]string{
 		"initiative/" + ini + ".md": rec(ini, "Search", "slug: search", "status: active", "purpose: Find things."),
-		"prd/prd_b2b2b2.md":         rec("prd_b2b2b2", "Search", "status: accepted", "part_of: "+ini),
+		"prd/prd_b2b2b2.md":         specPRD("prd_b2b2b2", "Search", "accepted"),
 		"requirement/req_c3c3c3.md": rec("req_c3c3c3", "Results in a second", "statement: Results in a second", "status: accepted", "part_of: [prd_b2b2b2]"),
 		"task/task_a1a1a1.md":       rec("task_a1a1a1", "Build the index", "status: accepted", "part_of: "+ini, "progress: done", "implements: [req_c3c3c3]"),
 	}
@@ -925,8 +925,10 @@ func specReq(id, title, status, partOf string) string {
 	return rec(id, title, "statement: "+title, "status: "+status, "part_of: ["+partOf+"]")
 }
 
+// specPRD is a PRD with its list of requirements as sync writes it, naming
+// req_c3c3c3, the requirement specFiles puts under prd_b2b2b2.
 func specPRD(id, title, status string) string {
-	return rec(id, title, "status: "+status, "part_of: "+ini)
+	return rec(id, title, "status: "+status, "part_of: "+ini) + "\n" + testws.ListSection("prd", "- req_c3c3c3: Results in a second")
 }
 
 func specTask(id, title, progress, implements string) string {

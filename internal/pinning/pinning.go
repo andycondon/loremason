@@ -99,6 +99,11 @@ func (p *Plan) warn(f *graph.File, format string, args ...any) {
 //     fingerprint, no rewrite of its links, and no link to it pinned, until
 //     it is first written. After that sync may add lines to its header at
 //     any time;
+//     then write the list a record's type declares into its body (writeList),
+//     for a record in force. The list is outside the fingerprint, so this
+//     opens no revision and moves no pin; replacing a hand-kept section of
+//     the same heading does change the meaning, and steps 1 and 2 take the
+//     fingerprint of the body as planned;
 //  1. write revision 1 for each revisable record that has no revisions yet;
 //  2. record the fingerprint of each current revision that no propagating
 //     link pins, so drafts can change freely;
@@ -139,6 +144,7 @@ func Sync(g *graph.Graph, broken Broken, today string) *Plan {
 			p.warn(f, "%s is still the template `mason new` wrote; write it, then run mason sync", f.Node.ID)
 			continue
 		}
+		p.writeList(g, f)
 		p.unlist(f)
 		if f.Node.Revisable() {
 			revs[f.Node] = p.recordRevision(f, today)
@@ -156,6 +162,58 @@ func Sync(g *graph.Graph, broken Broken, today string) *Plan {
 	p.recordAcked(g, broken, unwritten)
 	p.dropHeldStatus(g, broken, unwritten)
 	return p
+}
+
+// writeList plans writing the list f's type declares (graph.Node.BodyWithList)
+// for a record in force, and says what it did. It leaves the list as it is,
+// with a warning, where writing it would change a sealed revision, where a
+// marker has lost its pair, and where the body ends inside fenced code; and
+// with no word while a record that may belong in it can't be read.
+func (p *Plan) writeList(g *graph.Graph, f *graph.File) {
+	n := f.Node
+	if !n.InForce() || g.MembersUnread(n) {
+		return
+	}
+	lb, ok := n.BodyWithList()
+	if !ok {
+		return
+	}
+	m, _ := n.MemberList()
+	heading := n.Type().List.Heading
+	switch lb.How {
+	case graph.ListCurrent:
+		return
+	case graph.ListLeftSealed:
+		if lb.Would == graph.ListReplacedSection {
+			p.warn(f, "%s has a hand-kept %s section, and replacing it with the %s would change revision %d, which is sealed; run `mason revise --non-breaking %s`, then mason sync", n.ID, heading, m.What(), n.Current().Rev, n.ID)
+		} else {
+			p.warn(f, "writing the %s of %s would change revision %d, which is sealed; run `mason revise --non-breaking %s`, then mason sync", m.What(), n.ID, n.Current().Rev, n.ID)
+		}
+		return
+	case graph.ListBroken:
+		p.warn(f, "the %s of %s has lost a marker, so it is left as it is; put the marker back, then run mason sync", m.What(), n.ID)
+		return
+	case graph.ListInOpenFence:
+		p.warn(f, "%s's body ends inside fenced code, so the %s is not added; close the fence, then run mason sync", n.ID, m.What())
+		return
+	case graph.ListRewritten:
+		p.say(f, "rewrite the %s", m.What())
+	case graph.ListAppended:
+		p.say(f, "write the %s", m.What())
+	case graph.ListReplacedSection:
+		p.say(f, "replace the hand-kept %s section with the %s", heading, m.What())
+	}
+	body := lb.Body
+	p.edit(f).body = &body
+}
+
+// fingerprint returns the fingerprint of f's record with the body the plan
+// writes, when it writes one, or as it is.
+func (p *Plan) fingerprint(f *graph.File) fingerprint.FP {
+	if e := p.edits[f]; e != nil && e.body != nil {
+		return f.Node.FingerprintOf(*e.body)
+	}
+	return f.Node.Fingerprint()
 }
 
 // dropHeldStatus does step 8: for each record whose held status is another
@@ -307,13 +365,13 @@ func (p *Plan) unlist(f *graph.File) {
 }
 
 // refreshUnsealed plans refreshing the current revision's recorded fingerprint
-// when one is recorded (not Implicit, not zero), it no longer matches
-// n.Fingerprint(), and nothing seals the revision, as sync does. It reports
-// whether it did.
+// when one is recorded (not Implicit, not zero), it no longer matches the
+// fingerprint of the body the plan writes (or the record as it is), and
+// nothing seals the revision, as sync does. It reports whether it did.
 func (p *Plan) refreshUnsealed(f *graph.File) bool {
 	n := f.Node
 	cur := n.Revisions[len(n.Revisions)-1]
-	fp := n.Fingerprint()
+	fp := p.fingerprint(f)
 	if cur.Implicit || cur.FP.IsZero() || cur.FP == fp || n.Sealed(cur.Rev) {
 		return false
 	}
@@ -330,7 +388,7 @@ func (p *Plan) recordRevision(f *graph.File, today string) []graph.Revision {
 	n := f.Node
 	rs := slices.Clone(n.Revisions)
 	cur := &rs[len(rs)-1]
-	fp := n.Fingerprint()
+	fp := p.fingerprint(f)
 	switch {
 	case cur.Implicit:
 		cur.Implicit, cur.Date, cur.FP = false, today, fp

@@ -217,10 +217,12 @@ func SetStatus(g *graph.Graph, names []string, to string, trail Trail, covered [
 		}
 		return p, refreshed
 	}
+	// errorsOf leaves out warnings, and errors sync repairs (a list a
+	// status change puts out of date), since mason status syncs after.
 	errorsOf := func(l diag.List) diag.List {
 		var errs diag.List
 		for _, d := range l {
-			if d.Severity != diag.Warning {
+			if d.Severity != diag.Warning && d.Severity != diag.Fixable {
 				errs = append(errs, d)
 			}
 		}

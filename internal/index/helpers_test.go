@@ -35,6 +35,12 @@ func record(id, title string, lines ...string) string {
 	return "---\nid: " + id + "\ntitle: " + title + "\n" + header + "created: 2026-11-22\n---" + body
 }
 
+// withList adds a PRD's list of requirements, as mason sync writes it, to
+// the end of a record's text: lines are its `- <id>: <statement>` lines.
+func withList(text string, lines ...string) string {
+	return text + "\n" + testws.ListSection("prd", lines...)
+}
+
 // newWS writes records, keyed by their path under graph/.
 func newWS(t *testing.T, records map[string]string) *testws.Workspace {
 	t.Helper()

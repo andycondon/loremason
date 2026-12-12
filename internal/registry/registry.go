@@ -150,6 +150,7 @@ type Type struct {
 	RequiresLink     *RequiresLink       `yaml:"requires_link"`     // a record should have a link that counts by Edge once its scope has a ScopeHas in force; validate warns (see RequiresLink)
 	HeldFile         *HeldFileSpec       `yaml:"held_file"`         // the header fields holding the path (workspace-relative or <product>:<path>) and SHA-256 of the file the record describes
 	Where            string              `yaml:"where"`             // the heading mason where lists the type's records under, with their status; "" for none
+	List             *ListSpec           `yaml:"list"`              // the list of member records mason sync writes into the body (a PRD's requirements); nil for none
 
 	// Origin is who declared the type; Parse sets it.
 	Origin   Origin             `yaml:"-"`
@@ -209,6 +210,17 @@ type LinkRule struct {
 type RequiresLink struct {
 	Edge     string `yaml:"edge"`      // an edge of the type
 	ScopeHas string `yaml:"scope_has"` // a record type with a part_of edge
+}
+
+// ListSpec declares the list a record's body carries, written by mason sync
+// between two marker comments: one line per record of Type in force with an
+// Edge link to the record, giving its Field. Heading is the level-2 heading the
+// list sits under. graph's list.go holds the markers and the list's shape.
+type ListSpec struct {
+	Type    string `yaml:"type"`    // the member type (requirement)
+	Edge    string `yaml:"edge"`    // the member's edge to the record (part_of)
+	Field   string `yaml:"field"`   // the member's text field each line gives (statement)
+	Heading string `yaml:"heading"` // the heading above the list (Requirements)
 }
 
 // Spec names the types mason where reads an initiative's stage from.
@@ -866,6 +878,36 @@ func (r *Registry) checkRequiresLink(t *Type) error {
 	return nil
 }
 
+// checkList reports a list whose type isn't a record type, whose edge that
+// type doesn't have or whose `to` leaves out the declaring type, whose field
+// isn't a single text value in that type's schema, or whose heading is empty.
+func (r *Registry) checkList(t *Type) error {
+	l := t.List
+	if l == nil {
+		return nil
+	}
+	member := r.Types[l.Type]
+	if member == nil {
+		return fmt.Errorf("types.yaml: %s's list names `%s`, which isn't a record type", t.Name, l.Type)
+	}
+	e, ok := member.Edges[l.Edge]
+	if !ok {
+		return fmt.Errorf("types.yaml: %s's list names the edge `%s`, but %s has no such edge", t.Name, l.Edge, l.Type)
+	}
+	if !e.Allows(&t.Kind) {
+		return fmt.Errorf("types.yaml: %s's list names the edge `%s`, but %s's %s edge can't lead to %s", t.Name, l.Edge, l.Type, l.Edge, t.Name)
+	}
+	s := member.field(l.Field)
+	_, isEdge := member.Edges[l.Field]
+	if s == nil || isEdge || s.Types == nil || !slices.Equal(s.Types.ToStrings(), []string{"string"}) {
+		return fmt.Errorf("types.yaml: %s's list names the field `%s`, but it isn't a single text value in %s's schema", t.Name, l.Field, l.Type)
+	}
+	if strings.TrimSpace(l.Heading) == "" {
+		return fmt.Errorf("types.yaml: %s's list has no heading", t.Name)
+	}
+	return nil
+}
+
 // checkSpec checks r.Spec, when set, and sets Spec.PRD and Spec.Requirement.
 func (r *Registry) checkSpec() error {
 	s := r.Spec
@@ -1279,6 +1321,7 @@ func Parse(core fs.FS, packs ...Pack) (*Registry, error) {
 			func() error { return r.checkConstraints(t) },
 			func() error { return r.checkOutdatedLinks(t) },
 			func() error { return r.checkRequiresLink(t) },
+			func() error { return r.checkList(t) },
 			t.checkPropagation,
 		} {
 			if err := check(); err != nil {

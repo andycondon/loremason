@@ -520,7 +520,7 @@ func TestWhereFollowsPartOfThroughPRDAndPlan(t *testing.T) {
 	w := newWS(t, map[string]string{
 		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
 		"belief/bel_b1b1b1.md":       belief("bel_b1b1b1", "held"),
-		"prd/prd_p1p1p1.md":          record("prd_p1p1p1", "A PRD", "status: accepted", "part_of: "+iniA),
+		"prd/prd_p1p1p1.md":          withList(record("prd_p1p1p1", "A PRD", "status: accepted", "part_of: "+iniA), "- req_r1r1r1: do the thing"),
 		"requirement/req_r1r1r1.md": `---
 id: req_r1r1r1
 title: A requirement
@@ -806,7 +806,7 @@ func TestOverviewHoldsWhatTheREADMEShows(t *testing.T) {
 		"actor/who_k1m2n3.md":        record("who_k1m2n3", "Zed", "kind: person"),
 		"actor/who_k4m5n6.md":        record("who_k4m5n6", "Ann", "kind: person"),
 		"design-doc/dd_d1d1d1.md":    record("dd_d1d1d1", "The design", "status: accepted", "part_of: "+iniA),
-		"prd/prd_p1p1p1.md":          record("prd_p1p1p1", "The PRD", "status: leaning", "part_of: "+iniA),
+		"prd/prd_p1p1p1.md":          withList(record("prd_p1p1p1", "The PRD", "status: leaning", "part_of: "+iniA)),
 		"task/task_t3t3t3.md":        task("task_t3t3t3", "Same title", iniA, "progress: done"),
 		"task/task_t1t1t1.md":        task("task_t1t1t1", "Same title", iniA, "progress: in_progress"),
 		"task/task_t2t2t2.md":        task("task_t2t2t2", "Another", iniA),

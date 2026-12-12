@@ -1,0 +1,2 @@
+graph/prd/prd_a1a1a1.md:8: error: has no list of requirements; run `mason sync`
+graph/prd/prd_b2b2b2.md:8: error: has a hand-kept Requirements section in place of its list of requirements; run `mason sync`

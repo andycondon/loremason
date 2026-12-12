@@ -25,25 +25,36 @@ func (n *Node) Headings() []Heading {
 		if f.skips(line) {
 			continue
 		}
-		rest, ok := indented(line)
+		level, text, ok := headingLine(line)
 		if !ok {
 			continue
-		}
-		level := leadingRun(rest, '#')
-		if level < 1 || level > 6 {
-			continue
-		}
-		after := rest[level:]
-		if after != "" && after[0] != ' ' && after[0] != '\t' {
-			continue
-		}
-		text := strings.TrimSpace(after)
-		if t := strings.TrimRight(text, "#"); t != text && (t == "" || t[len(t)-1] == ' ' || t[len(t)-1] == '\t') {
-			text = strings.TrimSpace(t)
 		}
 		out = append(out, Heading{Level: level, Text: text, Line: n.File.Record.BodyLine + i})
 	}
 	return out
+}
+
+// headingLine reads one line outside fenced code as an ATX heading: its level
+// and its text, with closing #s and the space around it dropped. ok is false
+// when the line isn't a heading. It is the one home of heading syntax.
+func headingLine(line string) (level int, text string, ok bool) {
+	rest, ok := indented(strings.TrimSuffix(line, "\r"))
+	if !ok {
+		return 0, "", false
+	}
+	level = leadingRun(rest, '#')
+	if level < 1 || level > 6 {
+		return 0, "", false
+	}
+	after := rest[level:]
+	if after != "" && after[0] != ' ' && after[0] != '\t' {
+		return 0, "", false
+	}
+	text = strings.TrimSpace(after)
+	if t := strings.TrimRight(text, "#"); t != text && (t == "" || t[len(t)-1] == ' ' || t[len(t)-1] == '\t') {
+		text = strings.TrimSpace(t)
+	}
+	return level, text, true
 }
 
 // Section returns the text under the body's first level-2 heading whose text

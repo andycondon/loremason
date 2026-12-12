@@ -770,6 +770,42 @@ func TestCheckRequiresLinkRefusals(t *testing.T) {
 	}
 }
 
+// TestListDeclarationIsChecked: the shipped prd declares its list, and Parse
+// refuses a list naming no record type, an edge the member lacks or whose
+// `to` leaves out the declaring type, a field that isn't single text, or no
+// heading.
+func TestListDeclarationIsChecked(t *testing.T) {
+	r := coreTypes(t)
+	if got := typ(t, "prd").List; got == nil || *got != (ListSpec{Type: "requirement", Edge: "part_of", Field: "statement", Heading: "Requirements"}) {
+		t.Errorf("prd list %+v", got)
+	}
+	for _, name := range r.Names() {
+		if err := r.checkList(r.Types[name]); err != nil {
+			t.Fatalf("%s's own: %v", name, err)
+		}
+	}
+	for _, c := range []struct {
+		name string
+		list ListSpec
+		want string
+	}{
+		{"not a record type", ListSpec{Type: "nothing", Edge: "part_of", Field: "statement", Heading: "Requirements"}, "types.yaml: prd's list names `nothing`, which isn't a record type"},
+		{"no such edge", ListSpec{Type: "requirement", Edge: "implements", Field: "statement", Heading: "Requirements"}, "types.yaml: prd's list names the edge `implements`, but requirement has no such edge"},
+		{"edge can't lead here", ListSpec{Type: "requirement", Edge: "relies_on", Field: "statement", Heading: "Requirements"}, "types.yaml: prd's list names the edge `relies_on`, but requirement's relies_on edge can't lead to prd"},
+		{"no such field", ListSpec{Type: "requirement", Edge: "part_of", Field: "wording", Heading: "Requirements"}, "types.yaml: prd's list names the field `wording`, but it isn't a single text value in requirement's schema"},
+		{"a link field", ListSpec{Type: "requirement", Edge: "part_of", Field: "part_of", Heading: "Requirements"}, "types.yaml: prd's list names the field `part_of`, but it isn't a single text value in requirement's schema"},
+		{"a list field", ListSpec{Type: "requirement", Edge: "part_of", Field: "revisions", Heading: "Requirements"}, "types.yaml: prd's list names the field `revisions`, but it isn't a single text value in requirement's schema"},
+		{"no heading", ListSpec{Type: "requirement", Edge: "part_of", Field: "statement", Heading: " "}, "types.yaml: prd's list has no heading"},
+	} {
+		c2 := *typ(t, "prd")
+		list := c.list
+		c2.List = &list
+		if err := r.checkList(&c2); err == nil || err.Error() != c.want {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
+	}
+}
+
 func TestSpecNamesTheShippedTypes(t *testing.T) {
 	s := coreTypes(t).Spec
 	if s == nil {

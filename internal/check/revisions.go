@@ -45,6 +45,10 @@ func (c *checker) sealed(f *graph.File) {
 	case cur.FP.IsZero():
 		// Sealed before sync wrote the revision down: sync records it.
 		c.ds.Warnf(cur.At.Pos, "revision %d is sealed but isn't written down yet; %s", cur.Rev, c.nextStep(n))
+	case cur.FP != n.Fingerprint() && listLostMarker(n):
+		// The marker's loss is what changed the meaning: list reports it, and
+		// putting it back is the fix, not a revision.
+		c.ds.Errorf(f.At(meaningLine(f)), "the meaning changed, but revision %d is sealed (%s): its list has lost a marker, reported below; put it back", cur.Rev, andList(n.SealedBy(cur.Rev)))
 	case cur.FP != n.Fingerprint():
 		c.ds.Errorf(f.At(meaningLine(f)), "the meaning changed, but revision %d is sealed (%s): undo the change, run `mason revise %s --breaking` (or `--non-breaking`), then make it again", cur.Rev, andList(n.SealedBy(cur.Rev)), n.ID)
 	}

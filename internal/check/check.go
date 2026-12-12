@@ -6,7 +6,8 @@
 // points at something of a type its edge allows, that revisions and pins
 // are consistent and sealed revisions haven't changed, that each record's body
 // has the sections its type requires, that a record in force doesn't link only
-// to records its type calls out of date (Type.OutdatedLinks), and that no two
+// to records its type calls out of date (Type.OutdatedLinks), that a record
+// whose type declares a list holds it as the records give it, and that no two
 // records look like the same thing. Held files' paths must stay inside the
 // workspace, and no two records may hold the same file.
 //
@@ -70,6 +71,7 @@ func Graph(g *graph.Graph, loaded diag.List, reg *registry.Registry) *Result {
 		c.atMostOne(f)
 		c.timeNoOffset(f)
 		c.sections(f)
+		c.list(f)
 		c.outdatedLinks(f)
 		c.statusFrom(f)
 		c.tracked(f)
