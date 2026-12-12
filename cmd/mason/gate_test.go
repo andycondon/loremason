@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/index"
 	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/registry"
@@ -52,10 +53,21 @@ func TestGateJudge(t *testing.T) {
 		r.Notice = "shown from the copy fetched 3h ago; GitHub couldn't be reached in time (5s)"
 		r.Why = "GitHub couldn't be reached in time (5s)"
 	})
+	// model is a plan derived from the task, its link pinned. inForce is
+	// given here; codeModelsOf works it out, and TestCodeModelsOf holds that.
+	model := func(id, status string, c graph.Concern) codeModel {
+		inForce := status != "rejected" && status != "deprecated" && status != "superseded"
+		return codeModel{plan: index.Summary{ID: id, Type: "plan", Title: "M" + id[len(id)-1:], Status: status}, concerns: c, pinned: true, inForce: inForce}
+	}
+	unpinned := func(m codeModel) codeModel { m.pinned = false; return m }
+	models := func(ms ...codeModel) codeModels { return ms }
+	const noModel = "task_a1a1a1 (A) has no code model in force: "
+	const draft = "; draft a new one with foreman:draft-code-model and accept it"
 	tests := []struct {
 		name     string
 		s        index.Summary
 		typ      *registry.Type
+		models   codeModels
 		tracked  *index.Tracked
 		reading  observe.Reading
 		wantRead bool
@@ -83,6 +95,38 @@ func TestGateJudge(t *testing.T) {
 			wantErr: "task_a1a1a1 is accepted, but its issue https://github.com/o/r/issues/1 was deleted: the issue was deleted; the copy held isn't used"},
 		{name: "no URL in the reading", s: acc, typ: task, tracked: tr, wantRead: true,
 			reading: notRead(func(r *observe.Reading) { r.URL = "" }), wantErr: unreadLine},
+		{name: "no code model", s: acc, typ: task, models: nil},
+		{name: "accepted code model", s: acc, typ: task, models: models(model("plan_m1", "accepted", 0))},
+		{name: "proposed code model", s: acc, typ: task, models: models(model("plan_m1", "proposed", 0)),
+			wantErr: "task_a1a1a1 (A) has no accepted code model: plan_m1 (M1) is proposed; accept it to build the task"},
+		{name: "two proposed", s: acc, typ: task, models: models(model("plan_m1", "proposed", 0), model("plan_m2", "leaning", 0)),
+			wantErr: "task_a1a1a1 (A) has no accepted code model: plan_m1 (M1) is proposed, plan_m2 (M2) is leaning; accept one to build the task"},
+		{name: "proposed beside rejected", s: acc, typ: task, models: models(model("plan_m1", "rejected", 0), model("plan_m2", "proposed", 0)),
+			wantErr: "task_a1a1a1 (A) has no accepted code model: plan_m1 (M1) is rejected, plan_m2 (M2) is proposed; accept it to build the task"},
+		{name: "rejected", s: acc, typ: task, models: models(model("plan_m1", "rejected", 0)), wantErr: noModel + "plan_m1 (M1) is rejected" + draft},
+		{name: "rejected and accepted", s: acc, typ: task, models: models(model("plan_m1", "rejected", 0), model("plan_m2", "accepted", 0))},
+		{name: "superseded, deprecated, accepted", s: acc, typ: task,
+			models: models(model("plan_m1", "superseded", 0), model("plan_m2", "deprecated", 0), model("plan_m3", "accepted", 0))},
+		{name: "two accepted, one stale", s: acc, typ: task, models: models(model("plan_m1", "accepted", graph.Stale), model("plan_m2", "accepted", 0))},
+		{name: "rejected and superseded", s: acc, typ: task, models: models(model("plan_m1", "rejected", 0), model("plan_m2", "superseded", 0)),
+			wantErr: noModel + "plan_m1 (M1) is rejected, plan_m2 (M2) is superseded" + draft},
+		{name: "rejected, accepted stale", s: acc, typ: task, models: models(model("plan_m1", "rejected", 0), model("plan_m2", "accepted", graph.Stale)),
+			wantErr: "task_a1a1a1 (A)'s code model needs a re-check: plan_m2 derived_from task_a1a1a1 (stale); run loremason:recheck on that link"},
+		{name: "two accepted, both need a re-check", s: acc, typ: task, models: models(model("plan_m1", "accepted", graph.Stale), model("plan_m2", "accepted", graph.Doubted)),
+			wantErr: "task_a1a1a1 (A)'s code model needs a re-check: plan_m1 derived_from task_a1a1a1 (stale), plan_m2 derived_from task_a1a1a1 (task_a1a1a1's support is undercut or undermined); run loremason:recheck on those links"},
+		{name: "accepted, not pinned yet", s: acc, typ: task, models: models(unpinned(model("plan_m1", "accepted", 0))),
+			wantErr: "task_a1a1a1 (A)'s code model isn't pinned to it yet: plan_m1 derived_from task_a1a1a1; run mason sync, then mason gate again"},
+		{name: "not pinned yet beside one needing a re-check", s: acc, typ: task, models: models(model("plan_m1", "accepted", graph.Stale), unpinned(model("plan_m2", "accepted", 0))),
+			wantErr: "task_a1a1a1 (A)'s code model isn't pinned to it yet: plan_m2 derived_from task_a1a1a1; run mason sync, then mason gate again"},
+		{name: "not pinned yet beside one pinned", s: acc, typ: task, models: models(unpinned(model("plan_m1", "accepted", 0)), model("plan_m2", "accepted", 0))},
+		{name: "proposed, not pinned yet", s: acc, typ: task, models: models(unpinned(model("plan_m1", "proposed", 0))),
+			wantErr: "task_a1a1a1 (A) has no accepted code model: plan_m1 (M1) is proposed; accept it to build the task"},
+		{name: "proposed code model, promoted, not read", s: acc, typ: task, tracked: tr, models: models(model("plan_m1", "proposed", 0)),
+			wantErr: "task_a1a1a1 (A) has no accepted code model: plan_m1 (M1) is proposed; accept it to build the task"},
+		{name: "proposed task with a proposed code model", s: sum("task_a1a1a1", "task", "proposed"), typ: task, models: models(model("plan_m1", "proposed", 0)),
+			wantErr: "task_a1a1a1 (A) is proposed, not accepted"},
+		{name: "accepted code model, promoted, read", s: acc, typ: task, tracked: tr, models: models(model("plan_m1", "accepted", 0)),
+			reading: src(nil), wantRead: true, want: ptr(src(nil))},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -93,7 +137,7 @@ func TestGateJudge(t *testing.T) {
 				target = tg
 				return tt.reading
 			}
-			got, err := judge(tt.s, tt.typ, tt.tracked, read)
+			got, err := judge(tt.s, tt.typ, tt.models, tt.tracked, read)
 			wantCalls := 0
 			if tt.wantRead {
 				wantCalls = 1
@@ -124,6 +168,43 @@ func TestGateJudge(t *testing.T) {
 				t.Errorf("reading = %+v, want %+v", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestCodeModelsOf: only links by the declared edge from records of the
+// declared type count, and each is in force unless its type lists its status
+// as closed or fallen. The registry is built here, so a fallen status exists.
+func TestCodeModelsOf(t *testing.T) {
+	reg := &registry.Registry{Types: map[string]*registry.Type{
+		"model": {Name: "model", Closed: []string{"rejected"}, Fallen: []string{"incorrect"}},
+		"note":  {Name: "note"},
+	}}
+	cm := &registry.InboundEdge{Type: "model", Edge: "from"}
+	link := func(field, id, typ, status string, pin *index.Pin, c graph.Concern) index.Link {
+		return index.Link{Field: field, Other: index.Summary{ID: id, Type: typ, Status: status}, Pin: pin, Concerns: c}
+	}
+	pin := &index.Pin{Rev: 1, FP: "fp1:000000000000"}
+	in := []index.Link{
+		link("from", "model_e5", "model", "proposed", nil, 0),
+		link("from", "model_d4", "model", "incorrect", pin, 0),
+		link("mentions", "model_m1", "model", "accepted", pin, 0),
+		link("from", "note_n1", "note", "accepted", pin, 0),
+		link("blocked_by", "task_b1", "task", "accepted", pin, 0),
+		link("from", "model_c3", "model", "rejected", pin, 0),
+		link("from", "model_a1", "model", "accepted", pin, graph.Stale),
+	}
+	sum := func(id, status string) index.Summary { return index.Summary{ID: id, Type: "model", Status: status} }
+	want := codeModels{
+		{plan: sum("model_a1", "accepted"), concerns: graph.Stale, pinned: true, inForce: true},
+		{plan: sum("model_c3", "rejected"), pinned: true, inForce: false},
+		{plan: sum("model_d4", "incorrect"), pinned: true, inForce: false},
+		{plan: sum("model_e5", "proposed"), pinned: false, inForce: true},
+	}
+	if got := codeModelsOf(in, cm, reg); !reflect.DeepEqual(got, want) {
+		t.Errorf("codeModelsOf =\n%+v\nwant\n%+v", got, want)
+	}
+	if got := codeModelsOf(in, nil, reg); got != nil {
+		t.Errorf("with no code_model: %+v, want nil", got)
 	}
 }
 
@@ -515,5 +596,196 @@ func TestGateRefusesARecordThatIsntATask(t *testing.T) {
 			wantRefusal(t, code, out, errOut, tc.line)
 			noCalls(t, f)
 		})
+	}
+}
+
+// ---- code models ----
+
+// model is a plan derived from a task, as a test writes it.
+type model struct{ id, title, status string }
+
+func planRec(task string, m model) string {
+	return rec(m.id, m.title, "status: "+m.status, "part_of: ["+ini+"]", "derived_from: ["+task+"]")
+}
+
+// codeModelWorkspace makes a workspace whose accepted task task_g1g1g1 has
+// the plans before derived from it, and runs mason sync to pin their links.
+// With revise, it then gives the task a breaking revision, so those links
+// need a re-check, and adds the plans after, pinned to the new revision.
+func codeModelWorkspace(t *testing.T, before []model, revise bool, after []model) *testws.Workspace {
+	t.Helper()
+	files := localTask(t, "status: accepted")
+	for _, m := range before {
+		files["plan/"+m.id+".md"] = planRec("task_g1g1g1", m)
+	}
+	w := newWorkspace(t, files)
+	masonOK(t, "sync")
+	if !revise {
+		return w
+	}
+	masonOK(t, "revise", "task_g1g1g1", "--breaking")
+	w.Edit("task/task_g1g1g1.md", "Body.", "Body changed.")
+	for _, m := range after {
+		w.Write("plan/"+m.id+".md", planRec("task_g1g1g1", m))
+	}
+	masonOK(t, "sync")
+	return w
+}
+
+func masonOK(t *testing.T, args ...string) {
+	t.Helper()
+	if code, out, errOut := mason(args...); code != 0 {
+		t.Fatalf("mason %s: exit %d, stdout %q, stderr %q", strings.Join(args, " "), code, out, errOut)
+	}
+}
+
+func TestGateCodeModel(t *testing.T) {
+	m1 := func(status string) model { return model{"plan_m1m1m1", "Model one", status} }
+	m2 := func(status string) model { return model{"plan_m2m2m2", "Model two", status} }
+	m3 := func(status string) model { return model{"plan_m3m3m3", "Model three", status} }
+	const (
+		pass    = ""
+		task    = "task_g1g1g1 (A)"
+		draft   = "; draft a new one with foreman:draft-code-model and accept it"
+		recheck = task + "'s code model needs a re-check: "
+	)
+	tests := []struct {
+		name   string
+		before []model
+		revise bool
+		after  []model
+		refuse string
+	}{
+		{"accepted, link holds", []model{m1("accepted")}, false, nil, pass},
+		{"proposed", []model{m1("proposed")}, false, nil, task + " has no accepted code model: plan_m1m1m1 (Model one) is proposed; accept it to build the task"},
+		{"rejected", []model{m1("rejected")}, false, nil, task + " has no code model in force: plan_m1m1m1 (Model one) is rejected" + draft},
+		{"deprecated", []model{m1("deprecated")}, false, nil, task + " has no code model in force: plan_m1m1m1 (Model one) is deprecated" + draft},
+		{"superseded", []model{m1("superseded")}, false, nil, task + " has no code model in force: plan_m1m1m1 (Model one) is superseded" + draft},
+		{"rejected and accepted", []model{m1("rejected"), m2("accepted")}, false, nil, pass},
+		{"superseded, deprecated, accepted", []model{m1("superseded"), m2("deprecated"), m3("accepted")}, false, nil, pass},
+		{"two accepted, one needing re-check", []model{m1("accepted")}, true, []model{m2("accepted")}, pass},
+		{"rejected and superseded", []model{m1("rejected"), m2("superseded")}, false, nil,
+			task + " has no code model in force: plan_m1m1m1 (Model one) is rejected, plan_m2m2m2 (Model two) is superseded" + draft},
+		{"rejected, accepted needing re-check", []model{m1("rejected"), m2("accepted")}, true, nil,
+			recheck + "plan_m2m2m2 derived_from task_g1g1g1 (stale); run loremason:recheck on that link"},
+		{"task revised since", []model{m1("accepted")}, true, nil,
+			recheck + "plan_m1m1m1 derived_from task_g1g1g1 (stale); run loremason:recheck on that link"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := codeModelWorkspace(t, tt.before, tt.revise, tt.after)
+			f := trackertest.NewStrict(t)
+			useTracker(t, f)
+			code, out, errOut := gateRun(t, w, "task_g1g1g1")
+			if tt.refuse != pass {
+				wantRefusal(t, code, out, errOut, tt.refuse)
+			} else {
+				wantPass(t, code, out, errOut, "task_g1g1g1  task  accepted  A", "Body")
+			}
+			noCalls(t, f)
+		})
+	}
+}
+
+// TestGateCodeModelIgnoresOtherInLinks: a plan that only mentions the task,
+// and a task blocked by it, aren't code models, so the task passes on its
+// status.
+func TestGateCodeModelIgnoresOtherInLinks(t *testing.T) {
+	files := localTask(t, "status: accepted")
+	files["plan/plan_m1m1m1.md"] = rec("plan_m1m1m1", "Model one", "status: proposed", "part_of: ["+ini+"]", "derived_from: []", "mentions: [task_g1g1g1]")
+	files["task/task_h1h1h1.md"] = rec("task_h1h1h1", "After", "status: proposed", "part_of: "+ini, "blocked_by: [task_g1g1g1]")
+	w := newWorkspace(t, files)
+	masonOK(t, "sync")
+	f := trackertest.NewStrict(t)
+	useTracker(t, f)
+	code, out, errOut := gateRun(t, w, "task_g1g1g1")
+	wantPass(t, code, out, errOut, "task_g1g1g1  task  accepted  A", "Body")
+	noCalls(t, f)
+}
+
+// TestGateCodeModelNotPinnedYet: an accepted plan written but not synced has
+// a link pinned to no revision, so nothing seals the task against it; the gate
+// asks for mason sync rather than passing.
+func TestGateCodeModelNotPinnedYet(t *testing.T) {
+	files := localTask(t, "status: accepted")
+	files["plan/plan_m1m1m1.md"] = planRec("task_g1g1g1", model{"plan_m1m1m1", "Model one", "accepted"})
+	w := newWorkspace(t, files)
+	f := trackertest.NewStrict(t)
+	useTracker(t, f)
+	code, out, errOut := gateRun(t, w, "task_g1g1g1")
+	wantRefusal(t, code, out, errOut, "task_g1g1g1 (A)'s code model isn't pinned to it yet: plan_m1m1m1 derived_from task_g1g1g1; run mason sync, then mason gate again")
+	noCalls(t, f)
+	masonOK(t, "sync")
+	code, out, errOut = gateRun(t, w, "task_g1g1g1")
+	wantPass(t, code, out, errOut, "task_g1g1g1  task  accepted  A", "Body")
+}
+
+// promotedWithModel is promotedFiles with a proposed plan derived from the
+// promoted task, synced so the plan's link is pinned.
+func promotedWithModel(t *testing.T) *testws.Workspace {
+	t.Helper()
+	files := promotedFiles(t)
+	files["plan/plan_m1m1m1.md"] = planRec("task_p1p1p1", model{"plan_m1m1m1", "Model one", "proposed"})
+	w := newWorkspace(t, files)
+	useTracker(t, issueFake("Issue title", "Issue body."))
+	masonOK(t, "sync")
+	return w
+}
+
+const promotedModelRefusal = "task_p1p1p1 (Promoted one) has no accepted code model: plan_m1m1m1 (Model one) is proposed; accept it to build the task"
+
+func TestGateCodeModelPromoted(t *testing.T) {
+	w := promotedWithModel(t)
+	f := issueFake("Issue title", "Issue body.")
+	useTracker(t, f)
+	code, out, errOut := gateRun(t, w, issueURL)
+	wantRefusal(t, code, out, errOut, promotedModelRefusal)
+	noCalls(t, f)
+}
+
+func TestGateCodeModelRefusalNeedsNoTracker(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		set  func(*trackertest.Fake)
+		slow bool
+	}{
+		{"unreachable", func(f *trackertest.Fake) {
+			f.Errs["Updated"], f.Errs["Get"] = &tracker.Error{Kind: tracker.Unreachable}, &tracker.Error{Kind: tracker.Unreachable}
+		}, false},
+		{"not logged in", func(f *trackertest.Fake) {
+			f.Errs["Updated"], f.Errs["Get"] = &tracker.Error{Kind: tracker.NotLoggedIn}, &tracker.Error{Kind: tracker.NotLoggedIn}
+		}, false},
+		{"slow", func(f *trackertest.Fake) { f.Block = true }, true},
+		{"deleted", func(*trackertest.Fake) {}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := promotedWithModel(t)
+			f := trackertest.NewStrict(t)
+			tc.set(f)
+			if tc.slow {
+				shortProvider(t, w, f)
+			} else {
+				useTracker(t, f)
+			}
+			code, out, errOut := gateRun(t, w, "task_p1p1p1")
+			wantRefusal(t, code, out, errOut, promotedModelRefusal)
+			noCalls(t, f)
+		})
+	}
+}
+
+func TestGateHelpStatesTheRule(t *testing.T) {
+	code, out, errOut := mason("gate", "--help")
+	if code != 0 || errOut != "" {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	flat := strings.Join(strings.Fields(out), " ")
+	for _, want := range []string{
+		"A task that has had a code model (a plan derived from it, in any status) passes only when one is accepted and its link to the task is pinned by mason sync and needs no re-check (for example, the task hasn't been revised since).",
+		"A task that never had one passes on its status.",
+	} {
+		if !strings.Contains(flat, want) {
+			t.Errorf("help lacks %q:\n%s", want, out)
+		}
 	}
 }

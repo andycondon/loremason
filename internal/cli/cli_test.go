@@ -39,6 +39,7 @@ func greet(got *[]string) *App {
 			{
 				Name:    "wave",
 				Summary: "wave",
+				Detail:  "Waving is friendly.\n\nIt takes no arguments.\n",
 				Setup:   func(*flag.FlagSet) Action { return func(*Env, []string) error { return nil } },
 			},
 			{
@@ -156,6 +157,16 @@ func TestHelp(t *testing.T) {
 		if code, got, out, errOut := run(tc.args...); code != 0 || out != tc.want || errOut != "" || got != nil {
 			t.Errorf("%v: exit %d, stderr %q, stdout:\n%s", tc.args, code, errOut, out)
 		}
+	}
+}
+
+func TestCommandHelpPrintsDetail(t *testing.T) {
+	const want = "Usage:\n  greet wave [flags]\n\nwave\n\nWaving is friendly.\n\nIt takes no arguments.\n\nFlags:\n  --help   show this help\n"
+	if code, got, out, errOut := run("wave", "--help"); code != 0 || out != want || errOut != "" || got != nil {
+		t.Errorf("exit %d, stderr %q, stdout:\n%s\nwant:\n%s", code, errOut, out, want)
+	}
+	if _, _, out, _ := run("--help"); strings.Contains(out, "Waving") {
+		t.Errorf("the app's help holds a command's detail:\n%s", out)
 	}
 }
 

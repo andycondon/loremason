@@ -152,3 +152,28 @@ func TestDraftTaskNamesRecordDecision(t *testing.T) {
 		}
 	}
 }
+
+// TestGateDocsNameTheCodeModelRefusals checks that the README's command-table
+// row for mason gate and the implementation doc's gate row each name the
+// refusal for a code model that isn't accepted and for one whose task was
+// revised since.
+func TestGateDocsNameTheCodeModelRefusals(t *testing.T) {
+	root := filepath.Join("..", "..")
+	for _, rel := range []string{"README.md", filepath.Join("docs", "context-graph", "03-implementation.md")} {
+		raw, err := os.ReadFile(filepath.Join(root, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(string(raw), "\n")
+		i := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "| `mason gate ") })
+		if i < 0 {
+			t.Errorf("%s has no row for mason gate", rel)
+			continue
+		}
+		for _, want := range []string{"code model isn't accepted", "revised since"} {
+			if !strings.Contains(lines[i], want) {
+				t.Errorf("%s's mason gate row doesn't say %q", rel, want)
+			}
+		}
+	}
+}

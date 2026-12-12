@@ -175,9 +175,37 @@ func TestShowReportsPins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Link{{Field: "implements", Pin: &Pin{Rev: 1, FP: "fp1:000000000001"}, Other: Summary{ID: "req_5txk3a", Type: "requirement", Title: "Unreadable files", Status: "proposed", Path: "graph/requirement/req_5txk3a.md"}}}
+	want := []Link{{Field: "implements", Pin: &Pin{Rev: 1, FP: "fp1:000000000001"}, Concerns: graph.Stale, Other: Summary{ID: "req_5txk3a", Type: "requirement", Title: "Unreadable files", Status: "proposed", Path: "graph/requirement/req_5txk3a.md"}}}
 	if !reflect.DeepEqual(d.Out, want) {
 		t.Errorf("Out = %+v, want %+v", d.Out, want)
+	}
+}
+
+func TestShowLinksCarryConcerns(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"requirement/req_5txk3a.md": requirement("req_5txk3a", "non_breaking"),
+		"task/task_9w4hzd.md":       record("task_9w4hzd", "Stale", "status: accepted", `implements: [{to: req_5txk3a, rev: 1, fp: "fp1:000000000001"}]`),
+	})
+	current := fmt.Sprintf(`implements: [{to: req_5txk3a, rev: 2, fp: %q}]`, w.Node("req_5txk3a").Fingerprint().String())
+	put(t, w, "task/task_c3d4e5.md", record("task_c3d4e5", "Current", "status: accepted", current))
+	x := open(t, w)
+	d, err := x.Show("req_5txk3a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]graph.Concern{}
+	for _, l := range d.In {
+		got[l.Other.ID] = l.Concerns
+	}
+	if want := map[string]graph.Concern{"task_9w4hzd": graph.Stale, "task_c3d4e5": 0}; !reflect.DeepEqual(got, want) {
+		t.Errorf("In concerns = %v, want %v", got, want)
+	}
+	d, err = x.Show("task_9w4hzd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Out) != 1 || d.Out[0].Concerns != graph.Stale {
+		t.Errorf("Out = %+v, want one stale link", d.Out)
 	}
 }
 

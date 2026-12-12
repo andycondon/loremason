@@ -133,10 +133,21 @@ func TestAgentsGateOnTheTaskStatus(t *testing.T) {
 					t.Errorf("plugins/foreman/agents/%s.md doesn't contain %q", name, want)
 				}
 			}
-			for _, want := range []string{"Refuses a task that isn't accepted", "task record"} {
+			for _, want := range []string{"Refuses a task that isn't accepted", "task record", "code model isn't accepted or needs a re-check"} {
 				if !strings.Contains(description, want) {
 					t.Errorf("plugins/foreman/agents/%s.md description doesn't contain %q", name, want)
 				}
+			}
+			// The line after gate's message covers the code model, not only
+			// "accepted and has a task record".
+			_, refused, _ := strings.Cut(body, "### Refused\n")
+			refusal := ""
+			if rl := strings.SplitN(refused, "\n", 3); len(rl) > 1 {
+				refusal = rl[1]
+			}
+			if !strings.Contains(refusal, "lets it through") || !strings.Contains(refusal, "code model") || !strings.Contains(refusal, "re-check") ||
+				strings.HasSuffix(strings.TrimSpace(refusal), "only once it is accepted and has a task record.") {
+				t.Errorf("plugins/foreman/agents/%s.md refusal line doesn't cover the code model: %q", name, refusal)
 			}
 			rest := strings.ReplaceAll(description+"\n"+body, noReread, "")
 			if strings.Contains(rest, "gh issue view") {

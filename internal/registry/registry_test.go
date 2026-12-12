@@ -914,31 +914,31 @@ func TestListDeclarationIsChecked(t *testing.T) {
 // a second type declaring it, from the core or a pack; with none, Loose says so.
 func TestTakenInBy(t *testing.T) {
 	r := coreTypes(t)
-	if got := typ(t, "idea").TakenInBy; got == nil || *got != (TakenInBy{Type: "prd", Edge: "draws_on"}) {
+	if got := typ(t, "idea").TakenInBy; got == nil || *got != (InboundEdge{Type: "prd", Edge: "draws_on"}) {
 		t.Errorf("idea taken_in_by %+v", got)
 	}
 	if lt, ok := r.Loose(); !ok || lt.Name != "idea" {
 		t.Errorf("Loose() = %v, %v, want idea", lt, ok)
 	}
 	for _, name := range r.Names() {
-		if err := r.checkTakenInBy(r.Types[name]); err != nil {
+		if err := r.checkInbound(r.Types[name], "taken_in_by", r.Types[name].TakenInBy); err != nil {
 			t.Fatalf("%s's own: %v", name, err)
 		}
 	}
 	for _, c := range []struct {
 		name string
-		by   TakenInBy
+		by   InboundEdge
 		want string
 	}{
-		{"not a record type", TakenInBy{Type: "nothing", Edge: "draws_on"}, "types.yaml: idea's taken_in_by names `nothing`, which isn't a record type"},
-		{"no such edge", TakenInBy{Type: "prd", Edge: "draws"}, "types.yaml: idea's taken_in_by names the edge `draws`, but prd has no such edge"},
-		{"edge can't lead here", TakenInBy{Type: "prd", Edge: "part_of"}, "types.yaml: idea's taken_in_by names the edge `part_of`, but prd's part_of edge can't lead to idea"},
-		{"another type's edge", TakenInBy{Type: "task", Edge: "draws_on"}, "types.yaml: idea's taken_in_by names the edge `draws_on`, but task has no such edge"},
+		{"not a record type", InboundEdge{Type: "nothing", Edge: "draws_on"}, "types.yaml: idea's taken_in_by names `nothing`, which isn't a record type"},
+		{"no such edge", InboundEdge{Type: "prd", Edge: "draws"}, "types.yaml: idea's taken_in_by names the edge `draws`, but prd has no such edge"},
+		{"edge can't lead here", InboundEdge{Type: "prd", Edge: "part_of"}, "types.yaml: idea's taken_in_by names the edge `part_of`, but prd's part_of edge can't lead to idea"},
+		{"another type's edge", InboundEdge{Type: "task", Edge: "draws_on"}, "types.yaml: idea's taken_in_by names the edge `draws_on`, but task has no such edge"},
 	} {
 		c2 := *typ(t, "idea")
 		by := c.by
 		c2.TakenInBy = &by
-		if err := r.checkTakenInBy(&c2); err == nil || err.Error() != c.want {
+		if err := r.checkInbound(&c2, "taken_in_by", c2.TakenInBy); err == nil || err.Error() != c.want {
 			t.Errorf("%s: %v, want %q", c.name, err, c.want)
 		}
 	}
@@ -985,6 +985,47 @@ func TestTakenInBy(t *testing.T) {
 		}
 		if lt, ok := r.Loose(); ok || lt != nil {
 			t.Errorf("Loose() = %v, %v, want nil, false", lt, ok)
+		}
+	})
+}
+
+// TestCodeModelDeclaration: the shipped task's code model is a plan, by
+// derived_from, and only the task declares one; Parse refuses a code_model
+// naming no record type, an edge that type lacks or that can't lead to the
+// declaring type.
+func TestCodeModelDeclaration(t *testing.T) {
+	r := coreTypes(t)
+	if got := typ(t, "task").CodeModel; got == nil || *got != (InboundEdge{Type: "plan", Edge: "derived_from"}) {
+		t.Errorf("task code_model %+v", got)
+	}
+	for _, name := range r.Names() {
+		if err := r.checkInbound(r.Types[name], "code_model", r.Types[name].CodeModel); err != nil {
+			t.Fatalf("%s's own: %v", name, err)
+		}
+		if name != "task" && r.Types[name].CodeModel != nil {
+			t.Errorf("%s declares a code_model", name)
+		}
+	}
+	for _, c := range []struct {
+		name string
+		cm   InboundEdge
+		want string
+	}{
+		{"not a record type", InboundEdge{Type: "nothing", Edge: "derived_from"}, "types.yaml: task's code_model names `nothing`, which isn't a record type"},
+		{"no such edge", InboundEdge{Type: "plan", Edge: "derives"}, "types.yaml: task's code_model names the edge `derives`, but plan has no such edge"},
+		{"edge can't lead here", InboundEdge{Type: "plan", Edge: "part_of"}, "types.yaml: task's code_model names the edge `part_of`, but plan's part_of edge can't lead to task"},
+	} {
+		c2 := *typ(t, "task")
+		cm := c.cm
+		c2.CodeModel = &cm
+		if err := r.checkInbound(&c2, "code_model", c2.CodeModel); err == nil || err.Error() != c.want {
+			t.Errorf("%s: %v, want %q", c.name, err, c.want)
+		}
+	}
+	t.Run("refused when parsed", func(t *testing.T) {
+		_, err := Parse(shippedWith(t, "    code_model: {type: plan, edge: derived_from}\n", "    code_model: {type: plan, edge: part_of}\n"))
+		if want := "types.yaml: task's code_model names the edge `part_of`, but plan's part_of edge can't lead to task"; err == nil || err.Error() != want {
+			t.Errorf("%v, want %q", err, want)
 		}
 	})
 }
