@@ -99,7 +99,7 @@ If you added the marketplace before it offered three plugins, refresh it first, 
 
 | Plugin | Brings |
 |---|---|
-| `loremason` (the core) | the skills `new-initiative`, `new-task`, `capture-question`, `capture-idea`, `record-decision`, `record-finding`, `recheck`, `part-intake`, `review-prd` and `draft-tech-spec`; the agents `part-intake`, `part-spot-check`, `reviewer` and `tech-spec-drafter`; the session-start hook |
+| `loremason` (the core) | the skills `new-initiative`, `new-task`, `capture-question`, `capture-idea`, `record-decision`, `record-finding`, `recheck`, `part-intake`, `review-prd`, `draft-prd` and `draft-tech-spec`; the agents `part-intake`, `part-spot-check`, `reviewer`, `prd-drafter` and `tech-spec-drafter`; the session-start hook |
 | `foreman` | the skills `draft-task`, `group-findings`, `review-task`, `promote-task` and `review-change`; the agents `task-drafter`, `task-reviewer`, `planner` and `implementer` |
 | `sparky` | the skill `review-design` |
 
@@ -123,6 +123,7 @@ The plugins ship the skills, the agents and a session-start hook. The skills cal
 | `loremason:new-task` | "Write up a task to add retries" | a task, part of the initiative and attached to this session, with its intent, value, scope and acceptance criteria |
 | `foreman:draft-task` | "Draft a task from what we just discussed" | a proposed task drafted by `foreman:task-drafter`, with open questions and any history it proposes as a decision or finding |
 | `foreman:group-findings` | "Group the findings of billing-rewrite into tasks" | nothing until you pick: groups of the initiative's findings that no task covers yet, each with why; then a proposed task per picked group, drafted by `foreman:task-drafter`, that covers its findings |
+| `loremason:draft-prd` | "Draft the PRD for billing-rewrite from what we just discussed" | a proposed PRD and its requirements drafted by `loremason:prd-drafter`: each requirement its own record mentioning the accepted decision it rests on, the PRD linking the ideas it drew on; it revises a proposed PRD in place, leaves an accepted one unchanged, lists a requirement the new draft drops, and shows the questions and choices it met for you to record |
 | `loremason:review-prd` | "Review the PRD of billing-rewrite" | nothing: `loremason:reviewer` reviews the PRD and its requirements against the initiative's accepted decisions, and any tech spec against the PRD and its requirements, with the spec checklist, and ends with a verdict; pass the round and the last report for a second or third round |
 | `loremason:draft-tech-spec` | "Draft a tech spec for billing-rewrite from what we just discussed" | a proposed tech spec drafted by `loremason:tech-spec-drafter`: what several of the initiative's tasks share, elaborating its PRD and the requirements it addresses; it revises a proposed one in place, leaves an accepted one unchanged, and shows the questions and choices it met for you to record |
 | `foreman:review-task` | "Review task_… against the shape" | nothing: `foreman:task-reviewer` reports one finding per problem |
@@ -143,6 +144,7 @@ Each skill that writes a record finishes with `mason sync` and `mason validate` 
 | `loremason:reviewer` | Reviews a change against its intent, and tries to break it; a lens (`loremason:review-prd`, `foreman:review-change`, `sparky:review-design`) gives it a checklist for its domain |
 | `foreman:task-drafter` | Drafts one task from a conversation, as proposed, and flags a scope with more than one outcome |
 | `foreman:task-reviewer` | Checks a task against the shape and changes nothing |
+| `loremason:prd-drafter` | Drafts or revises an initiative's PRD and its requirements, as proposed, each requirement resting on an accepted decision, and reads design docs in a product repo without changing them |
 | `loremason:tech-spec-drafter` | Drafts or revises an initiative's tech spec, as proposed, holding only what several of its tasks share, and reads design docs in a product repo without changing them |
 | `loremason:part-intake` | Reads one datasheet into an extraction file, then, in a separate run, writes the part record from that file alone, each value with its page and how it was read |
 | `loremason:part-spot-check` | Confirms a sample of a part record's values against the datasheet, seeing only the two |

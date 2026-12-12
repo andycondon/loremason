@@ -419,3 +419,132 @@ func TestDraftTechSpecIsCore(t *testing.T) {
 		t.Error("the conventions' Tech spec bullet doesn't name the draft-tech-spec skill")
 	}
 }
+
+// TestDraftPRDIsCore checks what is particular to draft-prd: the core ships it
+// and its drafter; it names nothing from a pack, so it works with the core
+// alone; it runs in the session, not as a fork, so it can refuse and ask before
+// the drafter starts; it refuses an empty brief, a missing or unknown slug, two
+// PRDs and an initiative with no accepted decisions before any agent starts,
+// counts the decisions the PRD or initiative record mentions, asks about each
+// requirement filed on the initiative, and records questions and choices
+// through the core's skills only once the person agrees. The drafter rests each
+// requirement on an accepted decision, leaves the PRD's list to mason, writes no
+// requirement on a contradicted or conflicting point, revises a proposed PRD in
+// place, leaves a dropped requirement alone, and leaves the product repo
+// unchanged. It proves the text is there and in that order, not how a session
+// follows it.
+func TestDraftPRDIsCore(t *testing.T) {
+	root := filepath.Join("..", "..")
+	plugins := loadPlugins(t, root)
+	i := slices.IndexFunc(plugins, func(p shippedPlugin) bool { return p.core })
+	if i < 0 {
+		t.Fatal("the marketplace marks no plugin as the core")
+	}
+	core := plugins[i]
+	if !slices.Contains(core.skills, "draft-prd") {
+		t.Fatalf("the core ships the skills %q, want draft-prd among them", core.skills)
+	}
+	if !slices.Contains(core.agents, "prd-drafter") {
+		t.Fatalf("the core ships the agents %q, want prd-drafter among them", core.agents)
+	}
+	read := func(rel string) string {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join(core.dir, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	skill := read("skills/draft-prd/SKILL.md")
+	agent := read("agents/prd-drafter.md")
+	for name, body := range map[string]string{"draft-prd": skill, "prd-drafter": agent} {
+		for _, r := range refs(body) {
+			if r.owner != core.name {
+				t.Errorf("%s names %s:%s, from a pack; it must work with the core alone", name, r.owner, r.name)
+			}
+		}
+	}
+	if strings.Contains(skill, "context: fork") {
+		t.Error("draft-prd forks; it runs in the session so it can refuse and ask before the drafter starts")
+	}
+	order := []string{
+		"## 1. Check the brief",
+		"The brief has no account of the work",
+		"The initiative slug is missing",
+		"no initiative has the slug `<slug>`",
+		"## 2. Check what the initiative has",
+		"the accepted decisions its PRD or its initiative record `mentions`",
+		"**Two or more PRDs in force:** name them and stop",
+		"has no accepted decisions, so no PRD is drafted",
+		"list the choices",
+		"start no agent",
+		"**An accepted PRD, or any other in force that isn't proposed**",
+		"**A proposed PRD:** the mode is `revise <prd>`",
+		"writes no second PRD",
+		"**No PRD in force:** the mode is `new`",
+		"**Requirements filed on the initiative:**",
+		"Wait for the answers",
+		"## 3. Run the drafter",
+		"`loremason:prd-drafter` agent on Opus",
+		"## 4. Record what the person agrees to",
+		"Record one only when the person agrees",
+		"`loremason:record-decision`",
+		"`loremason:capture-question`",
+		"with `--part-of <slug>`",
+		"## 5. Report",
+		"each requirement the new draft drops",
+		"each tech spec left for a re-check",
+		"each design doc read, and each not read with why",
+		"## Rules",
+		"never answer a question",
+	}
+	at, prev := 0, "the start"
+	for _, want := range order {
+		j := strings.Index(skill[at:], want)
+		if j < 0 {
+			t.Errorf("draft-prd has no %q after %q", want, prev)
+			continue
+		}
+		at, prev = at+j+len(want), want
+	}
+	for _, want := range []string{
+		"model: opus",
+		"disallowedTools: Write",
+		"the accepted decisions its PRD or its initiative record `mentions`",
+		"Only this becomes a requirement.",
+		"It goes in no requirement and nowhere in the PRD; report it.",
+		"Write no requirement that contradicts the decision",
+		"Write no requirement on that point",
+		"mentions the accepted decision it rests on",
+		"leave the list between them to `mason sync`",
+		"Set no status on a requirement",
+		"`--draws-on <idea>`",
+		"`mason new requirement --title \"<the sentence>\" --part-of <prd> --mentions <accepted decision>`",
+		"replace the initiative's ID in its `part_of` list with the PRD's ID",
+		"`mason revise <prd> --breaking`",
+		"`mason revise <requirement> --breaking`",
+		"If `mason revise` says nothing seals the record and no new revision is needed, edit it in place",
+		"a requirement nothing seals yet is edited in place",
+		"set no status on it, edit nothing in it, and list it in your report",
+		"Don't re-check a dropped requirement",
+		"never write a second PRD",
+		"write nothing and run nothing that writes",
+		"a relative folder is read from the workspace root instead",
+		"its product id isn't configured",
+		"its product repo isn't on this machine",
+		"its path doesn't exist in the product repo",
+		"the PRD is still drafted",
+		"Change nothing in any product repo.",
+	} {
+		if !strings.Contains(agent, want) {
+			t.Errorf("prd-drafter doesn't contain %q", want)
+		}
+	}
+	conventions, err := os.ReadFile(filepath.Join(root, "docs", "conventions.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(conventions), "with the [`draft-prd`](../plugins/core/skills/draft-prd/SKILL.md) skill") {
+		t.Error("the conventions' PRD stage doesn't name the draft-prd skill")
+	}
+}

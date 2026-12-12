@@ -28,7 +28,7 @@ Take the round from $ARGUMENTS: "round 2" or "round 3" with the previous round's
    - each decision, with its status.
 
    From its links out, note each decision the initiative record `mentions`, with its status.
-3. **No PRD in force:** say "<slug> has no PRD, so there is nothing to review. Draft one first, with the `draft-prd` skill if it is installed, or with `mason new prd`." Then stop: review nothing else and start no agent.
+3. **No PRD in force:** say "<slug> has no PRD, so there is nothing to review. Draft one first, with the `draft-prd` skill, or by hand with `mason new prd`." Then stop: review nothing else and start no agent.
 4. For each PRD, run `mason show <prd>`. Its links in that are `part_of` are its requirements; keep those in force. Its links out list the decisions it `mentions`, with their status.
 5. **The initiative's accepted decisions** are the accepted decisions `part_of` the initiative, and the accepted decisions its PRD or its initiative record `mentions`, even when they are part of another initiative. A decision of the initiative that is proposed or leaning is not one of them, but goes in the brief, so a requirement resting on it can be named.
 6. Note for the report:

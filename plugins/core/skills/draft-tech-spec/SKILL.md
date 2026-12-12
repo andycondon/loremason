@@ -20,7 +20,7 @@ Run `mason where <slug>`; it prints the initiative's ID. If it fails because no 
 
 Run `mason show <initiative ID>`. "In force" means not rejected, deprecated or superseded. From its links in, note each PRD in force and each tech spec in force, with their statuses.
 
-1. **No PRD in force:** say "<slug> has no PRD for a tech spec to elaborate. Draft one first, with the `draft-prd` skill if it is installed, or with `mason new prd`." Then stop: write nothing and start no agent.
+1. **No PRD in force:** say "<slug> has no PRD for a tech spec to elaborate. Draft one first, with the `draft-prd` skill, or by hand with `mason new prd`." Then stop: write nothing and start no agent.
 2. **A PRD in force that isn't accepted:** warn "<prd> isn't accepted yet. The tech spec is drafted as proposed, and may need rework once the PRD is accepted." Go on.
 3. **Two or more tech specs in force:** name them and stop: write nothing. The person settles which one stands.
 4. **An accepted tech spec, or any other in force that isn't proposed** (such as `leaning`): the mode is `accepted <tech spec>`. The agent writes nothing; it lists what would be added as a revision.
