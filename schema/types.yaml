@@ -85,8 +85,8 @@
 # where             A heading under which `mason where` lists the initiative's records of this type, each
 #                   with its status; only records in force are listed. The sections come in type-name
 #                   order. No two types share a heading, and none is one of mason where's own
-#                   (stage, in progress, next up, blocked, promoted, open questions,
-#                   needs a re-check, notes). Optional.
+#                   (stage, loose ideas, in progress, next up, blocked, promoted, open
+#                   questions, needs a re-check, notes). Optional.
 # shown             On a type: header fields; on a sub-record kind: entry fields. `mason show` prints each
 #                   as a name and value, in this order. Each must be a single value in the schema, not a
 #                   link or a list of sub-records, and not `id`, `title` or the status field, which
@@ -146,6 +146,11 @@
 #                   section with that heading. The list and its heading are outside the fingerprint, so
 #                   writing them moves no pin. Validate errors on a list that is missing or out of date.
 #                   Optional.
+# taken_in_by       {type, edge}: a record of `type` in force that links to a record of this type by
+#                   `edge` takes it in. A record of this type in force that none takes in is loose,
+#                   and `mason where` lists the initiative's loose ones under "loose ideas", after
+#                   the stage. `type` is a record type whose `edge` can lead to this type. At most
+#                   one type declares it. Optional.
 # held_file         The type's records describe a file kept in the workspace or in a product's
 #                   checkout: path names the header field holding its path (workspace-relative, or
 #                   <product>:<path> inside a product's checkout), sha256 the one holding its SHA-256.
@@ -269,6 +274,7 @@ types:
     closed: [dropped]
     status_set_field: status_set
     session_attached: true
+    taken_in_by: {type: prd, edge: draws_on}
     edges:
       part_of: {to: [initiative], propagates: false}
       generated_by: {to: [activity], propagates: false}

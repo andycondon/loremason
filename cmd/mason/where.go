@@ -108,7 +108,9 @@ func trackedSection(v *index.View, r *observe.Report) []listed {
 // registry.FixedWhereHeadings), with a section for each type that has a where heading and
 // records in the initiative, and, when it has any, its notes. When st isn't
 // nil, the stage section (see printStage) comes first, before the fixed
-// sections. The promoted section prints listed (see trackedSection)
+// sections. The loose ideas section (index.View.Loose) comes next, only
+// when it lists an idea: unlike the others, it is left out rather than
+// saying "none". The promoted section prints listed (see trackedSection)
 // in place of v.Tracked: each task, then its issue's link, state and notice.
 // A section with nothing in it says "none". Records print
 // as f formats them, and what belongs to a record is indented under it.
@@ -119,6 +121,12 @@ func printView(w io.Writer, f recordFormat, v *index.View, rel index.Release, st
 	fmt.Fprintln(w, f.line(v.Initiative))
 	if st != nil {
 		printStage(w, f, st, v.InProgress)
+	}
+	if len(v.Loose) > 0 {
+		fmt.Fprintf(w, "\n%s\n", registry.FixedWhereHeadings.Loose)
+		for _, s := range v.Loose {
+			fmt.Fprintf(w, "  %s\n", f.line(s))
+		}
 	}
 	judged := func(label string, j index.Judgement) {
 		line := "    " + label + "  " + f.line(j.Summary)

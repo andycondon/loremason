@@ -25,6 +25,7 @@ type View struct {
 	Waiting    []Waiting  // member tasks in force with progress todo or blocked, by ID
 	Tracked    []Tracked  // member tasks in force with a tracking link, by ID
 	Spec       *Spec      // nil when the registry has no spec
+	Loose      []Summary  // member records in force of the type that declares taken_in_by that no record takes in (registry.Registry.Loose), by ID; nil when no type declares it
 	Open       []Question // member questions nothing settles
 	Recheck    []Change   // records that changed under the members' links, by record
 	ByType     []TypeList // one per type that declares a where heading and has member records in force, in the order of Registry.WhereTypes
@@ -277,6 +278,9 @@ func (x *Index) Where(name string) (*View, error) {
 	if v.Spec, err = x.Spec(id); err != nil {
 		return nil, err
 	}
+	if v.Loose, err = x.looseIdeas(id); err != nil {
+		return nil, err
+	}
 	if v.Open, err = x.openQuestions(id); err != nil {
 		return nil, err
 	}
@@ -497,6 +501,22 @@ func (x *Index) initiativesOf(id string) ([]Initiative, error) {
 		out = append(out, i)
 	}
 	return out, rows.Err()
+}
+
+// looseIdeas returns the initiative's loose records, by ID: its members in
+// force of the type that declares taken_in_by (an idea) that no record in
+// force of TakenInBy.Type, in any initiative, links to by TakenInBy.Edge.
+// It returns nil when no type declares taken_in_by.
+func (x *Index) looseIdeas(ini string) ([]Summary, error) {
+	t, ok := x.reg.Loose()
+	if !ok {
+		return nil, nil
+	}
+	return x.summaries(`SELECT `+summaryCols+` FROM nodes n JOIN members m ON m.id = n.id
+		WHERE m.initiative = ? AND n.type = ? AND n.in_force = 1
+		AND NOT EXISTS (SELECT 1 FROM edges e JOIN nodes s ON s.id = e.src
+			WHERE e.dst = n.id AND e.name = ? AND s.type = ? AND s.in_force = 1)
+		ORDER BY n.id`, ini, t.Name, t.TakenInBy.Edge, t.TakenInBy.Type)
 }
 
 // openQuestions returns the initiative's open records (questions): those that

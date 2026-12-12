@@ -50,6 +50,7 @@ type Registry struct {
 	byAddress map[string]Owner // the address of each pack schema
 	hasher    hash.Hash        // takes every file Parse reads
 	hash      string
+	loose     *Type // the one type that declares taken_in_by; nil for none
 }
 
 // Kind is what a node in the graph can be: a record type, or a kind of
@@ -153,6 +154,7 @@ type Type struct {
 	HeldFile         *HeldFileSpec       `yaml:"held_file"`         // the header fields holding the path (workspace-relative or <product>:<path>) and SHA-256 of the file the record describes
 	Where            string              `yaml:"where"`             // the heading mason where lists the type's records under, with their status; "" for none
 	List             *ListSpec           `yaml:"list"`              // the list of member records mason sync writes into the body (a PRD's requirements); nil for none
+	TakenInBy        *TakenInBy          `yaml:"taken_in_by"`       // the type whose records in force take a record of this type in by a link (an idea, by a PRD's draws_on); nil for none
 	Formerly         *Former             `yaml:"formerly"`          // the folder and ID prefixes the type's records had under a name it no longer has; nil for none
 
 	// Origin is who declared the type; Parse sets it.
@@ -234,6 +236,16 @@ type ListSpec struct {
 	Edge    string `yaml:"edge"`    // the member's edge to the record (part_of)
 	Field   string `yaml:"field"`   // the member's text field each line gives (statement)
 	Heading string `yaml:"heading"` // the heading above the list (Requirements)
+}
+
+// TakenInBy says which records take a record of the declaring type in: a
+// record of Type in force that links to it by Edge (a PRD's draws_on takes an
+// idea in). A record of the declaring type in force that none takes in is
+// loose, and mason where lists it. At most one type declares it; see
+// Registry.Loose.
+type TakenInBy struct {
+	Type string `yaml:"type"` // a record type (prd)
+	Edge string `yaml:"edge"` // an edge of Type that can lead to the declaring type (draws_on)
 }
 
 // Spec names the types mason where reads an initiative's stage from.
@@ -939,6 +951,58 @@ func (r *Registry) checkList(t *Type) error {
 	return nil
 }
 
+// checkTakenInBy reports a taken_in_by whose type isn't a record type, or
+// whose edge that type doesn't have or can't lead to the declaring type.
+func (r *Registry) checkTakenInBy(t *Type) error {
+	ti := t.TakenInBy
+	if ti == nil {
+		return nil
+	}
+	by := r.Types[ti.Type]
+	if by == nil {
+		return fmt.Errorf("types.yaml: %s's taken_in_by names `%s`, which isn't a record type", t.Name, ti.Type)
+	}
+	e, ok := by.Edges[ti.Edge]
+	if !ok {
+		return fmt.Errorf("types.yaml: %s's taken_in_by names the edge `%s`, but %s has no such edge", t.Name, ti.Edge, ti.Type)
+	}
+	if !e.Allows(&t.Kind) {
+		return fmt.Errorf("types.yaml: %s's taken_in_by names the edge `%s`, but %s's %s edge can't lead to %s", t.Name, ti.Edge, ti.Type, ti.Edge, t.Name)
+	}
+	return nil
+}
+
+// setLoose sets r.loose to the one type that declares taken_in_by, and
+// refuses a second. It walks the types in load order, the core's by name
+// then each pack's in packs' order, so the type refused is the one loaded
+// later: the core's error when both are the core's, a *SchemaError on the
+// later pack's type otherwise.
+func (r *Registry) setLoose(packs []string) error {
+	r.loose = nil
+	for _, origin := range append([]string{""}, packs...) {
+		for _, name := range r.Names() {
+			t := r.Types[name]
+			if t.Origin.Pack != origin || t.TakenInBy == nil {
+				continue
+			}
+			if r.loose == nil {
+				r.loose = t
+				continue
+			}
+			if t.Origin.Core() {
+				return fmt.Errorf("types.yaml: %s and %s both declare taken_in_by; only one type can", r.loose.Name, t.Name)
+			}
+			return &SchemaError{Origin: t.Origin, File: "types.yaml", Type: t.Name, Rule: RuleTakenInBy, Err: fmt.Errorf("it declares taken_in_by, but %s already does; only one type can", r.loose.Name)}
+		}
+	}
+	return nil
+}
+
+// Loose returns the one type that declares taken_in_by: its records in force
+// that no record takes in are loose (Type.TakenInBy). ok is false when no
+// type declares it.
+func (r *Registry) Loose() (t *Type, ok bool) { return r.loose, r.loose != nil }
+
 // checkSpec checks r.Spec, when set, and sets Spec.PRD and Spec.Requirement.
 func (r *Registry) checkSpec() error {
 	s := r.Spec
@@ -1167,16 +1231,16 @@ func (r *Registry) TypeOfID(s string) *Type {
 // WhereHeadings are the headings of the fixed sections of mason where. A
 // type's where heading may not be one of them.
 type WhereHeadings struct {
-	Stage, InProgress, Next, Blocked, Tracked, Open, Recheck, Notes string
+	Stage, Loose, InProgress, Next, Blocked, Tracked, Open, Recheck, Notes string
 }
 
 // All lists the headings.
 func (h WhereHeadings) All() []string {
-	return []string{h.Stage, h.InProgress, h.Next, h.Blocked, h.Tracked, h.Open, h.Recheck, h.Notes}
+	return []string{h.Stage, h.Loose, h.InProgress, h.Next, h.Blocked, h.Tracked, h.Open, h.Recheck, h.Notes}
 }
 
 // FixedWhereHeadings are the headings mason where prints for its own sections.
-var FixedWhereHeadings = WhereHeadings{"stage", "in progress", "next up", "blocked", "promoted", "open questions", "needs a re-check", "notes"}
+var FixedWhereHeadings = WhereHeadings{"stage", "loose ideas", "in progress", "next up", "blocked", "promoted", "open questions", "needs a re-check", "notes"}
 
 // WhereTypes lists the types that declare a where heading, by name.
 func (r *Registry) WhereTypes() []*Type {
@@ -1364,6 +1428,7 @@ func Parse(core fs.FS, packs ...Pack) (*Registry, error) {
 			func() error { return r.checkOutdatedLinks(t) },
 			func() error { return r.checkRequiresLink(t) },
 			func() error { return r.checkList(t) },
+			func() error { return r.checkTakenInBy(t) },
 			t.checkPropagation,
 		} {
 			if err := check(); err != nil {
@@ -1375,6 +1440,9 @@ func Parse(core fs.FS, packs ...Pack) (*Registry, error) {
 		}
 	}
 	if err := r.checkSpec(); err != nil {
+		return nil, err
+	}
+	if err := r.setLoose(added); err != nil {
 		return nil, err
 	}
 	r.hash = hex.EncodeToString(r.hasher.Sum(nil))

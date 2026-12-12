@@ -1220,3 +1220,59 @@ func TestWhereBuildingStageListsAPromotedTask(t *testing.T) {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+// ---- loose ideas ----
+
+const looseIdea = "idea/idea_c1c1c1.md"
+
+// ideaRec is an idea in the search initiative.
+func ideaRec(id, title, status string) string {
+	return rec(id, title, "status: "+status, "part_of: ["+ini+"]")
+}
+
+func TestWherePrintsNoLooseIdeasSection(t *testing.T) {
+	files := specFiles()
+	files[looseIdea] = ideaRec("idea_c1c1c1", "Taken in", "open")
+	files["idea/idea_c2c2c2.md"] = ideaRec("idea_c2c2c2", "Dropped", "dropped")
+	files[pathPRD] = rec("prd_b2b2b2", "Search", "status: accepted", "part_of: "+ini, "draws_on: [idea_c1c1c1]") + "\n" + testws.ListSection("prd", "- req_c3c3c3: Results in a second")
+	newWorkspace(t, files)
+	code, out, errOut := mason("where", "search")
+	if code != 0 || errOut != "" {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if strings.Contains(out, "loose ideas") || strings.Contains(out, "idea_c") {
+		t.Errorf("stdout lists loose ideas:\n%s", out)
+	}
+}
+
+func TestWherePrintsLooseIdeasAtIdeation(t *testing.T) {
+	newWorkspace(t, map[string]string{
+		"initiative/" + ini + ".md": specFiles()["initiative/"+ini+".md"],
+		looseIdea:                   ideaRec("idea_c1c1c1", "A thought", "open"),
+	})
+	code, out, errOut := mason("where", "search")
+	want := "ini_a1b2c3  initiative  active  Search\n" +
+		"\nstage\n  ideation\n    missing  no PRD\n" +
+		"\nloose ideas\n  idea_c1c1c1  idea  open  A thought\n" +
+		"\nin progress\n  none\n"
+	if code != 0 || errOut != "" || !strings.HasPrefix(out, want) {
+		t.Errorf("exit %d, stderr %q, stdout:\n%s\nwant it to start:\n%s", code, errOut, out, want)
+	}
+}
+
+func TestWhereFromSessionListsLooseIdeas(t *testing.T) {
+	files := initiativeWorkspace(t)
+	files[looseIdea] = ideaRec("idea_c1c1c1", "A thought", "open")
+	newWorkspace(t, files)
+	t.Setenv("LOREMASON_SESSION", "sess-1")
+	if code, _, errOut := mason("session", "search"); code != 0 {
+		t.Fatalf("session: %d %s", code, errOut)
+	}
+	code, out, errOut := mason("where")
+	if code != 0 || errOut != "" {
+		t.Fatalf("exit %d, stderr %q", code, errOut)
+	}
+	if got, want := sectionOf(out, "loose ideas"), "  idea_c1c1c1  idea  open  A thought"; got != want {
+		t.Errorf("loose ideas section = %q, want %q:\n%s", got, want, out)
+	}
+}
