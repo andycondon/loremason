@@ -6,13 +6,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andycondon/loremason/internal/testws"
 )
 
-// runHook runs hooks/session-start with stdin and a PATH holding only sh's
-// tools (plus mason when withMason is set). It returns stdout and the text
-// written to the env file ("" when nothing was written).
+// runHook runs the core plugin's hooks/session-start with stdin and a PATH
+// holding only sh's tools (plus mason when withMason is set). It returns
+// stdout and the text written to the env file ("" when nothing was written).
 func runHook(t *testing.T, stdin string, withMason, setEnvFile bool, extraEnv ...string) (string, string) {
 	t.Helper()
 	stub := ""
@@ -23,10 +24,40 @@ func runHook(t *testing.T, stdin string, withMason, setEnvFile bool, extraEnv ..
 }
 
 // runHookWith is runHook with a mason that runs the shell script stub, or no
-// mason when stub is "".
+// mason when stub is "". It has no claude, so the plugin list can't be read
+// and the hook prints no pack line.
 func runHookWith(t *testing.T, stdin, stub string, setEnvFile bool, extraEnv ...string) (string, string) {
 	t.Helper()
-	script, err := filepath.Abs("../../hooks/session-start")
+	out, written, _ := hookRun{stdin: stdin, mason: stub, envFile: setEnvFile, env: extraEnv}.run(t)
+	return out, written
+}
+
+// hookRun is one run of the session-start hook. mason and claude are shell
+// script stubs put on PATH; "" leaves the command off it. The hook runs in a
+// temp folder (or dir) with LOREMASON_WORKSPACE set to workspace (or an empty
+// temp folder), so it never walks up into a workspace around this checkout.
+// shell is the shell that runs the hook (sh when ""), and stderr, when set,
+// gets what the hook writes there.
+type hookRun struct {
+	stdin     string
+	mason     string
+	claude    string
+	workspace string
+	dir       string
+	envFile   bool
+	env       []string
+	shell     string
+	stderr    *strings.Builder
+}
+
+// hookTools are the commands the hook runs, linked onto its PATH.
+var hookTools = []string{"cat", "tr", "sed", "head", "printf", "env", "mktemp", "sleep", "rm"}
+
+// run runs the hook and returns its stdout, the text written to the env file
+// ("" when nothing was written) and how long it took.
+func (h hookRun) run(t *testing.T) (string, string, time.Duration) {
+	t.Helper()
+	script, err := filepath.Abs("../../plugins/core/hooks/session-start")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,14 +65,23 @@ func runHookWith(t *testing.T, stdin, stub string, setEnvFile bool, extraEnv ...
 	if err != nil {
 		t.Skip("no sh")
 	}
-	// A PATH of one directory: symlinks to the tools the script uses, and mason only if asked.
+	shell := sh
+	if h.shell != "" {
+		if shell, err = exec.LookPath(h.shell); err != nil {
+			t.Skipf("no %s", h.shell)
+		}
+	}
+	// A PATH of one directory: symlinks to the tools the script uses, and the stubs asked for.
 	bin := t.TempDir()
-	if stub != "" {
-		if err := os.WriteFile(filepath.Join(bin, "mason"), []byte("#!"+sh+"\n"+stub+"\n"), 0o755); err != nil {
+	for name, stub := range map[string]string{"mason": h.mason, "claude": h.claude} {
+		if stub == "" {
+			continue
+		}
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!"+sh+"\n"+stub+"\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"cat", "tr", "sed", "head", "printf", "env"} {
+	for _, name := range hookTools {
 		target, err := exec.LookPath(name)
 		if err != nil {
 			continue // printf is a shell builtin on some systems
@@ -50,19 +90,33 @@ func runHookWith(t *testing.T, stdin, stub string, setEnvFile bool, extraEnv ...
 			t.Fatal(err)
 		}
 	}
+	ws := h.workspace
+	if ws == "" {
+		ws = t.TempDir()
+	}
+	dir := h.dir
+	if dir == "" {
+		dir = t.TempDir()
+	}
 	envFile := filepath.Join(t.TempDir(), "env")
-	cmd := exec.Command(sh, script)
-	cmd.Stdin = strings.NewReader(stdin)
-	cmd.Env = append([]string{"PATH=" + bin}, extraEnv...)
-	if setEnvFile {
+	cmd := exec.Command(shell, script)
+	cmd.Dir = dir
+	cmd.Stdin = strings.NewReader(h.stdin)
+	cmd.Env = append([]string{"PATH=" + bin, "PWD=" + dir, "LOREMASON_WORKSPACE=" + ws}, h.env...)
+	if h.envFile {
 		cmd.Env = append(cmd.Env, "CLAUDE_ENV_FILE="+envFile)
 	}
+	if h.stderr != nil {
+		cmd.Stderr = h.stderr
+	}
+	start := time.Now()
 	out, err := cmd.Output()
+	elapsed := time.Since(start)
 	if err != nil {
 		t.Fatalf("hook failed (must always exit 0): %v", err)
 	}
 	written, _ := os.ReadFile(envFile)
-	return string(out), string(written)
+	return string(out), string(written), elapsed
 }
 
 const noID = "loremason: no session ID, so pass --part-of <slug> to mason new.\n"
@@ -206,7 +260,7 @@ func TestHookNamesTheInitiativeEndToEnd(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("no go")
 	}
-	script, err := filepath.Abs("../../hooks/session-start")
+	script, err := filepath.Abs("../../plugins/core/hooks/session-start")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,4 +341,131 @@ func TestHookNamesTheInitiativeEndToEnd(t *testing.T) {
 			t.Errorf("got %q, want %q", got, noID)
 		}
 	})
+}
+
+const packLine = "loremason: the task drafter, planner and implementer are in the foreman plugin now, and the design lens in sparky. To get them: claude plugin marketplace update loremason, then claude plugin install foreman@loremason (and sparky@loremason).\n"
+
+// hookWorkspace makes a folder marked as a workspace, with a task record when
+// withTask is set.
+func hookWorkspace(t *testing.T, withTask bool) string {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, ".loremason"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if withTask {
+		if err := os.MkdirAll(filepath.Join(root, "graph", "task"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "graph", "task", "task_abc123.md"), []byte("---\nid: task_abc123\n---\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+// TestHookNamesThePackPlugins runs the hook with a fake claude whose plugin
+// list names the plugins installed.
+func TestHookNamesThePackPlugins(t *testing.T) {
+	const noInitiative = "loremason: no initiative for this session yet; name one with mason session <slug>.\n"
+	const missingMason = "loremason: the mason command is not on PATH; install mason and sparky with: go install github.com/andycondon/loremason/cmd/...@latest\n"
+	list := func(ids ...string) string {
+		var items []string
+		for _, id := range ids {
+			items = append(items, `{"id": "`+id+`", "scope": "user", "enabled": true}`)
+		}
+		return "cat <<'JSON'\n[\n  " + strings.Join(items, ",\n  ") + "\n]\nJSON"
+	}
+	coreAlone := list("loremason@loremason")
+	for _, tc := range []struct {
+		name     string
+		claude   string
+		withTask bool
+		mason    string
+		want     string
+	}{
+		{"core alone", coreAlone, true, "exit 0", noInitiative + packLine},
+		{"no tasks", coreAlone, false, "exit 0", noInitiative},
+		{"foreman in", list("loremason@loremason", "foreman@loremason"), true, "exit 0", noInitiative},
+		{"sparky in", list("sparky@loremason", "loremason@loremason"), true, "exit 0", noInitiative},
+		{"list fails", "echo '[]'; exit 1", true, "exit 0", noInitiative},
+		{"list isn't an array", "echo 'Error: not logged in'", true, "exit 0", noInitiative},
+		{"no claude", "", true, "exit 0", noInitiative},
+		{"mason missing", coreAlone, true, "", missingMason + packLine},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, _, _ := hookRun{stdin: `{"session_id":"abc"}`, mason: tc.mason, claude: tc.claude, workspace: hookWorkspace(t, tc.withTask)}.run(t)
+			if out != tc.want {
+				t.Errorf("out = %q, want %q", out, tc.want)
+			}
+		})
+	}
+}
+
+// The pack line comes after every other line the hook can print, including
+// the ones that end it early.
+func TestHookPrintsThePackLineOnEveryPath(t *testing.T) {
+	ws := hookWorkspace(t, true)
+	claude := `echo '[{"id":"loremason@loremason"}]'`
+	for name, env := range map[string][]string{
+		"no session ID":      nil,
+		"unusable inherited": {"LOREMASON_SESSION=bad id"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stdin := `{}`
+			if env != nil {
+				stdin = `{"session_id":"abc"}`
+			}
+			out, _, _ := hookRun{stdin: stdin, mason: "exit 0", claude: claude, workspace: ws, env: env}.run(t)
+			if !strings.HasSuffix(out, packLine) || strings.Count(out, "\n") != 2 {
+				t.Errorf("out = %q, want one line and then the pack line", out)
+			}
+		})
+	}
+}
+
+// With LOREMASON_WORKSPACE unset, the hook finds the workspace above the
+// folder it runs in, as mason does.
+func TestHookFindsTheWorkspaceAboveIt(t *testing.T) {
+	ws := hookWorkspace(t, true)
+	dir := filepath.Join(ws, "graph", "task")
+	out, _, _ := hookRun{stdin: `{"session_id":"abc"}`, mason: "exit 0", claude: `echo '[{"id":"loremason@loremason"}]'`, workspace: ws, dir: dir, env: []string{"LOREMASON_WORKSPACE="}}.run(t)
+	if !strings.HasSuffix(out, packLine) {
+		t.Errorf("out = %q, want the pack line", out)
+	}
+	out, _, _ = hookRun{stdin: `{"session_id":"abc"}`, mason: "exit 0", claude: `echo '[{"id":"loremason@loremason"}]'`, workspace: ws, dir: t.TempDir(), env: []string{"LOREMASON_WORKSPACE="}}.run(t)
+	if strings.Contains(out, packLine) {
+		t.Errorf("outside any workspace: out = %q, want no pack line", out)
+	}
+}
+
+// A plugin list that never finishes is given up on within the budget: no pack
+// line, nothing on stderr, and the hook returns within a second, under each
+// shell that may be /bin/sh (dash reports a killed job on stderr). The plain
+// stub runs sleep as a child (no exec), so killing the stub leaves the sleep
+// behind, holding the list's output open: a pipe there would keep the hook
+// from returning. The others ignore SIGTERM, or take their time over it.
+func TestHookGivesUpOnAHangingPluginList(t *testing.T) {
+	const want = "loremason: no initiative for this session yet; name one with mason session <slug>.\n"
+	for _, shell := range []string{"sh", "dash", "bash"} {
+		for _, stub := range []string{
+			"sleep 5",
+			"trap '' TERM; sleep 5",
+			"trap 'sleep 5; exit 1' TERM; sleep 10 & wait",
+		} {
+			t.Run(shell+"/"+stub, func(t *testing.T) {
+				var stderr strings.Builder
+				out, _, elapsed := hookRun{stdin: `{"session_id":"abc"}`, mason: "exit 0", claude: stub, workspace: hookWorkspace(t, true), shell: shell, stderr: &stderr}.run(t)
+				if out != want {
+					t.Errorf("out = %q, want %q", out, want)
+				}
+				if stderr.Len() > 0 {
+					t.Errorf("stderr = %q, want nothing", stderr.String())
+				}
+				if elapsed >= time.Second {
+					t.Errorf("the hook took %v, want under a second", elapsed)
+				}
+			})
+		}
+	}
 }

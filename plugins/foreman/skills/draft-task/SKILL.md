@@ -3,7 +3,7 @@ name: draft-task
 description: "Draft a task record from the work discussed in this conversation, through the task-drafter agent. Use when the user wants a task written up and there is a conversation to draw on. Pass as arguments what the person said about the work, in their own words where they matter (not a summary), the initiative slug, and the IDs of records to link."
 argument-hint: "<what was said> <initiative slug> <records to link>"
 context: fork
-agent: loremason:task-drafter
+agent: foreman:task-drafter
 ---
 
 # Draft a task

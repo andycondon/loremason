@@ -4,8 +4,18 @@
   "plugins": [
     {
       "name": "loremason",
-      "source": "./",
-      "description": "Skills for initiatives, tasks, questions, findings, re-checks and part records from datasheets, and agents to plan, build and review, in a loremason workspace."
+      "source": "./plugins/core",
+      "description": "The loremason core: skills for initiatives, tasks, questions, findings, re-checks and part records from datasheets, the part-intake agents, a generic reviewer, and the session-start line, in a loremason workspace."
+    },
+    {
+      "name": "foreman",
+      "source": "./plugins/foreman",
+      "description": "The foreman pack for loremason: draft, review and promote tasks, plan them into steps, build them, and review a change against its task."
+    },
+    {
+      "name": "sparky",
+      "source": "./plugins/sparky",
+      "description": "The sparky pack for loremason: review an electrical design for cited values and worst-case limits."
     }
   ]
 }

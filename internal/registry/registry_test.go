@@ -1148,3 +1148,20 @@ func TestTypeEdgeToAny(t *testing.T) {
 		}
 	}
 }
+
+// TestStepHintIsNeutral fails if the step type's body hint, or the step
+// schema's description, names something specific to software: steps serve
+// every pack, and foreman's planner brings the code wording.
+func TestStepHintIsNeutral(t *testing.T) {
+	raw, err := fs.ReadFile(schema.FS, "step.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"types.yaml step body": typ(t, "step").Body, "schema/step.json": string(raw)} {
+		for _, word := range []string{"file", "pattern", "code"} {
+			if strings.Contains(strings.ToLower(text), word) {
+				t.Errorf("the %s names %q: %q", name, word, text)
+			}
+		}
+	}
+}

@@ -40,11 +40,11 @@ A session on a small app. An *initiative* is a feature or goal that groups the w
   → the types, where they live, and which tests prove each criterion
   → you review it before any code is written
 > Plan it
-  → loremason:planner checks the task is accepted (mason gate), then splits the model into small steps, and flags anything it leaves open
+  → foreman:planner checks the task is accepted (mason gate), then splits the model into small steps, and flags anything it leaves open
 > Build the steps
-  → loremason:implementer checks each brief's task the same way, then builds it on a branch, on a cheaper model where it can
+  → foreman:implementer checks each brief's task the same way, then builds it on a branch, on a cheaper model where it can
 > Review it
-  → loremason:reviewer checks the change against the task, not the author's reasoning
+  → foreman:review-change has loremason:reviewer check the change against the task, not the author's reasoning, with foreman's code checks
 > Fix what the review found and open a PR
   → you read the pull request and merge it
 > Record that the email service allows 100 sends an hour
@@ -86,12 +86,24 @@ The records live beside your code and change in the same pull requests. loremaso
 
 The workspace records which version of `mason` made it. loremason is early, so the record format may still change between versions, and `mason` warns when a workspace was made by a different one.
 
-**3. Install the plugin** in Claude Code:
+**3. Install the plugins** in Claude Code. loremason's marketplace offers three: the core, `loremason`, which every workspace needs, and two packs, `foreman` (the build loop) and `sparky` (electrical design). Install the core and the packs you want:
 
 ```
 /plugin marketplace add andycondon/loremason
 /plugin install loremason@loremason
+/plugin install foreman@loremason
+/plugin install sparky@loremason
 ```
+
+If you added the marketplace before it offered three plugins, refresh it first, or the packs aren't found: `/plugin marketplace update loremason` (or `claude plugin marketplace update loremason` in a shell).
+
+| Plugin | Brings |
+|---|---|
+| `loremason` (the core) | the skills `new-initiative`, `new-task`, `capture-question`, `record-finding`, `recheck` and `part-intake`; the agents `part-intake`, `part-spot-check` and `reviewer`; the session-start hook |
+| `foreman` | the skills `draft-task`, `review-task`, `promote-task` and `review-change`; the agents `task-drafter`, `task-reviewer`, `planner` and `implementer` |
+| `sparky` | the skill `review-design` |
+
+**Upgrading from the single plugin.** Before the split, the `loremason` plugin held everything. It is now the core alone, so after it updates, install `foreman@loremason` to keep `draft-task`, `review-task`, `promote-task`, the planner and the implementer. Until a pack is installed, the session-start hook says so in a workspace that has tasks.
 
 **4. Start.** Open Claude Code in your project and ask:
 
@@ -101,33 +113,35 @@ The workspace records which version of `mason` made it. loremason is early, so t
 
 ## Using it with Claude Code
 
-The plugin ships the skills, seven agents and a session-start hook. The skills call `mason`, so install it first. `promote-task` also needs the [GitHub CLI](https://cli.github.com/) (`gh`). Skills are namespaced by the plugin, for example `/loremason:new-task`, and most trigger from a plain request:
+The plugins ship the skills, the agents and a session-start hook. The skills call `mason`, so install it first. `promote-task` also needs the [GitHub CLI](https://cli.github.com/) (`gh`). Skills and agents are namespaced by their plugin, for example `/loremason:new-task` or `/foreman:draft-task`, and most skills trigger from a plain request:
 
 | Skill | Ask for example | Writes |
 |---|---|---|
-| `new-initiative` | "Start an initiative for the billing rewrite" | an initiative, with its purpose and goals |
-| `capture-question` | "Capture a question: do we keep the old API?" | a question, part of the initiative |
-| `new-task` | "Write up a task to add retries" | a task, part of the initiative and attached to this session, with its intent, value, scope and acceptance criteria |
-| `draft-task` | "Draft a task from what we just discussed" | a proposed task drafted by `loremason:task-drafter`, with open questions and any history it proposes as a decision or finding |
-| `review-task` | "Review task_… against the shape" | nothing: `loremason:task-reviewer` reports one finding per problem |
-| `record-finding` | "Record that the cache is never warm on deploy" | a finding, attached to this session |
-| `recheck` | "Re-check what `mason stale` lists" | for each link: drop it, retarget it, record that it still holds, or revise the record |
-| `promote-task` | `/loremason:promote-task <task> [owner/repo]` (run only by you) | a GitHub issue that takes the task's content, and a link from the hollowed task to it |
-| `part-intake` | "Add a part record from this datasheet" | a part record and its held datasheet, spot-checked by `loremason:part-spot-check`, with the spot check as evidence; needs `pdftotext`, `pdftoppm` and `pdfinfo` (Poppler), and `shasum` or `sha256sum` |
+| `loremason:new-initiative` | "Start an initiative for the billing rewrite" | an initiative, with its purpose and goals |
+| `loremason:capture-question` | "Capture a question: do we keep the old API?" | a question, part of the initiative |
+| `loremason:new-task` | "Write up a task to add retries" | a task, part of the initiative and attached to this session, with its intent, value, scope and acceptance criteria |
+| `foreman:draft-task` | "Draft a task from what we just discussed" | a proposed task drafted by `foreman:task-drafter`, with open questions and any history it proposes as a decision or finding |
+| `foreman:review-task` | "Review task_… against the shape" | nothing: `foreman:task-reviewer` reports one finding per problem |
+| `loremason:record-finding` | "Record that the cache is never warm on deploy" | a finding, attached to this session |
+| `loremason:recheck` | "Re-check what `mason stale` lists" | for each link: drop it, retarget it, record that it still holds, or revise the record |
+| `foreman:promote-task` | `/foreman:promote-task <task> [owner/repo]` (run only by you) | a GitHub issue that takes the task's content, and a link from the hollowed task to it |
+| `loremason:part-intake` | "Add a part record from this datasheet" | a part record and its held datasheet, spot-checked by `loremason:part-spot-check`, with the spot check as evidence; needs `pdftotext`, `pdftoppm` and `pdfinfo` (Poppler), and `shasum` or `sha256sum` |
+| `foreman:review-change` | "Review the change for task_…" | nothing: `loremason:reviewer` reviews the change against the task with foreman's checklist (type names, tests, doc comments, a verification for each acceptance criterion) |
+| `sparky:review-design` | "Review the design in chain_…" | nothing: `loremason:reviewer` reviews the record with sparky's checklist (every value cited, the worst case used where a limit matters) |
 
-Each skill finishes with `mason sync` and `mason validate` and reports the new record's ID.
+Each skill that writes a record finishes with `mason sync` and `mason validate` and reports the new record's ID. A lens (`foreman:review-change`, `sparky:review-design`) runs the core's reviewer, so it needs the core plugin: without it, the lens says so, names the command that installs it, and stops.
 
 | Agent | Does |
 |---|---|
-| `loremason:planner` | Cuts an accepted task's accepted code model into small step briefs, in waves that can run in parallel, and reports any gaps |
-| `loremason:implementer` | Builds one accepted task or brief against its acceptance criteria, committing as it goes; refuses a task that isn't accepted or has no record |
-| `loremason:reviewer` | Reviews a change against its intent, and tries to break it |
-| `loremason:task-drafter` | Drafts one task from a conversation, as proposed, and flags a scope with more than one outcome |
-| `loremason:task-reviewer` | Checks a task against the shape and changes nothing |
+| `foreman:planner` | Cuts an accepted task's accepted code model into small step briefs, in waves that can run in parallel, and reports any gaps |
+| `foreman:implementer` | Builds one accepted task or brief against its acceptance criteria, committing as it goes; refuses a task that isn't accepted or has no record |
+| `loremason:reviewer` | Reviews a change against its intent, and tries to break it; a pack's lens (`foreman:review-change`, `sparky:review-design`) gives it a checklist for its domain |
+| `foreman:task-drafter` | Drafts one task from a conversation, as proposed, and flags a scope with more than one outcome |
+| `foreman:task-reviewer` | Checks a task against the shape and changes nothing |
 | `loremason:part-intake` | Reads one datasheet into an extraction file, then, in a separate run, writes the part record from that file alone, each value with its page and how it was read |
 | `loremason:part-spot-check` | Confirms a sample of a part record's values against the datasheet, seeing only the two |
 
-Inside Claude Code, `mason` reads the session's ID from `CLAUDE_CODE_SESSION_ID`, so findings and tasks recorded in it trace back to the session and its initiative. `LOREMASON_SESSION` overrides it, and names the session anywhere else. The hook only prints context. One line at startup: the session's initiative, or a hint to name one with `mason session <slug>`; if `mason` isn't on your `PATH`, it says how to install it. With no usable session ID, it says to pass `--part-of <slug>` to `mason new`.
+Inside Claude Code, `mason` reads the session's ID from `CLAUDE_CODE_SESSION_ID`, so findings and tasks recorded in it trace back to the session and its initiative. `LOREMASON_SESSION` overrides it, and names the session anywhere else. The core's hook only prints context. One line at startup: the session's initiative, or a hint to name one with `mason session <slug>`; if `mason` isn't on your `PATH`, it says how to install it. With no usable session ID, it says to pass `--part-of <slug>` to `mason new`. In a workspace with task records and no pack plugin installed, a second line names the foreman and sparky plugins and the commands that install them.
 
 Plugin updates aren't automatic for this marketplace. Turn auto-update on in `/plugin` under Marketplaces, or update by hand there.
 
@@ -210,7 +224,7 @@ go test ./...                       # run the tests
 go test ./internal/check -update    # rewrite the expected diagnostics of the check fixtures
 go run ./cmd/mason --version        # run without installing
 go install ./cmd/...                # install mason and sparky from your clone
-claude --plugin-dir .               # run Claude Code with the plugin loaded from your clone
+claude --plugin-dir plugins/core --plugin-dir plugins/foreman --plugin-dir plugins/sparky   # run Claude Code with the plugins loaded from your clone
 ```
 
 With `--plugin-dir`, edits to skills, agents and the hook take effect in the next session or after `/reload-plugins`. Run `mason` against a scratch workspace while you develop, never your real one.

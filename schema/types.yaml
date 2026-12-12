@@ -528,6 +528,6 @@ types:
       part_of: {to: [plan], propagates: true}
       follows: {to: [step], propagates: false}
     body: |
-      Exact files, the pattern to copy, and the one check that shows it worked.
+      What to do, what to work from, and the one check that shows it worked.
 
 spec: {work: task, design: {type: design_doc, edge: elaborates}}

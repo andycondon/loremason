@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/andycondon/loremason/schema/step.json",
   "title": "step",
-  "description": "A unit of work for a small model: exact files, the pattern to copy, one check.",
+  "description": "A unit of work for a small model: what to do, what to work from, and the one check that shows it worked.",
   "type": "object",
   "required": [
     "id",

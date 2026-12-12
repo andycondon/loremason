@@ -1,0 +1,6 @@
+{
+  "name": "sparky",
+  "description": "The sparky pack for loremason: review an electrical design for cited values and worst-case limits.",
+  "repository": "https://github.com/andycondon/loremason",
+  "license": "MIT"
+}

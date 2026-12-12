@@ -123,14 +123,22 @@ A comment is checked like code: it must be true of the code as it is now.
 Each milestone, or each task within one, goes through the same steps:
 
 1. **Code model first.** The task says what should happen; it doesn't name types or packages. Before any code, the builder writes down the new types, the package each lives in, the methods callers will use, and which package's tests will prove each acceptance criterion. A person reviews it before any code is written. Criteria describe behavior, so code with no model at all can meet them; this step is what prevents that.
-2. **Plan the steps.** The task must be accepted, and have a task record: `loremason:planner` runs `mason gate` first and refuses one that isn't. It then cuts the accepted model into step briefs, in waves that can run in parallel, and reports any gap the model leaves. Fix or settle each gap before building.
-3. **Build** against the model, one implementer per brief; each checks its brief's task the same way. Report any departure from the model, and why.
-4. **Review** by someone who didn't write it, on four concerns: correctness, design (the principles above), tests (each rule proven in its own package) and doc comments.
+2. **Plan the steps.** The task must be accepted, and have a task record: `foreman:planner` runs `mason gate` first and refuses one that isn't. It then cuts the accepted model into step briefs, in waves that can run in parallel, and reports any gap the model leaves. Fix or settle each gap before building.
+3. **Build** against the model, one `foreman:implementer` per brief; each checks its brief's task the same way. Report any departure from the model, and why.
+4. **Review** with `foreman:review-change`: it has the core's `loremason:reviewer`, which didn't write the change, check correctness and design (the principles above) against the task, with foreman's checklist: untyped data past the boundary and callers reaching through types, type names `types.yaml` could declare, tests (each rule proven in its own package), doc comments, and a verification for each acceptance criterion.
 5. **Comment pass.** After the review's fixes, re-read every comment on code that changed.
 
 ## Developing the plugin
 
-The repo is a Claude Code plugin: `.claude-plugin/plugin.json` names it, `skills/` and `agents/` hold what it ships, and `hooks/` holds the session-start hook. To try your checkout in one session, run `claude --plugin-dir <checkout>`; nothing is installed. The hook's tests are in `cmd/mason/hook_test.go`.
+The repo is a Claude Code marketplace of three plugins. `.claude-plugin/marketplace.json` lists them, and each has a folder under `plugins/` with its own `.claude-plugin/plugin.json`, `skills/` and `agents/`:
+
+- `plugins/core`, the plugin named `loremason`: the record skills, part intake and its two agents, the generic reviewer, and `hooks/`, which holds the session-start hook. It works with no pack installed.
+- `plugins/foreman`, named `foreman`: the task drafter and reviewer, the planner, the implementer, their skills, and the `review-change` lens.
+- `plugins/sparky`, named `sparky`: the `review-design` lens.
+
+A skill or agent names another agent with its plugin's prefix (`foreman:planner`, `loremason:reviewer`), never by its bare name. The core names no pack's agent, and a pack names only its own and the core's. `internal/registry/skills_test.go` checks this in every skill and agent, with or without backticks. It also checks that the README, `CLAUDE.md` and `docs/` name no skill or agent under the wrong plugin, and that `.claude-plugin/marketplace.json` lists every plugin folder under its own name. A pack's lens on the reviewer runs in the session, not as a fork, so it can say the core is missing instead of running a general agent.
+
+To try your checkout in one session, run `claude --plugin-dir <checkout>/plugins/core --plugin-dir <checkout>/plugins/foreman --plugin-dir <checkout>/plugins/sparky`, leaving out the packs you don't want; nothing is installed. The hook's tests are in `cmd/mason/hook_test.go`.
 
 ## The name
 
