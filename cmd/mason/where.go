@@ -107,7 +107,7 @@ func trackedSection(v *index.View, r *observe.Report) []listed {
 // printView prints the view: the initiative, then its fixed sections (see
 // registry.FixedWhereHeadings), with a section for each type that has a where heading and
 // records in the initiative, and, when it has any, its notes. When st isn't
-// nil, the spec stage section (see printStage) comes first, before the fixed
+// nil, the stage section (see printStage) comes first, before the fixed
 // sections. The promoted section prints listed (see trackedSection)
 // in place of v.Tracked: each task, then its issue's link, state and notice.
 // A section with nothing in it says "none". Records print
@@ -217,36 +217,19 @@ func section(w io.Writer, heading string, n int, fill func()) {
 	fill()
 }
 
-// printStage prints the spec stage section: the stage, then each missing
-// item, or each record the stage rests on. Works not done that aren't tracked
-// print as one summary line, counting those in inProgress (the initiative's
-// tasks in progress); the task list names them. printView calls it first, when
-// st isn't nil.
+// printStage prints the stage section: the stage, then each missing item,
+// or each record the stage rests on. At building it prints one summary line
+// first, counting the works not done and those of them in inProgress (the
+// initiative's tasks in progress; see index.StageReport.Building), then each
+// work not done on a line of its own, a promoted one with its issue's state
+// and notice. printView calls it first, when st isn't nil.
 func printStage(w io.Writer, f recordFormat, st *index.StageReport, inProgress []index.Summary) {
 	fmt.Fprintf(w, "\n%s\n", registry.FixedWhereHeadings.Stage)
 	fmt.Fprintf(w, "  %s\n", st.Stage)
-	active := make(map[string]bool, len(inProgress))
-	for _, s := range inProgress {
-		active[s.ID] = true
+	if st.Stage == index.StageBuilding {
+		fmt.Fprintln(w, "    missing  "+notDoneLine(st.Building(inProgress)))
 	}
-	var notDone, doing int
 	for _, m := range st.Missing {
-		if m.Kind == index.NotDone && m.Shown == nil {
-			notDone++
-			if active[m.Record.ID] {
-				doing++
-			}
-		}
-	}
-	summarised := false
-	for _, m := range st.Missing {
-		if m.Kind == index.NotDone && m.Shown == nil {
-			if !summarised {
-				summarised = true
-				fmt.Fprintln(w, "    missing  "+notDoneLine(notDone, doing))
-			}
-			continue
-		}
 		line, notice := missingLine(f, m)
 		fmt.Fprintln(w, "    missing  "+line)
 		if notice != "" {
@@ -261,15 +244,16 @@ func printStage(w io.Writer, f recordFormat, st *index.StageReport, inProgress [
 	}
 }
 
-// notDoneLine words the summary of n works not done, doing of them in progress.
-func notDoneLine(n, doing int) string {
+// notDoneLine words the building stage's summary: c.NotDone works not done,
+// c.InProgress of them in progress.
+func notDoneLine(c index.BuildingCount) string {
 	noun := types().Spec.Work
-	if n != 1 {
+	if c.NotDone != 1 {
 		noun += "s"
 	}
-	line := fmt.Sprintf("%d %s not done", n, noun)
-	if doing > 0 {
-		line += fmt.Sprintf(" (%d in progress)", doing)
+	line := fmt.Sprintf("%d %s not done", c.NotDone, noun)
+	if c.InProgress > 0 {
+		line += fmt.Sprintf(" (%d in progress)", c.InProgress)
 	}
 	return line
 }
@@ -280,12 +264,10 @@ func missingLine(f recordFormat, m index.Missing) (line, notice string) {
 	switch m.Kind {
 	case index.NoPRD:
 		return "no PRD", ""
-	case index.NoRequirements:
-		return "no requirements", ""
-	case index.NoDesign:
-		return "no design doc", ""
-	case index.PRDNotAccepted, index.RequirementNotAccepted:
+	case index.PRDNotAccepted:
 		return f.line(m.Record) + "  (not yet accepted)", ""
+	case index.PRDNoRequirements:
+		return f.line(m.Record) + "  (no requirements)", ""
 	case index.Unimplemented:
 		return f.line(m.Record) + "  (no " + types().Spec.Work + " implements it)", ""
 	case index.ImplementsNothing:

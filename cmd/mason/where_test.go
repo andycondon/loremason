@@ -58,7 +58,7 @@ func TestWhere(t *testing.T) {
 	newWorkspace(t, files)
 	code, out, errOut := mason("where", "search")
 	want := "ini_a1b2c3  initiative  active  Search\n" +
-		"\nspec stage\n  ideation\n    missing  no PRD\n" +
+		"\nstage\n  ideation\n    missing  no PRD\n" +
 		"\nin progress\n  task_a1a1a1  task  accepted  Build the index\n" +
 		"\nnext up\n  task_c3c3c3  task  proposed  Write the docs\n" +
 		"\nblocked\n  task_b2b2b2  task  accepted  Ship it\n    waiting on  task_a1a1a1  task  accepted  Build the index\n" +
@@ -911,13 +911,12 @@ func TestWhereShowsAPendingIssueChange(t *testing.T) {
 	}
 }
 
-// specFiles is a workspace whose spec stage has every exit met.
+// specFiles is a workspace whose stage has every exit met.
 func specFiles() map[string]string {
 	return map[string]string{
 		"initiative/" + ini + ".md": rec(ini, "Search", "slug: search", "status: active", "purpose: Find things."),
 		"prd/prd_b2b2b2.md":         rec("prd_b2b2b2", "Search", "status: accepted", "part_of: "+ini),
 		"requirement/req_c3c3c3.md": rec("req_c3c3c3", "Results in a second", "statement: Results in a second", "status: accepted", "part_of: [prd_b2b2b2]"),
-		"design-doc/dd_e5e5e5.md":   rec("dd_e5e5e5", "How search works", "status: accepted", "part_of: "+ini, "elaborates: [prd_b2b2b2]"),
 		"task/task_a1a1a1.md":       rec("task_a1a1a1", "Build the index", "status: accepted", "part_of: "+ini, "progress: done", "implements: [req_c3c3c3]"),
 	}
 }
@@ -955,7 +954,6 @@ const (
 	pathPRD2 = "prd/prd_b3b3b3.md"
 	pathReq  = "requirement/req_c3c3c3.md"
 	pathReq2 = "requirement/req_c4c4c4.md"
-	pathDD   = "design-doc/dd_e5e5e5.md"
 	pathTask = "task/task_a1a1a1.md"
 )
 
@@ -965,10 +963,15 @@ func specSection(t *testing.T, args ...string) string {
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut)
 	}
-	return sectionOf(out, "spec stage")
+	return sectionOf(out, "stage")
 }
 
 func TestWhereShowsTheSpecStage(t *testing.T) {
+	const (
+		prdLine = "prd_b2b2b2  prd  "
+		c3      = "    missing  req_c3c3c3  requirement  accepted  Results in a second  (no task implements it)"
+		d4      = "    missing  task_d4d4d4  task  accepted  Tidy the parser  (implements no requirement)"
+	)
 	cases := []struct {
 		name  string
 		files func() map[string]string
@@ -977,80 +980,71 @@ func TestWhereShowsTheSpecStage(t *testing.T) {
 		{"no PRD", func() map[string]string {
 			return map[string]string{"initiative/" + ini + ".md": specFiles()["initiative/"+ini+".md"]}
 		}, "  ideation\n    missing  no PRD"},
-		{"proposed PRD, proposed requirements", specWith(func(f map[string]string) {
-			delete(f, pathDD)
+		{"proposed PRD with requirements", specWith(func(f map[string]string) {
 			delete(f, pathTask)
 			f[pathPRD] = specPRD("prd_b2b2b2", "Search", "proposed")
 			f[pathReq] = specReq("req_c3c3c3", "Results in a second", "proposed", "prd_b2b2b2")
 			f[pathReq2] = specReq("req_c4c4c4", "Ranks by date", "proposed", "prd_b2b2b2")
-		}), "  PRD\n    missing  prd_b2b2b2  prd  proposed  Search  (not yet accepted)\n    missing  req_c3c3c3  requirement  proposed  Results in a second  (not yet accepted)\n    missing  req_c4c4c4  requirement  proposed  Ranks by date  (not yet accepted)"},
-		{"some requirements accepted", specWith(func(f map[string]string) {
-			delete(f, pathDD)
-			f[pathReq2] = specReq("req_c4c4c4", "Ranks by date", "proposed", "prd_b2b2b2")
-		}), "  requirements accepted\n    missing  req_c4c4c4  requirement  proposed  Ranks by date  (not yet accepted)"},
+		}), "  PRD\n    missing  " + prdLine + "proposed  Search  (not yet accepted)"},
 		{"accepted PRD, no requirements", specWith(func(f map[string]string) {
 			delete(f, pathReq)
 			delete(f, pathTask)
-			delete(f, pathDD)
-		}), "  requirements accepted\n    missing  no requirements"},
-		{"no design doc", specWith(func(f map[string]string) { delete(f, pathDD) }), "  design doc\n    missing  no design doc"},
-		{"design doc elaborates a requirement", specWith(func(f map[string]string) {
-			f[pathDD] = rec("dd_e5e5e5", "How search works", "status: accepted", "part_of: "+ini, "elaborates: [req_c3c3c3]")
-		}), "  design doc\n    missing  no design doc"},
-		{"pointer design doc, no tasks", specWith(func(f map[string]string) {
+		}), "  PRD\n    missing  " + prdLine + "accepted  Search  (no requirements)"},
+		{"proposed PRD, no requirements", specWith(func(f map[string]string) {
+			delete(f, pathReq)
 			delete(f, pathTask)
-			f[pathDD] = "---\nid: dd_e5e5e5\ntitle: How search works\nstatus: proposed\npart_of: " + ini + "\nelaborates: [prd_b2b2b2]\ncreated: 2026-11-22\n---\n\nThe design is kept in the repo: docs/search.md.\n"
-		}), "  tasks\n    missing  req_c3c3c3  requirement  accepted  Results in a second  (no task implements it)"},
+			f[pathPRD] = specPRD("prd_b2b2b2", "Search", "proposed")
+		}), "  PRD\n    missing  " + prdLine + "proposed  Search  (not yet accepted)\n    missing  " + prdLine + "proposed  Search  (no requirements)"},
+		{"accepted PRD, requirements, no tasks", specWith(func(f map[string]string) { delete(f, pathTask) }), "  tasks\n" + c3},
 		{"requirement with no task", specWith(func(f map[string]string) {
 			f[pathReq2] = specReq("req_c4c4c4", "Ranks by date", "accepted", "prd_b2b2b2")
 		}), "  tasks\n    missing  req_c4c4c4  requirement  accepted  Ranks by date  (no task implements it)"},
 		{"task implements nothing", specWith(func(f map[string]string) {
 			f["task/task_d4d4d4.md"] = specTask("task_d4d4d4", "Tidy the parser", "todo", "")
-		}), "  tasks\n    missing  task_d4d4d4  task  accepted  Tidy the parser  (implements no requirement)"},
+		}), "  tasks\n" + d4},
+		{"a done task that implements nothing", specWith(func(f map[string]string) {
+			f["task/task_d4d4d4.md"] = specTask("task_d4d4d4", "Tidy the parser", "done", "")
+		}), "  every stage met"},
 		{"a task not done", specWith(func(f map[string]string) {
 			f[pathTask] = specTask("task_a1a1a1", "Build the index", "in_progress", "req_c3c3c3")
-		}), "  building\n    missing  1 task not done (1 in progress)"},
+		}), "  building\n    missing  1 task not done (1 in progress)\n    missing  task_a1a1a1  task  accepted  Build the index"},
 		{"every exit met", specFiles, "  every stage met"},
 		{"rejected and superseded requirements", specWith(func(f map[string]string) {
-			delete(f, pathDD)
 			f["requirement/req_c5c5c5.md"] = specReq("req_c5c5c5", "Rejected one", "rejected", "prd_b2b2b2")
 			f["requirement/req_c6c6c6.md"] = specReq("req_c6c6c6", "Superseded one", "superseded", "prd_b2b2b2")
-		}), "  design doc\n    missing  no design doc"},
+		}), "  every stage met"},
 		{"only PRD superseded", specWith(func(f map[string]string) {
 			f[pathPRD] = specPRD("prd_b2b2b2", "Search", "superseded")
 		}), "  ideation\n    missing  no PRD"},
 		{"requirement on the initiative", specWith(func(f map[string]string) {
 			f[pathReq2] = specReq("req_c4c4c4", "Ranks by date", "proposed", ini)
-		}), "  requirements accepted\n    missing  req_c4c4c4  requirement  proposed  Ranks by date  (not yet accepted)"},
+		}), "  every stage met"},
 		{"requirements, no PRD", specWith(func(f map[string]string) {
 			delete(f, pathPRD)
-			delete(f, pathDD)
 			delete(f, pathTask)
 			f[pathReq] = specReq("req_c3c3c3", "Results in a second", "accepted", ini)
 		}), "  ideation\n    missing  no PRD"},
-		{"two accepted PRDs, one proposed requirement", specWith(func(f map[string]string) {
-			delete(f, pathDD)
-			f[pathPRD2] = specPRD("prd_b3b3b3", "Filters", "accepted")
-			f[pathReq2] = specReq("req_c4c4c4", "Ranks by date", "proposed", "prd_b3b3b3")
-		}), "  requirements accepted\n    missing  req_c4c4c4  requirement  proposed  Ranks by date  (not yet accepted)"},
 		{"accepted and proposed PRD", specWith(func(f map[string]string) {
 			f[pathPRD2] = specPRD("prd_b3b3b3", "Filters", "proposed")
+			f[pathReq2] = specReq("req_c4c4c4", "Ranks by date", "proposed", "prd_b3b3b3")
 		}), "  PRD\n    missing  prd_b3b3b3  prd  proposed  Filters  (not yet accepted)"},
-		{"design doc for one of two PRDs", specWith(func(f map[string]string) {
+		{"two accepted PRDs, no tasks", specWith(func(f map[string]string) {
 			delete(f, pathTask)
 			f[pathPRD2] = specPRD("prd_b3b3b3", "Filters", "accepted")
 			f[pathReq2] = specReq("req_c4c4c4", "Ranks by date", "accepted", "prd_b3b3b3")
-		}), "  tasks\n    missing  req_c3c3c3  requirement  accepted  Results in a second  (no task implements it)\n    missing  req_c4c4c4  requirement  accepted  Ranks by date  (no task implements it)"},
-		{"superseded PRD with requirement and design doc", specWith(func(f map[string]string) {
-			delete(f, pathDD)
+		}), "  tasks\n" + c3 + "\n    missing  req_c4c4c4  requirement  accepted  Ranks by date  (no task implements it)"},
+		{"superseded PRD with a requirement", specWith(func(f map[string]string) {
 			f[pathPRD2] = specPRD("prd_b3b3b3", "Filters", "superseded")
 			f[pathReq2] = specReq("req_c4c4c4", "Ranks by date", "proposed", "prd_b3b3b3")
-			f["design-doc/dd_e6e6e6.md"] = rec("dd_e6e6e6", "Old design", "status: accepted", "part_of: "+ini, "elaborates: [prd_b3b3b3]")
-		}), "  design doc\n    missing  no design doc"},
-		{"task implements only a superseded requirement", specWith(func(f map[string]string) {
+		}), "  every stage met"},
+		{"superseded-only link implements nothing", specWith(func(f map[string]string) {
 			f["requirement/req_c6c6c6.md"] = specReq("req_c6c6c6", "Superseded one", "superseded", "prd_b2b2b2")
 			f["task/task_d4d4d4.md"] = specTask("task_d4d4d4", "Tidy the parser", "todo", "req_c6c6c6")
-		}), "  building\n    missing  1 task not done"},
+		}), "  tasks\n" + d4},
+		{"a link only to a requirement on the initiative implements nothing", specWith(func(f map[string]string) {
+			f[pathReq2] = specReq("req_c4c4c4", "Ranks by date", "proposed", ini)
+			f["task/task_d4d4d4.md"] = specTask("task_d4d4d4", "Tidy the parser", "todo", "req_c4c4c4")
+		}), "  tasks\n" + d4},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -1062,10 +1056,46 @@ func TestWhereShowsTheSpecStage(t *testing.T) {
 	}
 }
 
+// TestWhereNeverListsATechSpec runs where at each of the four stages, and at
+// every stage met, with no tech spec or design doc in the workspace.
+func TestWhereNeverListsATechSpec(t *testing.T) {
+	for _, c := range []struct {
+		stage string
+		files func() map[string]string
+	}{
+		{"ideation", func() map[string]string {
+			return map[string]string{"initiative/" + ini + ".md": specFiles()["initiative/"+ini+".md"]}
+		}},
+		{"PRD", specWith(func(f map[string]string) { f[pathPRD] = specPRD("prd_b2b2b2", "Search", "proposed") })},
+		{"tasks", specWith(func(f map[string]string) { delete(f, pathTask) })},
+		{"building", specWith(func(f map[string]string) {
+			f[pathTask] = specTask("task_a1a1a1", "Build the index", "todo", "req_c3c3c3")
+		})},
+		{"every stage met", specFiles},
+	} {
+		t.Run(c.stage, func(t *testing.T) {
+			newWorkspace(t, c.files())
+			code, out, errOut := mason("where", "search")
+			if code != 0 {
+				t.Fatalf("exit %d: %s", code, errOut)
+			}
+			if got := sectionOf(out, "stage"); !strings.HasPrefix(got, "  "+c.stage+"\n") && got != "  "+c.stage {
+				t.Errorf("stage section:\n%s\nwant the stage %s", got, c.stage)
+			}
+			low := strings.ToLower(out)
+			for _, word := range []string{"tech spec", "design"} {
+				if strings.Contains(low, word) {
+					t.Errorf("output names %q:\n%s", word, out)
+				}
+			}
+		})
+	}
+}
+
 func TestWhereStagePrintsBeforeInProgress(t *testing.T) {
 	newWorkspace(t, initiativeWorkspace(t))
 	_, out, _ := mason("where", "search")
-	want := "ini_a1b2c3  initiative  active  Search\n\nspec stage\n  ideation\n    missing  no PRD\n\nin progress\n"
+	want := "ini_a1b2c3  initiative  active  Search\n\nstage\n  ideation\n    missing  no PRD\n\nin progress\n"
 	if !strings.HasPrefix(out, want) {
 		t.Errorf("got:\n%s\nwant prefix:\n%s", out, want)
 	}
@@ -1084,7 +1114,7 @@ func closedCopy3h(t *testing.T, w *testws.Workspace) {
 }
 
 func TestWhereStageReadsAPromotedTasksIssueState(t *testing.T) {
-	const tail = "    missing  task_p1p1p1  task  accepted  Promoted one  "
+	const tail = "    missing  1 task not done\n    missing  task_p1p1p1  task  accepted  Promoted one  "
 	const unknown = "(promoted, its issue state isn't known)\n      its content couldn't be fetched ("
 	const from = "); shown with the title it was promoted with"
 	cases := []stageCase{
@@ -1140,7 +1170,7 @@ func TestWhereStageForTheSessionsInitiative(t *testing.T) {
 	if code, _, errOut := mason("session", "search"); code != 0 {
 		t.Fatalf("session: %d %s", code, errOut)
 	}
-	want := "  building\n    missing  1 task not done (1 in progress)"
+	want := "  building\n    missing  1 task not done (1 in progress)\n    missing  task_a1a1a1  task  accepted  Build the index"
 	if got := specSection(t, "where"); got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
@@ -1152,23 +1182,39 @@ func TestWhereBuildingStageSummarisesTasksNotDone(t *testing.T) {
 		progress []string
 		want     string
 	}{
-		{"one, not started", []string{"todo"}, "  building\n    missing  1 task not done"},
-		{"one, in progress", []string{"in_progress"}, "  building\n    missing  1 task not done (1 in progress)"},
-		{"several, none in progress", []string{"todo", "blocked", "todo"}, "  building\n    missing  3 tasks not done"},
-		{"several, some in progress", []string{"in_progress", "todo", "in_progress", "blocked"}, "  building\n    missing  4 tasks not done (2 in progress)"},
+		{"one, not started", []string{"todo"}, "1 task not done"},
+		{"one, in progress", []string{"in_progress"}, "1 task not done (1 in progress)"},
+		{"several, none in progress", []string{"todo", "blocked", "todo"}, "3 tasks not done"},
+		{"three, one in progress", []string{"todo", "in_progress", "blocked"}, "3 tasks not done (1 in progress)"},
+		{"several, some in progress", []string{"in_progress", "todo", "in_progress", "blocked"}, "4 tasks not done (2 in progress)"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			files := specFiles()
 			delete(files, pathTask)
+			want := "  building\n    missing  " + c.want
 			for i, p := range c.progress {
 				id := fmt.Sprintf("task_b%d%d%d%d%d", i, i, i, i, i)
 				files["task/"+id+".md"] = specTask(id, fmt.Sprintf("Task %d", i), p, "req_c3c3c3")
+				want += fmt.Sprintf("\n    missing  %s  task  accepted  Task %d", id, i)
 			}
 			newWorkspace(t, files)
-			if got := specSection(t, "where", "search"); got != c.want {
-				t.Errorf("got:\n%s\nwant:\n%s", got, c.want)
+			if got := specSection(t, "where", "search"); got != want {
+				t.Errorf("got:\n%s\nwant:\n%s", got, want)
 			}
 		})
+	}
+}
+
+func TestWhereBuildingStageListsAPromotedTask(t *testing.T) {
+	files := specTracked(specFiles())
+	files[pathTask] = specTask("task_a1a1a1", "Build the index", "todo", "req_c3c3c3")
+	newWorkspace(t, files)
+	useTracker(t, issueFake("Issue title", "Body."))
+	want := "  building\n    missing  2 tasks not done\n" +
+		"    missing  task_a1a1a1  task  accepted  Build the index\n" +
+		"    missing  task_p1p1p1  task  accepted  Promoted one  " + trackedSuffix(&observe.Shown{State: "open"})
+	if got := specSection(t, "where", "search"); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }

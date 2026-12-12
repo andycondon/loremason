@@ -27,7 +27,7 @@ exit 0
 --- stdout
 ini_a1b2c3  initiative  active  Search
 
-spec stage
+stage
   ideation
     missing  no PRD
 

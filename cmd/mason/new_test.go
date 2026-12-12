@@ -1012,7 +1012,6 @@ func withoutNotes(errOut string) string {
 
 func TestNewTaskWarnsWhenNoRequirementIsAccepted(t *testing.T) {
 	proposedOnly := func(f map[string]string) {
-		delete(f, pathDD)
 		delete(f, pathTask)
 		f[pathPRD] = specPRD("prd_b2b2b2", "Search", "proposed")
 		f[pathReq] = specReq("req_c3c3c3", "Results in a second", "proposed", "prd_b2b2b2")
@@ -1041,7 +1040,6 @@ func TestNewTaskWarnsWhenNoRequirementIsAccepted(t *testing.T) {
 		}), "", true},
 		{"accepted requirement on the initiative, no PRD", specWith(func(f map[string]string) {
 			delete(f, pathPRD)
-			delete(f, pathDD)
 			f[pathReq] = specReq("req_c3c3c3", "Results in a second", "accepted", ini)
 		}), "", false},
 		{"another record type", specWith(proposedOnly), "finding", false},
@@ -1081,7 +1079,6 @@ func TestNewTaskInNoInitiativeFailsWithoutTheWarning(t *testing.T) {
 	newWorkspace(t, specWith(func(f map[string]string) {
 		delete(f, pathPRD)
 		delete(f, pathReq)
-		delete(f, pathDD)
 		delete(f, pathTask)
 	})())
 	t.Setenv("LOREMASON_SESSION", "")
@@ -1093,7 +1090,6 @@ func TestNewTaskInNoInitiativeFailsWithoutTheWarning(t *testing.T) {
 
 func TestNewTaskWarnsDespiteABrokenRecordElsewhere(t *testing.T) {
 	w := newWorkspace(t, specWith(func(f map[string]string) {
-		delete(f, pathDD)
 		delete(f, pathTask)
 		f[pathReq] = specReq("req_c3c3c3", "Results in a second", "proposed", "prd_b2b2b2")
 	})())

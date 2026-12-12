@@ -23,6 +23,7 @@ CREATE TABLE nodes (
 	open INTEGER NOT NULL,
 	in_force INTEGER NOT NULL,
 	work INTEGER NOT NULL,
+	required_link_met INTEGER NOT NULL,
 	tracked INTEGER NOT NULL,
 	revision INTEGER,
 	fingerprint TEXT NOT NULL,
@@ -84,7 +85,9 @@ const Containment = "subrecord_of"
 // reader never sees half an index. Builds running at once each have their
 // own file; the last to finish is the one left. Each record and sub-record
 // gets a row in nodes, with the progress, whether it is open and whether it
-// is in force as the graph works them out. It also holds the list a
+// is in force as the graph works them out, and, for a record whose type
+// declares requires_link, whether one of its links by the rule's edge counts
+// (graph.Node.RequiredLinkMet) as required_link_met. It also holds the list a
 // sub-record is in and its place there (list, seq), the shown fields as JSON
 // (shown), its own local name ("" for a record) and the ID of the record that
 // holds it (its own for a record) as local and record. title is the title the
@@ -186,7 +189,7 @@ type writer struct {
 func (w *writer) canonical(n *graph.Node) bool { return w.g.Node(n.ID) == n }
 
 func (w *writer) nodes() error {
-	node, err := w.tx.Prepare(`INSERT INTO nodes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	node, err := w.tx.Prepare(`INSERT INTO nodes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
@@ -230,7 +233,11 @@ func (w *writer) nodes() error {
 				}
 				statusSet = string(data)
 			}
-			if _, err := node.Exec(n.ID, n.Kind.Name, title, n.Status(), n.Progress(), n.Open(), n.InForce(), uint8(n.Work()), n.Tracked(), rev, fp, n.File.Path, header, body,
+			linkMet := false
+			if rule := n.Type().RequiresLink; rule != nil && !n.IsSubrecord() {
+				linkMet = n.RequiredLinkMet(*rule)
+			}
+			if _, err := node.Exec(n.ID, n.Kind.Name, title, n.Status(), n.Progress(), n.Open(), n.InForce(), uint8(n.Work()), linkMet, n.Tracked(), rev, fp, n.File.Path, header, body,
 				n.ListField(), n.Seq(), string(shown), n.Local, n.Record().ID, statusSet); err != nil {
 				return err
 			}

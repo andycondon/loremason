@@ -13,7 +13,7 @@ import (
 )
 
 // TestStageGolden is the review copy of what `mason where` prints for each
-// spec stage.
+// stage.
 func TestStageGolden(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -25,16 +25,10 @@ func TestStageGolden(t *testing.T) {
 			return map[string]string{"initiative/" + ini + ".md": specFiles()["initiative/"+ini+".md"]}
 		}},
 		{name: "prd", files: specWith(func(f map[string]string) {
-			delete(f, pathDD)
 			delete(f, pathTask)
 			f[pathPRD] = specPRD("prd_b2b2b2", "Search", "proposed")
 			f[pathReq] = specReq("req_c3c3c3", "Results in a second", "proposed", "prd_b2b2b2")
 		})},
-		{name: "requirements", files: specWith(func(f map[string]string) {
-			delete(f, pathDD)
-			f[pathReq2] = specReq("req_c4c4c4", "Ranks by date", "proposed", "prd_b2b2b2")
-		})},
-		{name: "design", files: specWith(func(f map[string]string) { delete(f, pathDD) })},
 		{name: "tasks", files: specWith(func(f map[string]string) {
 			delete(f, pathTask)
 			f["task/task_d4d4d4.md"] = specTask("task_d4d4d4", "Tidy the parser", "todo", "")

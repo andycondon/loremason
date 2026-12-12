@@ -758,6 +758,8 @@ func TestCheckRequiresLinkRefusals(t *testing.T) {
 		{"no part_of edge", "finding", RequiresLink{Edge: "mentions", ScopeHas: "prd"}, "types.yaml: finding has a requires_link, so it needs a part_of edge"},
 		{"scope_has not a record type", "task", RequiresLink{Edge: "implements", ScopeHas: "spec"}, "types.yaml: task's requires_link names `spec` as scope_has, which isn't a record type"},
 		{"scope_has has no part_of", "task", RequiresLink{Edge: "implements", ScopeHas: "actor"}, "types.yaml: task's requires_link names `actor` as scope_has, but actor has no part_of edge, so none is ever a member"},
+		{"edge leads to any", "task", RequiresLink{Edge: "blocked_by", ScopeHas: "prd"}, "types.yaml: task's requires_link edge `blocked_by` leads to any type, but only types that can be part_of a `prd` can count, so name them"},
+		{"edge leads to a type never under scope_has", "plan", RequiresLink{Edge: "part_of", ScopeHas: "prd"}, "types.yaml: plan's requires_link edge `part_of` leads to `initiative`, which can't be part_of a `prd`, so no link by it can ever count"},
 	} {
 		c2 := *typ(t, c.base)
 		rule := c.rule
@@ -773,10 +775,10 @@ func TestSpecNamesTheShippedTypes(t *testing.T) {
 	if s == nil {
 		t.Fatal("the shipped types.yaml has no spec")
 	}
-	if want := (Spec{Work: "task", Design: SpecDesign{Type: "design_doc", Edge: "elaborates"}, PRD: "prd", Requirement: "requirement"}); *s != want {
+	if want := (Spec{Work: "task", PRD: "prd", Requirement: "requirement"}); *s != want {
 		t.Errorf("Spec = %+v, want %+v", *s, want)
 	}
-	r, err := Parse(shippedWith(t, "\nspec: {work: task, design: {type: design_doc, edge: elaborates}}\n", "\n"))
+	r, err := Parse(shippedWith(t, "\nspec: {work: task}\n", "\n"))
 	if err != nil || r.Spec != nil {
 		t.Errorf("without spec: Spec = %v, err = %v, want nil and nil", r.Spec, err)
 	}
@@ -807,12 +809,9 @@ func TestCheckSpecRefusals(t *testing.T) {
 		want string
 	}{
 		{"work isn't a type", func(r *Registry) { r.Spec.Work = "chore" }, "types.yaml: spec names `chore` as work, which isn't a record type"},
-		{"design isn't a type", func(r *Registry) { r.Spec.Design.Type = "chore" }, "types.yaml: spec names `chore` as design, which isn't a record type"},
 		{"work has no requires_link", func(r *Registry) { r.Types["task"].RequiresLink = nil }, "types.yaml: spec's work `task` has no requires_link"},
 		{"edge leads to two types", setTo("requirement", "decision"), "types.yaml: task's requires_link edge `implements` leads to more than one type, or to any, so spec can't name the requirement type"},
 		{"edge leads to any", setTo("any"), "types.yaml: task's requires_link edge `implements` leads to more than one type, or to any, so spec can't name the requirement type"},
-		{"design edge isn't one", func(r *Registry) { r.Spec.Design.Edge = "realises" }, "types.yaml: spec's design edge `realises` isn't an edge of design_doc that can lead to `prd`"},
-		{"design edge doesn't lead to the PRD", func(r *Registry) { r.Spec.Design.Edge = "part_of" }, "types.yaml: spec's design edge `part_of` isn't an edge of design_doc that can lead to `prd`"},
 		{"work has no progress", func(r *Registry) { r.Types["task"].Progress = nil }, "types.yaml: task is spec's work, so it needs progress"},
 		{"a core type shares the scope", func(r *Registry) {
 			r.Types["plan"].RequiresLink = &RequiresLink{Edge: "part_of", ScopeHas: "prd"}
@@ -826,7 +825,11 @@ func TestCheckSpecRefusals(t *testing.T) {
 		}
 	}
 
-	_, err := Parse(schema.FS, goodPack(t, "good", packEdit{"types.yaml", "    shown: [current]\n", "    shown: [current]\n    requires_link: {edge: part_of, scope_has: prd}\n"}))
+	_, err := Parse(schema.FS, goodPack(t, "good", packEdit{"types.yaml", "    shown: [current]\n    edges:\n", "    shown: [current]\n    requires_link: {edge: implements, scope_has: prd}\n    edges:\n      implements: {to: [requirement], propagates: false}\n"},
+		packEdit{"widget.json", `    "part_of": {`, `    "implements": {
+      "$ref": "https://github.com/andycondon/loremason/schema/common.json#/$defs/links"
+    },
+    "part_of": {`}))
 	var se *SchemaError
 	if !errors.As(err, &se) || se.Rule != RuleSpec || se.Origin.Pack != "good" || se.Type != "widget" || se.File != "types.yaml" ||
 		err.Error() != "pack good, types.yaml, type widget: it also has a requires_link with scope_has `prd`, but spec's work is `task`" {
@@ -1092,9 +1095,9 @@ func TestParseRefusesWhatTheChecksRefuse(t *testing.T) {
 		{"kind shows its status", "        shown: [quantity]\n", "        shown: [status]\n", "types.yaml: the candidates list of bom_line shows `status`, but show prints it already"},
 		{"part shows its status field", "    status_field: lifecycle\n", "    status_field: lifecycle\n    shown: [lifecycle]\n", "types.yaml: part shows `lifecycle`, but show prints it already"},
 		{"kind shows a link", "        shown: [quantity]\n", "        shown: [part]\n", "types.yaml: the candidates list of bom_line shows `part`, but it is a link"},
-		{"a type takes a fixed where heading", "    status_field: lifecycle\n", "    status_field: lifecycle\n    where: blocked\n", "types.yaml: part has the where heading `blocked`, which is one of mason where's fixed headings (spec stage, in progress, next up, blocked, promoted, open questions, needs a re-check, notes)"},
-		{"a type takes the spec stage heading", "    status_field: lifecycle\n", "    status_field: lifecycle\n    where: spec stage\n", "types.yaml: part has the where heading `spec stage`, which is one of mason where's fixed headings (spec stage, in progress, next up, blocked, promoted, open questions, needs a re-check, notes)"},
-		{"spec names a work that isn't a type", "spec: {work: task,", "spec: {work: chore,", "types.yaml: spec names `chore` as work, which isn't a record type"},
+		{"a type takes a fixed where heading", "    status_field: lifecycle\n", "    status_field: lifecycle\n    where: blocked\n", "types.yaml: part has the where heading `blocked`, which is one of mason where's fixed headings (stage, in progress, next up, blocked, promoted, open questions, needs a re-check, notes)"},
+		{"a type takes the stage heading", "    status_field: lifecycle\n", "    status_field: lifecycle\n    where: stage\n", "types.yaml: part has the where heading `stage`, which is one of mason where's fixed headings (stage, in progress, next up, blocked, promoted, open questions, needs a re-check, notes)"},
+		{"spec names a work that isn't a type", "spec: {work: task}", "spec: {work: chore}", "types.yaml: spec names `chore` as work, which isn't a record type"},
 		{"two types share a where heading", "    status_field: lifecycle\n", "    status_field: lifecycle\n    where: bill of materials\n", "types.yaml: bom_line and part both use the where heading `bill of materials`"},
 		{"status_set_field names no such field", "    status_field: lifecycle\n", "    status_field: lifecycle\n    status_set_field: gone\n", "types.yaml: part has status_set_field `gone`, but its schema has no such field"},
 		{"session_attached without generated_by", "    drop_field: dropped\n", "    drop_field: dropped\n    session_attached: true\n", "types.yaml: question is session_attached, so it must have a generated_by edge to activity"},
@@ -1124,7 +1127,7 @@ func TestWhereHeadingsDontCollide(t *testing.T) {
 			t.Errorf("type %s has the where heading %q, which mason where already uses", ty.Name, ty.Where)
 		}
 	}
-	if got := FixedWhereHeadings.All(); len(got) != 8 || got[0] != "spec stage" || got[1] != "in progress" || got[7] != "notes" {
+	if got := FixedWhereHeadings.All(); len(got) != 8 || got[0] != "stage" || got[1] != "in progress" || got[7] != "notes" {
 		t.Errorf("FixedWhereHeadings = %v", got)
 	}
 }

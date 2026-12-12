@@ -8,31 +8,25 @@ import (
 	"github.com/andycondon/loremason/internal/observe"
 )
 
-// Stage is an initiative's spec stage: the first whose exit isn't met.
+// Stage is an initiative's stage: the first whose exit isn't met.
 type Stage uint8
 
 const (
-	StageIdeation     Stage = iota + 1 // no PRD in force
-	StagePRD                           // a PRD in force isn't accepted
-	StageRequirements                  // no requirements, or one not accepted
-	StageDesign                        // no design record elaborates a PRD in force
-	StageTasks                         // an accepted requirement no work implements, or a work not done that implements none
-	StageBuilding                      // a work in force isn't done
-	StageMet                           // every exit met
+	StageIdeation Stage = iota + 1 // no PRD in force
+	StagePRD                       // a PRD in force isn't accepted, or has no requirement in force
+	StageTasks                     // a requirement under a PRD in force no work implements, or a work not done that implements none
+	StageBuilding                  // a work in force isn't done
+	StageMet                       // every exit met
 )
 
-// String is how where names the stage: "ideation", "PRD", "requirements
-// accepted", "design doc", "tasks", "building", "every stage met".
+// String is how where names the stage: "ideation", "PRD", "tasks",
+// "building", "every stage met".
 func (s Stage) String() string {
 	switch s {
 	case StageIdeation:
 		return "ideation"
 	case StagePRD:
 		return "PRD"
-	case StageRequirements:
-		return "requirements accepted"
-	case StageDesign:
-		return "design doc"
 	case StageTasks:
 		return "tasks"
 	case StageBuilding:
@@ -47,20 +41,18 @@ func (s Stage) String() string {
 type MissingKind uint8
 
 const (
-	NoPRD                  MissingKind = iota + 1 // no record
-	PRDNotAccepted                                // Record is the PRD
-	RequirementNotAccepted                        // Record is the requirement (proposed or leaning)
-	NoRequirements                                // no record
-	NoDesign                                      // no record
-	Unimplemented                                 // Record is an accepted requirement no work in force implements
-	ImplementsNothing                             // Record is a work not done with no link by RequiresLink.Edge
-	NotDone                                       // Record is a work in force not done; Shown says more for a tracked one
+	NoPRD             MissingKind = iota + 1 // no record
+	PRDNotAccepted                           // Record is the PRD
+	PRDNoRequirements                        // Record is the PRD; no requirement in force is part of it
+	Unimplemented                            // Record is a requirement under a PRD in force that no work in force implements
+	ImplementsNothing                        // Record is a work not done that implements no requirement (SpecWork.ImplementsAny)
+	NotDone                                  // Record is a work in force not done; Shown says more for a tracked one
 )
 
 // Missing is one thing to do to leave the stage.
 type Missing struct {
 	Kind   MissingKind
-	Record Summary        // zero for NoPRD, NoRequirements and NoDesign
+	Record Summary        // zero for NoPRD
 	Shown  *observe.Shown // for a tracked work, what the refresh showed; nil when not tracked or it showed nothing
 }
 
@@ -79,11 +71,36 @@ type StageReport struct {
 	RestsOn []Rested  // by ID; only at StageMet
 }
 
+// BuildingCount is the building stage's summary: how many works are not
+// done, and how many of those are in progress.
+type BuildingCount struct {
+	NotDone, InProgress int
+}
+
+// Building counts the NotDone items in r, and of those the ones in
+// inProgress (View.InProgress). It is zero away from StageBuilding.
+func (r StageReport) Building(inProgress []Summary) BuildingCount {
+	active := make(map[string]bool, len(inProgress))
+	for _, s := range inProgress {
+		active[s.ID] = true
+	}
+	var c BuildingCount
+	for _, m := range r.Missing {
+		if m.Kind != NotDone {
+			continue
+		}
+		c.NotDone++
+		if active[m.Record.ID] {
+			c.InProgress++
+		}
+	}
+	return c
+}
+
 // Spec is what the stage is read from: the initiative's spec records in force.
 type Spec struct {
 	PRDs         []SpecPRD         // member PRDs in force, by ID
 	Requirements []SpecRequirement // requirements in force part of a PRD in PRDs or of the initiative, by ID
-	Designed     bool              // a design record in force links by Design.Edge to a PRD in PRDs
 	Works        []SpecWork        // member works in force, by ID
 }
 
@@ -101,13 +118,17 @@ type SpecRequirement struct {
 	Implemented bool     // a work in force, in any initiative, links to it by RequiresLink.Edge
 }
 
+// UnderPRD reports whether r is part of a PRD in force. One filed only on
+// the initiative isn't, and Stage skips it.
+func (r SpecRequirement) UnderPRD() bool { return len(r.On) > 0 }
+
 // SpecWork is a work in force in a Spec.
 type SpecWork struct {
 	Summary
 	Work graph.Work
-	// ImplementsAny: it has a link by RequiresLink.Edge to a record that exists,
-	// in force or not. Validate also counts a link to a missing record, which it
-	// reports as an error.
+	// ImplementsAny: one of its links by RequiresLink.Edge leads to a
+	// requirement in force under a PRD in force (graph.Node.RequiredLinkMet),
+	// the definition validate's requires_link warning reads too.
 	ImplementsAny bool
 }
 
@@ -130,43 +151,27 @@ func (s *Spec) Stage(k Known) StageReport {
 		return StageReport{Stage: StageIdeation, Missing: []Missing{{Kind: NoPRD}}}
 	}
 	var missing []Missing
-	unaccepted := map[string]bool{}
+	has := map[string]bool{}
+	for _, r := range s.Requirements {
+		for _, on := range r.On {
+			has[on] = true
+		}
+	}
 	for _, p := range s.PRDs {
 		if !p.Accepted {
-			unaccepted[p.ID] = true
 			missing = append(missing, Missing{Kind: PRDNotAccepted, Record: p.Summary})
 		}
 	}
-	if len(unaccepted) > 0 {
-		for _, r := range s.Requirements {
-			if r.Accepted {
-				continue
-			}
-			for _, on := range r.On {
-				if unaccepted[on] {
-					missing = append(missing, Missing{Kind: RequirementNotAccepted, Record: r.Summary})
-					break
-				}
-			}
-		}
-		return StageReport{Stage: StagePRD, Missing: missing}
-	}
-	if len(s.Requirements) == 0 {
-		return StageReport{Stage: StageRequirements, Missing: []Missing{{Kind: NoRequirements}}}
-	}
-	for _, r := range s.Requirements {
-		if !r.Accepted {
-			missing = append(missing, Missing{Kind: RequirementNotAccepted, Record: r.Summary})
+	for _, p := range s.PRDs {
+		if !has[p.ID] {
+			missing = append(missing, Missing{Kind: PRDNoRequirements, Record: p.Summary})
 		}
 	}
 	if len(missing) > 0 {
-		return StageReport{Stage: StageRequirements, Missing: missing}
-	}
-	if !s.Designed {
-		return StageReport{Stage: StageDesign, Missing: []Missing{{Kind: NoDesign}}}
+		return StageReport{Stage: StagePRD, Missing: missing}
 	}
 	for _, r := range s.Requirements {
-		if r.Accepted && !r.Implemented {
+		if r.UnderPRD() && !r.Implemented {
 			missing = append(missing, Missing{Kind: Unimplemented, Record: r.Summary})
 		}
 	}
@@ -222,14 +227,10 @@ var specRequirementOn = specPRDsCTE + `SELECT p.src, p.dst FROM edges p
 	AND p.src IN (SELECT id FROM nodes WHERE type = :requirement AND in_force = 1)
 	ORDER BY p.src, p.dst`
 
-// specDesigned selects whether a design record in force links to a PRD in force.
-var specDesigned = specPRDsCTE + `SELECT EXISTS (SELECT 1 FROM edges e JOIN nodes d ON d.id = e.src
-	WHERE e.name = :designEdge AND d.type = :design AND d.in_force = 1
-	AND e.dst IN (SELECT id FROM prds))`
-
 // specWorks selects the member works in force: summaryCols, work, whether it
-// has a link by the requirement edge.
-var specWorks = `SELECT ` + summaryCols + `, n.work, EXISTS (SELECT 1 FROM edges i WHERE i.src = n.id AND i.name = :edge)
+// implements a requirement (the required_link_met column, from
+// graph.Node.RequiredLinkMet).
+var specWorks = `SELECT ` + summaryCols + `, n.work, n.required_link_met
 	FROM nodes n JOIN members m ON m.id = n.id
 	WHERE m.initiative = :ini AND n.type = :work AND n.in_force = 1 ORDER BY n.id`
 
@@ -308,13 +309,8 @@ func (x *Index) Spec(ini string) (*Spec, error) {
 		return nil, err
 	}
 
-	if err := x.db.QueryRow(specDesigned, sql.Named("ini", ini), sql.Named("prd", sp.PRD),
-		sql.Named("designEdge", sp.Design.Edge), sql.Named("design", sp.Design.Type)).Scan(&s.Designed); err != nil {
-		return nil, err
-	}
-
 	err = func() error {
-		rows, err := x.db.Query(specWorks, sql.Named("ini", ini), sql.Named("work", sp.Work), sql.Named("edge", edge))
+		rows, err := x.db.Query(specWorks, sql.Named("ini", ini), sql.Named("work", sp.Work))
 		if err != nil {
 			return err
 		}

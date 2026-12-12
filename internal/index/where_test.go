@@ -363,12 +363,9 @@ func TestWhereReadsTheSpec(t *testing.T) {
 		"task/task_t3t3t3.md":        task("task_t3t3t3", "T3", iniB, "progress: done", "implements: [req_r5r5r5]"),
 		"task/task_t4t4t4.md":        task("task_t4t4t4", "T4", iniA, "progress: todo", "implements: [req_r6r6r6]"),
 		"task/task_t5t5t5.md":        task("task_t5t5t5", "T5", iniA, "progress: done"),
+		"task/task_t6t6t6.md":        task("task_t6t6t6", "T6", iniA, "progress: todo", "implements: [req_r2r2r2, req_r3r3r3]"),
 		"task/task_p1p1p1.md":        promotedTask("task_p1p1p1", "P1", iniA, "art_a1a1a1", "implements: [req_r1r1r1]"),
 		"artifact/art_a1a1a1.md":     issue("art_a1a1a1", "https://github.com/o/r/issues/1"),
-		"design-doc/dd_d1d1d1.md":    rec("dd_d1d1d1", "D1", "accepted", iniA, "elaborates: [prd_c3c3c3]"),
-		"design-doc/dd_d2d2d2.md":    rec("dd_d2d2d2", "D2", "accepted", iniA, "elaborates: [req_r1r1r1]"),
-		"design-doc/dd_d4d4d4.md":    rec("dd_d4d4d4", "D4", "rejected", iniA, "elaborates: [prd_b2b2b2]"),
-		"design-doc/dd_d5d5d5.md":    rec("dd_d5d5d5", "D5", "accepted", iniA, "mentions: [prd_b2b2b2]"),
 		"requirement/req_r7r7r7.md":  rec("req_r7r7r7", "Req r7", "accepted", iniB, "statement: s r7", "mentions: [prd_b2b2b2]"),
 	})
 	s := func(typ, id, title, status string) Summary {
@@ -385,16 +382,16 @@ func TestWhereReadsTheSpec(t *testing.T) {
 		PRDs: []SpecPRD{{Summary: s("prd", "prd_b2b2b2", "PRD B", "accepted"), Accepted: true}},
 		Requirements: []SpecRequirement{
 			r("req_r1r1r1", "accepted", true, b, true),
-			r("req_r3r3r3", "proposed", false, nil, false),
+			r("req_r3r3r3", "proposed", false, nil, true),
 			r("req_r4r4r4", "accepted", true, b, false),
 			r("req_r5r5r5", "accepted", true, b, true),
 		},
-		Designed: false,
 		Works: []SpecWork{
 			wk("task_p1p1p1", "P1", graph.WorkTracked, true),
 			wk("task_t1t1t1", "T1", graph.WorkUnfinished, true),
-			wk("task_t4t4t4", "T4", graph.WorkUnfinished, true),
+			wk("task_t4t4t4", "T4", graph.WorkUnfinished, false),
 			wk("task_t5t5t5", "T5", graph.WorkFinished, false),
+			wk("task_t6t6t6", "T6", graph.WorkUnfinished, false),
 		},
 	}
 	v := where(t, open(t, w), "alpha")
@@ -402,14 +399,9 @@ func TestWhereReadsTheSpec(t *testing.T) {
 		t.Errorf("Spec = %+v\nwant %+v", v.Spec, want)
 	}
 
-	put(t, w, "design-doc/dd_d3d3d3.md", rec("dd_d3d3d3", "D3", "accepted", iniB, "elaborates: [prd_b2b2b2]"))
-	if v := where(t, open(t, w), "alpha"); !v.Spec.Designed {
-		t.Errorf("Designed = false, want true with a design doc in another initiative elaborating the PRD")
-	}
-
 	t.Run("no spec in the registry", func(t *testing.T) {
 		reg := parseSchema(t, testws.SchemaWith(t, testws.Edits{Replace: map[string][]testws.Edit{"types.yaml": {{
-			Old: "spec: {work: task, design: {type: design_doc, edge: elaborates}}\n", New: ""}}}}))
+			Old: "spec: {work: task}\n", New: ""}}}}))
 		x, err := Open(w.Root, reg, nil, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -423,13 +415,13 @@ func TestWhereReadsTheSpec(t *testing.T) {
 	t.Run("only the spec's types count", func(t *testing.T) {
 		reg := parseSchema(t, testws.SchemaWith(t, testws.Edits{Replace: map[string][]testws.Edit{"types.yaml": {{
 			Old: "      amends: {to: [decision], propagates: false}\n",
-			New: "      amends: {to: [decision], propagates: false}\n      elaborates: {to: [prd], propagates: true}\n      implements: {to: [requirement], propagates: true}\n",
+			New: "      amends: {to: [decision], propagates: false}\n      implements: {to: [requirement], propagates: true}\n",
 		}}}}))
 		w := newWS(t, map[string]string{
 			"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
 			"prd/prd_b2b2b2.md":          rec("prd_b2b2b2", "PRD B", "accepted", iniA),
 			"requirement/req_r1r1r1.md":  req("req_r1r1r1", "accepted", "prd_b2b2b2"),
-			"decision/dec_x1x1x1.md":     rec("dec_x1x1x1", "X1", "accepted", iniA, "elaborates: [prd_b2b2b2]", "implements: [req_r1r1r1]"),
+			"decision/dec_x1x1x1.md":     rec("dec_x1x1x1", "X1", "accepted", iniA, "implements: [req_r1r1r1]"),
 		})
 		x, err := Open(w.Root, reg, nil, nil)
 		if err != nil {
@@ -437,8 +429,8 @@ func TestWhereReadsTheSpec(t *testing.T) {
 		}
 		t.Cleanup(func() { x.Close() })
 		sp := where(t, x, "alpha").Spec
-		if sp.Designed || len(sp.Requirements) != 1 || sp.Requirements[0].Implemented {
-			t.Errorf("Spec = %+v, want a decision's elaborates and implements not counted", sp)
+		if len(sp.Requirements) != 1 || sp.Requirements[0].Implemented {
+			t.Errorf("Spec = %+v, want a decision's implements not counted", sp)
 		}
 	})
 
@@ -446,7 +438,7 @@ func TestWhereReadsTheSpec(t *testing.T) {
 		reg := parseSchema(t, testws.SchemaWith(t, testws.Edits{Moves: map[string]string{"task.json": "chore.json"}, Replace: map[string][]testws.Edit{"types.yaml": {
 			{Old: "  task:\n    prefix: task", New: "  chore:\n    prefix: task"},
 			{Old: "derived_from: {to: [task],", New: "derived_from: {to: [chore],"},
-			{Old: "spec: {work: task,", New: "spec: {work: chore,"},
+			{Old: "spec: {work: task}", New: "spec: {work: chore}"},
 		}}}))
 		put(t, w, "chore/task_c1c1c1.md", task("task_c1c1c1", "C1", iniA, "progress: todo", "implements: [req_r1r1r1]"))
 		x, err := Open(w.Root, reg, nil, nil)
