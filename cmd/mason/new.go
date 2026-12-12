@@ -62,8 +62,11 @@ var newCmd = &cli.Command{
 				r := &refs{}
 				links[name] = r
 				again := "; repeatable"
-				if typ.SingleLink(name) {
+				switch most := typ.MaxLinks(name); {
+				case most == 1:
 					again = "; once" // its field holds one link
+				case most > 1:
+					again = fmt.Sprintf("; up to %d times", most)
 				}
 				usage := fmt.Sprintf("a `record` to link along %s, one of %s%s%s", name, strings.Join(typ.Edges[name].To, ", "), again, slugNote(reg, typ.Edges[name]))
 				if name == typ.TrackedBy {
@@ -319,11 +322,11 @@ func bindNewInitiative(env *cli.Env, w *workspace.Workspace, created graph.Creat
 }
 
 // resolveLinks checks the references the edge flags were given and returns
-// their IDs by edge. Each must name a record of a type its edge allows, and a
-// single-link edge takes one. It loads the graph only when a flag was used,
-// and warns when the graph has errors, since a link into a broken graph may
-// not mean what it says; it doesn't refuse, so one bad record elsewhere
-// doesn't stop new work.
+// their IDs by edge. Each must name a record of a type its edge allows, and an
+// edge takes no more than its MaxLinks. It loads the graph only when a flag
+// was used, and warns when the graph has errors, since a link into a broken
+// graph may not mean what it says; it doesn't refuse, so one bad record
+// elsewhere doesn't stop new work.
 func resolveLinks(env *cli.Env, root string, allowed graph.Allowed, typ *registry.Type, links map[string]*refs) (map[string][]string, error) {
 	var g *graph.Graph
 	out := map[string][]string{}
@@ -333,8 +336,11 @@ func resolveLinks(env *cli.Env, root string, allowed graph.Allowed, typ *registr
 			continue
 		}
 		flagName := "--" + edgeFlag(name)
-		if typ.SingleLink(name) && len(given) > 1 {
-			return nil, cli.Usagef("%s takes one record, not %d", flagName, len(given))
+		if most := typ.MaxLinks(name); most > 0 && len(given) > most {
+			if most == 1 {
+				return nil, cli.Usagef("%s takes one record, not %d", flagName, len(given))
+			}
+			return nil, cli.Usagef("%s takes at most %d records, not %d", flagName, most, len(given))
 		}
 		if g == nil {
 			var ds diag.List

@@ -11,7 +11,7 @@
 #                   former folder isn't a type's folder: mason new and Find don't know it. Neither
 #                   may be any type's prefix or folder, own or former. Optional.
 # revisable         Whether the record keeps a `revisions` list.
-# document          Marks a type as prose we wrote (finding, tech spec, PRD, plan). Evidence can quote
+# document          Marks a type as prose we wrote (finding, idea, tech spec, PRD, plan). Evidence can quote
 #                   any of them: an edge's `to` may name `document`. Loading checks that a document
 #                   is revisable with revisions left to git, has title and body in `meaning`, and has
 #                   generated_by (to activity) and attributed_to (to actor) edges and schema fields.
@@ -259,6 +259,24 @@ types:
       generated_by: {to: [activity], propagates: false}
       attributed_to: {to: [actor], propagates: false}
 
+  idea:
+    prefix: idea
+    layer: knowing
+    document: true
+    revisable: true
+    revisions_inline: false
+    meaning: [title, body]
+    closed: [dropped]
+    status_set_field: status_set
+    session_attached: true
+    edges:
+      part_of: {to: [initiative], propagates: false}
+      generated_by: {to: [activity], propagates: false}
+      attributed_to: {to: [actor], propagates: false}
+    template: |
+      status: open
+      part_of: []
+
   question:
     prefix: q
     layer: knowing
@@ -364,6 +382,7 @@ types:
       generated_by: {to: [activity], propagates: false}
       attributed_to: {to: [actor], propagates: false}
       relies_on: {to: [belief], propagates: true}
+      draws_on: {to: [idea], propagates: false}
     status_set_field: status_set
     list: {type: requirement, edge: part_of, field: statement, heading: Requirements}
     template: |

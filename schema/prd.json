@@ -26,6 +26,10 @@
     "relies_on": {
       "$ref": "common.json#/$defs/links"
     },
+    "draws_on": {
+      "description": "the ideas the PRD drew on",
+      "$ref": "common.json#/$defs/links"
+    },
     "generated_by": {
       "$ref": "common.json#/$defs/single_link"
     },

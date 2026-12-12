@@ -33,8 +33,9 @@ The workspace is the nearest folder, here or above, with a .loremason folder.
 Set LOREMASON_WORKSPACE to use another.
 
 To name a session, set LOREMASON_SESSION (inside Claude Code, CLAUDE_CODE_SESSION_ID names it).
-`new` attaches each finding, evidence and task it writes to the session's activity, and
-`recheck -m` and `rehash -m` attach the evidence they write. LOREMASON_ACTOR says who ran it.
+`new` attaches the record it writes to the session's activity when its type takes
+--initiative (see `new <type> --help`), and `recheck -m` and `rehash -m` attach the
+evidence they write. LOREMASON_ACTOR says who ran it.
 
 `mason session <initiative>` names the session's initiative once. `new` then fills in
 part_of from it when the type's part_of is only an initiative and --part-of is left
@@ -82,7 +83,7 @@ Flags:
   --derived-from <record>     a record to link along derived_from, one of tech_spec; repeatable
   --generated-by <record>     a record to link along generated_by, one of activity; once
   --implements <record>       a record to link along implements, one of requirement; repeatable
-  --initiative <initiative>   the initiative of the session's activity, for evidence, finding or task
+  --initiative <initiative>   the initiative of the session's activity, for evidence, finding, idea or task
   --mentions <record>         a record to link along mentions, one of any; repeatable; an initiative may be named by its slug
   --part-of <record>          a record to link along part_of, one of initiative; repeatable; an initiative may be named by its slug
   --relies-on <record>        a record to link along relies_on, one of belief; repeatable

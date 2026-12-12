@@ -386,6 +386,24 @@ func (t *Type) SingleLink(name string) bool {
 	return isEdge && s != nil && s.Types != nil && !slices.Contains(s.Types.ToStrings(), "array")
 }
 
+// MaxLinks returns the most links the edge name's field takes: 1 for a single
+// link, the schema's maxItems for a list that declares one, such as an idea's
+// part_of, and 0 for no limit or when name is no edge of the type.
+func (t *Type) MaxLinks(name string) int {
+	if _, isEdge := t.Edges[name]; !isEdge || t.Kind.schema == nil {
+		return 0
+	}
+	if t.SingleLink(name) {
+		return 1
+	}
+	for s := t.Kind.schema.Properties[name]; s != nil; s = s.Ref {
+		if s.MaxItems != nil {
+			return *s.MaxItems
+		}
+	}
+	return 0
+}
+
 // Default returns the default the schema declares for a header field, such
 // as todo for a task's progress, or "" when it declares none.
 func (t *Type) Default(field string) string {

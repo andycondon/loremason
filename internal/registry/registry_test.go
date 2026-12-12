@@ -755,7 +755,7 @@ func TestStatusSetTypes(t *testing.T) {
 	if got := r.StatusSetTypes(); !slices.Equal(got, []string{"alpha", "zeta"}) {
 		t.Errorf("StatusSetTypes = %v", got)
 	}
-	if got := coreTypes(t).StatusSetTypes(); !slices.Equal(got, []string{"decision", "prd", "requirement", "task"}) {
+	if got := coreTypes(t).StatusSetTypes(); !slices.Equal(got, []string{"decision", "idea", "prd", "requirement", "task"}) {
 		t.Errorf("shipped StatusSetTypes = %v", got)
 	}
 	for _, n := range []string{"task", "decision"} {
@@ -1019,7 +1019,7 @@ func TestSessionAttachedListsTheTypesThatSaySo(t *testing.T) {
 	if got := r.SessionAttached(); !slices.Equal(got, []string{"alpha", "zeta"}) {
 		t.Errorf("SessionAttached = %v", got)
 	}
-	if got := coreTypes(t).SessionAttached(); !slices.Equal(got, []string{"evidence", "finding", "task"}) {
+	if got := coreTypes(t).SessionAttached(); !slices.Equal(got, []string{"evidence", "finding", "idea", "task"}) {
 		t.Errorf("shipped SessionAttached = %v", got)
 	}
 }
@@ -1303,6 +1303,34 @@ func TestStepHintIsNeutral(t *testing.T) {
 			if strings.Contains(strings.ToLower(text), word) {
 				t.Errorf("the %s names %q: %q", name, word, text)
 			}
+		}
+	}
+}
+
+// A dropped idea is out of force, and an open one is in force.
+func TestShippedIdeaIsClosedOnlyWhenDropped(t *testing.T) {
+	idea := typ(t, "idea")
+	if !idea.IsClosed("dropped") {
+		t.Errorf("a dropped idea isn't closed: closed = %v", idea.Closed)
+	}
+	if idea.IsClosed("open") {
+		t.Errorf("an open idea is closed: closed = %v", idea.Closed)
+	}
+}
+
+func TestMaxLinks(t *testing.T) {
+	for _, c := range []struct {
+		typ, edge string
+		want      int
+	}{
+		{"idea", "part_of", 1},      // a list whose schema says maxItems 1
+		{"idea", "generated_by", 1}, // a single link
+		{"idea", "mentions", 0},     // a list with no limit
+		{"task", "part_of", 0},
+		{"idea", "status", 0}, // no edge
+	} {
+		if got := typ(t, c.typ).MaxLinks(c.edge); got != c.want {
+			t.Errorf("%s MaxLinks(%s) = %d, want %d", c.typ, c.edge, got, c.want)
 		}
 	}
 }
