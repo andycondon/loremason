@@ -181,8 +181,9 @@ func TestAgentsGateOnTheTaskStatus(t *testing.T) {
 
 // TestReviewerIsGenericAndLensesCarryTheChecks fails if the core reviewer
 // holds a check for one domain, or a lens forks (a fork into a missing agent
-// runs a general agent without a word), skips the core check, or drops a
-// check of its checklist.
+// runs a general agent without a word), skips the core check (a pack's lens
+// only; the core's own lens has the reviewer at hand), or drops a check of
+// its checklist.
 func TestReviewerIsGenericAndLensesCarryTheChecks(t *testing.T) {
 	read := func(rel string) string {
 		t.Helper()
@@ -201,18 +202,108 @@ func TestReviewerIsGenericAndLensesCarryTheChecks(t *testing.T) {
 	if !strings.Contains(reviewer, "If the brief gives a checklist, check every item and report each one, found or clean.") {
 		t.Error("the core reviewer has no checklist rule")
 	}
-	for lens, checks := range map[string][]string{
-		"plugins/foreman/skills/review-change/SKILL.md": {"Untyped data past the boundary", "callers reaching through types", "where `types.yaml` could declare it", "would a test still pass without its rule", "true of today's code", "Each acceptance criterion of the task has a verification"},
-		"plugins/sparky/skills/review-design/SKILL.md":  {"Every value cites its source", "the worst case is used, not the typical"},
+	for lens, l := range map[string]struct {
+		inPack bool // a pack's lens says the core is missing and how to install it
+		checks []string
+	}{
+		"plugins/foreman/skills/review-change/SKILL.md": {true, []string{"Untyped data past the boundary", "callers reaching through types", "where `types.yaml` could declare it", "would a test still pass without its rule", "true of today's code", "Each acceptance criterion of the task has a verification"}},
+		"plugins/sparky/skills/review-design/SKILL.md":  {true, []string{"Every value cites its source", "the worst case is used, not the typical"}},
+		"plugins/core/skills/review-prd/SKILL.md": {false, []string{
+			"Each accepted decision is covered by a requirement under the PRD",
+			"covers nothing here, since it isn't accepted with the PRD",
+			"Each requirement holds one outcome",
+			"Each requirement's outcome can be tested",
+			"Each requirement lands at one build step",
+			"report this item as not checked, saying no build steps are named",
+			"Each term is defined in one place",
+			"Nothing commits to more than an accepted decision says",
+			"No requirement contradicts an accepted decision",
+			"No two accepted decisions conflict",
+			"No requirement rests only on proposed or leaning decisions",
+			"not taken in by the PRD",
+			"Don't report a requirement the tech spec doesn't elaborate",
+		}},
 	} {
 		body := read(lens)
 		if strings.Contains(body, "context: fork") {
-			t.Errorf("%s forks; a lens runs in the session so it can see whether the core is installed", lens)
+			t.Errorf("%s forks; a lens runs in the session", lens)
 		}
-		for _, want := range append([]string{"`loremason:reviewer`", "claude plugin install loremason@loremason"}, checks...) {
-			if !strings.Contains(body, want) {
-				t.Errorf("%s doesn't contain %q", lens, want)
+		want := append([]string{"`loremason:reviewer`"}, l.checks...)
+		if l.inPack {
+			want = append(want, "claude plugin install loremason@loremason")
+		}
+		for _, w := range want {
+			if !strings.Contains(body, w) {
+				t.Errorf("%s doesn't contain %q", lens, w)
 			}
+		}
+	}
+}
+
+// TestReviewPRDIsTheCoresLens checks what is particular to review-prd: the
+// core ships it; it names nothing from a pack, not even a pack's skill (which
+// the shared reference rules allow in the core), so it works with the core
+// alone; it settles the round, refusing a fourth or one with no previous
+// report, before it reads a record or starts the reviewer; and it carries the
+// rules on which decisions count, the round-3 fixes and what it couldn't
+// review. It proves the text is there and in that order, not how a session
+// follows it.
+func TestReviewPRDIsTheCoresLens(t *testing.T) {
+	root := filepath.Join("..", "..")
+	plugins := loadPlugins(t, root)
+	i := slices.IndexFunc(plugins, func(p shippedPlugin) bool { return p.core })
+	if i < 0 {
+		t.Fatal("the marketplace marks no plugin as the core")
+	}
+	core := plugins[i]
+	if !slices.Contains(core.skills, "review-prd") {
+		t.Fatalf("the core ships the skills %q, want review-prd among them", core.skills)
+	}
+	raw, err := os.ReadFile(filepath.Join(core.dir, "skills", "review-prd", "SKILL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(raw)
+	for _, r := range refs(body) {
+		if r.owner != core.name {
+			t.Errorf("review-prd names %s:%s, from a pack; it must work with the core alone", r.owner, r.name)
+		}
+	}
+	// The round is settled, refusals and all, before the first record is read
+	// and before the reviewer starts.
+	order := []string{
+		"## 1. Which round",
+		"The cap of three review rounds is reached",
+		"needs round <n - 1>'s report",
+		"## 2. Gather the records",
+		"`mason where <slug>`",
+		"## 3. Run the reviewer",
+		"`loremason:reviewer` agent on Opus",
+	}
+	at, prev := 0, "the start"
+	for _, want := range order {
+		j := strings.Index(body[at:], want)
+		if j < 0 {
+			t.Errorf("review-prd has no %q after %q; the round must be settled before any record is read or the reviewer starts", want, prev)
+			continue
+		}
+		at, prev = at+j+len(want), want
+	}
+	for _, want := range []string{
+		"nothing about why the author made their choices",
+		"the accepted decisions its PRD or its initiative record `mentions`",
+		"the exact text to paste in",
+		"the fix names that choice, the records it touches and each option",
+		"Verdict: ready",
+		"Verdict: needs changes",
+		"has no PRD",
+		"`draft-prd`",
+		"has no accepted decisions",
+		"puts the PRD back to proposed",
+		"say nothing about it",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("review-prd doesn't contain %q", want)
 		}
 	}
 }

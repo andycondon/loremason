@@ -136,11 +136,11 @@ Each task goes through the same steps:
 
 The repo is a Claude Code marketplace of three plugins. `.claude-plugin/marketplace.json` lists them, and each has a folder under `plugins/` with its own `.claude-plugin/plugin.json`, `skills/` and `agents/`:
 
-- `plugins/core`, the plugin named `loremason`: the record skills, part intake and its two agents, the generic reviewer, and `hooks/`, which holds the session-start hook. It works with no pack installed.
+- `plugins/core`, the plugin named `loremason`: the record skills, part intake and its two agents, the generic reviewer and its `review-prd` lens, and `hooks/`, which holds the session-start hook. It works with no pack installed.
 - `plugins/foreman`, named `foreman`: the task drafter and reviewer, the planner, the implementer, their skills, and the `review-change` lens.
 - `plugins/sparky`, named `sparky`: the `review-design` lens.
 
-A skill or agent names another agent with its plugin's prefix (`foreman:planner`, `loremason:reviewer`), never by its bare name. The core names no pack's agent, and a pack names only its own and the core's. `internal/registry/skills_test.go` checks this in every skill and agent, with or without backticks. It also checks that the README, `CLAUDE.md` and `docs/` name no skill or agent under the wrong plugin, and that `.claude-plugin/marketplace.json` lists every plugin folder under its own name. A pack's lens on the reviewer runs in the session, not as a fork, so it can say the core is missing instead of running a general agent.
+A skill or agent names another agent with its plugin's prefix (`foreman:planner`, `loremason:reviewer`), never by its bare name. The core names no pack's agent, and a pack names only its own and the core's. `internal/registry/skills_test.go` checks this in every skill and agent, with or without backticks. It also checks that the README, `CLAUDE.md` and `docs/` name no skill or agent under the wrong plugin, and that `.claude-plugin/marketplace.json` lists every plugin folder under its own name. A lens on the reviewer runs in the session, not as a fork: a pack's lens so it can say the core is missing instead of running a general agent, and the core's `review-prd` so it can refuse a round before any agent starts.
 
 To try your checkout in one session, run `claude --plugin-dir <checkout>/plugins/core --plugin-dir <checkout>/plugins/foreman --plugin-dir <checkout>/plugins/sparky`, leaving out the packs you don't want; nothing is installed. The hook's tests are in `cmd/mason/hook_test.go`.
 
