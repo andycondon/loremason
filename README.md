@@ -37,7 +37,7 @@ A session on a small app. An *initiative* is a feature or goal that groups the w
 > Accept the task
   → mason status accepted <id>; the planner and implementer refuse a task that isn't accepted, or has no task record
 > Draft the code model for the task
-  → the types, where they live, and which tests prove each criterion
+  → foreman:draft-code-model: two diagrams, the types, where they live, and which tests prove each criterion
   → you review it before any code is written
 > Plan it
   → foreman:planner checks mason gate lets the task through (accepted, and its code model accepted), then splits the model into small steps, and flags anything it leaves open
@@ -100,7 +100,7 @@ If you added the marketplace before it offered three plugins, refresh it first, 
 | Plugin | Brings |
 |---|---|
 | `loremason` (the core) | the skills `new-initiative`, `new-task`, `capture-question`, `capture-idea`, `record-decision`, `record-finding`, `recheck`, `part-intake`, `review-prd`, `draft-prd` and `draft-tech-spec`; the agents `part-intake`, `part-spot-check`, `reviewer`, `prd-drafter` and `tech-spec-drafter`; the session-start hook |
-| `foreman` | the skills `draft-task`, `group-findings`, `review-task`, `promote-task` and `review-change`; the agents `task-drafter`, `task-reviewer`, `planner` and `implementer` |
+| `foreman` | the skills `draft-task`, `group-findings`, `review-task`, `promote-task`, `draft-code-model` and `review-change`; the agents `task-drafter`, `task-reviewer`, `code-model-drafter`, `planner` and `implementer` |
 | `sparky` | the skill `review-design` |
 
 **Upgrading from the single plugin.** Before the split, the `loremason` plugin held everything. It is now the core alone, so after it updates, install `foreman@loremason` to keep `draft-task`, `review-task`, `promote-task`, the planner and the implementer. Until a pack is installed, the session-start hook says so in a workspace that has tasks.
@@ -127,6 +127,7 @@ The plugins ship the skills, the agents and a session-start hook. The skills cal
 | `loremason:review-prd` | "Review the PRD of billing-rewrite" | nothing: `loremason:reviewer` reviews the PRD and its requirements against the initiative's accepted decisions, and any tech spec against the PRD and its requirements, with the spec checklist, and ends with a verdict; pass the round and the last report for a second or third round |
 | `loremason:draft-tech-spec` | "Draft a tech spec for billing-rewrite from what we just discussed" | a proposed tech spec drafted by `loremason:tech-spec-drafter`: what several of the initiative's tasks share, elaborating its PRD and the requirements it addresses; it revises a proposed one in place, leaves an accepted one unchanged, and shows the questions and choices it met for you to record |
 | `foreman:review-task` | "Review task_… against the shape" | nothing: `foreman:task-reviewer` reports one finding per problem |
+| `foreman:draft-code-model` | "Draft the code model for task_…" | a proposed plan derived from the accepted task, drafted by `foreman:code-model-drafter` from the product repo, which it leaves unchanged: two diagrams first (the types, new and changed ones marked; one run of the command or skill, with each refusal), then the typed model, the test for each scenario, the files touched and the overlaps with other plans; it revises the task's proposed code model in place, and refuses a task that isn't accepted, has no acceptance criteria or already has an accepted code model |
 | `loremason:record-decision` | "Record that we keep the old API" | a proposed decision, part of the initiative: who stated or proposed it, the choice, why, and the options with their costs; it checks for conflicts with other decisions first |
 | `loremason:record-finding` | "Record that the cache is never warm on deploy" | a finding, attached to this session |
 | `loremason:recheck` | "Re-check what `mason stale` lists" | for each link: drop it, retarget it, record that it still holds, or revise the record |
@@ -144,6 +145,7 @@ Each skill that writes a record finishes with `mason sync` and `mason validate` 
 | `loremason:reviewer` | Reviews a change against its intent, and tries to break it; a lens (`loremason:review-prd`, `foreman:review-change`, `sparky:review-design`) gives it a checklist for its domain |
 | `foreman:task-drafter` | Drafts one task from a conversation, as proposed, and flags a scope with more than one outcome |
 | `foreman:task-reviewer` | Checks a task against the shape and changes nothing |
+| `foreman:code-model-drafter` | Drafts or revises an accepted task's code model as a proposed plan, opening with two diagrams, and reads the product repo without changing it |
 | `loremason:prd-drafter` | Drafts or revises an initiative's PRD and its requirements, as proposed, each requirement resting on an accepted decision, and reads design docs in a product repo without changing them |
 | `loremason:tech-spec-drafter` | Drafts or revises an initiative's tech spec, as proposed, holding only what several of its tasks share, and reads design docs in a product repo without changing them |
 | `loremason:part-intake` | Reads one datasheet into an extraction file, then, in a separate run, writes the part record from that file alone, each value with its page and how it was read |
