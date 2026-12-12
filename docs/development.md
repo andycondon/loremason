@@ -122,9 +122,9 @@ A comment is checked like code: it must be true of the code as it is now.
 - **Go's form:** start with the name and a verb ("Lookup returns…", "Sealed reports whether…"). Package comments state the design and point to the section of the design doc they implement.
 - **No padding.** Small unexported helpers whose name says it all, and `String` and `Error` methods, can go without.
 
-## Building a milestone
+## Building a task
 
-Each milestone, or each task within one, goes through the same steps:
+Each task goes through the same steps:
 
 1. **Code model first.** The task says what should happen; it doesn't name types or packages. Before any code, the builder writes down the new types, the package each lives in, the methods callers will use, and which package's tests will prove each acceptance criterion. A person reviews it before any code is written. Criteria describe behavior, so code with no model at all can meet them; this step is what prevents that.
 2. **Plan the steps.** The task must have a task record that `mason gate` lets through: `foreman:planner` runs it first and refuses one it doesn't. It then cuts the accepted model into step briefs, in waves that can run in parallel, and reports any gap the model leaves. Fix or settle each gap before building.

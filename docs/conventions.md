@@ -4,7 +4,7 @@ A short guide to working in a loremason workspace. It says what to do and when; 
 
 ## Records and IDs
 
-Every record is a markdown file in `graph/<type in kebab-case>/` (for example `graph/design-doc/`), with a YAML header that tools read and a body that people read. Its ID is a type prefix, an underscore and six random characters, such as `bel_7k3m9q`. IDs need no coordination, so parallel branches never collide.
+Every record is a markdown file in `graph/<type in kebab-case>/` (for example `graph/tech-spec/`), with a YAML header that tools read and a body that people read. Its ID is a type prefix, an underscore and six random characters, such as `bel_7k3m9q`. IDs need no coordination, so parallel branches never collide.
 
 The prefix for each type is in [the implementation part, section 1](context-graph/03-implementation.md) and [`schema/types.yaml`](../schema/types.yaml).
 
@@ -57,6 +57,58 @@ Never re-bare a stale pin to clear it: sync would quietly re-pin it with no evid
 
 A change to a promoted task's issue shows as "<task>'s issue changed since it was last acknowledged". Acknowledge it first on the issue's artifact: `mason rehash <artifact>` shows the issue as this checkout last fetched it and, when the cache holds the acknowledged copy, a diff; `mason rehash <artifact> -m "<why>"` acknowledges the new text and writes the diff into the evidence. Each record that follows the issue is then flagged as following a newer acknowledgement, and clears with its own `mason recheck <record> <task> -m "<why>"`. Until the change is acknowledged, `mason recheck` refuses and names `rehash`. If the cache doesn't hold the issue, run `mason show <task> --refresh` first.
 
+## From ideas to done
+
+Work on an initiative moves through four stages: ideation, PRD, tasks and building. An initiative is at the first stage whose exit isn't met, and `mason where` names that stage and lists what is missing to leave it. Once every exit is met, it says "every stage met". "In force" means not rejected, deprecated or superseded (for an idea, not dropped).
+
+| Stage | Left when | `mason where` lists as missing |
+|---|---|---|
+| ideation | a PRD is in force | "no PRD" |
+| PRD | every PRD in force is accepted and has a requirement in force | each PRD not yet accepted, and each with no requirements |
+| tasks | every requirement under a PRD in force has a task in force that implements it, and every task in force not done implements one | each requirement no task implements, and each task not done that implements no requirement |
+| building | every task in force is done (a promoted task once its issue is closed) | a line counting the tasks not done, and how many of those are in progress, then each task not done |
+
+`mason where` never lists a tech spec as missing: a tech spec is optional.
+
+### The words
+
+- **Idea:** a loose thought that feeds a PRD. It is never accepted. Don't make a task wait on an idea with `blocked_by`: an idea has no progress, so it never releases the task, and `mason where` lists the task as blocked for good. It is `open` until the person drops it (`dropped`), and it is taken in by a PRD in force that links to it with `draws_on`; nothing stores that, it is read from the links. An idea is `part_of` one initiative, and `mason where` lists the initiative's loose ideas, the open ones no PRD in force draws on. Make one with `mason new idea`.
+- **Tech spec:** how one initiative meets its requirements. It is optional, holds only what several tasks share, and is finished when the initiative is built. Its records are in `graph/tech-spec/`.
+- **Design doc:** how a capability works now. It lives in the product's repo, and is neither a record nor a stage. Building updates it.
+
+### The ideation stage
+
+Ideas, findings and working positions belong to ideation, and none of them commits anyone. Commitment begins when a decision or the PRD is accepted. Write a working position down while it is still forming; once a choice is drafted for the person to accept, write it as a proposed decision, with its options (see "Who decides").
+
+### The PRD stage
+
+A PRD and its requirements are accepted together: one acceptance for one document. Each requirement stays its own record, so a task links to the one it implements, and a change flags only the work that relies on it.
+
+A requirement in force has no status of its own: it reads as its PRD's, and one that is part of no PRD (filed only on the initiative) reads as proposed until a PRD takes it in. Accept the PRD, and its requirements are accepted with it (`mason status accepted <prd>`); `mason status` refuses `accepted` or `proposed` on any requirement, under a PRD or part of none, and still sets `rejected`, `deprecated` or `superseded`, which stand; putting a rejected requirement back in force is a hand edit. `mason new` and `mason revise` refuse, or for `mason new` keep the requirement and exit 1, when the PRD's file can't be read, since its status is unknown. `mason new requirement --part-of <prd>` and `mason revise <requirement>` put an accepted PRD back to proposed, with a trail naming the requirement; accept it again once it is read. The tasks keep their statuses, and `mason stale` lists only the links to the requirement that changed. `mason sync` removes a stored `proposed` or `accepted` from a requirement under a PRD, and `mason validate` warns about one until then.
+
+A PRD lists its requirements between two marker comments, under `## Requirements`. `mason sync` writes the list from the requirement records, so reword a requirement in its own record (after `mason revise`), not in the PRD; a hand edit to the list is replaced at the next sync, and `mason validate` reports it until then. Writing the list doesn't change the PRD's meaning, so it needs no revision. A PRD whose requirements are kept by hand under `## Requirements` has that section replaced on the first sync; if the PRD is sealed, run `mason revise --non-breaking <prd>` first. Keep both markers: with one gone, sync can't tell where the list ends, and leaves it until the marker is back.
+
+### The tasks stage
+
+Each requirement under a PRD in force needs a task that implements it, and each task in force not yet done needs a requirement to implement; see "Tasks" below for a task's shape and links.
+
+### The building stage
+
+A task is built only once it is accepted: `accepted` is the go-ahead, and a task still `proposed` waits. `mason gate <task>` says whether a task may be built, and why not when it may not. Its `progress` is `done` only once its acceptance criteria are verified and its work is merged. A promoted task has no `progress`: it counts as done once its issue is closed. Once every stage is met, `mason where` may still list a closed promoted task as "rests on", with a remark about its issue (such as how old the copy it read is): the initiative rests on that issue staying closed.
+
+### Milestones
+
+There is no milestone type. An initiative stands in for one: its goals are its exit criteria.
+
+### A fix made without a task
+
+A fix is trivial when no behaviour a scenario would describe changes, and no record's commitment changes: a typo, a broken link, a test fix, a dependency bump. A dependency bump that changes behaviour, or a test fix that hides a bug, is not trivial. A trivial fix gets no task.
+
+- Note it by hand in the body of the session's activity (the record in `graph/activity/` whose `session` is this session's name), as a line naming the fix and its commit. `mason sync` and `mason validate` leave the note alone.
+- When the session has no activity yet, make it first with `mason session <initiative>`.
+- With no named session, note the fix and its commit in a finding instead.
+- If the fix taught something, record that in a finding too.
+
 ## Tasks
 
 A task's body has these sections:
@@ -74,10 +126,6 @@ A task's body has these sections:
 A task links with `covers` to each finding it fully takes up; a finding counts as taken up only through `covers` from a task in force (not rejected, deprecated or superseded). A task that takes up only part of a finding `mentions` it. The link is pinned, so a covered finding changes only through `mason revise`.
 
 Once an initiative has a PRD in force, `mason validate` warns about a task in it that implements no requirement. Link the requirement it implements; if none fits, the PRD is missing one.
-
-A requirement in force has no status of its own: it reads as its PRD's, and one filed on an initiative with no PRD reads as proposed. Accept the PRD, and its requirements are accepted with it (`mason status accepted <prd>`); `mason status` refuses `accepted` or `proposed` on any requirement, under a PRD or part of none, and still sets `rejected`, `deprecated` or `superseded`, which stand; putting a rejected requirement back in force is a hand edit. `mason new` and `mason revise` refuse, or for `mason new` keep the requirement and exit 1, when the PRD's file can't be read, since its status is unknown. `mason new requirement --part-of <prd>` and `mason revise <requirement>` put an accepted PRD back to proposed, with a trail naming the requirement; accept it again once it is read. The tasks keep their statuses, and `mason stale` lists only the links to the requirement that changed. `mason sync` removes a stored `proposed` or `accepted` from a requirement under a PRD, and `mason validate` warns about one until then.
-
-A PRD lists its requirements between two marker comments, under `## Requirements`. `mason sync` writes the list from the requirement records, so reword a requirement in its own record (after `mason revise`), not in the PRD; a hand edit to the list is replaced at the next sync, and `mason validate` reports it until then. Writing the list doesn't change the PRD's meaning, so it needs no revision. A PRD whose requirements are kept by hand under `## Requirements` has that section replaced on the first sync; if the PRD is sealed, run `mason revise --non-breaking <prd>` first. Keep both markers: with one gone, sync can't tell where the list ends, and leaves it until the marker is back.
 
 `mason new task` warns on stderr when none of the initiative's requirements in force is accepted yet, which means its PRD isn't, and still creates the task: a task drafted before its requirements are accepted may need rework. `mason where <slug>` shows what is missing.
 
@@ -162,7 +210,7 @@ Run `go run ./cmd/mason --help` (or `mason --help` once installed) for the full 
 | `sparky margin` | compute a chain's voltage and current margins, from the supply to each load; exits 0 only when every step passes (the sparky pack's command, not `mason`'s) |
 | `session` | name the session's initiative, or show it |
 
-The workspace is the nearest folder, here or above, with a `.loremason/` folder; set `LOREMASON_WORKSPACE` to use another. Inside Claude Code, `mason` reads the session from `CLAUDE_CODE_SESSION_ID`; `LOREMASON_SESSION` overrides it and names the session elsewhere. So `new` attaches the findings, ideas, evidence and tasks it writes to the session's activity, and `recheck -m` and `rehash -m` the evidence they write. Name the session's initiative once with `mason session <initiative>`, or by starting one with `mason new initiative`. After that, `mason new` fills `--part-of` for questions, ideas, tasks, decisions, design docs, PRDs, plans, BOM lines and chains, and `mason where` needs no argument. With no session, pass `--part-of` on records; a finding, idea, evidence or task is then written unattached, with a note. A requirement still needs `--part-of`. See the implementation part, section 6.
+The workspace is the nearest folder, here or above, with a `.loremason/` folder; set `LOREMASON_WORKSPACE` to use another. Inside Claude Code, `mason` reads the session from `CLAUDE_CODE_SESSION_ID`; `LOREMASON_SESSION` overrides it and names the session elsewhere. So `new` attaches the findings, ideas, evidence and tasks it writes to the session's activity, and `recheck -m` and `rehash -m` the evidence they write. Name the session's initiative once with `mason session <initiative>`, or by starting one with `mason new initiative`. After that, `mason new` fills `--part-of` for questions, ideas, tasks, decisions, tech specs, PRDs, plans, BOM lines and chains, and `mason where` needs no argument. With no session, pass `--part-of` on records; a finding, idea, evidence or task is then written unattached, with a note. A requirement still needs `--part-of`. See the implementation part, section 6.
 
 ## Allowing other files beside records
 
