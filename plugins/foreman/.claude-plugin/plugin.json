@@ -1,6 +1,6 @@
 {
   "name": "foreman",
-  "description": "The foreman pack for loremason: draft, review and promote tasks, draft their code models, plan them into steps, build them, and review a change against its task.",
+  "description": "The foreman pack for loremason: draft, review and promote tasks, draft and review their code models, plan them into steps, build them, and review a change against its task.",
   "repository": "https://github.com/andycondon/loremason",
   "license": "MIT"
 }
