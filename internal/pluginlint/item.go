@@ -11,12 +11,13 @@ import (
 )
 
 // readItem reads its file, a skill's (skill true) or an agent's: the
-// references in the code spans of its body, and for a skill its frontmatter
-// agent: field. The body is what follows the frontmatter (record.Split), or the
-// whole file when it has none; the frontmatter is never read for references.
-// Only a skill's frontmatter is read as YAML, through record.Parse; when Parse
-// can't read it, FieldsErr holds Parse's first error, and the agent: field is
-// read from its own line alone (readAgentLine). Parse also returns a
+// references in the code spans of its frontmatter description: text, then of
+// its body, and for a skill its frontmatter agent: field. The body is what
+// follows the frontmatter (record.Split), or the whole file when it has none.
+// The frontmatter is read as YAML through record.Parse; a description's spans
+// are on the line the description starts on. When a skill's frontmatter can't
+// be read, FieldsErr holds Parse's first error, and the agent: field is
+// read from its own line alone (readAgentLine); its description goes unread. Parse also returns a
 // record, with errors, for YAML it can't hold, such as a field written twice;
 // the header is then still used and those errors are ignored. It returns an
 // error only when the file can't be read.
@@ -27,16 +28,23 @@ func readItem(fsys fs.FS, it *Item, skill bool) error {
 	}
 	header, body, bodyLine, hasFront := record.Split(raw)
 	it.Spans = readSpans(it.Path, body, bodyLine)
-	if !skill || !hasFront || len(bytes.TrimSpace(header)) == 0 {
+	if !hasFront || len(bytes.TrimSpace(header)) == 0 {
 		return nil
 	}
 	r, errs := record.Parse(raw)
 	if r == nil {
-		it.FieldsErr = errs[0]
-		readAgentLine(it, header)
+		if skill {
+			it.FieldsErr = errs[0]
+			readAgentLine(it, header)
+		}
 		return nil
 	}
-	if v, ok := r.Header.Get("agent"); ok {
+	if v, ok := r.Header.Get("description"); ok {
+		if s, ok := v.Text(); ok {
+			it.Spans = append(readSpans(it.Path, []byte(s), v.Line()), it.Spans...)
+		}
+	}
+	if v, ok := r.Header.Get("agent"); ok && skill {
 		setAgent(it, v, v.Line())
 	}
 	return nil

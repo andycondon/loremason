@@ -48,11 +48,12 @@ func TestUnknownReferences(t *testing.T) {
 		"alpha/agents/check.md":       "---\nname: check\n---\n| a |\n|---|\n| `beta:ghost` |\n",
 		"beta/skills/review/SKILL.md": "x",
 	})
-	// The frontmatter description, the fenced block, plain prose, a longer
-	// span, a path-like span and an uppercase span yield nothing.
+	// The fenced block, plain prose, a longer span, a path-like span and an
+	// uppercase span yield nothing; the description's span is read.
 	got := places(Lint(Input{Repo: load(t, files)}))
 	want := []string{
 		"alpha/agents/check.md:6 unknown-reference",
+		"alpha/skills/draft/SKILL.md:3 unknown-reference",
 		"alpha/skills/draft/SKILL.md:7 unknown-reference",
 		"alpha/skills/draft/SKILL.md:7 unknown-reference",
 	}

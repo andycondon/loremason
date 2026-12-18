@@ -2,6 +2,7 @@ package pluginlint
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/andycondon/loremason/internal/diag"
@@ -288,5 +289,26 @@ func TestReferenceForbiddenByTwoRulesIsReportedOnce(t *testing.T) {
 	want := "`beta:tool` names the skill tool of the plugin beta, in the group south, which rules 1 (line 6) and 2 (line 9) of .mason-lint.yaml forbid the group north and alpha:one to name"
 	if got := msgs(forbiddenProblems(t, files)); !slices.Equal(got, []string{want}) {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestForbiddenAndUnknownReferencesInDescriptions(t *testing.T) {
+	files := naming(northSouth("agents"), map[string]string{
+		"alpha/skills/desc/SKILL.md": "---\nname: desc\ndescription: Review, via `beta:helper`, a thing.\n---\nbody\n",
+		"beta/skills/pack/SKILL.md":  "---\nname: pack\ndescription: Asks its own `beta:helper`.\n---\nbody\n",
+		"alpha/agents/stale.md":      "---\nname: stale\ndescription: Uses `alpha:nope`.\n---\nbody\n",
+	})
+	got := forbidden(t, files)
+	if !slices.Contains(got, "alpha/skills/desc/SKILL.md:3 forbidden-reference") {
+		t.Errorf("no forbidden-reference for a core description naming a pack agent: %v", got)
+	}
+	for _, g := range got {
+		if strings.HasPrefix(g, "beta/skills/pack/") {
+			t.Errorf("a pack's own agent in a description was reported: %v", got)
+		}
+	}
+	repo := load(t, files)
+	if !slices.Contains(places(Lint(Input{Repo: repo})), "alpha/agents/stale.md:3 unknown-reference") {
+		t.Errorf("no unknown-reference for a stale description reference")
 	}
 }

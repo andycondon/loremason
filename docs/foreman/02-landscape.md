@@ -36,7 +36,7 @@ Delivery spans all four boxes. What it adds sits *beside* them: links from a tas
 - **[Spec Kit](https://github.com/github/spec-kit)** runs constitution, spec, plan, tasks, implement as slash commands. Extensions turn `tasks.md` into GitHub issues ([extensions](https://github.github.com/spec-kit/extensions/overview.html)). The export goes one way, and the files stay as a second copy.
 - **[OpenSpec](https://github.com/Fission-AI/OpenSpec)** writes a spec change for each proposal and archives it when the work is done. It's lighter than Spec Kit, with no tracker.
 - **[Task Master](https://github.com/eyaltoledano/claude-task-master)** turns a PRD (product requirements document) into tasks and subtasks with dependencies in `tasks.json`. Not confirmed: whether it exports to a tracker beyond scripts.
-- **[BMAD](https://github.com/bmad-code-org/BMAD-METHOD)** uses role agents (product manager, architect, scrum master, developer) to write story files with acceptance criteria. Its roles map onto our drafter, planner and implementer.
+- **[BMAD](https://github.com/bmad-code-org/BMAD-METHOD)** uses role agents (product manager, architect, scrum master, developer) to write story files with acceptance criteria. Its roles map onto our `foreman:task-drafter`, `foreman:planner` and `foreman:implementer`.
 - **Kiro specs** write requirements in EARS (Easy Approach to Requirements Syntax), then a design, then tasks, inside one IDE (integrated development environment). They put the criteria first, but nothing is portable.
 
 ### Bridges

@@ -307,7 +307,7 @@ func TestReviewPRDIsTheCoresLens(t *testing.T) {
 		"Verdict: ready",
 		"Verdict: needs changes",
 		"has no PRD",
-		"`draft-prd`",
+		"`loremason:draft-prd`",
 		"has no accepted decisions",
 		"puts the PRD back to proposed",
 		"say nothing about it",

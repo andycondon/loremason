@@ -49,7 +49,7 @@ func TestReadItem(t *testing.T) {
 		err   *record.Error
 		spans []Span
 	}{
-		{"one", false, field("one", 4), nil, span(s+"one/SKILL.md", 6, "two", "alpha:two")},
+		{"one", false, field("one", 4), nil, append(span(s+"one/SKILL.md", 3, "ghost", "alpha:ghost"), span(s+"one/SKILL.md", 6, "two", "alpha:two")...)},
 		{"two", false, nil, nil, span(s+"two/SKILL.md", 1, "one", "alpha:one")},
 		{"three", false, field("three", 4), &record.Error{Line: 3, Msg: "the header isn't valid YAML: mapping values are not allowed in this context"}, span(s+"three/SKILL.md", 6, "one", "alpha:one")},
 		{"four", false, field("four", 3), nil, nil},
