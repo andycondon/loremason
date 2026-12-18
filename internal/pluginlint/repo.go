@@ -147,6 +147,13 @@ type Span struct {
 	Text     string // the span's whole text, its line endings made spaces, such as /tool:run-task <arg>
 }
 
+// Doc is a Markdown text mason lint reads code-span references from, and the
+// references it holds.
+type Doc struct {
+	Path  string // relative to the repo's root
+	Spans []Span // in order
+}
+
 // Resolved is what a Ref names among what a repo ships.
 type Resolved struct {
 	Plugin *Plugin // nil when the Ref's plugin is no shipped plugin
