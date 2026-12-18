@@ -395,12 +395,14 @@ func TestLoadFollowsSymlinks(t *testing.T) {
 		"shared/notes/README.md":       "x",
 		"shared/helper.md":             "x",
 	}, map[string]string{
-		"plugins":                   "real",
-		"a/skills":                  "../shared",
-		"real/alpha/skills/loop":    "loop",
-		"real/alpha/agents/loop.md": "loop.md",
-		"real/alpha/agents/gone.md": "nowhere.md",
-		"docs/x/.claude-plugin":     ".claude-plugin",
+		"plugins":                     "real",
+		"a/skills":                    "../shared",
+		"real/alpha/skills/loop":      "loop",
+		"real/alpha/agents/loop.md":   "loop.md",
+		"real/alpha/agents/gone.md":   "nowhere.md",
+		"real/alpha/agents/notdir.md": "../../../shared/helper.md/x.md",
+		"real/alpha/skills/notdir":    "../../../shared/helper.md/x",
+		"docs/x/.claude-plugin":       ".claude-plugin",
 	})
 	r, err := Load(fsys)
 	if err != nil {

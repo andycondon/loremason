@@ -57,8 +57,8 @@ func TestReadScan(t *testing.T) {
 // A link a glob matches that loops, or leads to no file, counts as nothing
 // there: no error, and no doc.
 func TestReadScanSkipsALinkItCantFollow(t *testing.T) {
-	files := shipping([]string{"alpha"}, map[string]string{"docs/a.md": "x"})
-	fsys := symlinked(t, files, map[string]string{"docs/loop.md": "loop.md", "docs/dang.md": "nowhere.md"})
+	files := shipping([]string{"alpha"}, map[string]string{"docs/a.md": "x", "README.md": "x"})
+	fsys := symlinked(t, files, map[string]string{"docs/loop.md": "loop.md", "docs/dang.md": "nowhere.md", "docs/notdir.md": "../README.md/x.md"})
 	repo, err := Load(fsys)
 	if err != nil {
 		t.Fatal(err)

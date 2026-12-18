@@ -277,17 +277,17 @@ func statExact(fsys fs.FS, dir, rel string) (fs.FileInfo, error) {
 	return fi, nil
 }
 
-// errUnfollowedLink is the error for a symlink that leads to no file, or
-// loops: it counts as nothing being there, so it satisfies
+// errUnfollowedLink is the error for a symlink that leads to no file, loops,
+// or runs through a file: it counts as nothing being there, so it satisfies
 // errors.Is(err, fs.ErrNotExist).
 var errUnfollowedLink = fmt.Errorf("a symlink that can't be followed: %w", fs.ErrNotExist)
 
 // unfollowed is err, an error from fs.Stat, or errUnfollowedLink when the
 // path stat followed ends in a symlink (link true) and err says it leads to
-// no file or loops: such a link counts as nothing being there. Any other
+// no file, loops, or runs through a file: such a link counts as nothing being there. Any other
 // error, such as permission denied, stays as it is.
 func unfollowed(err error, link bool) error {
-	if link && (errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ELOOP)) {
+	if link && (errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.ENOTDIR)) {
 		return errUnfollowedLink
 	}
 	return err
@@ -316,8 +316,8 @@ func readDirExact(fsys fs.FS, dir, name string) ([]fs.DirEntry, error) {
 }
 
 // isDir reports whether e, an entry of the folder dir, is a folder, as
-// following a symlink shows it; a symlink that leads to no file or loops is
-// none, and any other error following it is returned.
+// following a symlink shows it; a symlink that leads to no file, loops, or runs
+// through a file is none, and any other error following it is returned.
 func isDir(fsys fs.FS, dir string, e fs.DirEntry) (bool, error) {
 	if e.Type()&fs.ModeSymlink == 0 {
 		return e.IsDir(), nil
