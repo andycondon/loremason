@@ -94,7 +94,7 @@ type ItemKinds struct {
 type TableKind uint8
 
 const (
-	// TableOfPlugins is lists: plugins: a shipped plugin by name; the row's other cells name its skills and agents.
+	// TableOfPlugins is lists: plugins: a shipped plugin by name; the row's other cells name its skills and agents by bare name, in code spans.
 	TableOfPlugins TableKind = iota + 1
 	// TableOfSkills is lists: skills: a skill written <plugin>:<name>.
 	TableOfSkills

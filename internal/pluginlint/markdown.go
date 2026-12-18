@@ -30,6 +30,19 @@ func spanRef(text string) (ref Ref, ok bool) {
 	return Ref{Plugin: m[1], Name: m[2]}, true
 }
 
+// nameShape is a bare name's whole text: kebab-case, as a reference's parts are.
+var nameShape = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+
+// spanName reads text, a code span's whole text, as a bare name, such as a
+// plugin's or a skill's; ok is false unless the whole text is kebab-case, so
+// alpha:one, Alpha and `a b` are not names.
+func spanName(text string) (name string, ok bool) {
+	if !nameShape.MatchString(text) {
+		return "", false
+	}
+	return text, true
+}
+
 // readSpans returns each reference read from an inline code span of the
 // Markdown src, in the order they appear, as found by goldmark with its table
 // extension (so a span in a table cell is read). Fenced and indented code

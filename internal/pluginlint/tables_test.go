@@ -178,3 +178,64 @@ func TestTableOmitsNothingWhenEveryItemHasARow(t *testing.T) {
 		t.Errorf("got %v, want none", got)
 	}
 }
+
+// ---- table of plugins ----
+
+func pluginFiles(readme string) map[string]string {
+	return shipping([]string{"alpha", "beta", "gamma"}, map[string]string{
+		"alpha/skills/one/SKILL.md":  "---\nname: one\n---\n",
+		"alpha/skills/part/SKILL.md": "---\nname: part\n---\n",
+		"alpha/agents/part.md":       "---\nname: part\n---\n",
+		"alpha/agents/helper.md":     "---\nname: helper\n---\n",
+		"beta/skills/three/SKILL.md": "---\nname: three\n---\n",
+		"gamma/skills/four/SKILL.md": "---\nname: four\n---\n",
+		"README.md":                  readme,
+		".mason-lint.yaml":           "version: 1\ntables:\n  - file: README.md\n    header: Plugin\n    lists: plugins\n",
+	})
+}
+
+func TestPluginsTable(t *testing.T) {
+	readme := "| Plugin | Brings |\n|---|---|\n| `alpha` (the first) | the skills `one` and `part`; the agents `helper`; a hook |\n| `beta` | the skill `three`, `ghost` and `alpha:one` |\n| `zeta` | the skill `x` |\n| no span | `one` |\n"
+	got := tableProblems(t, pluginFiles(readme))
+	wantSame(t, "places", places(got), []string{"README.md:1 table-omits", "README.md:4 table-unshipped", "README.md:5 table-unshipped"})
+	wantSame(t, "msgs", msgs(got), []string{
+		`the row for beta in the table headed "Plugin" names ghost, which beta ships as neither a skill nor an agent`,
+		`the table headed "Plugin" has a row for the plugin zeta, which the repo doesn't ship; did you mean ` + "`beta`" + `?`,
+		`the table headed "Plugin" has no row for the plugin gamma`,
+	})
+}
+
+func TestPluginsTableRowLeavesOut(t *testing.T) {
+	readme := "| Plugin | Brings |\n|---|---|\n| `alpha` | `one` |\n| `beta` | `three` |\n| `gamma` | `four` |\n"
+	got := tableProblems(t, pluginFiles(readme))
+	wantSame(t, "msgs", msgs(got), []string{
+		`the row for alpha in the table headed "Plugin" doesn't name its agent helper`,
+		`the row for alpha in the table headed "Plugin" doesn't name its agent part`,
+		`the row for alpha in the table headed "Plugin" doesn't name its skill part`,
+	})
+	for _, p := range got {
+		if p.Line != 3 || p.Code != CodeTableOmits {
+			t.Errorf("got %v, want table-omits at line 3", p)
+		}
+	}
+}
+
+func TestPluginsTableIgnoresWording(t *testing.T) {
+	rest := "| `beta` | `three` |\n| `gamma` | `four` |\n"
+	for _, row := range []string{
+		"| `alpha` | skills: `one`, `part` / agents: `helper` |\n",
+		"| `alpha` | `helper`, `one`, `part` | |\n",
+	} {
+		readme := "| Plugin | Brings | More |\n|---|---|---|\n" + row + rest
+		if got := tableProblems(t, pluginFiles(readme)); len(got) != 0 {
+			t.Errorf("%q: got %v, want none", row, got)
+		}
+	}
+}
+
+func TestPluginsTableCellsBeyondTheFirst(t *testing.T) {
+	readme := "| Plugin | Skills | Agents |\n|---|---|---|\n| `alpha` | `one`, `part` | `helper` |\n| `beta` | `three` | |\n| `gamma` | `four` | |\n"
+	if got := tableProblems(t, pluginFiles(readme)); len(got) != 0 {
+		t.Errorf("got %v, want none", got)
+	}
+}

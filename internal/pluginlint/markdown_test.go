@@ -43,6 +43,20 @@ func TestSpanRef(t *testing.T) {
 	}
 }
 
+// ---- spanName ----
+
+func TestSpanName(t *testing.T) {
+	for _, tt := range []struct {
+		text string
+		ok   bool
+	}{{"alpha", true}, {"a-b2", true}, {"alpha:one", false}, {"Alpha", false}, {"a b", false}, {"1a", false}, {"", false}} {
+		got, ok := spanName(tt.text)
+		if ok != tt.ok || (ok && got != tt.text) {
+			t.Errorf("spanName(%q) = %q, %v; want ok %v", tt.text, got, ok, tt.ok)
+		}
+	}
+}
+
 // ---- readSpans ----
 
 func TestReadSpans(t *testing.T) {

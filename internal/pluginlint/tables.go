@@ -3,6 +3,7 @@ package pluginlint
 import (
 	"io/fs"
 	"path"
+	"slices"
 
 	"github.com/andycondon/loremason/internal/suggest"
 )
@@ -100,9 +101,65 @@ func kindWord(k TableKind) string {
 	return "skill"
 }
 
+// pluginRow is a row of a table of plugins: the plugin its first cell names,
+// and the names its other cells give.
+type pluginRow struct {
+	Line   int
+	Plugin string   // the first code span of its first cell that is a bare name (spanName)
+	Names  []string // each code span of its other cells that is a bare name, in order
+}
+
+// pluginRows is each row of t whose first cell holds a code span that is a
+// bare name, in order; a row with none names no plugin and is left out.
+func pluginRows(t *MarkdownTable) []pluginRow {
+	var out []pluginRow
+	for _, row := range t.Rows {
+		if len(row.Cells) == 0 {
+			continue
+		}
+		r := pluginRow{Line: row.Line}
+		found := false
+		for _, c := range row.Cells[0].Codes {
+			if n, ok := spanName(c); ok {
+				r.Plugin, found = n, true
+				break
+			}
+		}
+		if !found {
+			continue
+		}
+		for _, cell := range row.Cells[1:] {
+			for _, c := range cell.Codes {
+				if n, ok := spanName(c); ok {
+					r.Names = append(r.Names, n)
+				}
+			}
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
 // itemTable reports whether m is a found table of skills or agents.
 func itemTable(m MappedTable) bool {
 	return m.Found != nil && (m.Entry.Lists == TableOfSkills || m.Entry.Lists == TableOfAgents)
+}
+
+// pluginTable reports whether m is a found table of plugins.
+func pluginTable(m MappedTable) bool {
+	return m.Found != nil && m.Entry.Lists == TableOfPlugins
+}
+
+// itemNames is the names of p's skills and agents.
+func itemNames(p *Plugin) []string {
+	var out []string
+	for _, it := range p.Skills {
+		out = append(out, it.Name)
+	}
+	for _, it := range p.Agents {
+		out = append(out, it.Name)
+	}
+	return out
 }
 
 // tablesNotFound reports each table the profile maps that ReadTables didn't
@@ -123,12 +180,20 @@ func tablesNotFound(in Input) []Problem {
 	return out
 }
 
-// tableOmissions reports, for each table of skills or agents the profile
-// maps and ReadTables found, each shipped skill or agent of that kind that no
-// row names, at the line of the table's header row.
+// tableOmissions reports, for each table the profile maps and ReadTables
+// found, what it leaves out. A table of skills or agents: each shipped skill
+// or agent of that kind that no row names, at the line of the table's header
+// row. A table of plugins: each shipped plugin with no row, at the header
+// row's line, and, at a plugin's row, each skill and agent of that plugin the
+// row's other cells don't name by bare name; a name that is both a skill and
+// an agent of the plugin, named once, covers both.
 func tableOmissions(in Input) []Problem {
 	var out []Problem
 	for _, m := range in.Tables {
+		if pluginTable(m) {
+			out = append(out, pluginOmissions(in, m)...)
+			continue
+		}
 		if !itemTable(m) {
 			continue
 		}
@@ -148,12 +213,71 @@ func tableOmissions(in Input) []Problem {
 	return out
 }
 
-// tableUnshipped reports, for each table of skills or agents the profile maps
-// and ReadTables found, each row naming no shipped item of that kind, at the
-// row's line, suggesting a near shipped one.
+// pluginOmissions is tableOmissions for the found table of plugins m.
+func pluginOmissions(in Input, m MappedTable) []Problem {
+	var out []Problem
+	rows := pluginRows(m.Found)
+	for _, p := range in.Repo.Plugins {
+		if !slices.ContainsFunc(rows, func(r pluginRow) bool { return r.Plugin == p.Name }) {
+			out = append(out, problemAt(m.Entry.File, m.Found.Line, "the table headed %q has no row for the plugin %s", m.Entry.Header, p.Name))
+		}
+	}
+	for _, r := range rows {
+		p := in.Repo.Plugin(r.Plugin)
+		if p == nil {
+			continue
+		}
+		for _, s := range p.Skills {
+			if !slices.Contains(r.Names, s.Name) {
+				out = append(out, problemAt(m.Entry.File, r.Line, "the row for %s in the table headed %q doesn't name its skill %s", p.Name, m.Entry.Header, s.Name))
+			}
+		}
+		for _, a := range p.Agents {
+			if !slices.Contains(r.Names, a.Name) {
+				out = append(out, problemAt(m.Entry.File, r.Line, "the row for %s in the table headed %q doesn't name its agent %s", p.Name, m.Entry.Header, a.Name))
+			}
+		}
+	}
+	return out
+}
+
+// pluginUnshipped is tableUnshipped for the found table of plugins m.
+func pluginUnshipped(in Input, m MappedTable) []Problem {
+	var out []Problem
+	var shipped []string
+	for _, p := range in.Repo.Plugins {
+		shipped = append(shipped, p.Name)
+	}
+	for _, r := range pluginRows(m.Found) {
+		p := in.Repo.Plugin(r.Plugin)
+		if p == nil {
+			out = append(out, problemAt(m.Entry.File, r.Line, "the table headed %q has a row for the plugin %s, which the repo doesn't ship%s",
+				m.Entry.Header, r.Plugin, suggest.Hint(suggest.Near(r.Plugin, shipped))))
+			continue
+		}
+		for _, n := range r.Names {
+			if p.Skill(n) == nil && p.Agent(n) == nil {
+				out = append(out, problemAt(m.Entry.File, r.Line, "the row for %s in the table headed %q names %s, which %s ships as neither a skill nor an agent%s",
+					p.Name, m.Entry.Header, n, p.Name, suggest.Hint(suggest.Near(n, itemNames(p)))))
+			}
+		}
+	}
+	return out
+}
+
+// tableUnshipped reports, for each table the profile maps and ReadTables
+// found, what it names that isn't shipped, suggesting a near shipped one. A
+// table of skills or agents: each row naming no shipped item of that kind, at
+// the row's line. A table of plugins: each row naming no shipped plugin, and,
+// in a plugin's row, each bare name that is neither a skill nor an agent of
+// that plugin.
 func tableUnshipped(in Input) []Problem {
 	var out []Problem
 	for _, m := range in.Tables {
+		if pluginTable(m) {
+			out = append(out, pluginUnshipped(in, m)...)
+			continue
+		}
 		if !itemTable(m) {
 			continue
 		}
