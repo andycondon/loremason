@@ -32,15 +32,15 @@ func TestLoadReadsTheShippedPlugins(t *testing.T) {
 	want := Plugin{
 		Name:   "alpha",
 		Dir:    "tools/alpha",
-		Skills: []Item{{"one", "tools/alpha/skills/one/SKILL.md"}, {"two", "tools/alpha/skills/two/SKILL.md"}},
-		Agents: []Item{{"helper", "tools/alpha/agents/helper.md"}},
+		Skills: []Item{{Name: "one", Path: "tools/alpha/skills/one/SKILL.md"}, {Name: "two", Path: "tools/alpha/skills/two/SKILL.md"}},
+		Agents: []Item{{Name: "helper", Path: "tools/alpha/agents/helper.md"}},
 	}
 	if !reflect.DeepEqual(*r.Plugins[0], want) {
 		t.Errorf("plugin 0 = %+v, want %+v", *r.Plugins[0], want)
 	}
 	b := r.Plugins[1]
 	if b.Name != "beta" || b.Dir != "beta" || len(b.Skills) != 0 ||
-		!slices.Equal(b.Agents, []Item{{"x", "beta/agents/x.md"}}) {
+		!reflect.DeepEqual(b.Agents, []Item{{Name: "x", Path: "beta/agents/x.md"}}) {
 		t.Errorf("plugin 1 = %+v", *b)
 	}
 }
@@ -238,10 +238,10 @@ func TestLoadMatchesNamesExactly(t *testing.T) {
 			if len(r.Plugins) != 2 || r.Plugins[0].Name != "gamma" || r.Plugins[1].Name != "delta" {
 				t.Fatalf("plugins = %+v, want gamma and delta", r.Plugins)
 			}
-			if g := r.Plugins[0]; len(g.Skills) != 0 || !slices.Equal(g.Agents, []Item{{"g", "gamma/agents/g.md"}}) {
+			if g := r.Plugins[0]; len(g.Skills) != 0 || !reflect.DeepEqual(g.Agents, []Item{{Name: "g", Path: "gamma/agents/g.md"}}) {
 				t.Errorf("gamma = %+v, want agent g alone", *g)
 			}
-			if d := r.Plugins[1]; !slices.Equal(d.Skills, []Item{{"u", "delta/skills/u/SKILL.md"}}) {
+			if d := r.Plugins[1]; !reflect.DeepEqual(d.Skills, []Item{{Name: "u", Path: "delta/skills/u/SKILL.md"}}) {
 				t.Errorf("delta = %+v, want skill u alone", *d)
 			}
 			want := []string{
@@ -402,7 +402,7 @@ func TestLoadFollowsSymlinks(t *testing.T) {
 	if r.Plugin("alpha").Skill("k") == nil {
 		t.Errorf("alpha = %+v, want its skill k", r.Plugin("alpha"))
 	}
-	if got := r.Plugin("a").Skills; !slices.Equal(got, []Item{{"s1", "a/skills/s1/SKILL.md"}}) {
+	if got := r.Plugin("a").Skills; !reflect.DeepEqual(got, []Item{{Name: "s1", Path: "a/skills/s1/SKILL.md"}}) {
 		t.Errorf("a's skills = %v, want s1", got)
 	}
 	if got := r.Marketplace.Entries[0].Folder; got != "real/alpha" {

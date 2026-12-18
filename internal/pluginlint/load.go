@@ -30,7 +30,9 @@ var ErrNoMarketplace = errors.New("found no " + MarketplacePath)
 // what it reads is the same on every platform. It returns ErrNoMarketplace
 // when fsys has no marketplace.json, and an error when marketplace.json, or
 // the plugin.json of a listed folder, isn't JSON it can read, or a folder
-// can't be read. What is wrong in what it read is left to the checks.
+// can't be read. It reads each listed plugin's skill and agent files for the
+// references they hold (readItem), and returns an error when one can't be
+// read. What is wrong in what it read is left to the checks.
 func Load(fsys fs.FS) (*Repo, error) {
 	raw, err := fs.ReadFile(fsys, MarketplacePath)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -392,7 +394,11 @@ func readPlugin(fsys fs.FS, name, dir string) (*Plugin, error) {
 			return nil, err
 		}
 		if ok {
-			p.Skills = append(p.Skills, Item{Name: e.Name(), Path: path.Join(folder, "SKILL.md")})
+			it := Item{Name: e.Name(), Path: path.Join(folder, "SKILL.md")}
+			if err := readItem(fsys, &it, true); err != nil {
+				return nil, err
+			}
+			p.Skills = append(p.Skills, it)
 		}
 	}
 	es, err = readDirExact(fsys, dir, "agents")
@@ -414,7 +420,11 @@ func readPlugin(fsys fs.FS, name, dir string) (*Plugin, error) {
 		if n == "" {
 			continue
 		}
-		p.Agents = append(p.Agents, Item{Name: n, Path: path.Join(dir, "agents", e.Name())})
+		it := Item{Name: n, Path: path.Join(dir, "agents", e.Name())}
+		if err := readItem(fsys, &it, false); err != nil {
+			return nil, err
+		}
+		p.Agents = append(p.Agents, it)
 	}
 	return p, nil
 }

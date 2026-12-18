@@ -8,7 +8,10 @@
 // any check runs.
 package pluginlint
 
-import "github.com/andycondon/loremason/internal/diag"
+import (
+	"github.com/andycondon/loremason/internal/diag"
+	"github.com/andycondon/loremason/internal/record"
+)
 
 // Repo is a linted repo's plugin marketplace and what it ships, as Load reads it.
 type Repo struct {
@@ -66,10 +69,26 @@ type Plugin struct {
 	Agents []Item // one per agents/<name>.md, sorted by name
 }
 
-// Item is one skill or agent a plugin ships.
+// Field is a structured field's text, as YAML reads it, and where it is.
+type Field struct {
+	diag.Pos // the file, relative to the repo's root, and the line of the value
+	Value    string
+}
+
+// Item is one skill or agent a plugin ships, and the references it holds.
 type Item struct {
 	Name string // the skill's folder name, or the agent's file name without .md
 	Path string // its SKILL.md or agent file, relative to the repo's root
+	// AgentField is a skill's frontmatter agent: value, when it is non-empty
+	// text; nil for an agent, and for a skill without one.
+	AgentField *Field
+	// FieldsErr says why a skill's frontmatter couldn't be read as YAML, at a
+	// line of its file; its fields, AgentField included, are then unread. nil
+	// when it could, when the skill has no frontmatter, and for an agent.
+	FieldsErr *record.Error
+	// Spans are the references read from the code spans of its body, the text
+	// after its frontmatter, in order.
+	Spans []Span
 }
 
 // Plugin returns the shipped plugin named name, the first when two share it, or nil.

@@ -67,6 +67,27 @@ func TestParseErrors(t *testing.T) {
 	}
 }
 
+func TestSplit(t *testing.T) {
+	for _, c := range []struct {
+		src, header, body string
+		line              int
+		ok                bool
+	}{
+		{"---\nname: x\n---\nBody\n", "name: x\n", "Body\n", 4, true},
+		{"\ufeff---\nname: x\n---\nBody\n", "name: x\n", "Body\n", 4, true},
+		{"---\r\nname: x\r\n---\r\nBody\r\n", "name: x\r\n", "Body\r\n", 4, true},
+		{"---\nname: a: b\n---\n\nBody\n", "name: a: b\n", "\nBody\n", 4, true},
+		{"Body only\n", "", "Body only\n", 1, false},
+		{"---\nname: x\n", "", "---\nname: x\n", 1, false},
+		{"", "", "", 1, false},
+	} {
+		header, body, line, ok := Split([]byte(c.src))
+		if string(header) != c.header || string(body) != c.body || line != c.line || ok != c.ok {
+			t.Errorf("Split(%q) = %q, %q, %d, %v; want %q, %q, %d, %v", c.src, header, body, line, ok, c.header, c.body, c.line, c.ok)
+		}
+	}
+}
+
 func TestFields(t *testing.T) {
 	r, errs := Parse([]byte("---\nid: bel_7k3m9q\nrelies_on: bel_x\nsupport:\n  - {id: s1}\n  - plain\n  - id: s2\n---\n"))
 	if len(errs) > 0 {
