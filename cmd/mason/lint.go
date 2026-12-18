@@ -22,7 +22,14 @@ var lintCmd = &cli.Command{
 		"It reads the folder's .mason-lint.yaml, if there is one, and refuses it before any check runs when it isn't valid YAML, doesn't start with version: 1, " +
 		"doesn't match the profile format's JSON Schema, names a group, plugin, skill or agent that isn't there, lists one plugin in two groups, " +
 		"or defines two groups as rest; " +
-		"with none, it says so and makes only its general checks. Each problem is printed as file:line: code: message, the file relative to that folder. " +
+		"with none, it says so and makes only its general checks. " +
+		"It reads references only from each shipped skill's frontmatter agent: field, and from Markdown code spans whose whole text is <prefix>:<name>, " +
+		"with an optional leading / and arguments after a space, in shipped skill and agent bodies and in the files the profile's scan list names; " +
+		"never from plain prose or fenced code. " +
+		"It reports a reference that names nothing shipped, an agent: value with no plugin prefix, " +
+		"and a prefix that is no shipped plugin unless the profile's not_plugins lists it, " +
+		"and notes a skill whose frontmatter it can't read as YAML. " +
+		"Each problem is printed as file:line: code: message, the file relative to that folder. " +
 		"It exits 1 when it reports a problem.",
 	Args:     []string{"folder"},
 	Optional: true,
@@ -30,7 +37,7 @@ var lintCmd = &cli.Command{
 }
 
 // runLint loads the repo and its lint profile, refusing a profile it can't use
-// before any check, prints each problem the checks report and a count, and
+// before any check, reads the files the profile names to scan, prints each problem the checks report and a count, and
 // fails when there is any.
 func runLint(env *cli.Env, args []string) error {
 	dir := "."
@@ -72,10 +79,14 @@ func runLint(env *cli.Env, args []string) error {
 	case err != nil:
 		return fmt.Errorf("%s: %w", dir, err)
 	}
+	scanned, err := pluginlint.ReadScan(fsys, repo, profile)
+	if err != nil {
+		return fmt.Errorf("%s: %w", dir, err)
+	}
 	for _, s := range repo.UnreadFields() {
 		env.Notef("%s:%d: can't read its frontmatter as YAML (%s), so its agent: isn't checked", s.Path, s.FieldsErr.Line, s.FieldsErr.Msg)
 	}
-	problems := pluginlint.Lint(pluginlint.Input{Repo: repo, Profile: profile})
+	problems := pluginlint.Lint(pluginlint.Input{Repo: repo, Profile: profile, Scanned: scanned})
 	for _, p := range problems {
 		fmt.Fprintln(env.Stdout, p)
 	}

@@ -5,7 +5,10 @@
 // checks over the table; each is declared one of two kinds, in lint.go.
 // LoadProfile reads the linted repo's own rules for mason lint from its lint
 // profile, .mason-lint.yaml at its root, and refuses one it can't use before
-// any check runs.
+// any check runs. Load also reads the references each shipped skill and agent
+// holds: a skill's frontmatter agent: field, and the code spans of each body
+// (markdown.go); ReadScan reads those of the Markdown files the profile names
+// to scan.
 package pluginlint
 
 import (

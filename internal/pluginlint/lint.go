@@ -49,6 +49,7 @@ func (p Problem) String() string { return fmt.Sprintf("%s:%d: %s: %s", p.Path, p
 type Input struct {
 	Repo    *Repo
 	Profile *Profile // the linted repo's lint profile; nil when it has none
+	Scanned []Doc    // the Markdown files the profile names to scan, as ReadScan reads them; nil with no profile
 }
 
 // Check is one of mason lint's checks, declared with its kind.

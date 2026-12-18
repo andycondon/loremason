@@ -167,3 +167,33 @@ func TestLintNotesUnreadableFrontmatter(t *testing.T) {
 		t.Errorf("got code %d, out %q, err %q", code, out, errOut)
 	}
 }
+
+func TestLintReadsScanFiles(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{
+		".claude-plugin/marketplace.json":  `{"plugins": [{"name": "alpha", "source": "./alpha"}]}`,
+		"alpha/.claude-plugin/plugin.json": `{"name": "alpha"}`,
+		"alpha/skills/one/SKILL.md":        "---\nname: one\n---\n",
+		".mason-lint.yaml":                 "version: 1\nscan: [README.md]\n",
+		"README.md":                        "Use `alpha:ghost`.\n",
+	})
+	code, out, errOut := mason("lint", dir)
+	want := "README.md:1: unknown-reference: `alpha:ghost` names neither a skill nor an agent the alpha plugin ships\n1 plugin: 1 problem\n"
+	if code != 1 || errOut != "" || out != want {
+		t.Errorf("got code %d, out %q, err %q", code, out, errOut)
+	}
+}
+
+func TestLintRefusesABadScanEntry(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"r/.claude-plugin/marketplace.json": `{"plugins": []}`,
+		"r/.mason-lint.yaml":                "version: 1\nscan: ['../x.md']\n",
+	})
+	t.Chdir(dir)
+	code, out, errOut := mason("lint", "r")
+	want := "mason: r: .mason-lint.yaml: the scan entry \"../x.md\" is outside the repo\n"
+	if code != 1 || out != "" || errOut != want {
+		t.Errorf("got code %d, out %q, err %q", code, out, errOut)
+	}
+}

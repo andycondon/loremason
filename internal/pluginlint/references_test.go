@@ -135,3 +135,25 @@ func TestShippedPrefixIgnoresNotPlugins(t *testing.T) {
 		t.Errorf("places = %v, want %v", got, want)
 	}
 }
+
+func TestSpanChecksReadScannedFiles(t *testing.T) {
+	files := shipping([]string{"alpha"}, map[string]string{
+		"alpha/skills/one/SKILL.md": "x",
+		"README.md":                 "| Skill |\n|---|\n| `alpha:one` |\n| `alpha:two` |\n\nAnd `gamma:x`.\n",
+	})
+	repo := load(t, files)
+	prof := &Profile{Scan: []string{"README.md"}}
+	scanned, err := ReadScan(tree(files), repo, prof)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := places(Lint(Input{Repo: repo, Profile: prof, Scanned: scanned}))
+	want := []string{"README.md:4 unknown-reference", "README.md:6 unknown-prefix"}
+	if !slices.Equal(got, want) {
+		t.Errorf("places = %v, want %v", got, want)
+	}
+	docs := spanDocs(Input{Repo: repo, Scanned: scanned})
+	if n := len(docs); n != 2 || docs[0].Path != "alpha/skills/one/SKILL.md" || docs[1].Path != "README.md" {
+		t.Errorf("spanDocs paths = %v, want the shipped skill then README.md", docs)
+	}
+}
