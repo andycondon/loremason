@@ -115,7 +115,7 @@ func itemFiles(header, lists, readme string) map[string]string {
 }
 
 func TestSkillsTable(t *testing.T) {
-	readme := "# Title\n\n| Skill | Ask |\n|---|---|\n| `alpha:one` | x |\n| `/beta:three <arg>` | x |\n| `alpha:ghost` | x |\n| `alpha:helper` | x |\n| plain text | x |\n| `zeta:x` | x |\n| `retired` | x |\n"
+	readme := "# Title\n\n| Skill | Ask |\n|---|---|\n| `alpha:one` | x |\n| `/beta:three <arg>` | x |\n| `alpha:ghost` | x |\n| `alpha:helper` | x |\n| plain text | x |\n| `zeta:x` | x |\n| `retired` | x |\n|  | x |\n"
 	got := tableProblems(t, itemFiles("Skill", "skills", readme))
 	wantSame(t, "places", places(got), []string{
 		"README.md:3 table-omits",
@@ -168,12 +168,13 @@ func pluginFiles(readme string) map[string]string {
 }
 
 func TestPluginsTable(t *testing.T) {
-	readme := "| Plugin | Brings |\n|---|---|\n| `alpha` (the first) | the skills `one` and `part`; the agents `helper`; a hook |\n| `beta` | the skill `three`, `ghost` and `alpha:one` |\n| `zeta` | the skill `x` |\n| no span | `one` |\n"
+	readme := "| Plugin | Brings |\n|---|---|\n| `alpha` (the first) | the skills `one` and `part`; the agents `helper`; a hook |\n| `beta` | the skill `three`, `ghost` and `alpha:one` |\n| `zeta` | the skill `x` |\n| no span | `one` |\n|  | `one` |\n"
 	got := tableProblems(t, pluginFiles(readme))
-	wantSame(t, "places", places(got), []string{"README.md:1 table-omits", "README.md:4 table-unshipped", "README.md:5 table-unshipped"})
+	wantSame(t, "places", places(got), []string{"README.md:1 table-omits", "README.md:4 table-unshipped", "README.md:5 table-unshipped", "README.md:6 table-unshipped"})
 	wantSame(t, "msgs", msgs(got), []string{
 		`the row for beta in the table headed "Plugin" names ghost, which beta ships as neither a skill nor an agent`,
 		`the table headed "Plugin" has a row for the plugin zeta, which the repo doesn't ship; did you mean ` + "`beta`" + `?`,
+		`the table headed "Plugin" has a row, no span, that names no plugin`,
 		`the table headed "Plugin" has no row for the plugin gamma`,
 	})
 }
@@ -248,6 +249,25 @@ func TestTablesNotFound(t *testing.T) {
 func TestScannedUnknownReferenceIsNotReportedTwice(t *testing.T) {
 	files := itemFiles("Skill", "skills", "| Skill |\n|---|\n| `alpha:one` |\n| `alpha:two` |\n| `beta:three` |\n| `alpha:ghost` |\n")
 	files[".mason-lint.yaml"] += "scan: [README.md]\n"
+	wantSame(t, "places", lintPlaces(t, files), []string{"README.md:6 unknown-reference"})
+}
+
+func TestShippedBodyUnknownReferenceIsNotReportedTwice(t *testing.T) {
+	files := itemFiles("Skill", "skills", "")
+	delete(files, "README.md")
+	files["alpha/skills/one/SKILL.md"] = "---\nname: one\n---\n\n| Skill |\n|---|\n| `alpha:one` |\n| `alpha:two` |\n| `beta:three` |\n| `alpha:gone` |\n"
+	files[".mason-lint.yaml"] = "version: 1\ntables:\n  - file: alpha/skills/one/SKILL.md\n    header: Skill\n    lists: skills\n"
+	wantSame(t, "places", lintPlaces(t, files), []string{"alpha/skills/one/SKILL.md:10 unknown-reference"})
+}
+
+func TestScannedNotPluginsRowIsStillTableUnshipped(t *testing.T) {
+	files := itemFiles("Skill", "skills", "| Skill |\n|---|\n| `alpha:one` |\n| `alpha:two` |\n| `beta:three` |\n| `zeta:x` |\n")
+	files[".mason-lint.yaml"] += "scan: [README.md]\nnot_plugins: [zeta]\n"
+	wantSame(t, "places", lintPlaces(t, files), []string{"README.md:6 table-unshipped"})
+}
+
+func lintPlaces(t *testing.T, files map[string]string) []string {
+	t.Helper()
 	repo := load(t, files)
 	prof, err := LoadProfile(tree(files), repo)
 	if err != nil {
@@ -261,6 +281,5 @@ func TestScannedUnknownReferenceIsNotReportedTwice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := places(Lint(Input{Repo: repo, Profile: prof, Tables: tables, Scanned: scanned}))
-	wantSame(t, "places", got, []string{"README.md:6 unknown-reference"})
+	return places(Lint(Input{Repo: repo, Profile: prof, Tables: tables, Scanned: scanned}))
 }

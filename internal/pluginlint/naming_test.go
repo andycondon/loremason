@@ -167,6 +167,21 @@ func TestSingleItemSourceCoversSkillAndAgent(t *testing.T) {
 	}
 }
 
+func TestAgentOnlySourceCoversTheAgentAndNoSkill(t *testing.T) {
+	files := shipping([]string{"alpha", "beta"}, map[string]string{
+		ProfilePath: "version: 1\ngroups:\n  north: [alpha]\n  south: rest\nrules:\n" +
+			"  - source: alpha:helper\n    target: south\n    may_not_name: [skills]\n",
+		"alpha/agents/helper.md":      "`beta:tool`\n",
+		"alpha/skills/other/SKILL.md": "`beta:tool`\n",
+		"beta/skills/tool/SKILL.md":   "body",
+	})
+	got := forbidden(t, files)
+	want := []string{"alpha/agents/helper.md:1 forbidden-reference"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
 func TestUnresolvedReferencesAreNotJudged(t *testing.T) {
 	files := shipping([]string{"alpha", "beta"}, map[string]string{
 		ProfilePath:                 northSouth("skills, agents"),

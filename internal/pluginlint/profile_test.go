@@ -437,6 +437,7 @@ rules:
 	files["alpha/agents/pair.md"] = "body"
 	files["alpha/skills/other/SKILL.md"] = "body"
 	files["beta/skills/tool/SKILL.md"] = "body"
+	files["beta/skills/pair/SKILL.md"] = "body"
 	repo := load(t, files)
 	prof, err := LoadProfile(tree(files), repo)
 	if err != nil {
@@ -456,6 +457,7 @@ rules:
 		"single, pair agent":       {single.Covers(alpha, alpha.Agent("pair")), true},
 		"single, other skill":      {single.Covers(alpha, alpha.Skill("other")), false},
 		"single, beta tool skill":  {single.Covers(beta, beta.Skill("tool")), false},
+		"single, beta pair skill":  {single.Covers(beta, beta.Skill("pair")), false},
 		"single, nil item":         {single.Covers(alpha, nil), false},
 		"single, second load":      {single.Covers(again.Plugin("alpha"), again.Plugin("alpha").Skill("pair")), true},
 	} {

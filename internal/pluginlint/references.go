@@ -52,10 +52,6 @@ const CodeUnknownPrefix Code = "unknown-prefix"
 // plugin and isn't one the profile lists under not_plugins (none without a
 // profile), at the span's line, suggesting a near shipped plugin.
 func unknownPrefixes(in Input) []Problem {
-	var notPlugins []string
-	if in.Profile != nil {
-		notPlugins = in.Profile.NotPlugins
-	}
 	var names []string
 	for _, p := range in.Repo.Plugins {
 		names = append(names, p.Name)
@@ -63,7 +59,7 @@ func unknownPrefixes(in Input) []Problem {
 	var out []Problem
 	for _, d := range spanDocs(in) {
 		for _, s := range d.Spans {
-			if in.Repo.Plugin(s.Ref.Plugin) != nil || slices.Contains(notPlugins, s.Ref.Plugin) {
+			if in.Repo.Plugin(s.Ref.Plugin) != nil || listedNotPlugin(in, s.Ref.Plugin) {
 				continue
 			}
 			out = append(out, problemAt(s.Path, s.Line, "`%s` has the prefix %s, which is no plugin the repo ships and isn't listed under not_plugins in %s%s",
@@ -71,6 +67,11 @@ func unknownPrefixes(in Input) []Problem {
 		}
 	}
 	return out
+}
+
+// listedNotPlugin reports whether the profile lists name under not_plugins (never without a profile).
+func listedNotPlugin(in Input, name string) bool {
+	return in.Profile != nil && slices.Contains(in.Profile.NotPlugins, name)
 }
 
 // itemRefs is each skill, then each agent, of p, written <plugin>:<name>.
