@@ -21,7 +21,7 @@ var lintCmd = &cli.Command{
 		"and reads no workspace. " +
 		"It reads the folder's .mason-lint.yaml, if there is one, and refuses it before any check runs when it isn't valid YAML, doesn't start with version: 1, " +
 		"doesn't match the profile format's JSON Schema, names a group, plugin, skill or agent that isn't there, lists one plugin in two groups, " +
-		"defines two groups as rest, or has a scan entry that leaves the repo or isn't a valid glob; " +
+		"defines two groups as rest, or has a scan entry that leaves the repo or isn't a valid glob or a table whose file is outside the repo; " +
 		"with none, it says so and makes only its general checks. " +
 		"It reads references only from each shipped skill's frontmatter agent: field, and from Markdown code spans whose whole text is <prefix>:<name>, " +
 		"with an optional leading / and arguments after a space, in shipped skill and agent bodies and in the files the profile's scan list names; " +
@@ -88,10 +88,14 @@ func runLint(env *cli.Env, args []string) error {
 	for _, e := range unmatched {
 		env.Notef("%s:%d: the scan entry %q matches no file, so nothing is checked for it", pluginlint.ProfilePath, e.Line, e.Path)
 	}
+	tables, err := pluginlint.ReadTables(fsys, profile)
+	if err != nil {
+		return fmt.Errorf("%s: %w", dir, err)
+	}
 	for _, s := range repo.UnreadFields() {
 		env.Notef("%s:%d: can't read its frontmatter as YAML (%s), so only its agent: line is read", s.Path, s.FieldsErr.Line, s.FieldsErr.Msg)
 	}
-	problems := pluginlint.Lint(pluginlint.Input{Repo: repo, Profile: profile, Scanned: scanned})
+	problems := pluginlint.Lint(pluginlint.Input{Repo: repo, Profile: profile, Scanned: scanned, Tables: tables})
 	for _, p := range problems {
 		fmt.Fprintln(env.Stdout, p)
 	}

@@ -8,7 +8,8 @@
 // any check runs. Load also reads the references each shipped skill and agent
 // holds: a skill's frontmatter agent: field, and the code spans of each body
 // (markdown.go); ReadScan reads those of the Markdown files the profile names
-// to scan.
+// to scan. ReadTables finds the Markdown tables the profile maps to what is
+// shipped (markdown.go reads them).
 package pluginlint
 
 import (

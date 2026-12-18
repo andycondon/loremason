@@ -38,6 +38,8 @@ const (
 	RefusedUnknownItem
 	// RefusedScanEntry is a scan entry that leaves the repo or isn't a valid glob.
 	RefusedScanEntry
+	// RefusedTableFile is a tables entry whose file is outside the repo.
+	RefusedTableFile
 )
 
 // Refusal is one reason a lint profile is refused, at a line of it.
@@ -192,8 +194,9 @@ func (g *Group) Has(name string) bool {
 // groups, defines two groups as rest, or has a naming rule that names a group
 // the profile doesn't define, a plugin marketplace.json doesn't list, or, as
 // <plugin>:<name>, a listed plugin with neither a skill nor an agent of that
-// name, or a scan entry that leaves the repo or isn't a valid glob; and another error when it can't be
-// read.
+// name, or a scan entry that leaves the repo or isn't a valid glob, or a
+// tables entry whose file is outside the repo; and another error when it
+// can't be read.
 func LoadProfile(fsys fs.FS, repo *Repo) (*Profile, error) {
 	pf, err := readProfile(fsys)
 	if err != nil {
@@ -206,12 +209,25 @@ func LoadProfile(fsys fs.FS, repo *Repo) (*Profile, error) {
 	rules, rr := resolveRules(pf.rules, p, repo, listed)
 	refused = append(refused, rr...)
 	refused = append(refused, scanRefusals(pf.scan)...)
+	refused = append(refused, tableRefusals(pf.tables)...)
 	p.Rules = rules
 	if len(refused) > 0 {
 		sortRefusals(refused)
 		return nil, &ProfileError{Refusals: refused}
 	}
 	return p, nil
+}
+
+// tableRefusals refuses each tables entry whose file, cleaned with
+// path.Clean, isn't a valid fs path: absolute, or leaving the repo.
+func tableRefusals(tables []Table) []Refusal {
+	var out []Refusal
+	for _, t := range tables {
+		if !fs.ValidPath(path.Clean(t.File)) {
+			out = append(out, refusalAt(RefusedTableFile, t.Line, "the table file %q is outside the repo", t.File))
+		}
+	}
+	return out
 }
 
 // scanRefusals refuses each scan entry that, cleaned with path.Clean, isn't a

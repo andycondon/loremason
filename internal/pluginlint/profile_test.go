@@ -462,3 +462,24 @@ rules:
 		}
 	}
 }
+
+func TestLoadProfileRefusesATableFileOutsideTheRepo(t *testing.T) {
+	_, err := loadProfile(t, shipping([]string{"alpha"}, map[string]string{
+		ProfilePath: "version: 1\ntables:\n  - file: README.md\n    header: A\n    lists: skills\n  - file: ../x.md\n    header: A\n    lists: skills\n  - file: a/../../y.md\n    header: A\n    lists: skills\n",
+	}))
+	rs := refusalsOf(t, err)
+	if len(rs) != 2 {
+		t.Fatalf("refusals = %+v, want 2", rs)
+	}
+	for i, want := range []struct {
+		line int
+		msg  string
+	}{
+		{6, `the table file "../x.md" is outside the repo`},
+		{9, `the table file "a/../../y.md" is outside the repo`},
+	} {
+		if r := rs[i]; r.Kind != RefusedTableFile || r.Line != want.line || r.Msg != want.msg {
+			t.Errorf("refusal %d = %+v, want line %d %q", i, r, want.line, want.msg)
+		}
+	}
+}

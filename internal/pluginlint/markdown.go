@@ -9,6 +9,7 @@ import (
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
+	east "github.com/yuin/goldmark/extension/ast"
 	"github.com/yuin/goldmark/text"
 )
 
@@ -77,4 +78,91 @@ func spanText(n ast.Node, src []byte) (s string, start int, ok bool) {
 		return "", 0, false
 	}
 	return strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(b.String()), start, true
+}
+
+// MarkdownTable is a table in a Markdown file, as goldmark's table extension reads it.
+type MarkdownTable struct {
+	Line   int           // the line its header row is on
+	Header []Cell        // its header row's cells, in order
+	Rows   []MarkdownRow // its body rows, in order
+}
+
+// MarkdownRow is one body row of a MarkdownTable.
+type MarkdownRow struct {
+	Line  int    // the line it is on
+	Cells []Cell // in order; a row with fewer cells than the header has empty ones added
+}
+
+// Cell is one cell of a Markdown table's row.
+type Cell struct {
+	Text  string   // its text, with Markdown's marks dropped and the text of its code spans kept, trimmed of spaces
+	Codes []string // the whole text of each code span in it, in order, as spanText gives it; nil when none
+}
+
+// HeaderText is the text of the table's first header cell, "" when it has none.
+func (t *MarkdownTable) HeaderText() string {
+	if len(t.Header) == 0 {
+		return ""
+	}
+	return t.Header[0].Text
+}
+
+// readTables returns each table in the Markdown src, the whole text of a
+// file, in the order they appear, as goldmark with its table extension finds
+// them, so a table in a list item or a quote is read and text in a fenced
+// code block is not. Lines are counted from 1. It returns nil when there are none.
+func readTables(src []byte) []MarkdownTable {
+	doc := goldmark.New(goldmark.WithExtensions(extension.Table)).Parser().Parse(text.NewReader(src))
+	var out []MarkdownTable
+	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		tbl, ok := n.(*east.Table)
+		if !ok || !entering {
+			return ast.WalkContinue, nil
+		}
+		t := MarkdownTable{Line: posLine(src, tbl.Pos())}
+		for c := tbl.FirstChild(); c != nil; c = c.NextSibling() {
+			switch c := c.(type) {
+			case *east.TableHeader:
+				t.Header = cellsOf(c, src)
+			case *east.TableRow:
+				t.Rows = append(t.Rows, MarkdownRow{Line: posLine(src, c.Pos()), Cells: cellsOf(c, src)})
+			}
+		}
+		out = append(out, t)
+		return ast.WalkSkipChildren, nil
+	})
+	return out
+}
+
+// posLine is the line, from 1, of the byte offset pos in src, which a node's
+// Pos may leave outside it.
+func posLine(src []byte, pos int) int {
+	return lineAt(src, min(max(pos, 0), len(src)))
+}
+
+// cellsOf reads each cell of a table's header or body row.
+func cellsOf(row ast.Node, src []byte) []Cell {
+	var out []Cell
+	for c := row.FirstChild(); c != nil; c = c.NextSibling() {
+		var b strings.Builder
+		var codes []string
+		_ = ast.Walk(c, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+			if !entering {
+				return ast.WalkContinue, nil
+			}
+			switch n := n.(type) {
+			case *ast.CodeSpan:
+				if s, _, ok := spanText(n, src); ok {
+					codes = append(codes, s)
+				}
+			case *ast.Text:
+				b.Write(n.Segment.Value(src))
+			case *ast.String:
+				b.Write(n.Value)
+			}
+			return ast.WalkContinue, nil
+		})
+		out = append(out, Cell{Text: strings.TrimSpace(b.String()), Codes: codes})
+	}
+	return out
 }

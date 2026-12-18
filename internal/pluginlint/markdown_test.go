@@ -113,3 +113,56 @@ func TestReadSpansNone(t *testing.T) {
 		}
 	}
 }
+
+// ---- readTables ----
+
+func TestReadTables(t *testing.T) {
+	src := "Intro\n" +
+		"\n" +
+		"| **Plugin** | Brings |\n" +
+		"|---|---|\n" +
+		"| `a` (the x) | the skills `s1`, `s2`; the agents `g` |\n" +
+		"| `b` |\n" +
+		"\n" +
+		"- item\n" +
+		"\n" +
+		"  | Skill | x |\n" +
+		"  |---|---|\n" +
+		"  | `a:s1` | y |\n" +
+		"\n" +
+		"```\n" +
+		"| Fenced | x |\n" +
+		"|---|---|\n" +
+		"```\n"
+	got := readTables([]byte(src))
+	if len(got) != 2 {
+		t.Fatalf("tables = %+v, want 2", got)
+	}
+	first := got[0]
+	if first.Line != 3 || first.HeaderText() != "Plugin" || first.Header[1].Text != "Brings" {
+		t.Errorf("first = %+v", first)
+	}
+	if len(first.Rows) != 2 || first.Rows[0].Line != 5 || first.Rows[1].Line != 6 {
+		t.Fatalf("first rows = %+v", first.Rows)
+	}
+	if c := first.Rows[0].Cells[0]; c.Text != "a (the x)" || !reflect.DeepEqual(c.Codes, []string{"a"}) {
+		t.Errorf("cell = %+v", c)
+	}
+	if c := first.Rows[0].Cells[1]; !reflect.DeepEqual(c.Codes, []string{"s1", "s2", "g"}) {
+		t.Errorf("cell = %+v", c)
+	}
+	if cs := first.Rows[1].Cells; len(cs) != 2 || cs[1].Text != "" || cs[1].Codes != nil {
+		t.Errorf("short row cells = %+v", cs)
+	}
+	second := got[1]
+	if second.Line != 10 || second.HeaderText() != "Skill" || len(second.Rows) != 1 || second.Rows[0].Line != 12 ||
+		!reflect.DeepEqual(second.Rows[0].Cells[0].Codes, []string{"a:s1"}) {
+		t.Errorf("second = %+v", second)
+	}
+}
+
+func TestReadTablesNone(t *testing.T) {
+	if got := readTables([]byte("Just text.\n\n```\n| a |\n|---|\n```\n")); got != nil {
+		t.Errorf("readTables = %+v, want nil", got)
+	}
+}
