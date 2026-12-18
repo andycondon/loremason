@@ -142,8 +142,8 @@ func TestSpanChecksReadScannedFiles(t *testing.T) {
 		"README.md":                 "| Skill |\n|---|\n| `alpha:one` |\n| `alpha:two` |\n\nAnd `gamma:x`.\n",
 	})
 	repo := load(t, files)
-	prof := &Profile{Scan: []string{"README.md"}}
-	scanned, err := ReadScan(tree(files), repo, prof)
+	prof := &Profile{Scan: []ScanEntry{{"README.md", 2}}}
+	scanned, _, err := ReadScan(tree(files), repo, prof)
 	if err != nil {
 		t.Fatal(err)
 	}

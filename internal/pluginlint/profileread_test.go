@@ -150,7 +150,7 @@ func TestDecodeProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := &profileFile{
-		scan:       []string{"README.md", "docs/**/*.md"},
+		scan:       []ScanEntry{{"README.md", 3}, {"docs/**/*.md", 4}},
 		notPlugins: []string{"file"},
 		groups: []groupFile{
 			{nameAt: nameAt{"north", 7}, listed: []nameAt{{"alpha", 7}, {"beta", 7}}},

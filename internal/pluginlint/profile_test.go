@@ -52,7 +52,7 @@ func TestLoadProfileCopiesScanNotPluginsAndTables(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"README.md", "docs/**/*.md"}; !slices.Equal(p.Scan, want) {
+	if want := []ScanEntry{{"README.md", 3}, {"docs/**/*.md", 4}}; !slices.Equal(p.Scan, want) {
 		t.Errorf("Scan = %v, want %v", p.Scan, want)
 	}
 	if want := []string{"file"}; !slices.Equal(p.NotPlugins, want) {
@@ -364,6 +364,28 @@ rules:
 	}
 	if r := rs[1]; r.Kind != RefusedUnknownItem || r.Rule != 2 || r.Plugin != "broken" || r.Item != (Ref{"broken", "one"}) {
 		t.Errorf("refusal 2 = %+v", r)
+	}
+}
+
+func TestLoadProfileRefusesScanEntries(t *testing.T) {
+	_, err := loadProfile(t, shipping([]string{"alpha"}, map[string]string{
+		ProfilePath: "version: 1\nscan:\n  - README.md\n  - ../x.md\n  - docs/[.md\n  - a/../../y.md\n",
+	}))
+	rs := refusalsOf(t, err)
+	if len(rs) != 3 {
+		t.Fatalf("refusals = %+v, want 3", rs)
+	}
+	for i, want := range []struct {
+		line int
+		msg  string
+	}{
+		{4, `the scan entry "../x.md" is outside the repo`},
+		{5, `the scan entry "docs/[.md" isn't a valid glob`},
+		{6, `the scan entry "a/../../y.md" is outside the repo`},
+	} {
+		if r := rs[i]; r.Kind != RefusedScanEntry || r.Line != want.line || r.Msg != want.msg {
+			t.Errorf("refusal %d = %+v, want line %d %q", i, r, want.line, want.msg)
+		}
 	}
 }
 

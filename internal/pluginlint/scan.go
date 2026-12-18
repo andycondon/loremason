@@ -2,18 +2,19 @@ package pluginlint
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"path"
 	"slices"
 	"strings"
+
+	"github.com/andycondon/loremason/internal/record"
 )
 
 // ReadScan reads the Markdown files the profile names to scan, each as a Doc
-// of the code-span references in it. Each entry of the profile's Scan is
-// cleaned with path.Clean. An entry that, cleaned, isn't a valid fs path
-// (absolute, or leaving the repo) is an error, as is one with a segment other
-// than ** that isn't a valid glob.
+// of the code-span references in its body, and returns the entries that
+// matched no file, in the profile's order. LoadProfile has already refused an
+// entry that leaves the repo or isn't a valid glob, so each entry here is
+// cleaned with path.Clean and valid.
 //
 // An entry with no wildcard (none of * ? [ \ in any segment) is a path: it
 // names the file at exactly that path, in its exact case, hidden folders
@@ -23,16 +24,17 @@ import (
 // whole path matches it. A segment ** matches any number of folders, none
 // included; any other segment matches one name as path.Match does. A glob
 // doesn't enter a folder below its base whose name starts with a dot, and
-// skips a link to nothing or to a folder. An entry that matches nothing adds
-// nothing.
+// skips a link to nothing or to a folder.
 //
 // The files of all entries are read once each, in path order. A file that is
-// a shipped skill's or agent's is left out, since Load reads its body. A file
-// is read whole: its own frontmatter, if any, is not stripped, and its first
-// line is line 1. A nil profile, or one with no Scan, gives nil.
-func ReadScan(fsys fs.FS, repo *Repo, profile *Profile) ([]Doc, error) {
+// a shipped skill's or agent's is left out, since Load reads its body. A
+// file's body is what follows its frontmatter (record.Split), or the whole
+// file when it has none; the frontmatter is never read for references, and
+// lines are counted from the file's first. A nil profile, or one with no
+// Scan, gives nil.
+func ReadScan(fsys fs.FS, repo *Repo, profile *Profile) ([]Doc, []ScanEntry, error) {
 	if profile == nil || len(profile.Scan) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	shipped := map[string]bool{}
 	for _, p := range repo.Plugins {
@@ -44,10 +46,14 @@ func ReadScan(fsys fs.FS, repo *Repo, profile *Profile) ([]Doc, error) {
 		}
 	}
 	var paths []string
+	var unmatched []ScanEntry
 	for _, entry := range profile.Scan {
-		files, err := expand(fsys, entry)
+		files, err := expand(fsys, entry.Path)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
+		}
+		if len(files) == 0 {
+			unmatched = append(unmatched, entry)
 		}
 		paths = append(paths, files...)
 	}
@@ -60,30 +66,21 @@ func ReadScan(fsys fs.FS, repo *Repo, profile *Profile) ([]Doc, error) {
 		}
 		raw, err := fs.ReadFile(fsys, p)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		docs = append(docs, Doc{Path: p, Spans: readSpans(p, raw, 1)})
+		_, body, bodyLine, _ := record.Split(raw)
+		docs = append(docs, Doc{Path: p, Spans: readSpans(p, body, bodyLine)})
 	}
-	return docs, nil
+	return docs, unmatched, nil
 }
 
-// expand is the files one scan entry names, as ReadScan describes.
+// expand is the files one valid scan entry names, as ReadScan describes.
 func expand(fsys fs.FS, entry string) ([]string, error) {
 	clean := path.Clean(entry)
-	if !fs.ValidPath(clean) {
-		return nil, fmt.Errorf("%s: the scan entry %q is outside the repo", ProfilePath, entry)
-	}
 	segs := strings.Split(clean, "/")
 	wild := false
 	for _, seg := range segs {
-		if seg == "**" {
-			wild = true
-			continue
-		}
-		if _, err := path.Match(seg, ""); err != nil {
-			return nil, fmt.Errorf("%s: the scan entry %q isn't a valid glob", ProfilePath, entry)
-		}
-		if hasWildcard(seg) {
+		if seg == "**" || hasWildcard(seg) {
 			wild = true
 		}
 	}

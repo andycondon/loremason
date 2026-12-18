@@ -162,7 +162,7 @@ func TestLintNotesUnreadableFrontmatter(t *testing.T) {
 	})
 	code, out, errOut := mason("lint", dir)
 	wantErr := "mason: found no .mason-lint.yaml; running only the general checks\n" +
-		"mason: alpha/skills/one/SKILL.md:3: can't read its frontmatter as YAML (the header isn't valid YAML: mapping values are not allowed in this context), so its agent: isn't checked\n"
+		"mason: alpha/skills/one/SKILL.md:3: can't read its frontmatter as YAML (the header isn't valid YAML: mapping values are not allowed in this context), so only its agent: line is read\n"
 	if code != 0 || out != "1 plugin: 0 problems\n" || errOut != wantErr {
 		t.Errorf("got code %d, out %q, err %q", code, out, errOut)
 	}
@@ -192,8 +192,51 @@ func TestLintRefusesABadScanEntry(t *testing.T) {
 	})
 	t.Chdir(dir)
 	code, out, errOut := mason("lint", "r")
-	want := "mason: r: .mason-lint.yaml: the scan entry \"../x.md\" is outside the repo\n"
+	want := ".mason-lint.yaml:2: the scan entry \"../x.md\" is outside the repo\nmason: r: refused .mason-lint.yaml, so no check ran\n"
 	if code != 1 || out != "" || errOut != want {
 		t.Errorf("got code %d, out %q, err %q", code, out, errOut)
+	}
+}
+
+func lintTree(t *testing.T, extra map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	files := map[string]string{
+		".claude-plugin/marketplace.json":  `{"plugins": [{"name": "alpha", "source": "./alpha"}]}`,
+		"alpha/.claude-plugin/plugin.json": `{"name": "alpha"}`,
+	}
+	for k, v := range extra {
+		files[k] = v
+	}
+	writeTree(t, dir, files)
+	return dir
+}
+
+func TestLintNotesAScanEntryThatMatchesNothing(t *testing.T) {
+	dir := lintTree(t, map[string]string{
+		"README.md":        "`alpha:ghost`\n",
+		".mason-lint.yaml": "version: 1\nscan: [Readme.md]\n",
+	})
+	code, out, errOut := mason("lint", dir)
+	if code != 0 || out != "1 plugin: 0 problems\n" ||
+		errOut != "mason: .mason-lint.yaml:2: the scan entry \"Readme.md\" matches no file, so nothing is checked for it\n" {
+		t.Errorf("got code %d, out %q, err %q", code, out, errOut)
+	}
+}
+
+func TestLintChecksAnAgentFieldInUnreadableFrontmatter(t *testing.T) {
+	dir := lintTree(t, map[string]string{
+		"alpha/skills/two/SKILL.md": "---\nname: two\ndescription: Use when: you need it\nagent: alpha:nohelper\n---\n",
+	})
+	code, out, _ := mason("lint", dir)
+	if code != 1 || !strings.HasPrefix(out, "alpha/skills/two/SKILL.md:4: unknown-agent: ") {
+		t.Errorf("unknown agent: got code %d, out %q", code, out)
+	}
+	dir = lintTree(t, map[string]string{
+		"alpha/skills/two/SKILL.md": "---\nname: two\ndescription: Use when: you need it\nagent: [alpha\n---\n",
+	})
+	code, out, _ = mason("lint", dir)
+	if code != 1 || !strings.HasPrefix(out, "alpha/skills/two/SKILL.md:4: unread-agent-field: ") {
+		t.Errorf("unreadable line: got code %d, out %q", code, out)
 	}
 }

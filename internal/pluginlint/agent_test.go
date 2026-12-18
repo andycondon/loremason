@@ -25,6 +25,7 @@ func TestAgentChecks(t *testing.T) {
 	got := places(Lint(Input{Repo: load(t, files)}))
 	want := []string{
 		"alpha/skills/five/SKILL.md:4 bare-agent",
+		"alpha/skills/nine/SKILL.md:4 bare-agent",
 		"alpha/skills/seven/SKILL.md:3 unknown-agent",
 		"alpha/skills/six/SKILL.md:3 bare-agent",
 		"alpha/skills/three/SKILL.md:3 unknown-agent",

@@ -71,6 +71,7 @@ var checks = []Check{
 	{Code: CodeNotPluginFolder, Kind: Resolution, run: notPluginFolders},
 	{Code: CodePluginNameMismatch, Kind: Resolution, run: misnamedPlugins},
 	{Code: CodeUnknownAgent, Kind: Resolution, run: unknownAgents},
+	{Code: CodeUnreadAgentField, Kind: Resolution, run: unreadAgentFields},
 	{Code: CodeBareAgent, Kind: Resolution, run: bareAgents},
 	{Code: CodeUnknownReference, Kind: Resolution, run: unknownReferences},
 	{Code: CodeUnknownPrefix, Kind: Resolution, run: unknownPrefixes},

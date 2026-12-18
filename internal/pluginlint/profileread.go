@@ -11,7 +11,7 @@ import (
 // profileFile is a lint profile as written, once it is read and matches the
 // schema: names, not yet resolved against what the repo ships.
 type profileFile struct {
-	scan       []string    // as written; nil when absent
+	scan       []ScanEntry // as written; nil when absent
 	notPlugins []string    // as written; nil when absent
 	groups     []groupFile // in the file's order
 	rules      []ruleFile  // in the file's order
@@ -109,7 +109,7 @@ func versionRefusal(m record.Map) (Refusal, bool) {
 // fails.
 func decodeProfile(m record.Map) *profileFile {
 	p := &profileFile{
-		scan:       texts(m, "scan"),
+		scan:       scanEntries(m),
 		notPlugins: texts(m, "not_plugins"),
 	}
 	if gv, ok := m.Get("groups"); ok {
@@ -154,6 +154,20 @@ func decodeProfile(m record.Map) *profileFile {
 		p.tables = append(p.tables, t)
 	}
 	return p
+}
+
+// scanEntries is each item of the scan list as written, with its line, nil when the field is absent.
+func scanEntries(m record.Map) []ScanEntry {
+	v, ok := m.Get("scan")
+	if !ok {
+		return nil
+	}
+	var out []ScanEntry
+	for _, item := range v.Items() {
+		s, _ := item.Text()
+		out = append(out, ScanEntry{Path: s, Line: item.Line()})
+	}
+	return out
 }
 
 // texts is the text of each item of a list field, nil when the field is absent.

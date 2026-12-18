@@ -21,6 +21,7 @@ func TestReadItem(t *testing.T) {
 		s + "six/SKILL.md":       "---\nname: six\nagent:\n---\n",
 		s + "seven/SKILL.md":     "---\n---\nUse `alpha:one`.\n",
 		s + "eight/SKILL.md":     "\ufeff---\nname: eight\nagent: alpha:helper\n---\n`alpha:one`\n",
+		s + "nine/SKILL.md":      "---\nname: nine\ndescription: a: b\nagent: [alpha\n---\n",
 		"alpha/agents/helper.md": "---\nname: helper\ndescription: a: b\nagent: nowhere\n---\nAsk `alpha:one`.\n",
 	}
 	r := load(t, shipping([]string{"alpha"}, files))
@@ -31,6 +32,9 @@ func TestReadItem(t *testing.T) {
 	field := func(n string, line int) *Field {
 		return &Field{Pos: diag.Pos{Path: s + n + "/SKILL.md", Line: line}, Value: "alpha:helper"}
 	}
+	if f := p.Skill("nine"); f == nil || f.AgentField != nil || f.AgentUnread == nil || f.AgentUnread.Line != 4 {
+		t.Errorf("nine: AgentUnread = %+v, want line 4 and no AgentField", p.Skill("nine"))
+	}
 	for _, c := range []struct {
 		name  string
 		agent bool
@@ -40,7 +44,7 @@ func TestReadItem(t *testing.T) {
 	}{
 		{"one", false, field("one", 4), nil, span(s+"one/SKILL.md", 6, "two", "alpha:two")},
 		{"two", false, nil, nil, span(s+"two/SKILL.md", 1, "one", "alpha:one")},
-		{"three", false, nil, &record.Error{Line: 3, Msg: "the header isn't valid YAML: mapping values are not allowed in this context"}, span(s+"three/SKILL.md", 6, "one", "alpha:one")},
+		{"three", false, field("three", 4), &record.Error{Line: 3, Msg: "the header isn't valid YAML: mapping values are not allowed in this context"}, span(s+"three/SKILL.md", 6, "one", "alpha:one")},
 		{"four", false, field("four", 3), nil, nil},
 		{"five", false, nil, nil, nil},
 		{"six", false, nil, nil, nil},

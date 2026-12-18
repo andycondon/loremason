@@ -15,7 +15,7 @@ func TestReadScan(t *testing.T) {
 		"alpha/skills/one/SKILL.md": "---\nname: one\n---\n",
 		"README.md":                 "Use `alpha:one`.\n",
 		"CLAUDE.md":                 "x\n",
-		"docs/a.md":                 "---\ntitle: x\n---\n`alpha:two`\n",
+		"docs/a.md":                 "---\ntitle: `alpha:front`\n---\n`alpha:two`\n",
 		"docs/sub/b.md":             "x",
 		"docs/sub/c.txt":            "x",
 		"docs/.hidden/d.md":         "`alpha:three`",
@@ -23,8 +23,11 @@ func TestReadScan(t *testing.T) {
 		"notes/f.md":                "x",
 	})
 	repo := load(t, files)
-	prof := &Profile{Scan: []string{"README.md", "./CLAUDE.md", "docs/**/*.md", ".github/e.md", "missing.md", "*.md", "alpha/skills/*/SKILL.md", "nowhere/**/*.md"}}
-	docs, err := ReadScan(tree(files), repo, prof)
+	var entries []ScanEntry
+	for i, e := range []string{"README.md", "./CLAUDE.md", "docs/**/*.md", ".github/e.md", "missing.md", "*.md", "alpha/skills/*/SKILL.md", "nowhere/**/*.md", "Readme.md", "docs", "notes/*.txt"} {
+		entries = append(entries, ScanEntry{e, i + 3})
+	}
+	docs, unmatched, err := ReadScan(tree(files), repo, &Profile{Scan: entries})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,6 +40,10 @@ func TestReadScan(t *testing.T) {
 	want := []string{".github/e.md", "CLAUDE.md", "README.md", "docs/a.md", "docs/sub/b.md"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("paths = %v, want %v", got, want)
+	}
+	wantUnmatched := []ScanEntry{{"missing.md", 7}, {"nowhere/**/*.md", 10}, {"Readme.md", 11}, {"docs", 12}, {"notes/*.txt", 13}}
+	if !slices.Equal(unmatched, wantUnmatched) {
+		t.Errorf("unmatched = %v, want %v", unmatched, wantUnmatched)
 	}
 	wantSpans := []Span{{Pos: diag.Pos{Path: "README.md", Line: 1}, Ref: Ref{"alpha", "one"}, Text: "alpha:one"}}
 	if s := byPath["README.md"].Spans; !slices.Equal(s, wantSpans) {
@@ -51,25 +58,9 @@ func TestReadScanNothingToScan(t *testing.T) {
 	files := shipping([]string{"alpha"}, nil)
 	repo := load(t, files)
 	for _, prof := range []*Profile{nil, {}} {
-		docs, err := ReadScan(tree(files), repo, prof)
-		if docs != nil || err != nil {
-			t.Errorf("ReadScan(%v) = %v, %v; want nil, nil", prof, docs, err)
-		}
-	}
-}
-
-func TestReadScanRefusesEntries(t *testing.T) {
-	files := shipping([]string{"alpha"}, nil)
-	repo := load(t, files)
-	for _, c := range []struct{ entry, want string }{
-		{"../x.md", `.mason-lint.yaml: the scan entry "../x.md" is outside the repo`},
-		{"/abs.md", `.mason-lint.yaml: the scan entry "/abs.md" is outside the repo`},
-		{"a/../../x.md", `.mason-lint.yaml: the scan entry "a/../../x.md" is outside the repo`},
-		{"docs/[.md", `.mason-lint.yaml: the scan entry "docs/[.md" isn't a valid glob`},
-	} {
-		_, err := ReadScan(tree(files), repo, &Profile{Scan: []string{c.entry}})
-		if err == nil || err.Error() != c.want {
-			t.Errorf("entry %q: error = %v, want %q", c.entry, err, c.want)
+		docs, unmatched, err := ReadScan(tree(files), repo, prof)
+		if docs != nil || unmatched != nil || err != nil {
+			t.Errorf("ReadScan(%v) = %v, %v, %v; want nil, nil, nil", prof, docs, unmatched, err)
 		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path"
 	"slices"
 	"strings"
 
@@ -35,6 +36,8 @@ const (
 	RefusedUndefinedGroup
 	// RefusedUnknownItem is a naming rule's single-item source that names a plugin marketplace.json lists that ships neither a skill nor an agent of that name.
 	RefusedUnknownItem
+	// RefusedScanEntry is a scan entry that leaves the repo or isn't a valid glob.
+	RefusedScanEntry
 )
 
 // Refusal is one reason a lint profile is refused, at a line of it.
@@ -108,11 +111,17 @@ type Table struct {
 // Profile is a linted repo's lint profile, read from ProfilePath at its root
 // and checked against what the repo ships. LoadProfile makes it.
 type Profile struct {
-	Scan       []string // the paths and globs of Markdown files it names to scan, relative to the repo's root, as written
-	NotPlugins []string // the code-span prefixes it lists as naming no plugin
-	Groups     []*Group // its groups, in the file's order
-	Rules      []Rule   // its naming rules, in the file's order
-	Tables     []Table  // the Markdown tables it maps to what is shipped, in the file's order
+	Scan       []ScanEntry // the paths and globs of Markdown files it names to scan, relative to the repo's root, as written, in the file's order
+	NotPlugins []string    // the code-span prefixes it lists as naming no plugin
+	Groups     []*Group    // its groups, in the file's order
+	Rules      []Rule      // its naming rules, in the file's order
+	Tables     []Table     // the Markdown tables it maps to what is shipped, in the file's order
+}
+
+// ScanEntry is one path or glob of a profile's scan list, as written, and its line.
+type ScanEntry struct {
+	Path string
+	Line int
 }
 
 // Rule is one of a profile's naming rules: the skills and agents of Source
@@ -169,7 +178,7 @@ func (g *Group) Has(name string) bool {
 // groups, defines two groups as rest, or has a naming rule that names a group
 // the profile doesn't define, a plugin marketplace.json doesn't list, or, as
 // <plugin>:<name>, a listed plugin with neither a skill nor an agent of that
-// name; and another error when it can't be
+// name, or a scan entry that leaves the repo or isn't a valid glob; and another error when it can't be
 // read.
 func LoadProfile(fsys fs.FS, repo *Repo) (*Profile, error) {
 	pf, err := readProfile(fsys)
@@ -182,12 +191,43 @@ func LoadProfile(fsys fs.FS, repo *Repo) (*Profile, error) {
 	p.Groups, refused = resolveGroups(pf.groups, repo, listed)
 	rules, rr := resolveRules(pf.rules, p, repo, listed)
 	refused = append(refused, rr...)
+	refused = append(refused, scanRefusals(pf.scan)...)
 	p.Rules = rules
 	if len(refused) > 0 {
 		sortRefusals(refused)
 		return nil, &ProfileError{Refusals: refused}
 	}
 	return p, nil
+}
+
+// scanRefusals refuses each scan entry that, cleaned with path.Clean, isn't a
+// valid fs path (absolute, or leaving the repo), and each with a segment other
+// than ** that isn't a valid glob.
+func scanRefusals(entries []ScanEntry) []Refusal {
+	var out []Refusal
+	for _, e := range entries {
+		if msg := scanEntryProblem(e.Path); msg != "" {
+			out = append(out, refusalAt(RefusedScanEntry, e.Line, "the scan entry %q %s", e.Path, msg))
+		}
+	}
+	return out
+}
+
+// scanEntryProblem says why a scan entry can't be used, or "" when it can.
+func scanEntryProblem(entry string) string {
+	clean := path.Clean(entry)
+	if !fs.ValidPath(clean) {
+		return "is outside the repo"
+	}
+	for _, seg := range strings.Split(clean, "/") {
+		if seg == "**" {
+			continue
+		}
+		if _, err := path.Match(seg, ""); err != nil {
+			return "isn't a valid glob"
+		}
+	}
+	return ""
 }
 
 // listedNames is the set of plugin names marketplace.json lists.

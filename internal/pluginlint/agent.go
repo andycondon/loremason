@@ -66,6 +66,24 @@ func bareAgents(in Input) []Problem {
 	return out
 }
 
+// CodeUnreadAgentField is the check that reports a skill whose agent: line can't be read.
+const CodeUnreadAgentField Code = "unread-agent-field"
+
+// unreadAgentFields reports each shipped skill whose frontmatter isn't YAML
+// and whose agent: line isn't either, at that line, since what it names can't
+// be checked.
+func unreadAgentFields(in Input) []Problem {
+	var out []Problem
+	for _, p := range in.Repo.Plugins {
+		for _, s := range p.Skills {
+			if f := s.AgentUnread; f != nil {
+				out = append(out, problemAt(f.Path, f.Line, "can't read this agent: line as YAML, so what it names isn't checked; quote its value"))
+			}
+		}
+	}
+	return out
+}
+
 // agentRefs is every agent the repo ships, written <plugin>:<name>, in the
 // marketplace's order.
 func agentRefs(r *Repo) []string {
