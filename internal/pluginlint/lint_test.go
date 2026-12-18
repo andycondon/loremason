@@ -50,6 +50,23 @@ func TestEveryCheckHasAKind(t *testing.T) {
 	}
 }
 
+func TestTableChecksAreResolutionChecks(t *testing.T) {
+	for _, code := range []Code{CodeTableNotFound, CodeTableOmits, CodeTableUnshipped} {
+		found := false
+		for _, c := range checks {
+			if c.Code == code {
+				found = true
+				if c.Kind != Resolution {
+					t.Errorf("%s kind = %v, want resolution", code, c.Kind)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s is not in checks", code)
+		}
+	}
+}
+
 // ---- Lint ----
 
 func TestLintSetsCodesAndSorts(t *testing.T) {

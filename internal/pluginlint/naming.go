@@ -1,6 +1,12 @@
 package pluginlint
 
-import "github.com/andycondon/loremason/internal/diag"
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/andycondon/loremason/internal/diag"
+)
 
 // CodeForbiddenReference is the check that reports a reference a naming rule of the profile forbids.
 const CodeForbiddenReference Code = "forbidden-reference"
@@ -42,8 +48,8 @@ func heldRefs(r *Repo, it *Item) []held {
 // (RuleSource.Covers), its target group holds the named item's plugin, and its
 // may_not_name lists the kind named. A reference to the item's own plugin is
 // never reported. A span naming both a skill and an agent is reported when
-// the rule forbids either. It reports once for each rule that forbids the
-// reference, at the reference's line; with no profile, or no rules, nothing.
+// the rule forbids either. It reports each reference once, at its line, naming
+// every rule that forbids it; with no profile, or no rules, nothing.
 func forbiddenReferences(in Input) []Problem {
 	if in.Profile == nil || len(in.Profile.Rules) == 0 {
 		return nil
@@ -54,32 +60,55 @@ func forbiddenReferences(in Input) []Problem {
 			if h.Names.Plugin.Name == p.Name {
 				continue
 			}
+			var rules []Rule
+			var skill, agent bool
 			for _, rule := range in.Profile.Rules {
 				if rule.Target == nil || !rule.Source.Covers(p, it) || !rule.Target.Has(h.Names.Plugin.Name) {
 					continue
 				}
-				skill := rule.MayNotName.Skills && h.Names.Skill != nil
-				agent := rule.MayNotName.Agents && h.Names.Agent != nil
-				if !skill && !agent {
+				s := rule.MayNotName.Skills && h.Names.Skill != nil
+				a := rule.MayNotName.Agents && h.Names.Agent != nil
+				if !s && !a {
 					continue
 				}
-				var kind, name string
-				switch {
-				case skill && agent:
-					kind, name = "skill and agent", h.Names.Skill.Name
-				case skill:
-					kind, name = "skill", h.Names.Skill.Name
-				default:
-					kind, name = "agent", h.Names.Agent.Name
-				}
+				rules = append(rules, rule)
+				skill, agent = skill || s, agent || a
+			}
+			if len(rules) == 0 {
+				continue
+			}
+			var kind, name string
+			switch {
+			case skill && agent:
+				kind, name = "skill and agent", h.Names.Skill.Name
+			case skill:
+				kind, name = "skill", h.Names.Skill.Name
+			default:
+				kind, name = "agent", h.Names.Agent.Name
+			}
+			var places, sources []string
+			for _, rule := range rules {
 				source := rule.Source.Written
 				if rule.Source.Group != nil {
 					source = "the group " + rule.Source.Group.Name
 				}
-				out = append(out, problemAt(h.Path, h.Line,
-					"%s names the %s %s of the plugin %s, in the group %s, which rule %d of %s (line %d) forbids %s to name",
-					h.Shown, kind, name, h.Names.Plugin.Name, rule.Target.Name, rule.Number, ProfilePath, rule.Line, source))
+				if len(rules) == 1 {
+					places = append(places, fmt.Sprintf("rule %d of %s (line %d)", rule.Number, ProfilePath, rule.Line))
+				} else {
+					places = append(places, fmt.Sprintf("%d (line %d)", rule.Number, rule.Line))
+				}
+				if !slices.Contains(sources, source) {
+					sources = append(sources, source)
+				}
 			}
+			which, verb := places[0], "forbids"
+			if len(rules) > 1 {
+				verb = "forbid"
+				which = "rules " + strings.Join(places[:len(places)-1], ", ") + " and " + places[len(places)-1] + " of " + ProfilePath
+			}
+			out = append(out, problemAt(h.Path, h.Line,
+				"%s names the %s %s of the plugin %s, in the group %s, which %s %s %s to name",
+				h.Shown, kind, name, h.Names.Plugin.Name, rules[0].Target.Name, which, verb, strings.Join(sources, " and ")))
 		}
 	}
 	for _, p := range in.Repo.Plugins {

@@ -145,16 +145,18 @@ type RuleSource struct {
 
 // Covers reports whether the rule's source holds it, a skill or an agent of
 // the shipped plugin p: any skill or agent of p when the source is a group
-// holding p, and, when the source is a single <plugin>:<name>, it alone if it
-// is that skill or that agent, so a source naming both a skill and an agent
-// covers both. it must point into the Repo the profile was loaded against, as
-// Plugin.Skill and Plugin.Agent return, since a single item is matched by
-// identity.
+// holding p, and, when the source is a single <plugin>:<name>, the skill and
+// the agent of p with that name, so a source naming both a skill and an agent
+// covers both. A single item is matched by plugin name and item name, so it
+// doesn't matter which load of the repo p and it came from.
 func (s RuleSource) Covers(p *Plugin, it *Item) bool {
 	if s.Group != nil {
 		return s.Group.Has(p.Name)
 	}
-	return it != nil && (it == s.Item.Skill || it == s.Item.Agent)
+	if it == nil || s.Item.Plugin == nil || s.Item.Plugin.Name != p.Name {
+		return false
+	}
+	return (s.Item.Skill != nil && s.Item.Skill.Name == it.Name) || (s.Item.Agent != nil && s.Item.Agent.Name == it.Name)
 }
 
 // Group is one of a profile's named groups of plugins. Its name means nothing to mason lint.

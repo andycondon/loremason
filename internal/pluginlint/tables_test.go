@@ -101,39 +101,7 @@ func wantSame(t *testing.T, name string, got, want []string) {
 	}
 }
 
-// ---- tablesNotFound ----
-
-func TestTableChecksAreResolutionChecks(t *testing.T) {
-	for _, code := range []Code{CodeTableNotFound, CodeTableOmits, CodeTableUnshipped} {
-		found := false
-		for _, c := range checks {
-			if c.Code == code {
-				found = true
-				if c.Kind != Resolution {
-					t.Errorf("%s kind = %v, want resolution", code, c.Kind)
-				}
-			}
-		}
-		if !found {
-			t.Errorf("%s is not in checks", code)
-		}
-	}
-}
-
-func TestTablesNotFound(t *testing.T) {
-	files := shipping([]string{"alpha"}, map[string]string{
-		".mason-lint.yaml": "version: 1\ntables:\n  - file: gone.md\n    header: Skill\n    lists: skills\n  - file: README.md\n    header: Agent\n    lists: agents\n",
-		"README.md":        "| Skill |\n|---|\n| x |\n",
-	})
-	got := tableProblems(t, files)
-	wantSame(t, "places", places(got), []string{".mason-lint.yaml:3 table-not-found", ".mason-lint.yaml:6 table-not-found"})
-	wantSame(t, "msgs", msgs(got), []string{
-		`README.md has no table whose first header cell is "Agent", so it isn't checked`,
-		`the tables entry names gone.md, which is no file in the repo, so its table isn't checked`,
-	})
-}
-
-// ---- table of skills or agents ----
+// ---- itemRows ----
 
 func itemFiles(header, lists, readme string) map[string]string {
 	return shipping([]string{"alpha", "beta"}, map[string]string{
@@ -147,14 +115,19 @@ func itemFiles(header, lists, readme string) map[string]string {
 }
 
 func TestSkillsTable(t *testing.T) {
-	readme := "# Title\n\n| Skill | Ask |\n|---|---|\n| `alpha:one` | x |\n| `/beta:three <arg>` | x |\n| `alpha:ghost` | x |\n| `alpha:helper` | x |\n| plain text | x |\n| `zeta:x` | x |\n"
+	readme := "# Title\n\n| Skill | Ask |\n|---|---|\n| `alpha:one` | x |\n| `/beta:three <arg>` | x |\n| `alpha:ghost` | x |\n| `alpha:helper` | x |\n| plain text | x |\n| `zeta:x` | x |\n| `retired` | x |\n"
 	got := tableProblems(t, itemFiles("Skill", "skills", readme))
 	wantSame(t, "places", places(got), []string{
 		"README.md:3 table-omits",
 		"README.md:7 table-unshipped",
 		"README.md:8 table-unshipped",
+		"README.md:9 table-unshipped",
 		"README.md:10 table-unshipped",
+		"README.md:11 table-unshipped",
 	})
+	if want := `the table headed "Skill" has a row, plain text, that names no <plugin>:<name>`; got[3].Msg != want {
+		t.Errorf("nameless row msg = %q, want %q", got[3].Msg, want)
+	}
 	if got[0].Msg != `the table headed "Skill" has no row for the skill alpha:two` {
 		t.Errorf("omits msg = %q", got[0].Msg)
 	}
@@ -179,7 +152,7 @@ func TestTableOmitsNothingWhenEveryItemHasARow(t *testing.T) {
 	}
 }
 
-// ---- table of plugins ----
+// ---- pluginRows ----
 
 func pluginFiles(readme string) map[string]string {
 	return shipping([]string{"alpha", "beta", "gamma"}, map[string]string{
@@ -238,4 +211,56 @@ func TestPluginsTableCellsBeyondTheFirst(t *testing.T) {
 	if got := tableProblems(t, pluginFiles(readme)); len(got) != 0 {
 		t.Errorf("got %v, want none", got)
 	}
+}
+
+// A table of plugins doesn't check kinds: a skill listed as an agent, an agent
+// as a skill, and a code span that is neither all read as names.
+func TestPluginsTableDoesNotCheckKinds(t *testing.T) {
+	rest := "| `beta` | `three` |\n| `gamma` | `four` |\n"
+	swapped := "| Plugin | Brings |\n|---|---|\n| `alpha` | the agents `one`, `part`; the skills `helper` |\n" + rest
+	if got := tableProblems(t, pluginFiles(swapped)); len(got) != 0 {
+		t.Errorf("kind-swapped row: got %v, want none", got)
+	}
+	other := "| Plugin | Brings |\n|---|---|\n| `alpha` | `one`, `part`, `helper`; needs `mason` |\n" + rest
+	got := tableProblems(t, pluginFiles(other))
+	wantSame(t, "msgs", msgs(got), []string{
+		`the row for alpha in the table headed "Plugin" names mason, which alpha ships as neither a skill nor an agent`,
+	})
+}
+
+// ---- tablesNotFound ----
+
+func TestTablesNotFound(t *testing.T) {
+	files := shipping([]string{"alpha"}, map[string]string{
+		".mason-lint.yaml": "version: 1\ntables:\n  - file: gone.md\n    header: Skill\n    lists: skills\n  - file: README.md\n    header: Agent\n    lists: agents\n",
+		"README.md":        "| Skill |\n|---|\n| x |\n",
+	})
+	got := tableProblems(t, files)
+	wantSame(t, "places", places(got), []string{".mason-lint.yaml:3 table-not-found", ".mason-lint.yaml:6 table-not-found"})
+	wantSame(t, "msgs", msgs(got), []string{
+		`README.md has no table whose first header cell is "Agent", so it isn't checked`,
+		`the tables entry names gone.md, which is no file in the repo, so its table isn't checked`,
+	})
+}
+
+// ---- tableUnshipped ----
+
+func TestScannedUnknownReferenceIsNotReportedTwice(t *testing.T) {
+	files := itemFiles("Skill", "skills", "| Skill |\n|---|\n| `alpha:one` |\n| `alpha:two` |\n| `beta:three` |\n| `alpha:ghost` |\n")
+	files[".mason-lint.yaml"] += "scan: [README.md]\n"
+	repo := load(t, files)
+	prof, err := LoadProfile(tree(files), repo)
+	if err != nil {
+		t.Fatalf("LoadProfile: %v", err)
+	}
+	tables, err := ReadTables(tree(files), prof)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scanned, _, err := ReadScan(tree(files), repo, prof)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := places(Lint(Input{Repo: repo, Profile: prof, Tables: tables, Scanned: scanned}))
+	wantSame(t, "places", got, []string{"README.md:6 unknown-reference"})
 }

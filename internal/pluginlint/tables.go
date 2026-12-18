@@ -62,25 +62,30 @@ func ReadTables(fsys fs.FS, profile *Profile) ([]MappedTable, error) {
 
 // itemRow is a row of a table of skills or agents and the item it names.
 type itemRow struct {
-	Line int
-	Ref  Ref // read from the first code span of the row's first cell with a reference's shape (spanRef)
+	Line  int
+	Ref   Ref    // read from the first code span of the row's first cell with a reference's shape (spanRef); zero when Named is false
+	Named bool   // whether the first cell holds such a span
+	Text  string // the first cell's text, which tells a row that names nothing
 }
 
-// itemRows is each row of t whose first cell holds a code span with a
-// reference's shape, and the item it names, in order; a row with none names
-// nothing and is left out.
+// itemRows is each row of t whose first cell isn't empty, in order, and the
+// item it names. A row whose first cell holds no code span with a reference's
+// shape, such as plain text or a bare name, is kept with Named false, since it
+// names nothing a table of skills or agents may list.
 func itemRows(t *MarkdownTable) []itemRow {
 	var out []itemRow
 	for _, row := range t.Rows {
-		if len(row.Cells) == 0 {
+		if len(row.Cells) == 0 || (row.Cells[0].Text == "" && len(row.Cells[0].Codes) == 0) {
 			continue
 		}
+		r := itemRow{Line: row.Line, Text: row.Cells[0].Text}
 		for _, c := range row.Cells[0].Codes {
 			if ref, ok := spanRef(c); ok {
-				out = append(out, itemRow{Line: row.Line, Ref: ref})
+				r.Ref, r.Named = ref, true
 				break
 			}
 		}
+		out = append(out, r)
 	}
 	return out
 }
@@ -199,7 +204,9 @@ func tableOmissions(in Input) []Problem {
 		}
 		named := map[Ref]bool{}
 		for _, r := range itemRows(m.Found) {
-			named[r.Ref] = true
+			if r.Named {
+				named[r.Ref] = true
+			}
 		}
 		for _, p := range in.Repo.Plugins {
 			for _, it := range kindItems(p, m.Entry.Lists) {
@@ -265,11 +272,22 @@ func pluginUnshipped(in Input, m MappedTable) []Problem {
 	return out
 }
 
+// reportedAsReference reports whether a code span naming ref, which resolves
+// to nothing, is already reported by unknown-reference or unknown-prefix when
+// its file is scanned: its plugin is shipped, or isn't listed under not_plugins.
+func reportedAsReference(in Input, ref Ref) bool {
+	if in.Repo.Plugin(ref.Plugin) != nil {
+		return true
+	}
+	return in.Profile == nil || !slices.Contains(in.Profile.NotPlugins, ref.Plugin)
+}
+
 // tableUnshipped reports, for each table the profile maps and ReadTables
 // found, what it names that isn't shipped, suggesting a near shipped one. A
-// table of skills or agents: each row naming no shipped item of that kind, at
-// the row's line. A table of plugins: each row naming no shipped plugin, and,
-// in a plugin's row, each bare name that is neither a skill nor an agent of
+// table of skills or agents: each row naming no shipped item of that kind, or
+// no <plugin>:<name> at all, at the row's line, unless the table's file is
+// scanned and the reference is already reported as unknown there. A table of
+// plugins: each row naming no shipped plugin, and, in a plugin's row, each bare name that is neither a skill nor an agent of
 // that plugin.
 func tableUnshipped(in Input) []Problem {
 	var out []Problem
@@ -287,8 +305,16 @@ func tableUnshipped(in Input) []Problem {
 				all = append(all, Ref{Plugin: p.Name, Name: it.Name}.String())
 			}
 		}
+		scanned := slices.ContainsFunc(in.Scanned, func(d Doc) bool { return d.Path == m.Entry.File })
 		for _, r := range itemRows(m.Found) {
+			if !r.Named {
+				out = append(out, problemAt(m.Entry.File, r.Line, "the table headed %q has a row, %s, that names no <plugin>:<name>", m.Entry.Header, r.Text))
+				continue
+			}
 			res := in.Repo.Resolve(r.Ref)
+			if scanned && !res.Resolves() && reportedAsReference(in, r.Ref) {
+				continue
+			}
 			named := res.Skill
 			if m.Entry.Lists == TableOfAgents {
 				named = res.Agent

@@ -69,7 +69,7 @@
           "file": {"description": "the Markdown file the table is in, relative to the repo's root", "type": "string", "minLength": 1},
           "header": {"description": "the text of the table's first header cell, which tells it from the file's other tables", "type": "string", "minLength": 1},
           "lists": {
-            "description": "what the first cell of each row names: plugins, a shipped plugin by name, whose skills and agents the row's other cells name; skills or agents, one written <plugin>:<name>",
+            "description": "what the first cell of each row names: plugins, a shipped plugin by name, whose skills and agents the row's other cells name by bare name, in code spans, without the kind being checked; skills or agents, one written <plugin>:<name>",
             "enum": ["plugins", "skills", "agents"]
           }
         }

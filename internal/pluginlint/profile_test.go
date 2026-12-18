@@ -443,6 +443,7 @@ rules:
 		t.Fatal(err)
 	}
 	alpha, beta := repo.Plugin("alpha"), repo.Plugin("beta")
+	again := load(t, files)
 	group, single := prof.Rules[0].Source, prof.Rules[1].Source
 	for name, c := range map[string]struct {
 		got, want bool
@@ -456,6 +457,7 @@ rules:
 		"single, other skill":      {single.Covers(alpha, alpha.Skill("other")), false},
 		"single, beta tool skill":  {single.Covers(beta, beta.Skill("tool")), false},
 		"single, nil item":         {single.Covers(alpha, nil), false},
+		"single, second load":      {single.Covers(again.Plugin("alpha"), again.Plugin("alpha").Skill("pair")), true},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s: Covers = %v, want %v", name, c.got, c.want)

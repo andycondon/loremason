@@ -61,8 +61,10 @@ type Check struct {
 }
 
 // checks is every check mason lint makes, each declared with its kind, the
-// one table of them. A check enters only if it confirms that a reference
-// resolves to something shipped (Resolution), or reports a resolving
+// one table of them. A check enters only if it reports a reference that
+// resolves to nothing shipped, or a plugin folder, skill or agent that
+// marketplace.json or a profile-mapped table leaves out, or a profile entry
+// that maps a table nobody can find (Resolution), or reports a resolving
 // reference that a naming rule forbids (Naming): never wording, never that
 // two copies of something match, and never what `claude plugin validate`
 // already checks (the shape of manifests and frontmatter, JSON syntax,

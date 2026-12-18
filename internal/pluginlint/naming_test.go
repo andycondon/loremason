@@ -142,7 +142,6 @@ func TestOwnPluginIsNeverForbidden(t *testing.T) {
 	got := forbidden(t, files)
 	want := []string{
 		"beta/skills/tool/SKILL.md:3 forbidden-reference",
-		"beta/skills/tool/SKILL.md:3 forbidden-reference",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
@@ -260,5 +259,19 @@ func TestForbiddenReferenceMessage(t *testing.T) {
 				t.Errorf("got %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+func TestReferenceForbiddenByTwoRulesIsReportedOnce(t *testing.T) {
+	files := shipping([]string{"alpha", "beta"}, map[string]string{
+		ProfilePath: "version: 1\ngroups:\n  north: [alpha]\n  south: rest\nrules:\n" +
+			"  - source: north\n    target: south\n    may_not_name: [skills]\n" +
+			"  - source: alpha:one\n    target: south\n    may_not_name: [skills]\n",
+		"alpha/skills/one/SKILL.md": "`beta:tool`\n",
+		"beta/skills/tool/SKILL.md": "body",
+	})
+	want := "`beta:tool` names the skill tool of the plugin beta, in the group south, which rules 1 (line 6) and 2 (line 9) of .mason-lint.yaml forbid the group north and alpha:one to name"
+	if got := msgs(forbiddenProblems(t, files)); !slices.Equal(got, []string{want}) {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
