@@ -1,6 +1,9 @@
 package pluginlint
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 // ---- Repo.Plugin ----
 
@@ -63,5 +66,45 @@ func TestResolve(t *testing.T) {
 				t.Errorf("Resolves = %v, want %v", got.Resolves(), tt.wanted)
 			}
 		})
+	}
+}
+
+// ---- cutRef ----
+
+func TestCutRef(t *testing.T) {
+	tests := []struct {
+		in   string
+		want Ref
+		ok   bool
+	}{
+		{"a:b", Ref{"a", "b"}, true},
+		{"a:b:c", Ref{"a", "b:c"}, true},
+		{"ab", Ref{"ab", ""}, false},
+		{":b", Ref{"", "b"}, true},
+	}
+	for _, tt := range tests {
+		got, ok := cutRef(tt.in)
+		if ok != tt.ok || (ok && got != tt.want) {
+			t.Errorf("cutRef(%q) = %v, %v; want %v, %v", tt.in, got, ok, tt.want, tt.ok)
+		}
+	}
+}
+
+// ---- Repo.UnreadFields ----
+
+func TestUnreadFields(t *testing.T) {
+	r := load(t, shipping([]string{"alpha", "beta"}, map[string]string{
+		"alpha/skills/ok/SKILL.md":   "---\nname: ok\n---\n",
+		"alpha/skills/bad/SKILL.md":  "---\nname: bad\ndescription: a: b\n---\n",
+		"beta/skills/worse/SKILL.md": "---\nx: [\n---\n",
+		"alpha/agents/odd.md":        "---\ndescription: a: b\n---\n",
+	}))
+	var got []string
+	for _, s := range r.UnreadFields() {
+		got = append(got, s.Path)
+	}
+	want := []string{"alpha/skills/bad/SKILL.md", "beta/skills/worse/SKILL.md"}
+	if !slices.Equal(got, want) {
+		t.Errorf("UnreadFields paths = %v, want %v", got, want)
 	}
 }

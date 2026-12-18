@@ -72,6 +72,9 @@ func runLint(env *cli.Env, args []string) error {
 	case err != nil:
 		return fmt.Errorf("%s: %w", dir, err)
 	}
+	for _, s := range repo.UnreadFields() {
+		env.Notef("%s:%d: can't read its frontmatter as YAML (%s), so its agent: isn't checked", s.Path, s.FieldsErr.Line, s.FieldsErr.Msg)
+	}
 	problems := pluginlint.Lint(pluginlint.Input{Repo: repo, Profile: profile})
 	for _, p := range problems {
 		fmt.Fprintln(env.Stdout, p)

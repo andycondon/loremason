@@ -9,6 +9,8 @@
 package pluginlint
 
 import (
+	"strings"
+
 	"github.com/andycondon/loremason/internal/diag"
 	"github.com/andycondon/loremason/internal/record"
 )
@@ -129,6 +131,14 @@ type Ref struct {
 
 func (r Ref) String() string { return r.Plugin + ":" + r.Name }
 
+// cutRef reads s, written <plugin>:<name>, as a Ref, splitting it at its
+// first colon; ok is false when s has no colon. It checks no shape: which code
+// span is a reference is spanRef's to say.
+func cutRef(s string) (ref Ref, ok bool) {
+	plugin, name, ok := strings.Cut(s, ":")
+	return Ref{Plugin: plugin, Name: name}, ok
+}
+
 // Span is a reference read from a Markdown code span whose whole text has a
 // reference's shape (see spanRef).
 type Span struct {
@@ -154,4 +164,18 @@ func (r *Repo) Resolve(ref Ref) Resolved {
 		return Resolved{}
 	}
 	return Resolved{Plugin: p, Skill: p.Skill(ref.Name), Agent: p.Agent(ref.Name)}
+}
+
+// UnreadFields returns each shipped skill whose frontmatter couldn't be read
+// as YAML (Item.FieldsErr), in the marketplace's order.
+func (r *Repo) UnreadFields() []*Item {
+	var out []*Item
+	for _, p := range r.Plugins {
+		for i := range p.Skills {
+			if p.Skills[i].FieldsErr != nil {
+				out = append(out, &p.Skills[i])
+			}
+		}
+	}
+	return out
 }

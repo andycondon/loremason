@@ -152,3 +152,18 @@ func writeTree(t *testing.T, root string, files map[string]string) {
 		}
 	}
 }
+
+func TestLintNotesUnreadableFrontmatter(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{
+		".claude-plugin/marketplace.json":  `{"plugins": [{"name": "alpha", "source": "./alpha"}]}`,
+		"alpha/.claude-plugin/plugin.json": `{"name": "alpha"}`,
+		"alpha/skills/one/SKILL.md":        "---\nname: one\ndescription: a: b\n---\n",
+	})
+	code, out, errOut := mason("lint", dir)
+	wantErr := "mason: found no .mason-lint.yaml; running only the general checks\n" +
+		"mason: alpha/skills/one/SKILL.md:3: can't read its frontmatter as YAML (the header isn't valid YAML: mapping values are not allowed in this context), so its agent: isn't checked\n"
+	if code != 0 || out != "1 plugin: 0 problems\n" || errOut != wantErr {
+		t.Errorf("got code %d, out %q, err %q", code, out, errOut)
+	}
+}

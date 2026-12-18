@@ -286,8 +286,8 @@ func resolveRules(rfs []ruleFile, p *Profile, repo *Repo, listed map[string]bool
 	for _, rf := range rfs {
 		n := rf.number
 		r := Rule{Number: n, Line: rf.line, MayNotName: rf.mayNotName, Source: RuleSource{Written: rf.source.name}}
-		if plugin, name, ok := strings.Cut(rf.source.name, ":"); ok {
-			ref := Ref{Plugin: plugin, Name: name}
+		if ref, ok := cutRef(rf.source.name); ok {
+			plugin := ref.Plugin
 			switch res := repo.Resolve(ref); {
 			case !listed[plugin]:
 				f := refusalAt(RefusedUnlistedPlugin, rf.source.line, "rule %d's source %s names the plugin %s, which %s doesn't list", n, ref, plugin, MarketplacePath)
