@@ -8,7 +8,6 @@ import (
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/index"
 	"github.com/andycondon/loremason/internal/observe"
-	"github.com/andycondon/loremason/internal/testws"
 	"github.com/andycondon/loremason/packs/foreman/tracker"
 	"github.com/andycondon/loremason/packs/foreman/tracker/trackertest"
 )
@@ -144,40 +143,3 @@ func TestTrackedSuffix(t *testing.T) {
 		})
 	}
 }
-
-// specFiles is a workspace whose stage has every exit met.
-func specFiles() map[string]string {
-	return map[string]string{
-		"initiative/" + ini + ".md": rec(ini, "Search", "slug: search", "status: active", "purpose: Find things."),
-		"prd/prd_b2b2b2.md":         specPRD("prd_b2b2b2", "Search", "accepted"),
-		"requirement/req_c3c3c3.md": rec("req_c3c3c3", "Results in a second", "statement: Results in a second", "status: accepted", "part_of: [prd_b2b2b2]"),
-		"task/task_a1a1a1.md":       rec("task_a1a1a1", "Build the index", "status: accepted", "part_of: "+ini, "progress: done", "implements: [req_c3c3c3]"),
-	}
-}
-
-func specReq(id, title, status, partOf string) string {
-	return rec(id, title, "statement: "+title, "status: "+status, "part_of: ["+partOf+"]")
-}
-
-// specPRD is a PRD with its list of requirements as sync writes it, naming
-// req_c3c3c3, the requirement specFiles puts under prd_b2b2b2.
-func specPRD(id, title, status string) string {
-	return rec(id, title, "status: "+status, "part_of: "+ini) + "\n" + testws.ListSection("prd", "- req_c3c3c3: Results in a second")
-}
-
-// specWith returns specFiles with edit applied.
-func specWith(edit func(f map[string]string)) func() map[string]string {
-	return func() map[string]string {
-		f := specFiles()
-		edit(f)
-		return f
-	}
-}
-
-const (
-	pathPRD  = "prd/prd_b2b2b2.md"
-	pathPRD2 = "prd/prd_b3b3b3.md"
-	pathReq  = "requirement/req_c3c3c3.md"
-	pathReq2 = "requirement/req_c4c4c4.md"
-	pathTask = "task/task_a1a1a1.md"
-)
