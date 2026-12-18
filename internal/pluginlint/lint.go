@@ -77,6 +77,9 @@ var checks = []Check{
 	{Code: CodeUnknownReference, Kind: Resolution, run: unknownReferences},
 	{Code: CodeUnknownPrefix, Kind: Resolution, run: unknownPrefixes},
 	{Code: CodeForbiddenReference, Kind: Naming, run: forbiddenReferences},
+	{Code: CodeTableNotFound, Kind: Resolution, run: tablesNotFound},
+	{Code: CodeTableOmits, Kind: Resolution, run: tableOmissions},
+	{Code: CodeTableUnshipped, Kind: Resolution, run: tableUnshipped},
 }
 
 // Lint runs every check over in and returns what they report, each with its

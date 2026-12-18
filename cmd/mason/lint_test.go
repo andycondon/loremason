@@ -240,3 +240,18 @@ func TestLintChecksAnAgentFieldInUnreadableFrontmatter(t *testing.T) {
 		t.Errorf("unreadable line: got code %d, out %q", code, out)
 	}
 }
+
+func TestLintChecksMappedTables(t *testing.T) {
+	dir := lintTree(t, map[string]string{
+		"alpha/skills/one/SKILL.md": "---\nname: one\n---\n",
+		".mason-lint.yaml":          "version: 1\ntables:\n  - file: README.md\n    header: Skill\n    lists: skills\n",
+		"README.md":                 "| Skill |\n|---|\n| `alpha:two` |\n",
+	})
+	code, out, errOut := mason("lint", dir)
+	if code != 1 || errOut != "" ||
+		!strings.Contains(out, "README.md:1: table-omits: ") ||
+		!strings.Contains(out, "README.md:3: table-unshipped: ") ||
+		!strings.HasSuffix(out, "1 plugin: 2 problems\n") {
+		t.Errorf("got code %d, out %q, err %q", code, out, errOut)
+	}
+}

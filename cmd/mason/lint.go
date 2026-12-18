@@ -31,6 +31,7 @@ var lintCmd = &cli.Command{
 		"and notes a scan entry that matches no file and a skill whose frontmatter it can't read as YAML, " +
 		"reading only its agent: line, and reports that line when it can't be read either. " +
 		"It reports a reference in a shipped skill or agent, a code span or an agent: field, that names a skill or agent of another plugin which a naming rule in the profile forbids it to name; a plugin may always name its own. " +
+		"It reports a table the profile's tables list maps that it can't find in its file by the text of its first header cell; for a table of skills or agents, each shipped skill or agent it has no row for, and each row whose first cell's <plugin>:<name> names no shipped one. " +
 		"Each problem is printed as file:line: code: message, the file relative to that folder. " +
 		"It exits 1 when it reports a problem.",
 	Args:     []string{"folder"},
