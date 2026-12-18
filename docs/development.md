@@ -10,6 +10,7 @@ cmd/sparky/         the sparky commands (margin), built the same way; it carries
 internal/cli/       commands, flags, help and exit codes; knows nothing about loremason
 internal/graph/     the model: Graph, File, Node, Edge, Ref, Pin; Load and Create
 internal/check/     rules over a loaded graph, and the disk pass over held files that `validate` runs
+internal/pluginlint/ reads a repo's plugin marketplace into a table of the plugins, skills and agents it ships, for mason lint
 internal/words/     wording helpers shared across packages, check included
 internal/index/     a SQLite index of the graph, rebuilt when the files change, and the queries over it
 internal/vcs/       asks git about a workspace's files and finds the main checkout

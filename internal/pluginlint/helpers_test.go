@@ -1,0 +1,41 @@
+package pluginlint
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+// tree is an in-memory repo holding files, each path relative to its root.
+func tree(files map[string]string) fstest.MapFS {
+	m := fstest.MapFS{}
+	for k, v := range files {
+		m[k] = &fstest.MapFile{Data: []byte(v)}
+	}
+	return m
+}
+
+// load is Load over tree(files), failing the test on an error.
+func load(t *testing.T, files map[string]string) *Repo {
+	t.Helper()
+	r, err := Load(tree(files))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	return r
+}
+
+// marketplace is a marketplace.json listing entries one per line: entry i
+// (from 0) is on line 3+i.
+func marketplace(entries ...string) string {
+	if len(entries) == 0 {
+		return "{\n  \"plugins\": []\n}\n"
+	}
+	return "{\n  \"plugins\": [\n" + "    " + strings.Join(entries, ",\n    ") + "\n  ]\n}\n"
+}
+
+// entry is one marketplace entry with a string source.
+func entry(name, source string) string {
+	return fmt.Sprintf(`{"name": %q, "source": %q}`, name, source)
+}
