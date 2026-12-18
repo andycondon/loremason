@@ -101,6 +101,19 @@ func (m Map) KeyLine(field string) int {
 	return m.Line()
 }
 
+// Fields returns the names of the map's fields, in the order they are
+// written; none for the zero Map.
+func (m Map) Fields() []string {
+	if m.node == nil || m.node.Kind != yaml.MappingNode {
+		return nil
+	}
+	var out []string
+	for i := 0; i+1 < len(m.node.Content); i += 2 {
+		out = append(out, m.node.Content[i].Value)
+	}
+	return out
+}
+
 // Text returns a field's value when it's text, or "".
 func (m Map) Text(field string) string {
 	v, _ := m.Get(field)

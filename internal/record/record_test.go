@@ -1,6 +1,8 @@
 package record
 
 import (
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -121,6 +123,61 @@ func TestParseFields(t *testing.T) {
 	}
 	if _, err := ParseFields("a: [\n"); err == nil {
 		t.Error("bad YAML gave no error")
+	}
+}
+
+func TestParseDocument(t *testing.T) {
+	m, data, errs := ParseDocument([]byte("a: 1\nb: [x, y]\nm:\n  q: 1\n  p: 2\n"))
+	if len(errs) > 0 {
+		t.Fatal(errs)
+	}
+	if got := m.Fields(); !slices.Equal(got, []string{"a", "b", "m"}) {
+		t.Errorf("fields = %v", got)
+	}
+	want := map[string]any{"a": 1, "b": []any{"x", "y"}, "m": map[string]any{"q": 1, "p": 2}}
+	if !reflect.DeepEqual(data, want) {
+		t.Errorf("data = %#v", data)
+	}
+	if m.KeyLine("b") != 2 || m.LineOf(Path{"b", "1"}) != 2 || m.LineOf(Path{"m", "p"}) != 5 {
+		t.Error("lines are wrong")
+	}
+	v, _ := m.Get("m")
+	nm, _ := v.Map()
+	if got := nm.Fields(); !slices.Equal(got, []string{"q", "p"}) {
+		t.Errorf("nested fields = %v", got)
+	}
+	for _, text := range []string{"", "# only a comment\n"} {
+		m, data, errs := ParseDocument([]byte(text))
+		if len(m.Fields()) != 0 || data != nil || len(errs) != 0 {
+			t.Errorf("%q: %v, %v, %v", text, m.Fields(), data, errs)
+		}
+	}
+	for _, c := range []struct {
+		text, want string
+		line, n    int
+	}{
+		{"- a\n", "", 1, 1},
+		{"a: [\n", "isn't valid YAML", 0, 1},
+		{"a: 1\na: 2\n", "appears twice", 2, 0},
+		{"a: &x 1\nb: *x\n", "anchors", 1, 0},
+	} {
+		_, _, errs := ParseDocument([]byte(c.text))
+		if len(errs) == 0 || (c.n > 0 && len(errs) != c.n) {
+			t.Errorf("%q: errors = %v", c.text, errs)
+			continue
+		}
+		if c.line > 0 && errs[0].Line != c.line {
+			t.Errorf("%q: line %d, want %d", c.text, errs[0].Line, c.line)
+		}
+		if !strings.Contains(errs[0].Msg, c.want) {
+			t.Errorf("%q: %q lacks %q", c.text, errs[0].Msg, c.want)
+		}
+	}
+}
+
+func TestMapFields(t *testing.T) {
+	if len((Map{}).Fields()) != 0 {
+		t.Error("the zero Map has fields")
 	}
 }
 

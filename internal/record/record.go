@@ -93,6 +93,27 @@ func ParseFields(text string) ([]KV, error) {
 	return fields, nil
 }
 
+// ParseDocument reads text that is one YAML mapping, such as a config file,
+// into its fields, with lines counted from the text's first line, and the
+// same fields as plain values for a JSON Schema check, as Record.Data holds a
+// header. Empty text, or text holding only comments, gives the zero Map and a
+// nil map. Text that isn't valid YAML or isn't a mapping gives one *Error;
+// YAML a record can't hold (anchors and aliases, merge keys, tags, a field
+// written twice, a field name that isn't plain text) gives an *Error for
+// each, and the fields are still returned.
+func ParseDocument(text []byte) (Map, map[string]any, []*Error) {
+	n, e := parseMapping(text, "")
+	if e != nil {
+		return Map{}, nil, []*Error{e}
+	}
+	if n == nil {
+		return Map{}, nil, nil
+	}
+	var c converter
+	data, _ := c.value(n).(map[string]any)
+	return Map{node: n}, data, c.errs
+}
+
 // parseMapping parses YAML text into its top-level mapping. subject begins the
 // messages ("the header "). Text with no content gives nil, nil; a YAML error
 // or a document that isn't a mapping gives an *Error.
