@@ -417,3 +417,48 @@ rules:
 		t.Errorf("rule numbers = %d %d %d %d, want 0 1 2 3", rs[0].Rule, rs[1].Rule, rs[2].Rule, rs[3].Rule)
 	}
 }
+
+// ---- RuleSource.Covers ----
+
+func TestRuleSourceCovers(t *testing.T) {
+	files := shipping([]string{"alpha", "beta"}, map[string]string{ProfilePath: `version: 1
+groups:
+  north: [alpha]
+  south: rest
+rules:
+  - source: north
+    target: south
+    may_not_name: [agents]
+  - source: alpha:pair
+    target: south
+    may_not_name: [skills]
+`})
+	files["alpha/skills/pair/SKILL.md"] = "body"
+	files["alpha/agents/pair.md"] = "body"
+	files["alpha/skills/other/SKILL.md"] = "body"
+	files["beta/skills/tool/SKILL.md"] = "body"
+	repo := load(t, files)
+	prof, err := LoadProfile(tree(files), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alpha, beta := repo.Plugin("alpha"), repo.Plugin("beta")
+	group, single := prof.Rules[0].Source, prof.Rules[1].Source
+	for name, c := range map[string]struct {
+		got, want bool
+	}{
+		"group, alpha pair skill":  {group.Covers(alpha, alpha.Skill("pair")), true},
+		"group, alpha other skill": {group.Covers(alpha, alpha.Skill("other")), true},
+		"group, alpha agent":       {group.Covers(alpha, alpha.Agent("pair")), true},
+		"group, beta tool skill":   {group.Covers(beta, beta.Skill("tool")), false},
+		"single, pair skill":       {single.Covers(alpha, alpha.Skill("pair")), true},
+		"single, pair agent":       {single.Covers(alpha, alpha.Agent("pair")), true},
+		"single, other skill":      {single.Covers(alpha, alpha.Skill("other")), false},
+		"single, beta tool skill":  {single.Covers(beta, beta.Skill("tool")), false},
+		"single, nil item":         {single.Covers(alpha, nil), false},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s: Covers = %v, want %v", name, c.got, c.want)
+		}
+	}
+}

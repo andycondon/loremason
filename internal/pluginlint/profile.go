@@ -141,6 +141,20 @@ type RuleSource struct {
 	Item    Resolved // when the source is <plugin>:<name>: its plugin, and its skill, its agent or both; the zero Resolved otherwise
 }
 
+// Covers reports whether the rule's source holds it, a skill or an agent of
+// the shipped plugin p: any skill or agent of p when the source is a group
+// holding p, and, when the source is a single <plugin>:<name>, it alone if it
+// is that skill or that agent, so a source naming both a skill and an agent
+// covers both. it must point into the Repo the profile was loaded against, as
+// Plugin.Skill and Plugin.Agent return, since a single item is matched by
+// identity.
+func (s RuleSource) Covers(p *Plugin, it *Item) bool {
+	if s.Group != nil {
+		return s.Group.Has(p.Name)
+	}
+	return it != nil && (it == s.Item.Skill || it == s.Item.Agent)
+}
+
 // Group is one of a profile's named groups of plugins. Its name means nothing to mason lint.
 type Group struct {
 	Name    string
