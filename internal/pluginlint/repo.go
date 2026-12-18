@@ -21,8 +21,9 @@ type Repo struct {
 
 // Marketplace is the repo's .claude-plugin/marketplace.json.
 type Marketplace struct {
-	Path    string  // MarketplacePath
-	Entries []Entry // its plugins array, in order
+	Path       string  // MarketplacePath
+	PluginRoot string  // its metadata.pluginRoot, the folder a source without ./ is under; "" when unset
+	Entries    []Entry // its plugins array, in order
 }
 
 // Entry is one element of the marketplace's plugins array.
@@ -40,7 +41,9 @@ type Source struct {
 }
 
 // IsPath reports whether the source names a folder in the repo: a string
-// starting with ./ that, cleaned, stays inside the repo.
+// starting with ./, or another relative string under the marketplace's
+// PluginRoot, that, cleaned, stays inside the repo. Another source, such as
+// a remote one, ships nothing this repo holds.
 func (s Source) IsPath() bool { return s.Dir != "" }
 
 // Manifest is a plugin folder's .claude-plugin/plugin.json.

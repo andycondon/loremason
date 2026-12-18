@@ -66,10 +66,12 @@ func TestNotPluginFolders(t *testing.T) {
 
 func TestMisnamedPlugins(t *testing.T) {
 	files := map[string]string{
-		MarketplacePath:     marketplace(entry("a", "./a"), entry("b", "./b"), entry("c", "./c")),
-		"a/" + ManifestPath: `{"name": "other"}`,
-		"b/" + ManifestPath: `{"name": "b"}`,
-		"c/" + ManifestPath: `{}`,
+		// c2: an entry with no name is left to claude plugin validate
+		MarketplacePath:      marketplace(entry("a", "./a"), entry("b", "./b"), entry("c", "./c"), `{"source": "./c2"}`),
+		"a/" + ManifestPath:  `{"name": "other"}`,
+		"b/" + ManifestPath:  `{"name": "b"}`,
+		"c/" + ManifestPath:  `{}`,
+		"c2/" + ManifestPath: `{"name": "c2"}`,
 	}
 	got := places(Lint(Input{Repo: load(t, files)}))
 	want := []string{MarketplacePath + ":3 plugin-name-mismatch"}
@@ -78,25 +80,25 @@ func TestMisnamedPlugins(t *testing.T) {
 	}
 }
 
-// ---- sourcesNotPaths ----
+// ---- sources that aren't paths ----
 
-func TestSourcesNotPaths(t *testing.T) {
-	files := map[string]string{
+// An entry whose source isn't a path in the repo ships nothing the repo
+// holds: it is no plugin and no check reports it. A bad path is left to
+// `claude plugin validate`, and a remote source is valid.
+func TestOtherSourcesReportNothing(t *testing.T) {
+	r := load(t, map[string]string{
 		MarketplacePath: marketplace(
 			entry("x", "x"),
 			entry("up", "../up"),
 			`{"name": "g", "source": {"source": "github", "repo": "o/r"}}`,
 			`{"name": "n"}`,
 		),
+	})
+	if got := places(Lint(Input{Repo: r})); got != nil {
+		t.Errorf("places = %v, want none", got)
 	}
-	got := places(Lint(Input{Repo: load(t, files)}))
-	want := []string{
-		MarketplacePath + ":3 source-not-path",
-		MarketplacePath + ":4 source-not-path",
-		MarketplacePath + ":5 source-not-path",
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("places = %v, want %v", got, want)
+	if len(r.Plugins) != 0 {
+		t.Errorf("got %d plugins, want none", len(r.Plugins))
 	}
 }
 

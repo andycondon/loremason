@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"os"
 
 	"github.com/andycondon/loremason/internal/cli"
@@ -34,12 +35,22 @@ func runLint(env *cli.Env, args []string) error {
 			return cli.Usagef("the folder can't be empty")
 		}
 	}
+	fi, err := os.Stat(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%s doesn't exist; name a folder that holds a plugin marketplace", dir)
+	}
+	if err != nil {
+		return err
+	}
+	if !fi.IsDir() {
+		return fmt.Errorf("%s isn't a folder; name a folder that holds a plugin marketplace", dir)
+	}
 	repo, err := pluginlint.Load(os.DirFS(dir))
 	if errors.Is(err, pluginlint.ErrNoMarketplace) {
 		return fmt.Errorf("%s: %w; lint the top of a repo that holds a plugin marketplace", dir, err)
 	}
 	if err != nil {
-		return err
+		return fmt.Errorf("%s: %w", dir, err)
 	}
 	problems := pluginlint.Lint(pluginlint.Input{Repo: repo})
 	for _, p := range problems {

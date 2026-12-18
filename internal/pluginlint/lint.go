@@ -68,7 +68,6 @@ var checks = []Check{
 	{Code: CodeUnlistedPlugin, Kind: Resolution, run: unlistedPlugins},
 	{Code: CodeNotPluginFolder, Kind: Resolution, run: notPluginFolders},
 	{Code: CodePluginNameMismatch, Kind: Resolution, run: misnamedPlugins},
-	{Code: CodeSourceNotPath, Kind: Resolution, run: sourcesNotPaths},
 }
 
 // Lint runs every check over in and returns what they report, each with its

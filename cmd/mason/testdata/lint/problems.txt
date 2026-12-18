@@ -3,9 +3,8 @@ exit 1
 --- stdout
 .claude-plugin/marketplace.json:4: plugin-name-mismatch: lists the plugin beta at ./beta, whose .claude-plugin/plugin.json names it other
 .claude-plugin/marketplace.json:5: not-a-plugin-folder: the gamma plugin's source ./gamma holds no .claude-plugin/plugin.json
-.claude-plugin/marketplace.json:6: source-not-path: the delta plugin's source delta isn't a path starting ./ inside the repo, so what it ships can't be read
 stray/.claude-plugin/plugin.json:1: unlisted-plugin: the plugin folder stray isn't listed in .claude-plugin/marketplace.json
-2 plugins: 4 problems
+2 plugins: 3 problems
 --- stderr
 $ mason lint empty
 exit 1

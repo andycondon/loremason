@@ -2,10 +2,12 @@ package pluginlint
 
 import (
 	"errors"
+	"io/fs"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 // ---- Load ----
@@ -94,6 +96,144 @@ func TestLoadReadsSources(t *testing.T) {
 	}
 }
 
+func TestLoadReadsSourcesUnderPluginRoot(t *testing.T) {
+	tests := []struct {
+		root, in string
+		want     Source
+	}{
+		{"./plugins", `"x"`, Source{"x", "plugins/x"}},
+		{"plugins", `"x/y"`, Source{"x/y", "plugins/x/y"}},
+		{"./plugins", `"./x"`, Source{"./x", "x"}},
+		{"./plugins", `"../x"`, Source{"../x", "x"}},
+		{"./plugins", `"../../x"`, Source{"../../x", ""}},
+		{"./plugins", `"/x"`, Source{"/x", ""}},
+		{"/abs", `"x"`, Source{"x", ""}},
+		{"..", `"x"`, Source{"x", ""}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.root+" "+tt.in, func(t *testing.T) {
+			r := load(t, map[string]string{MarketplacePath: `{"metadata": {"pluginRoot": "` + tt.root + `"}, "plugins": [{"name": "p", "source": ` + tt.in + `}]}`})
+			if r.Marketplace.PluginRoot != tt.root {
+				t.Errorf("PluginRoot = %q, want %q", r.Marketplace.PluginRoot, tt.root)
+			}
+			if got := r.Marketplace.Entries[0].Source; got != tt.want {
+				t.Errorf("Source = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLoadPluginRootLintsClean(t *testing.T) {
+	r := load(t, map[string]string{
+		MarketplacePath: "{\n  \"metadata\": {\"pluginRoot\": \"./plugins\"},\n  \"plugins\": [\n    " +
+			entry("alpha", "alpha") + "\n  ]\n}\n",
+		"plugins/alpha/" + ManifestPath:     `{"name": "alpha"}`,
+		"plugins/alpha/skills/one/SKILL.md": "x",
+	})
+	if len(r.Plugins) != 1 || r.Plugins[0].Dir != "plugins/alpha" || r.Plugin("alpha").Skill("one") == nil {
+		t.Errorf("plugins = %+v", r.Plugins)
+	}
+	if got := places(Lint(Input{Repo: r})); got != nil {
+		t.Errorf("places = %v, want none", got)
+	}
+}
+
+// Keys match only in their exact case, as they do to Claude Code, and the
+// last of two equal keys counts.
+func TestLoadMatchesKeysExactly(t *testing.T) {
+	r := load(t, map[string]string{
+		MarketplacePath:     "{\n  \"plugins\": [\n    {\"name\": \"a\", \"source\": \"./a\"}\n  ],\n  \"Plugins\": [{\"Name\": \"b\", \"Source\": \"./b\"}]\n}\n",
+		"a/" + ManifestPath: `{"name": "a", "NAME": "x"}`,
+	})
+	es := r.Marketplace.Entries
+	if len(es) != 1 || es[0].Name != "a" || es[0].Source.Dir != "a" || es[0].Line != 3 {
+		t.Fatalf("entries = %+v, want a at line 3", es)
+	}
+	if es[0].Manifest == nil || es[0].Manifest.Name != "a" {
+		t.Errorf("manifest = %+v, want named a", es[0].Manifest)
+	}
+	if got := places(Lint(Input{Repo: r})); got != nil {
+		t.Errorf("places = %v, want none", got)
+	}
+
+	r = load(t, map[string]string{
+		MarketplacePath:     `{"plugins": [{"name": "a", "source": "./a"}], "plugins": null}`,
+		"a/" + ManifestPath: `{"name": "a"}`,
+	})
+	if len(r.Marketplace.Entries) != 0 {
+		t.Errorf("a later null plugins: entries = %+v, want none", r.Marketplace.Entries)
+	}
+
+	r = load(t, map[string]string{
+		MarketplacePath: "{\"plugins\": null,\n\"plugins\": [\n{\"name\": \"a\", \"name\": \"b\"}]}",
+	})
+	if es := r.Marketplace.Entries; len(es) != 1 || es[0].Name != "b" || es[0].Line != 3 {
+		t.Errorf("later keys: entries = %+v, want b at line 3", es)
+	}
+}
+
+// foldFS is a file system that, like macOS's by default, finds a name in any
+// case.
+type foldFS struct{ m fstest.MapFS }
+
+func (f foldFS) Open(name string) (fs.File, error) {
+	if file, err := f.m.Open(name); err == nil {
+		return file, nil
+	}
+	want := strings.Split(name, "/")
+	for k := range f.m {
+		got := strings.Split(k, "/")
+		if name != "." && len(got) >= len(want) && strings.EqualFold(strings.Join(got[:len(want)], "/"), name) {
+			return f.m.Open(strings.Join(got[:len(want)], "/"))
+		}
+	}
+	return f.m.Open(name)
+}
+
+// A source or a folder in another case than the repo's reads the same on a
+// file system that ignores case as on one that doesn't.
+func TestLoadMatchesNamesExactly(t *testing.T) {
+	files := map[string]string{
+		MarketplacePath:                   marketplace(entry("alpha", "./Alpha"), entry("beta", "./beta"), entry("gamma", "./gamma"), entry("delta", "./delta")),
+		"alpha/" + ManifestPath:           `{"name": "alpha"}`,
+		"beta/.Claude-Plugin/plugin.json": `{"name": "beta"}`,
+		"gamma/" + ManifestPath:           `{"name": "gamma"}`,
+		"gamma/Skills/s/SKILL.md":         "x",
+		"gamma/agents/g.md":               "x",
+		"delta/" + ManifestPath:           `{"name": "delta"}`,
+		"delta/skills/t/skill.md":         "x",
+		"delta/skills/u/SKILL.md":         "x",
+	}
+	for name, fsys := range map[string]fs.FS{"exact": tree(files), "folding": foldFS{tree(files)}} {
+		t.Run(name, func(t *testing.T) {
+			r, err := Load(fsys)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(r.Folders, []string{"alpha", "delta", "gamma"}) {
+				t.Errorf("Folders = %q", r.Folders)
+			}
+			if len(r.Plugins) != 2 || r.Plugins[0].Name != "gamma" || r.Plugins[1].Name != "delta" {
+				t.Fatalf("plugins = %+v, want gamma and delta", r.Plugins)
+			}
+			if g := r.Plugins[0]; len(g.Skills) != 0 || !slices.Equal(g.Agents, []Item{{"g", "gamma/agents/g.md"}}) {
+				t.Errorf("gamma = %+v, want agent g alone", *g)
+			}
+			if d := r.Plugins[1]; !slices.Equal(d.Skills, []Item{{"u", "delta/skills/u/SKILL.md"}}) {
+				t.Errorf("delta = %+v, want skill u alone", *d)
+			}
+			want := []string{
+				MarketplacePath + ":3 not-a-plugin-folder",
+				MarketplacePath + ":4 not-a-plugin-folder",
+				"alpha/" + ManifestPath + ":1 unlisted-plugin",
+			}
+			if got := places(Lint(Input{Repo: r})); !reflect.DeepEqual(got, want) {
+				t.Errorf("places = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
 func TestLoadReadsManifests(t *testing.T) {
 	r := load(t, map[string]string{
 		MarketplacePath:                marketplace(entry("p", "./x"), entry("q", "./y"), entry("r", "./z"), entry("s", "./w")),
@@ -145,8 +285,16 @@ func TestLoadRefuses(t *testing.T) {
 	if err == nil || errors.Is(err, ErrNoMarketplace) || !strings.HasPrefix(err.Error(), MarketplacePath) {
 		t.Errorf("truncated marketplace: err = %v", err)
 	}
-	if _, err := Load(tree(map[string]string{MarketplacePath: "[]"})); err == nil {
-		t.Error("array marketplace: want an error")
+	for _, text := range []string{
+		"[]",
+		`{"plugins": 5}`,
+		`{"plugins": [5]}`,
+		`{"plugins": [{"name": 5}]}`,
+		`{"metadata": {"pluginRoot": 5}, "plugins": []}`,
+	} {
+		if _, err := Load(tree(map[string]string{MarketplacePath: text})); err == nil {
+			t.Errorf("%s: want an error", text)
+		}
 	}
 	_, err = Load(tree(map[string]string{
 		MarketplacePath:                marketplace(entry("p", "./p")),

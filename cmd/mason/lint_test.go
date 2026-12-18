@@ -45,6 +45,26 @@ func TestLintBadUsage(t *testing.T) {
 	}
 }
 
+func TestLintNamesTheFolderInErrors(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"afile":                               "x",
+		"bad/.claude-plugin/marketplace.json": "{",
+	})
+	t.Chdir(dir)
+	for args, want := range map[string]string{
+		"afile":   "mason: afile isn't a folder; name a folder that holds a plugin marketplace\n",
+		"missing": "mason: missing doesn't exist; name a folder that holds a plugin marketplace\n",
+	} {
+		if code, out, errOut := mason("lint", args); code != 1 || out != "" || errOut != want {
+			t.Errorf("lint %s: got code %d, out %q, err %q, want err %q", args, code, out, errOut, want)
+		}
+	}
+	if code, _, errOut := mason("lint", "bad"); code != 1 || !strings.HasPrefix(errOut, "mason: bad: .claude-plugin/marketplace.json: ") {
+		t.Errorf("lint bad: got code %d, err %q", code, errOut)
+	}
+}
+
 // TestLintGolden pins what mason lint prints for each marketplace check, a
 // folder with no marketplace, and its help; run with -update to rewrite
 // testdata/lint.
@@ -55,7 +75,7 @@ func TestLintGolden(t *testing.T) {
 	}
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
-		".claude-plugin/marketplace.json":  "{\n  \"plugins\": [\n    {\"name\": \"alpha\", \"source\": \"./alpha\"},\n    {\"name\": \"beta\", \"source\": \"./beta\"},\n    {\"name\": \"gamma\", \"source\": \"./gamma\"},\n    {\"name\": \"delta\", \"source\": \"delta\"}\n  ]\n}\n",
+		".claude-plugin/marketplace.json":  "{\n  \"plugins\": [\n    {\"name\": \"alpha\", \"source\": \"./alpha\"},\n    {\"name\": \"beta\", \"source\": \"./beta\"},\n    {\"name\": \"gamma\", \"source\": \"./gamma\"},\n    {\"name\": \"delta\", \"source\": {\"source\": \"github\", \"repo\": \"owner/delta\"}}\n  ]\n}\n",
 		"alpha/.claude-plugin/plugin.json": `{"name": "alpha"}`,
 		"alpha/skills/one/SKILL.md":        "---\nname: one\n---\n",
 		"beta/.claude-plugin/plugin.json":  `{"name": "other"}`,

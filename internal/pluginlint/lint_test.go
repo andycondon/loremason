@@ -84,13 +84,30 @@ func TestProblemString(t *testing.T) {
 
 // ---- the package names no repo ----
 
+// repoNames are words that only name a repo mason lint might lint, or a
+// folder in one, so that mason lint's code must not hold them. General words
+// a repo's layout also uses are left out, since the code may well use them.
+var repoNames = []struct{ pattern, why string }{
+	{`\bloremason\b`, "the repo this code is in, which mason lint also lints"},
+	{`\bforeman\b`, "a plugin one linted repo ships"},
+	{`\bsparky\b`, "a plugin one linted repo ships"},
+	{`plugins/`, "the folder one linted repo keeps its plugins in"},
+}
+
+// TestCodeNamesNoRepo checks that mason lint's code, this package and the
+// command that wires it in, names no repo it might lint.
 func TestCodeNamesNoRepo(t *testing.T) {
-	forbidden := regexp.MustCompile(`(?i)\b(loremason|core|packs|foreman|sparky)\b|plugins/`)
+	var alts []string
+	for _, n := range repoNames {
+		alts = append(alts, n.pattern)
+	}
+	forbidden := regexp.MustCompile(`(?i)` + strings.Join(alts, "|"))
 	fset := token.NewFileSet()
 	names, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
+	names = append(names, filepath.Join("..", "..", "cmd", "mason", "lint.go"))
 	parsed := 0
 	check := func(pos token.Pos, text string) {
 		if forbidden.MatchString(text) {
