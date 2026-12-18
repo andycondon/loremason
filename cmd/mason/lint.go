@@ -18,15 +18,19 @@ var lintCmd = &cli.Command{
 	Name:    "lint",
 	Summary: "check a repo's plugin marketplace against the plugins, skills and agents it ships",
 	Detail: "It lints the folder named, by default this one, which must hold .claude-plugin/marketplace.json, " +
-		"and reads no workspace. Each problem is printed as file:line: code: message, the file relative to that folder. " +
+		"and reads no workspace. " +
+		"It reads the folder's .mason-lint.yaml, if there is one, and refuses it before any check runs when it doesn't start with version: 1, " +
+		"doesn't match the profile format's JSON Schema, names a group, plugin, skill or agent that isn't there, or lists one plugin in two groups; " +
+		"with none, it says so and makes only its general checks. Each problem is printed as file:line: code: message, the file relative to that folder. " +
 		"It exits 1 when it reports a problem.",
 	Args:     []string{"folder"},
 	Optional: true,
 	Setup:    func(*flag.FlagSet) cli.Action { return runLint },
 }
 
-// runLint loads the repo, prints each problem the checks report and a count,
-// and fails when there is any.
+// runLint loads the repo and its lint profile, refusing a profile it can't use
+// before any check, prints each problem the checks report and a count, and
+// fails when there is any.
 func runLint(env *cli.Env, args []string) error {
 	dir := "."
 	if len(args) > 0 {
@@ -45,14 +49,29 @@ func runLint(env *cli.Env, args []string) error {
 	if !fi.IsDir() {
 		return fmt.Errorf("%s isn't a folder; name a folder that holds a plugin marketplace", dir)
 	}
-	repo, err := pluginlint.Load(os.DirFS(dir))
+	fsys := os.DirFS(dir)
+	repo, err := pluginlint.Load(fsys)
 	if errors.Is(err, pluginlint.ErrNoMarketplace) {
 		return fmt.Errorf("%s: %w; lint the top of a repo that holds a plugin marketplace", dir, err)
 	}
 	if err != nil {
 		return fmt.Errorf("%s: %w", dir, err)
 	}
-	problems := pluginlint.Lint(pluginlint.Input{Repo: repo})
+	profile, err := pluginlint.LoadProfile(fsys, repo)
+	var refused *pluginlint.ProfileError
+	switch {
+	case errors.Is(err, pluginlint.ErrNoProfile):
+		profile = nil
+		env.Notef("found no %s; running only the general checks", pluginlint.ProfilePath)
+	case errors.As(err, &refused):
+		for _, r := range refused.Refusals {
+			fmt.Fprintln(env.Stderr, r)
+		}
+		return fmt.Errorf("%s: refused %s, so no check ran", dir, pluginlint.ProfilePath)
+	case err != nil:
+		return fmt.Errorf("%s: %w", dir, err)
+	}
+	problems := pluginlint.Lint(pluginlint.Input{Repo: repo, Profile: profile})
 	for _, p := range problems {
 		fmt.Fprintln(env.Stdout, p)
 	}

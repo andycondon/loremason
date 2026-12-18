@@ -47,7 +47,8 @@ func (p Problem) String() string { return fmt.Sprintf("%s:%d: %s: %s", p.Path, p
 
 // Input is everything a check reads.
 type Input struct {
-	Repo *Repo
+	Repo    *Repo
+	Profile *Profile // the linted repo's lint profile; nil when it has none
 }
 
 // Check is one of mason lint's checks, declared with its kind.

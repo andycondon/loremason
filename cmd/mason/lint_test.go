@@ -13,6 +13,7 @@ func TestLintCleanRepo(t *testing.T) {
 		".claude-plugin/marketplace.json":  `{"plugins": [{"name": "alpha", "source": "./alpha"}]}`,
 		"alpha/.claude-plugin/plugin.json": `{"name": "alpha"}`,
 		"alpha/skills/one/SKILL.md":        "---\nname: one\n---\n",
+		".mason-lint.yaml":                 "version: 1\ngroups:\n  only: [alpha]\n",
 	})
 	code, out, errOut := mason("lint", dir)
 	if code != 0 || out != "1 plugin: 0 problems\n" || errOut != "" {
@@ -27,12 +28,28 @@ func TestLintReportsProblems(t *testing.T) {
 		"stray/.claude-plugin/plugin.json": `{"name": "stray"}`,
 	})
 	code, out, errOut := mason("lint", dir)
-	if code != 1 || errOut != "" {
+	if code != 1 || errOut != "mason: found no .mason-lint.yaml; running only the general checks\n" {
 		t.Errorf("got code %d, err %q", code, errOut)
 	}
 	if !strings.HasPrefix(out, "stray/.claude-plugin/plugin.json:1: unlisted-plugin: ") ||
 		!strings.HasSuffix(out, "0 plugins: 1 problem\n") {
 		t.Errorf("got out %q", out)
+	}
+}
+
+func TestLintRefusesAProfile(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{
+		".claude-plugin/marketplace.json":  `{"plugins": []}`,
+		"stray/.claude-plugin/plugin.json": `{"name": "stray"}`,
+		".mason-lint.yaml":                 "version: 1\ngroups:\n  first: [ghost]\n",
+	})
+	code, out, errOut := mason("lint", dir)
+	if code != 1 || out != "" {
+		t.Errorf("got code %d, out %q", code, out)
+	}
+	if !strings.HasPrefix(errOut, ".mason-lint.yaml:3: ") || !strings.HasSuffix(errOut, "refused .mason-lint.yaml, so no check ran\n") {
+		t.Errorf("got err %q", errOut)
 	}
 }
 
@@ -66,7 +83,8 @@ func TestLintNamesTheFolderInErrors(t *testing.T) {
 }
 
 // TestLintGolden pins what mason lint prints for each marketplace check, a
-// folder with no marketplace, and its help; run with -update to rewrite
+// folder with no marketplace, a refused profile, the note when there is no
+// profile, and its help; run with -update to rewrite
 // testdata/lint.
 func TestLintGolden(t *testing.T) {
 	golden, err := filepath.Abs(filepath.Join("testdata", "lint", "problems.txt"))
@@ -75,17 +93,19 @@ func TestLintGolden(t *testing.T) {
 	}
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
-		".claude-plugin/marketplace.json":  "{\n  \"plugins\": [\n    {\"name\": \"alpha\", \"source\": \"./alpha\"},\n    {\"name\": \"beta\", \"source\": \"./beta\"},\n    {\"name\": \"gamma\", \"source\": \"./gamma\"},\n    {\"name\": \"delta\", \"source\": {\"source\": \"github\", \"repo\": \"owner/delta\"}}\n  ]\n}\n",
-		"alpha/.claude-plugin/plugin.json": `{"name": "alpha"}`,
-		"alpha/skills/one/SKILL.md":        "---\nname: one\n---\n",
-		"beta/.claude-plugin/plugin.json":  `{"name": "other"}`,
-		"gamma/README.md":                  "Not a plugin.\n",
-		"stray/.claude-plugin/plugin.json": `{"name": "stray"}`,
-		"empty/README.md":                  "No marketplace here.\n",
+		".claude-plugin/marketplace.json":            "{\n  \"plugins\": [\n    {\"name\": \"alpha\", \"source\": \"./alpha\"},\n    {\"name\": \"beta\", \"source\": \"./beta\"},\n    {\"name\": \"gamma\", \"source\": \"./gamma\"},\n    {\"name\": \"delta\", \"source\": {\"source\": \"github\", \"repo\": \"owner/delta\"}}\n  ]\n}\n",
+		"alpha/.claude-plugin/plugin.json":           `{"name": "alpha"}`,
+		"alpha/skills/one/SKILL.md":                  "---\nname: one\n---\n",
+		"beta/.claude-plugin/plugin.json":            `{"name": "other"}`,
+		"gamma/README.md":                            "Not a plugin.\n",
+		"stray/.claude-plugin/plugin.json":           `{"name": "stray"}`,
+		"empty/README.md":                            "No marketplace here.\n",
+		"badprofile/.claude-plugin/marketplace.json": `{"plugins": []}`,
+		"badprofile/.mason-lint.yaml":                "version: 1\ngroups:\n  first: [ghost]\nrules:\n  - source: nowhere\n    target: first\n    may_not_name: [agents]\n",
 	})
 	t.Chdir(dir)
 	var sb strings.Builder
-	for _, args := range [][]string{{"lint"}, {"lint", "empty"}, {"lint", "--help"}} {
+	for _, args := range [][]string{{"lint"}, {"lint", "empty"}, {"lint", "badprofile"}, {"lint", "--help"}} {
 		goldenRun(t, &sb, args...)
 	}
 	got := sb.String()

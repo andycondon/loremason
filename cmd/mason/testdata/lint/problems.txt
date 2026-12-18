@@ -6,11 +6,19 @@ exit 1
 stray/.claude-plugin/plugin.json:1: unlisted-plugin: the plugin folder stray isn't listed in .claude-plugin/marketplace.json
 2 plugins: 3 problems
 --- stderr
+mason: found no .mason-lint.yaml; running only the general checks
 $ mason lint empty
 exit 1
 --- stdout
 --- stderr
 mason: empty: found no .claude-plugin/marketplace.json; lint the top of a repo that holds a plugin marketplace
+$ mason lint badprofile
+exit 1
+--- stdout
+--- stderr
+.mason-lint.yaml:3: the group first lists the plugin ghost, which .claude-plugin/marketplace.json doesn't list
+.mason-lint.yaml:5: rule 1's source names the group nowhere, which the profile doesn't define
+mason: badprofile: refused .mason-lint.yaml, so no check ran
 $ mason lint --help
 exit 0
 --- stdout
@@ -19,7 +27,7 @@ Usage:
 
 check a repo's plugin marketplace against the plugins, skills and agents it ships
 
-It lints the folder named, by default this one, which must hold .claude-plugin/marketplace.json, and reads no workspace. Each problem is printed as file:line: code: message, the file relative to that folder. It exits 1 when it reports a problem.
+It lints the folder named, by default this one, which must hold .claude-plugin/marketplace.json, and reads no workspace. It reads the folder's .mason-lint.yaml, if there is one, and refuses it before any check runs when it doesn't start with version: 1, doesn't match the profile format's JSON Schema, names a group, plugin, skill or agent that isn't there, or lists one plugin in two groups; with none, it says so and makes only its general checks. Each problem is printed as file:line: code: message, the file relative to that folder. It exits 1 when it reports a problem.
 
 Flags:
   --help   show this help
