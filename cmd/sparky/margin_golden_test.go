@@ -5,8 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/andycondon/loremason/internal/testws"
 )
 
 // TestMarginGolden holds what sparky margin prints, case by case.
@@ -23,11 +21,9 @@ func TestMarginGolden(t *testing.T) {
 		}
 	}
 	cases := []struct {
-		name    string
-		files   func(t *testing.T) map[string]string
-		args    []string
-		version string                          // when set, the running version
-		setup   func(t *testing.T) (dir string) // when set, the workspace is not used
+		name  string
+		files func(t *testing.T) map[string]string
+		args  []string
 	}{
 		{name: "not-checked", files: change("current: 4 A", "current: ''"), args: []string{"margin", chainID}},
 	}
@@ -37,28 +33,10 @@ func TestMarginGolden(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			var w *testws.Workspace
-			var tmp string
-			if c.setup != nil {
-				useVersion(t, testws.Version)
-				tmp = c.setup(t)
-			} else {
-				w = newWorkspace(t, c.files(t))
-				if c.version != "" {
-					useVersion(t, c.version)
-				}
-			}
+			w := newWorkspace(t, c.files(t))
 			var sb strings.Builder
 			goldenRun(t, &sb, c.args...)
-			got := sb.String()
-			if w != nil {
-				got = normalise(w, got)
-			} else {
-				if real, err := filepath.EvalSymlinks(tmp); err == nil {
-					got = strings.ReplaceAll(got, real, "<tmp>")
-				}
-				got = strings.ReplaceAll(got, tmp, "<tmp>")
-			}
+			got := normalise(w, sb.String())
 			path := filepath.Join(pkgDir, "testdata", "margin", c.name+".txt")
 			if *update {
 				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
