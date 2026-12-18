@@ -1,7 +1,8 @@
 // Package pluginlint reads the Claude Code plugins a repo ships, from its
 // plugin marketplace, into a table of its plugins, skills and agents, for
 // mason lint. It knows nothing of any repo it lints: a rule specific to one
-// repo comes from that repo, never from this code.
+// repo comes from that repo, never from this code. Lint runs mason lint's
+// checks over the table; each is declared one of two kinds, in lint.go.
 package pluginlint
 
 // Repo is a linted repo's plugin marketplace and what it ships, as Load reads it.
@@ -100,21 +101,21 @@ type Ref struct {
 
 func (r Ref) String() string { return r.Plugin + ":" + r.Name }
 
-// Resolution is what a Ref names among what a repo ships.
-type Resolution struct {
+// Resolved is what a Ref names among what a repo ships.
+type Resolved struct {
 	Plugin *Plugin // nil when the Ref's plugin is no shipped plugin
 	Skill  *Item   // nil when the plugin ships no skill of the Ref's name
 	Agent  *Item   // nil when the plugin ships no agent of the Ref's name
 }
 
 // Resolves reports whether the reference names a shipped skill or agent.
-func (r Resolution) Resolves() bool { return r.Skill != nil || r.Agent != nil }
+func (r Resolved) Resolves() bool { return r.Skill != nil || r.Agent != nil }
 
 // Resolve looks ref up in what the repo ships.
-func (r *Repo) Resolve(ref Ref) Resolution {
+func (r *Repo) Resolve(ref Ref) Resolved {
 	p := r.Plugin(ref.Plugin)
 	if p == nil {
-		return Resolution{}
+		return Resolved{}
 	}
-	return Resolution{Plugin: p, Skill: p.Skill(ref.Name), Agent: p.Agent(ref.Name)}
+	return Resolved{Plugin: p, Skill: p.Skill(ref.Name), Agent: p.Agent(ref.Name)}
 }

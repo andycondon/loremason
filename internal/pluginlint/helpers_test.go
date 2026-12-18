@@ -39,3 +39,12 @@ func marketplace(entries ...string) string {
 func entry(name, source string) string {
 	return fmt.Sprintf(`{"name": %q, "source": %q}`, name, source)
 }
+
+// places is each problem's "<path>:<line> <code>", in order, for comparing without the wording.
+func places(ps []Problem) []string {
+	var out []string
+	for _, p := range ps {
+		out = append(out, fmt.Sprintf("%s:%d %s", p.Path, p.Line, p.Code))
+	}
+	return out
+}
