@@ -29,8 +29,9 @@ import (
 // The files of all entries are read once each, in path order. A file that is
 // a shipped skill's or agent's is left out, since Load reads its description and body. A
 // file's body is what follows its frontmatter (record.Split), or the whole
-// file when it has none; the frontmatter is never read for references, and
-// lines are counted from the file's first. A nil profile, or one with no
+// file when it has none: a leading --- block is skipped only when it parses
+// as a YAML mapping, and otherwise the file is read from line 1. Lines are
+// counted from the file's first. A nil profile, or one with no
 // Scan, gives nil.
 func ReadScan(fsys fs.FS, repo *Repo, profile *Profile) ([]Doc, []ScanEntry, error) {
 	if profile == nil || len(profile.Scan) == 0 {
@@ -71,8 +72,10 @@ func ReadScan(fsys fs.FS, repo *Repo, profile *Profile) ([]Doc, []ScanEntry, err
 		body, bodyLine := raw, 1
 		if header, b, l, ok := record.Split(raw); ok {
 			// Only real frontmatter is skipped: a leading --- that opens a
-			// thematic break leaves its text to be read.
-			if _, _, errs := record.ParseDocument(header); len(errs) == 0 {
+			// thematic break leaves its text to be read. A mapping with
+			// fields a record can't hold, such as a key written twice, is
+			// still frontmatter.
+			if m, _, errs := record.ParseDocument(header); len(errs) == 0 || len(m.Fields()) > 0 {
 				body, bodyLine = b, l
 			}
 		}

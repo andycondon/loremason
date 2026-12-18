@@ -34,9 +34,6 @@ func TestReadItem(t *testing.T) {
 	field := func(n string, line int) *Field {
 		return &Field{Pos: diag.Pos{Path: s + n + "/SKILL.md", Line: line}, Value: "alpha:helper"}
 	}
-	if f := p.Skill("nine"); f == nil || f.AgentField != nil || f.AgentUnread == nil || f.AgentUnread.Line != 4 {
-		t.Errorf("nine: AgentUnread = %+v, want line 4 and no AgentField", p.Skill("nine"))
-	}
 	for name, line := range map[string]int{"five": 3, "nine": 4} {
 		if f := p.Skill(name); f == nil || f.AgentField != nil || f.AgentUnread == nil || f.AgentUnread.Line != line {
 			t.Errorf("%s: AgentUnread = %+v, want line %d and no AgentField", name, p.Skill(name), line)

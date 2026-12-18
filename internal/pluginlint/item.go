@@ -18,7 +18,7 @@ import (
 // are all reported on the line of the description: key, however many lines
 // it spans. When the frontmatter can't be read, FieldsErr holds Parse's first
 // error and the description goes unread; a skill's agent: field is then read
-// from its own line alone (readAgentLine). Parse also returns a
+// from its line and the lines that continue it (readAgentLine). Parse also returns a
 // record, with errors, for YAML it can't hold, such as a field written twice;
 // the header is then still used and those errors are ignored. It returns an
 // error only when the file can't be read.
@@ -55,14 +55,18 @@ func readItem(fsys fs.FS, it *Item, skill bool) error {
 	return nil
 }
 
-// setAgent records a skill's agent: value, found on line of its file: text
-// that isn't empty sets it.AgentField; an empty value, or a YAML null, is
-// ignored; any other value (a list, a map, a number) can't name an agent, so
-// it sets it.AgentUnread.
+// setAgent records a skill's agent: value, found on line of its file: one
+// line of text that isn't empty sets it.AgentField; an empty value, or a
+// YAML null, is ignored; text of several lines, such as a | block that keeps
+// its line break, or any other value (a list, a map, a number) can't name an
+// agent, so it sets it.AgentUnread.
 func setAgent(it *Item, v record.Value, line int) {
 	pos := diag.Pos{Path: it.Path, Line: line}
 	if s, ok := v.Text(); ok {
-		if s != "" {
+		switch {
+		case strings.Contains(s, "\n"):
+			it.AgentUnread = &pos
+		case s != "":
 			it.AgentField = &Field{Pos: pos, Value: s}
 		}
 		return
@@ -80,7 +84,8 @@ func setAgent(it *Item, v record.Value, line int) {
 var agentKey = regexp.MustCompile(`^agent[ \t]*:`)
 
 // readAgentLine reads a skill's agent: field from its first top-level
-// agent: line and the indented lines that continue it, for a header the rest
+// agent: line and the lines that continue it (indented ones, and ones that
+// are - or start with "- ", a list at the key's own indent), for a header the rest
 // of which isn't YAML. That text is read through record.ParseDocument on its
 // own: a text value sets it.AgentField, as in a header Parse can read; text
 // that isn't YAML, or a value that isn't text, sets it.AgentUnread, since the
@@ -93,7 +98,7 @@ func readAgentLine(it *Item, header []byte) {
 			continue
 		}
 		end := i + 1
-		for end < len(lines) && (lines[end] == "" || lines[end][0] == ' ' || lines[end][0] == '\t') {
+		for end < len(lines) && (lines[end] == "" || lines[end][0] == ' ' || lines[end][0] == '\t' || lines[end] == "-" || strings.HasPrefix(lines[end], "- ")) {
 			end++
 		}
 		m, _, errs := record.ParseDocument([]byte(strings.Join(lines[i:end], "\n")))

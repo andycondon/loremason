@@ -15,7 +15,7 @@ func TestReadScan(t *testing.T) {
 		"alpha/skills/one/SKILL.md": "---\nname: one\n---\n",
 		"README.md":                 "Use `alpha:one`.\n",
 		"CLAUDE.md":                 "x\n",
-		"docs/a.md":                 "---\ntitle: x\n---\n`alpha:two`\n",
+		"docs/a.md":                 "---\ndescription: See the `alpha:front` skill\n---\n`alpha:two`\n",
 		"docs/sub/b.md":             "x",
 		"docs/sub/c.txt":            "x",
 		"docs/.hidden/d.md":         "`alpha:three`",
@@ -49,8 +49,8 @@ func TestReadScan(t *testing.T) {
 	if s := byPath["README.md"].Spans; !slices.Equal(s, wantSpans) {
 		t.Errorf("README.md spans = %v, want %v", s, wantSpans)
 	}
-	if s := byPath["docs/a.md"].Spans; len(s) != 1 || s[0].Line != 4 {
-		t.Errorf("docs/a.md spans = %v, want one at line 4", s)
+	if s := byPath["docs/a.md"].Spans; len(s) != 1 || s[0].Line != 4 || s[0].Ref != (Ref{"alpha", "two"}) {
+		t.Errorf("docs/a.md spans = %v, want alpha:two alone, at line 4", s)
 	}
 }
 
@@ -62,6 +62,21 @@ func TestReadScanNothingToScan(t *testing.T) {
 		if docs != nil || unmatched != nil || err != nil {
 			t.Errorf("ReadScan(%v) = %v, %v, %v; want nil, nil, nil", prof, docs, unmatched, err)
 		}
+	}
+}
+
+// Frontmatter that is a YAML mapping is skipped even when it holds YAML a
+// record can't hold, such as a key written twice.
+func TestReadScanSkipsFrontmatterWithADuplicateKey(t *testing.T) {
+	files := shipping([]string{"alpha"}, map[string]string{
+		"docs/dup.md": "---\ntitle: x\ntitle: y\ndescription: See the `alpha:ghost4` skill\n---\nbody\n",
+	})
+	docs, _, err := ReadScan(tree(files), load(t, files), &Profile{Scan: []ScanEntry{{"docs/dup.md", 3}}})
+	if err != nil || len(docs) != 1 {
+		t.Fatalf("got %v, %v", docs, err)
+	}
+	if s := docs[0].Spans; len(s) != 0 {
+		t.Errorf("spans = %v, want none", s)
 	}
 }
 

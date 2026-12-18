@@ -85,17 +85,18 @@ type Field struct {
 type Item struct {
 	Name string // the skill's folder name, or the agent's file name without .md
 	Path string // its SKILL.md or agent file, relative to the repo's root
-	// AgentField is a skill's frontmatter agent: value, when it is non-empty
-	// text; nil for an agent, and for a skill without one.
+	// AgentField is a skill's frontmatter agent: value, when it is one line
+	// of non-empty text; nil for an agent, and for a skill without one.
 	AgentField *Field
 	// FieldsErr says why a skill's or agent's frontmatter couldn't be read as
 	// YAML, at a line of its file; its description is then unread, and for a
-	// skill only its agent: line is read, into AgentField. nil when it could,
+	// skill only its agent: field is read, into AgentField. nil when it could,
 	// and when the file has no frontmatter.
 	FieldsErr *record.Error
-	// AgentUnread is where the skill's agent: field is, when it isn't text
-	// (a list, a map, a number), or when FieldsErr is set and the field
-	// itself isn't YAML, so what it names is unknown; nil otherwise.
+	// AgentUnread is where the skill's agent: field is, when it isn't one
+	// line of text (a list, a map, a number, several lines), or when FieldsErr
+	// is set and the field itself isn't YAML, so what it names is unknown; nil
+	// otherwise.
 	AgentUnread *diag.Pos
 	// Spans are the references read from the code spans of its frontmatter
 	// description: and then of its body, the text after its frontmatter, in

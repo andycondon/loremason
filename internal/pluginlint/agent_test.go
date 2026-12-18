@@ -20,13 +20,17 @@ func TestUnreadAgentFields(t *testing.T) {
 		"alpha/skills/fld/SKILL.md":  "---\nname: fld\ndescription: a: b\nagent: >-\n  alpha:nohelper\n---\n",
 		"alpha/skills/ok/SKILL.md":   "---\nname: ok\ndescription: a: b\nagent:\n  alpha:helper\n---\n",
 		"alpha/skills/nul/SKILL.md":  "---\nname: nul\nagent:\n---\n",
+		"alpha/skills/sq/SKILL.md":   "---\nname: sq\ndescription: a: b\nagent:\n- alpha:x\n---\n",
+		"alpha/skills/lit/SKILL.md":  "---\nname: lit\ndescription: lit\nagent: |\n  alpha:helper\n---\n",
 	})
 	ps := Lint(Input{Repo: load(t, files)})
 	want := []string{
 		"alpha/skills/blk/SKILL.md:5 unknown-agent",
 		"alpha/skills/fld/SKILL.md:4 unknown-agent",
 		"alpha/skills/list/SKILL.md:3 unread-agent-field",
+		"alpha/skills/lit/SKILL.md:4 unread-agent-field",
 		"alpha/skills/num/SKILL.md:3 unread-agent-field",
+		"alpha/skills/sq/SKILL.md:5 unread-agent-field",
 		"alpha/skills/x/SKILL.md:4 unread-agent-field",
 	}
 	if got := places(ps); !slices.Equal(got, want) {
