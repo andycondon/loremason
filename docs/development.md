@@ -149,7 +149,7 @@ Its general checks are in its code. loremason's own rules are in `.mason-lint.ya
 - it scans `README.md`, `CLAUDE.md` and `docs/**/*.md`;
 - `file` is no plugin, so `file:line` isn't read as a reference;
 - it defines two groups, `core` (the `loremason` plugin) and `packs` (every other plugin): the core names no pack's agent, and a pack names no other pack's agent; the core's PRD, tech-spec and idea skills, their drafters and `loremason:review-prd` name no pack's skill, so each works with the core alone (the profile lists them);
-- the README's table of plugins and its skills table each list exactly what is shipped.
+- the README's table of plugins, its skills table and its Agent table each list exactly what is shipped.
 
 A lens on the reviewer runs in the session, not as a fork: a pack's lens so it can say the core is missing instead of running a general agent, and the core's `review-prd` so it can refuse a round before any agent starts.
 

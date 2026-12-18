@@ -51,3 +51,6 @@ tables:
   - file: README.md
     header: Skill
     lists: skills
+  - file: README.md
+    header: Agent
+    lists: agents
