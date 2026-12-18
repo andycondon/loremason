@@ -131,7 +131,7 @@ func expand(fsys fs.FS, entry string) ([]string, error) {
 			return nil
 		}
 		fi, err := fs.Stat(fsys, p)
-		if errors.Is(err, fs.ErrNotExist) {
+		if errors.Is(unfollowed(err, d.Type()&fs.ModeSymlink != 0), errUnfollowedLink) {
 			return nil
 		}
 		if err != nil {

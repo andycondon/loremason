@@ -360,6 +360,29 @@ func writeLinked(t *testing.T, root string, files, links map[string]string) {
 	}
 }
 
+// A link Stat can't follow for a reason other than leading nowhere, such as
+// a folder that can't be searched, is an error, not nothing there.
+func TestLoadReportsALinkIntoAnUnsearchableFolder(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can search any folder")
+	}
+	root := t.TempDir()
+	writeLinked(t, root, map[string]string{
+		MarketplacePath:                 marketplace(entry("alpha", "./plugins/alpha")),
+		"plugins/alpha/" + ManifestPath: `{"name": "alpha"}`,
+		".locked/inner/extra/SKILL.md":  "x",
+	}, map[string]string{"plugins/alpha/skills/extra": "../../../.locked/inner/extra"})
+	locked := filepath.Join(root, ".locked")
+	if err := os.Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(locked, 0o755) })
+	_, err := Load(os.DirFS(root))
+	if err == nil || !strings.Contains(err.Error(), "permission denied") {
+		t.Errorf("err = %v, want one mentioning permission denied", err)
+	}
+}
+
 // Claude Code installs a plugin folder, and a skills folder, that is reached
 // through a symlink inside the repo.
 func TestLoadFollowsSymlinks(t *testing.T) {

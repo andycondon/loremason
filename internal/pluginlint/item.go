@@ -101,7 +101,7 @@ func readAgentLine(it *Item, header []byte) {
 		for end < len(lines) && (lines[end] == "" || lines[end][0] == ' ' || lines[end][0] == '\t' || lines[end] == "-" || strings.HasPrefix(lines[end], "- ")) {
 			end++
 		}
-		m, _, errs := record.ParseDocument([]byte(strings.Join(lines[i:end], "\n")))
+		m, _, errs := record.ParseDocument([]byte(strings.Join(lines[i:end], "\n") + "\n"))
 		if len(errs) > 0 {
 			it.AgentUnread = &diag.Pos{Path: it.Path, Line: i + 2}
 			return

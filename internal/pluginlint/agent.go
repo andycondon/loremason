@@ -84,8 +84,8 @@ func bareAgents(in Input) []Problem {
 // CodeUnreadAgentField is the check that reports a skill whose agent: field can't be read.
 const CodeUnreadAgentField Code = "unread-agent-field"
 
-// unreadAgentFields reports each shipped skill whose agent: field isn't text
-// (a list, a map, a number), or, when its frontmatter isn't YAML, isn't YAML
+// unreadAgentFields reports each shipped skill whose agent: field isn't one line of text
+// (a list, a map, a number, or text of several lines), or, when its frontmatter isn't YAML, isn't YAML
 // on its own either, at that field, since what it names can't be checked.
 func unreadAgentFields(in Input) []Problem {
 	var out []Problem

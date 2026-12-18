@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"slices"
 
 	"github.com/andycondon/loremason/internal/record"
 )
@@ -49,10 +48,10 @@ type ruleFile struct {
 // file, such as a folder of that name or a symlink that can't be followed.
 func readProfile(fsys fs.FS) (*profileFile, error) {
 	fi, err := statExact(fsys, ".", ProfilePath)
+	if errors.Is(err, errUnfollowedLink) {
+		return nil, fmt.Errorf("%s is a symlink that leads to no file", ProfilePath)
+	}
 	if errors.Is(err, fs.ErrNotExist) {
-		if es, rerr := fs.ReadDir(fsys, "."); rerr == nil && slices.ContainsFunc(es, func(e fs.DirEntry) bool { return e.Name() == ProfilePath }) {
-			return nil, fmt.Errorf("%s is a symlink that leads to no file", ProfilePath)
-		}
 		return nil, ErrNoProfile
 	}
 	if err != nil {

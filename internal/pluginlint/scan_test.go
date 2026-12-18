@@ -54,6 +54,24 @@ func TestReadScan(t *testing.T) {
 	}
 }
 
+// A link a glob matches that loops, or leads to no file, counts as nothing
+// there: no error, and no doc.
+func TestReadScanSkipsALinkItCantFollow(t *testing.T) {
+	files := shipping([]string{"alpha"}, map[string]string{"docs/a.md": "x"})
+	fsys := symlinked(t, files, map[string]string{"docs/loop.md": "loop.md", "docs/dang.md": "nowhere.md"})
+	repo, err := Load(fsys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs, _, err := ReadScan(fsys, repo, &Profile{Scan: []ScanEntry{{"docs/*.md", 1}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(docs) != 1 || docs[0].Path != "docs/a.md" {
+		t.Errorf("docs = %v, want docs/a.md alone", docs)
+	}
+}
+
 func TestReadScanNothingToScan(t *testing.T) {
 	files := shipping([]string{"alpha"}, nil)
 	repo := load(t, files)
