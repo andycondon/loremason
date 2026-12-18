@@ -46,3 +46,72 @@ func TestUnlistedPlugins(t *testing.T) {
 		})
 	}
 }
+
+// ---- notPluginFolders ----
+
+func TestNotPluginFolders(t *testing.T) {
+	files := map[string]string{
+		MarketplacePath:     marketplace(entry("a", "./a"), entry("b", "./b"), entry("c", "./c")),
+		"a/" + ManifestPath: `{"name": "a"}`,
+		"b/README.md":       "x",
+	}
+	got := places(Lint(Input{Repo: load(t, files)}))
+	want := []string{MarketplacePath + ":4 not-a-plugin-folder", MarketplacePath + ":5 not-a-plugin-folder"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("places = %v, want %v", got, want)
+	}
+}
+
+// ---- misnamedPlugins ----
+
+func TestMisnamedPlugins(t *testing.T) {
+	files := map[string]string{
+		MarketplacePath:     marketplace(entry("a", "./a"), entry("b", "./b"), entry("c", "./c")),
+		"a/" + ManifestPath: `{"name": "other"}`,
+		"b/" + ManifestPath: `{"name": "b"}`,
+		"c/" + ManifestPath: `{}`,
+	}
+	got := places(Lint(Input{Repo: load(t, files)}))
+	want := []string{MarketplacePath + ":3 plugin-name-mismatch"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("places = %v, want %v", got, want)
+	}
+}
+
+// ---- sourcesNotPaths ----
+
+func TestSourcesNotPaths(t *testing.T) {
+	files := map[string]string{
+		MarketplacePath: marketplace(
+			entry("x", "x"),
+			entry("up", "../up"),
+			`{"name": "g", "source": {"source": "github", "repo": "o/r"}}`,
+			`{"name": "n"}`,
+		),
+	}
+	got := places(Lint(Input{Repo: load(t, files)}))
+	want := []string{
+		MarketplacePath + ":3 source-not-path",
+		MarketplacePath + ":4 source-not-path",
+		MarketplacePath + ":5 source-not-path",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("places = %v, want %v", got, want)
+	}
+}
+
+// ---- a clean marketplace ----
+
+func TestCleanMarketplace(t *testing.T) {
+	files := map[string]string{
+		MarketplacePath:           marketplace(entry("a", "./a"), entry("b", "./tools/b")),
+		"a/" + ManifestPath:       `{"name": "a"}`,
+		"tools/b/" + ManifestPath: `{"name": "b"}`,
+		"a/skills/s/SKILL.md":     "x",
+		"tools/b/agents/g.md":     "x",
+		".work/z/" + ManifestPath: `{"name": "z"}`,
+	}
+	if got := places(Lint(Input{Repo: load(t, files)})); got != nil {
+		t.Errorf("places = %v, want none", got)
+	}
+}
