@@ -3,6 +3,9 @@
 // mason lint. It knows nothing of any repo it lints: a rule specific to one
 // repo comes from that repo, never from this code. Lint runs mason lint's
 // checks over the table; each is declared one of two kinds, in lint.go.
+// LoadProfile reads the linted repo's own rules for mason lint from its lint
+// profile, .mason-lint.yaml at its root, and refuses one it can't use before
+// any check runs.
 package pluginlint
 
 // Repo is a linted repo's plugin marketplace and what it ships, as Load reads it.

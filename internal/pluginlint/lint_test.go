@@ -91,6 +91,8 @@ var repoNames = []struct{ pattern, why string }{
 	{`\bloremason\b`, "the repo this code is in, which mason lint also lints"},
 	{`\bforeman\b`, "a plugin one linted repo ships"},
 	{`\bsparky\b`, "a plugin one linted repo ships"},
+	{`\bcore\b`, "a group one linted repo's profile defines; groups mean nothing to mason lint"},
+	{`\bpacks?\b`, "a group one linted repo's profile defines; groups mean nothing to mason lint"},
 	{`plugins/`, "the folder one linted repo keeps its plugins in"},
 }
 

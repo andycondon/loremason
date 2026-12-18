@@ -81,3 +81,44 @@ func refusalsOf(t *testing.T, err error) []Refusal {
 	}
 	return pe.Refusals
 }
+
+// shipping is the files of a repo whose marketplace lists each name, in
+// order, at ./<name>, each a plugin folder, plus extra (which may add a
+// .mason-lint.yaml or skills and agents).
+func shipping(names []string, extra map[string]string) map[string]string {
+	files := map[string]string{}
+	var entries []string
+	for _, n := range names {
+		entries = append(entries, entry(n, "./"+n))
+		files[n+"/.claude-plugin/plugin.json"] = fmt.Sprintf(`{"name": %q}`, n)
+	}
+	files[MarketplacePath] = marketplace(entries...)
+	for k, v := range extra {
+		files[k] = v
+	}
+	return files
+}
+
+// loadProfile is LoadProfile over tree(files), with the repo load(t, files) reads.
+func loadProfile(t *testing.T, files map[string]string) (*Profile, error) {
+	t.Helper()
+	return LoadProfile(tree(files), load(t, files))
+}
+
+// groupPlugins is each group's name and its plugins' names, as "name: a b".
+func groupPlugins(p *Profile) []string {
+	var out []string
+	for _, g := range p.Groups {
+		out = append(out, g.Name+": "+strings.Join(pluginNames(g), " "))
+	}
+	return out
+}
+
+// pluginNames is the names of a group's plugins, in order.
+func pluginNames(g *Group) []string {
+	var out []string
+	for _, p := range g.Plugins {
+		out = append(out, p.Name)
+	}
+	return out
+}
