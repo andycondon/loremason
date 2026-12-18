@@ -118,23 +118,7 @@ func TestPacksGolden(t *testing.T) {
 			goldenRun(t, &sb, "session", "search")
 			c.run(t, w, &sb)
 			got := packsNormalise(w, sb.String())
-			path := filepath.Join("testdata", "packs", c.name+".txt")
-			if *update {
-				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
-					t.Fatal(err)
-				}
-				return
-			}
-			want, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got != string(want) {
-				t.Errorf("%s differs from %s; run with -update to rewrite it\n--- got\n%s\n--- want\n%s", c.name, path, got, want)
-			}
+			checkGolden(t, filepath.Join("testdata", "packs", c.name+".txt"), got)
 		})
 	}
 }

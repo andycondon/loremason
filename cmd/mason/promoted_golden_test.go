@@ -43,6 +43,28 @@ func goldenFile(t *testing.T, sb *strings.Builder, w *testws.Workspace, rel stri
 	sb.WriteString("=== " + rel + "\n" + string(b))
 }
 
+// checkGolden compares got with the golden file at path. With -update it
+// writes the file first, so the comparison then passes and the run leaves the
+// file as mason printed it.
+func checkGolden(t *testing.T, path, got string) {
+	t.Helper()
+	if *update {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != string(want) {
+		t.Errorf("%s differs; run with -update to rewrite it\n--- got\n%s\n--- want\n%s", path, got, want)
+	}
+}
+
 // normalise hides what differs between runs: the workspace path, new
 // evidence IDs, times and dates.
 func normalise(w *testws.Workspace, s string) string {
@@ -56,8 +78,6 @@ func normalise(w *testws.Workspace, s string) string {
 }
 
 func TestPromotedGolden(t *testing.T) {
-	std := [][]string{{"where", "search"}, {"show", "task_p1p1p1"}, {"find", "Promoted"}}
-
 	driftA := tracker.Issue{Title: "Issue title", Body: "one\nsame\n"}
 	driftFiles := promotedFiles(t)
 	driftFiles["task/task_p1p1p1.md"] = strings.Replace(driftFiles["task/task_p1p1p1.md"],
@@ -121,8 +141,6 @@ func TestPromotedGolden(t *testing.T) {
 		// read lists workspace files to print after the commands, in order. An
 		// entry with a * is globbed under the root; matches are sorted.
 		read []string
-		// nosync skips the leading sync.
-		nosync bool
 		// disk is files written under the root before any command.
 		disk map[string]string
 	}{
@@ -149,11 +167,7 @@ func TestPromotedGolden(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			files := c.files
-			if files == nil {
-				files = promotedFiles(t)
-			}
-			w := newWorkspace(t, files)
+			w := newWorkspace(t, c.files)
 			if c.off {
 				t.Setenv("LOREMASON_ISSUES_FETCH", "off")
 			}
@@ -172,15 +186,9 @@ func TestPromotedGolden(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			cmds := c.cmds
-			if cmds == nil && len(c.read) == 0 {
-				cmds = std
-			}
 			var sb strings.Builder
-			if !c.nosync {
-				goldenRun(t, &sb, "sync")
-			}
-			for _, args := range cmds {
+			goldenRun(t, &sb, "sync")
+			for _, args := range c.cmds {
 				goldenRun(t, &sb, args...)
 			}
 			for _, rel := range c.read {
@@ -213,22 +221,7 @@ func TestPromotedGolden(t *testing.T) {
 				}
 			}
 			got := normalise(w, sb.String())
-			golden := filepath.Join("testdata", "promoted", c.name+".txt")
-			if *update {
-				if err := os.MkdirAll(filepath.Dir(golden), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(golden, []byte(got), 0o644); err != nil {
-					t.Fatal(err)
-				}
-			}
-			want, err := os.ReadFile(golden)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got != string(want) {
-				t.Errorf("got:\n%s\nwant:\n%s", got, want)
-			}
+			checkGolden(t, filepath.Join("testdata", "promoted", c.name+".txt"), got)
 		})
 	}
 }

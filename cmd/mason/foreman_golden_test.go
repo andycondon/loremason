@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -47,22 +46,7 @@ func TestForemanGolden(t *testing.T) {
 				goldenFile(t, &sb, w, rel)
 			}
 			got := normalise(w, sb.String())
-			golden := filepath.Join("testdata", "foreman", c.name+".txt")
-			if *update {
-				if err := os.MkdirAll(filepath.Dir(golden), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(golden, []byte(got), 0o644); err != nil {
-					t.Fatal(err)
-				}
-			}
-			want, err := os.ReadFile(golden)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got != string(want) {
-				t.Errorf("got:\n%s\nwant:\n%s", got, want)
-			}
+			checkGolden(t, filepath.Join("testdata", "foreman", c.name+".txt"), got)
 		})
 	}
 }

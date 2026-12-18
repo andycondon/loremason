@@ -48,21 +48,7 @@ func TestLintGolden(t *testing.T) {
 		goldenRun(t, &sb, args...)
 	}
 	got := sb.String()
-	if *update {
-		if err := os.MkdirAll(filepath.Dir(golden), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(golden, []byte(got), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	want, err := os.ReadFile(golden)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != string(want) {
-		t.Errorf("got:\n%s\nwant:\n%s", got, want)
-	}
+	checkGolden(t, golden, got)
 }
 
 // writeTree writes files under root, each path relative to it, making folders as needed.
