@@ -1,0 +1,15 @@
+$ mason gate task_g1g1g1
+exit 0
+--- stdout
+task_g1g1g1  task  accepted  A
+
+Body.
+
+## Intent
+
+## Value
+
+## Scope
+
+## Acceptance criteria
+--- stderr

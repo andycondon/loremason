@@ -1,0 +1,6 @@
+$ mason init new-ws
+exit 0
+--- stdout
+created a workspace in <ws>/new-ws
+next: cd new-ws && mason new initiative --title "…", then mason sync
+--- stderr
