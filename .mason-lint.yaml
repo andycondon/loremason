@@ -1,0 +1,53 @@
+# mason lint's profile for this repo: what it scans, its groups of plugins,
+# its naming rules and the README tables it checks. The format is
+# internal/pluginlint/profile.schema.json; mason lint --help describes the checks.
+version: 1
+
+# Markdown files to read references from, besides the shipped skills and agents.
+scan:
+  - README.md
+  - CLAUDE.md
+  - docs/**/*.md
+
+# Prefixes that name no plugin: file:line in a code span is a location.
+not_plugins:
+  - file
+
+groups:
+  core: [loremason]
+  packs: rest
+
+# The core works with no pack installed, and each pack with the core alone.
+rules:
+  - source: core
+    target: packs
+    may_not_name: [agents]
+  - source: packs
+    target: packs
+    may_not_name: [agents]
+  - source: loremason:review-prd
+    target: packs
+    may_not_name: [skills]
+  - source: loremason:draft-prd
+    target: packs
+    may_not_name: [skills]
+  - source: loremason:prd-drafter
+    target: packs
+    may_not_name: [skills]
+  - source: loremason:draft-tech-spec
+    target: packs
+    may_not_name: [skills]
+  - source: loremason:tech-spec-drafter
+    target: packs
+    may_not_name: [skills]
+  - source: loremason:capture-idea
+    target: packs
+    may_not_name: [skills]
+
+tables:
+  - file: README.md
+    header: Plugin
+    lists: plugins
+  - file: README.md
+    header: Skill
+    lists: skills

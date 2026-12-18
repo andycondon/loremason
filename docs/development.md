@@ -142,7 +142,16 @@ The repo is a Claude Code marketplace of three plugins. `.claude-plugin/marketpl
 - `plugins/foreman`, named `foreman`: the agents `foreman:task-drafter`, `foreman:task-reviewer`, `foreman:code-model-drafter`, `foreman:planner` and `foreman:implementer`, their skills, and the `review-code-model` and `review-change` lenses.
 - `plugins/sparky`, named `sparky`: the `review-design` lens.
 
-A skill or agent names another agent with its plugin's prefix (`foreman:planner`, `loremason:reviewer`), never by its bare name. The core names no pack's agent, and a pack names only its own and the core's. `internal/registry/skills_test.go` checks this in every skill and agent, with or without backticks. It also checks that the README, `CLAUDE.md` and `docs/` name no skill or agent under the wrong plugin, and that `.claude-plugin/marketplace.json` lists every plugin folder under its own name. A lens on the reviewer runs in the session, not as a fork: a pack's lens so it can say the core is missing instead of running a general agent, and the core's `review-prd` so it can refuse a round before any agent starts.
+A skill or agent names another skill or agent in a code span with its plugin's prefix (`foreman:planner`, `loremason:reviewer`), and an agent never by its bare name. `mason lint` checks these references: run `go run ./cmd/mason lint` at the repo's root after changing a skill, an agent, the README, `CLAUDE.md` or a doc. It reads a reference only from a skill's frontmatter `agent:` field and from a Markdown code span whose whole text is `<plugin>:<name>`, in skill and agent bodies and in the files `.mason-lint.yaml` names to scan, never from plain prose or fenced code, so a reference written in plain text goes unchecked. `mason lint --help` lists every check.
+
+Its general checks are in its code. loremason's own rules are in `.mason-lint.yaml`, at the repo's root:
+
+- it scans `README.md`, `CLAUDE.md` and `docs/**/*.md`;
+- `file` is no plugin, so `file:line` isn't read as a reference;
+- it defines two groups, `core` (the `loremason` plugin) and `packs` (every other plugin): the core names no pack's agent, and a pack names no other pack's agent; `loremason:review-prd`, `loremason:draft-prd`, `loremason:draft-tech-spec`, their drafters and `loremason:capture-idea` name no pack's skill, so each works with the core alone;
+- the README's table of plugins and its skills table each list exactly what is shipped.
+
+A lens on the reviewer runs in the session, not as a fork: a pack's lens so it can say the core is missing instead of running a general agent, and the core's `review-prd` so it can refuse a round before any agent starts.
 
 To try your checkout in one session, run `claude --plugin-dir <checkout>/plugins/core --plugin-dir <checkout>/plugins/foreman --plugin-dir <checkout>/plugins/sparky`, leaving out the packs you don't want; nothing is installed. The hook's tests are in `cmd/mason/hook_test.go`.
 
