@@ -284,8 +284,8 @@ var errUnfollowedLink = fmt.Errorf("a symlink that can't be followed: %w", fs.Er
 
 // unfollowed is err, an error from fs.Stat, or errUnfollowedLink when the
 // path stat followed ends in a symlink (link true) and err says it leads to
-// no file, loops, or runs through a file: such a link counts as nothing being there. Any other
-// error, such as permission denied, stays as it is.
+// no file, loops, or runs through a file: such a link counts as nothing
+// being there. Any other error, such as permission denied, stays as it is.
 func unfollowed(err error, link bool) error {
 	if link && (errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ELOOP) || errors.Is(err, syscall.ENOTDIR)) {
 		return errUnfollowedLink
