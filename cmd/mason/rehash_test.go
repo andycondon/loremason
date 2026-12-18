@@ -1,35 +1,12 @@
 package main
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/andycondon/loremason/internal/observe/observetest"
 	"github.com/andycondon/loremason/internal/testws"
 )
-
-// productFile is a workspace whose file artifact art_aaaaaa holds iot:a.txt,
-// recorded as having contents "board"; the file on disk now says now.
-func productFile(t *testing.T, now string) (*testws.Workspace, string) {
-	t.Helper()
-	w := newWorkspace(t, map[string]string{
-		"artifact/art_aaaaaa.md": fileArtifact("art_aaaaaa", "iot:a.txt", testws.SumHex([]byte("board"))),
-	})
-	if err := os.WriteFile(filepath.Join(w.Root, ".loremason", "config.yaml"), []byte("version: "+testws.Version+"\nproducts:\n  iot: ../iot\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	product := filepath.Join(w.Root, "..", "iot")
-	if err := os.MkdirAll(product, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	file := filepath.Join(product, "a.txt")
-	if err := os.WriteFile(file, []byte(now), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return w, file
-}
 
 // issueWorkspace is a workspace whose issue artifact art_a1a1a1 (at issueURL)
 // acknowledges the copy with title and body old, and a stand-in provider
