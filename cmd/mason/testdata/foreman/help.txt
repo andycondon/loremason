@@ -26,6 +26,7 @@ Commands:
   reopened     list the commitments resting on a belief that has fallen
   where        show where an initiative stands
   session      name the initiative this session works under, or show it
+  lint         check a repo's plugin marketplace against the plugins, skills and agents it ships
 
 Run `mason <command> --help` for a command's arguments and flags.
 

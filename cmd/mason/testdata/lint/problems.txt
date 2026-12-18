@@ -1,0 +1,27 @@
+$ mason lint
+exit 1
+--- stdout
+.claude-plugin/marketplace.json:4: plugin-name-mismatch: lists the plugin beta at ./beta, whose .claude-plugin/plugin.json names it other
+.claude-plugin/marketplace.json:5: not-a-plugin-folder: the gamma plugin's source ./gamma holds no .claude-plugin/plugin.json
+.claude-plugin/marketplace.json:6: source-not-path: the delta plugin's source delta isn't a path starting ./ inside the repo, so what it ships can't be read
+stray/.claude-plugin/plugin.json:1: unlisted-plugin: the plugin folder stray isn't listed in .claude-plugin/marketplace.json
+2 plugins: 4 problems
+--- stderr
+$ mason lint empty
+exit 1
+--- stdout
+--- stderr
+mason: empty: found no .claude-plugin/marketplace.json; lint the top of a repo that holds a plugin marketplace
+$ mason lint --help
+exit 0
+--- stdout
+Usage:
+  mason lint [folder] [flags]
+
+check a repo's plugin marketplace against the plugins, skills and agents it ships
+
+It lints the folder named, by default this one, which must hold .claude-plugin/marketplace.json, and reads no workspace. Each problem is printed as file:line: code: message, the file relative to that folder. It exits 1 when it reports a problem.
+
+Flags:
+  --help   show this help
+--- stderr
