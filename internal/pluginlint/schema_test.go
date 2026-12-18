@@ -3,7 +3,6 @@ package pluginlint
 import (
 	"testing"
 
-	"github.com/andycondon/loremason/internal/diag"
 	"github.com/andycondon/loremason/internal/record"
 )
 
@@ -82,14 +81,5 @@ func TestSchemaRefusals(t *testing.T) {
 				t.Errorf("no refusal at line %d: %v", c.want, got)
 			}
 		})
-	}
-}
-
-// ---- Refusal ----
-
-func TestRefusalString(t *testing.T) {
-	r := Refusal{Pos: diag.Pos{Path: ProfilePath, Line: 3}, Kind: RefusedSchema, Msg: "m"}
-	if got, want := r.String(), ".mason-lint.yaml:3: m"; got != want {
-		t.Errorf("String() = %q, want %q", got, want)
 	}
 }

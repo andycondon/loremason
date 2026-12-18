@@ -1,6 +1,7 @@
 package pluginlint
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -70,3 +71,13 @@ tables:
     header: Plugin
     lists: plugins
 `
+
+// refusalsOf is err's refusals, failing the test unless err is a *ProfileError.
+func refusalsOf(t *testing.T, err error) []Refusal {
+	t.Helper()
+	var pe *ProfileError
+	if !errors.As(err, &pe) {
+		t.Fatalf("error = %v (%T), want a *ProfileError", err, err)
+	}
+	return pe.Refusals
+}
