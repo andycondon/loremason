@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Independently reviews a change or component against its intent and reports structured, reproduced findings. Use after an implementation, or when a component needs an outside read. Give it the intent and the work, not the author's reasoning, and a checklist when a lens has one. The caller picks the model: Opus by default, or a cheaper one for lookup-style checks such as confirming a list of facts against the work.
+description: "Independently reviews a change or component against its intent and reports structured, reproduced findings. Use after an implementation, or when a component needs an outside read. Give it the intent and the work, not the author's reasoning, and a checklist when a lens has one. The caller picks the model: Opus by default, or a cheaper one for lookup-style checks such as confirming a list of facts against the work."
 tools: Read, Bash, Grep, Glob
 disallowedTools: Edit, Write
 model: opus
