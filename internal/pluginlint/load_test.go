@@ -156,3 +156,27 @@ func TestLoadRefuses(t *testing.T) {
 		t.Errorf("bad plugin.json: err = %v", err)
 	}
 }
+
+// ---- pluginFolders ----
+
+func TestLoadFindsPluginFolders(t *testing.T) {
+	const pj = `{"name": "n"}`
+	r := load(t, map[string]string{
+		".claude-plugin/marketplace.json":       marketplace(),
+		".claude-plugin/plugin.json":            pj,
+		"a/.claude-plugin/plugin.json":          pj,
+		"a-b/.claude-plugin/plugin.json":        pj,
+		"deep/x/y/.claude-plugin/plugin.json":   pj,
+		".hidden/p/.claude-plugin/plugin.json":  pj,
+		"a/.cache/q/.claude-plugin/plugin.json": pj,
+		"b/c/README.md":                         "x",
+	})
+	want := []string{".", "a", "a-b", "deep/x/y"}
+	if !slices.Equal(r.Folders, want) {
+		t.Errorf("Folders = %q, want %q", r.Folders, want)
+	}
+	r = load(t, map[string]string{".claude-plugin/marketplace.json": marketplace()})
+	if len(r.Folders) != 0 {
+		t.Errorf("Folders = %q, want none", r.Folders)
+	}
+}

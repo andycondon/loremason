@@ -7,6 +7,11 @@ package pluginlint
 // Repo is a linted repo's plugin marketplace and what it ships, as Load reads it.
 type Repo struct {
 	Marketplace Marketplace
+	// Folders is every plugin folder in the repo, sorted: each folder that
+	// holds .claude-plugin/plugin.json, relative to the root ("." for the root
+	// itself), found anywhere outside hidden folders (those whose name starts
+	// with a dot, such as .git), listed or not.
+	Folders []string
 	// Plugins are the plugins the repo ships: one for each marketplace entry
 	// whose source is a folder holding .claude-plugin/plugin.json, in the
 	// marketplace's order.
@@ -55,4 +60,61 @@ type Plugin struct {
 type Item struct {
 	Name string // the skill's folder name, or the agent's file name without .md
 	Path string // its SKILL.md or agent file, relative to the repo's root
+}
+
+// Plugin returns the shipped plugin named name, the first when two share it, or nil.
+func (r *Repo) Plugin(name string) *Plugin {
+	for _, p := range r.Plugins {
+		if p.Name == name {
+			return p
+		}
+	}
+	return nil
+}
+
+// Skill returns the plugin's skill named name, or nil.
+func (p *Plugin) Skill(name string) *Item {
+	for i := range p.Skills {
+		if p.Skills[i].Name == name {
+			return &p.Skills[i]
+		}
+	}
+	return nil
+}
+
+// Agent returns the plugin's agent named name, or nil.
+func (p *Plugin) Agent(name string) *Item {
+	for i := range p.Agents {
+		if p.Agents[i].Name == name {
+			return &p.Agents[i]
+		}
+	}
+	return nil
+}
+
+// Ref is a reference to a skill or an agent, written <plugin>:<name>.
+type Ref struct {
+	Plugin string // the plugin's name, as the marketplace lists it
+	Name   string // the skill's or agent's name
+}
+
+func (r Ref) String() string { return r.Plugin + ":" + r.Name }
+
+// Resolution is what a Ref names among what a repo ships.
+type Resolution struct {
+	Plugin *Plugin // nil when the Ref's plugin is no shipped plugin
+	Skill  *Item   // nil when the plugin ships no skill of the Ref's name
+	Agent  *Item   // nil when the plugin ships no agent of the Ref's name
+}
+
+// Resolves reports whether the reference names a shipped skill or agent.
+func (r Resolution) Resolves() bool { return r.Skill != nil || r.Agent != nil }
+
+// Resolve looks ref up in what the repo ships.
+func (r *Repo) Resolve(ref Ref) Resolution {
+	p := r.Plugin(ref.Plugin)
+	if p == nil {
+		return Resolution{}
+	}
+	return Resolution{Plugin: p, Skill: p.Skill(ref.Name), Agent: p.Agent(ref.Name)}
 }

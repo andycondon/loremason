@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 )
 
@@ -22,7 +23,7 @@ var ErrNoMarketplace = errors.New("found no " + MarketplacePath)
 
 // Load reads the repo at the root of fsys: its marketplace, the manifest of
 // each folder the marketplace names, and the skills and agents in each plugin
-// folder. It returns ErrNoMarketplace when fsys has no marketplace.json, and
+// folder. It also finds every plugin folder outside hidden folders. It returns ErrNoMarketplace when fsys has no marketplace.json, and
 // an error when marketplace.json, or the plugin.json of a listed folder, isn't
 // JSON it can read, or a folder can't be read. What is wrong in what it read
 // is left to the checks.
@@ -39,6 +40,10 @@ func Load(fsys fs.FS) (*Repo, error) {
 		return nil, fmt.Errorf("%s: %w", MarketplacePath, err)
 	}
 	r := &Repo{Marketplace: Marketplace{Path: MarketplacePath, Entries: entries}}
+	r.Folders, err = pluginFolders(fsys)
+	if err != nil {
+		return nil, err
+	}
 	for i := range r.Marketplace.Entries {
 		e := &r.Marketplace.Entries[i]
 		if !e.Source.IsPath() {
@@ -203,4 +208,26 @@ func readPlugin(fsys fs.FS, name, dir string) (*Plugin, error) {
 		p.Agents = append(p.Agents, Item{Name: n, Path: path.Join(dir, "agents", e.Name())})
 	}
 	return p, nil
+}
+
+// pluginFolders returns every folder of fsys, outside hidden folders, that holds ManifestPath, sorted.
+func pluginFolders(fsys fs.FS) ([]string, error) {
+	var dirs []string
+	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() {
+			return nil
+		}
+		if p != "." && strings.HasPrefix(d.Name(), ".") {
+			return fs.SkipDir
+		}
+		if fi, err := fs.Stat(fsys, path.Join(p, ManifestPath)); err == nil && !fi.IsDir() {
+			dirs = append(dirs, p)
+		}
+		return nil
+	})
+	slices.Sort(dirs)
+	return dirs, err
 }
