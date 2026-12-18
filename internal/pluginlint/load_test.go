@@ -327,35 +327,19 @@ func TestLoadRefuses(t *testing.T) {
 	}
 }
 
-// ---- pluginFolders ----
-
-func TestLoadFindsPluginFolders(t *testing.T) {
-	const pj = `{"name": "n"}`
-	r := load(t, map[string]string{
-		".claude-plugin/marketplace.json":       marketplace(),
-		".claude-plugin/plugin.json":            pj,
-		"a/.claude-plugin/plugin.json":          pj,
-		"a-b/.claude-plugin/plugin.json":        pj,
-		"deep/x/y/.claude-plugin/plugin.json":   pj,
-		".hidden/p/.claude-plugin/plugin.json":  pj,
-		"a/.cache/q/.claude-plugin/plugin.json": pj,
-		"b/c/README.md":                         "x",
-	})
-	want := []string{".", "a", "a-b", "deep/x/y"}
-	if !slices.Equal(r.Folders, want) {
-		t.Errorf("Folders = %q, want %q", r.Folders, want)
-	}
-	r = load(t, map[string]string{".claude-plugin/marketplace.json": marketplace()})
-	if len(r.Folders) != 0 {
-		t.Errorf("Folders = %q, want none", r.Folders)
-	}
-}
-
 // symlinked is a TempDir holding files, with each link in links made to
 // point at its target, and an os.DirFS over it.
 func symlinked(t *testing.T, files, links map[string]string) fs.FS {
 	t.Helper()
 	root := t.TempDir()
+	writeLinked(t, root, files, links)
+	return os.DirFS(root)
+}
+
+// writeLinked writes files under root, and makes each link in links point at
+// its target, written as given: relative to the link's folder, or absolute.
+func writeLinked(t *testing.T, root string, files, links map[string]string) {
+	t.Helper()
 	for p, data := range files {
 		full := filepath.Join(root, filepath.FromSlash(p))
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
@@ -374,7 +358,6 @@ func symlinked(t *testing.T, files, links map[string]string) fs.FS {
 			t.Skipf("can't make symlinks here: %v", err)
 		}
 	}
-	return os.DirFS(root)
 }
 
 // Claude Code installs a plugin folder, and a skills folder, that is reached
@@ -389,8 +372,12 @@ func TestLoadFollowsSymlinks(t *testing.T) {
 		"shared/notes/README.md":       "x",
 		"shared/helper.md":             "x",
 	}, map[string]string{
-		"plugins":  "real",
-		"a/skills": "../shared",
+		"plugins":                   "real",
+		"a/skills":                  "../shared",
+		"real/alpha/skills/loop":    "loop",
+		"real/alpha/agents/loop.md": "loop.md",
+		"real/alpha/agents/gone.md": "nowhere.md",
+		"docs/x/.claude-plugin":     ".claude-plugin",
 	})
 	r, err := Load(fsys)
 	if err != nil {
@@ -399,8 +386,8 @@ func TestLoadFollowsSymlinks(t *testing.T) {
 	if len(r.Plugins) != 2 {
 		t.Fatalf("got %d plugins, want 2", len(r.Plugins))
 	}
-	if r.Plugin("alpha").Skill("k") == nil {
-		t.Errorf("alpha = %+v, want its skill k", r.Plugin("alpha"))
+	if a := r.Plugin("alpha"); len(a.Skills) != 1 || a.Skill("k") == nil || len(a.Agents) != 0 {
+		t.Errorf("alpha = %+v, want its skill k alone and no agents", a)
 	}
 	if got := r.Plugin("a").Skills; !reflect.DeepEqual(got, []Item{{Name: "s1", Path: "a/skills/s1/SKILL.md"}}) {
 		t.Errorf("a's skills = %v, want s1", got)
@@ -413,28 +400,41 @@ func TestLoadFollowsSymlinks(t *testing.T) {
 	}
 }
 
-// A link to nothing, or out of the repo, is left as it is.
-func TestResolveLinks(t *testing.T) {
-	fsys := symlinked(t, map[string]string{"real/x/f": "x"}, map[string]string{
-		"l":         "real",
-		"chain":     "l",
-		"out":       "../elsewhere",
-		"loop":      "loop",
-		"real/self": "../l/x",
+// An entry reached through a link that is absolute, or that leaves the repo,
+// names no folder, even when the link leads to a plugin: the entry is
+// reported as not-a-plugin-folder, and a plugin folder in the repo that it
+// would reach is unlisted.
+func TestLoadDoesNotFollowLinksOutOfTheRepo(t *testing.T) {
+	root := t.TempDir()
+	repo := filepath.Join(root, "repo")
+	writeLinked(t, root, map[string]string{
+		"repo/" + MarketplacePath:         marketplace(entry("alpha", "./plugins/alpha"), entry("beta", "./out/beta")),
+		"repo/real/alpha/" + ManifestPath: `{"name": "alpha"}`,
+		"outside/beta/" + ManifestPath:    `{"name": "beta"}`,
+		"outside/beta/skills/k/SKILL.md":  "x",
+	}, map[string]string{
+		"repo/plugins": filepath.Join(repo, "real"),
+		"repo/out":     "../outside",
 	})
-	tests := []struct{ in, want string }{
-		{"real/x", "real/x"},
-		{"l/x", "real/x"},
-		{"chain/x", "real/x"},
-		{"real/self", "real/x"},
-		{"out/x", "out/x"},
-		{"loop/x", "loop/x"},
-		{"missing/x", "missing/x"},
+	r, err := Load(os.DirFS(repo))
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, tt := range tests {
-		if got := resolveLinks(fsys, tt.in); got != tt.want {
-			t.Errorf("resolveLinks(%q) = %q, want %q", tt.in, got, tt.want)
+	if len(r.Plugins) != 0 {
+		t.Errorf("Plugins = %+v, want none", r.Plugins)
+	}
+	for _, e := range r.Marketplace.Entries {
+		if e.Folder != "" || e.Manifest != nil {
+			t.Errorf("entry %s: Folder = %q, Manifest = %+v; want none", e.Name, e.Folder, e.Manifest)
 		}
+	}
+	want := []string{
+		MarketplacePath + ":3 not-a-plugin-folder",
+		MarketplacePath + ":4 not-a-plugin-folder",
+		"real/alpha/" + ManifestPath + ":1 unlisted-plugin",
+	}
+	if got := places(Lint(Input{Repo: r})); !slices.Equal(got, want) {
+		t.Errorf("places = %v, want %v", got, want)
 	}
 }
 
@@ -460,5 +460,62 @@ func TestLoadReportsAnUnreadableFolder(t *testing.T) {
 	_, err := Load(fsys)
 	if !errors.Is(err, fs.ErrPermission) || !strings.Contains(err.Error(), "a/.claude-plugin") {
 		t.Errorf("Load error = %v, want a permission error naming a/.claude-plugin", err)
+	}
+}
+
+// ---- resolveLinks ----
+
+// A path with no link is itself; a link out of the repo, an absolute one and
+// a loop aren't followed.
+func TestResolveLinks(t *testing.T) {
+	fsys := symlinked(t, map[string]string{"real/x/f": "x"}, map[string]string{
+		"l":         "real",
+		"chain":     "l",
+		"out":       "../elsewhere",
+		"abs":       "/",
+		"loop":      "loop",
+		"real/self": "../l/x",
+	})
+	tests := []struct {
+		in, want string
+		ok       bool
+	}{
+		{"real/x", "real/x", true},
+		{"l/x", "real/x", true},
+		{"chain/x", "real/x", true},
+		{"real/self", "real/x", true},
+		{"missing/x", "missing/x", true},
+		{"out/x", "", false},
+		{"abs/x", "", false},
+		{"loop/x", "", false},
+	}
+	for _, tt := range tests {
+		if got, ok := resolveLinks(fsys, tt.in); got != tt.want || ok != tt.ok {
+			t.Errorf("resolveLinks(%q) = %q, %v; want %q, %v", tt.in, got, ok, tt.want, tt.ok)
+		}
+	}
+}
+
+// ---- pluginFolders ----
+
+func TestLoadFindsPluginFolders(t *testing.T) {
+	const pj = `{"name": "n"}`
+	r := load(t, map[string]string{
+		".claude-plugin/marketplace.json":       marketplace(),
+		".claude-plugin/plugin.json":            pj,
+		"a/.claude-plugin/plugin.json":          pj,
+		"a-b/.claude-plugin/plugin.json":        pj,
+		"deep/x/y/.claude-plugin/plugin.json":   pj,
+		".hidden/p/.claude-plugin/plugin.json":  pj,
+		"a/.cache/q/.claude-plugin/plugin.json": pj,
+		"b/c/README.md":                         "x",
+	})
+	want := []string{".", "a", "a-b", "deep/x/y"}
+	if !slices.Equal(r.Folders, want) {
+		t.Errorf("Folders = %q, want %q", r.Folders, want)
+	}
+	r = load(t, map[string]string{".claude-plugin/marketplace.json": marketplace()})
+	if len(r.Folders) != 0 {
+		t.Errorf("Folders = %q, want none", r.Folders)
 	}
 }

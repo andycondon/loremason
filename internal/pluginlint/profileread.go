@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 
 	"github.com/andycondon/loremason/internal/record"
 )
@@ -45,10 +46,13 @@ type ruleFile struct {
 // there is none, a *ProfileError when the file isn't YAML a profile can hold,
 // doesn't start with version: 1, or doesn't match the profile format's
 // schema, and another error when it can't be read or is there but isn't a
-// file, such as a folder of that name.
+// file, such as a folder of that name or a symlink that can't be followed.
 func readProfile(fsys fs.FS) (*profileFile, error) {
 	fi, err := statExact(fsys, ".", ProfilePath)
 	if errors.Is(err, fs.ErrNotExist) {
+		if es, rerr := fs.ReadDir(fsys, "."); rerr == nil && slices.ContainsFunc(es, func(e fs.DirEntry) bool { return e.Name() == ProfilePath }) {
+			return nil, fmt.Errorf("%s is a symlink that leads to no file", ProfilePath)
+		}
 		return nil, ErrNoProfile
 	}
 	if err != nil {

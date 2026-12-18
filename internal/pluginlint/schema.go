@@ -51,8 +51,9 @@ func leaves(e *jsonschema.ValidationError) []*jsonschema.ValidationError {
 }
 
 // where words the place at in a profile for a refusal: a naming rule by its
-// number from 1, as the rule refusals that follow the schema number it, and
-// any other place by its path.
+// number from 1, as the rule refusals that follow the schema number it; a
+// group, or a plugin it lists, by the group's name, quoted, since a name such
+// as 1 would read as a list index; and any other place by its path.
 func where(at record.Path) string {
 	if len(at) >= 2 && at[0] == "rules" {
 		if i, err := strconv.Atoi(at[1]); err == nil {
@@ -63,7 +64,24 @@ func where(at record.Path) string {
 			return fmt.Sprintf("rule %d's `%s`", i+1, at[2:])
 		}
 	}
+	if len(at) >= 2 && at[0] == "groups" {
+		return fmt.Sprintf("group %q", at[1])
+	}
 	return fmt.Sprintf("`%s`", at)
+}
+
+// nameRule words what a name in a profile must be.
+const nameRule = "a lowercase letter, then lowercase letters, digits and hyphens"
+
+// patternMessage words a value, got, that doesn't match its pattern at at:
+// every pattern in the profile format is a name's, and a rule's source may
+// also be two names written <plugin>:<name>.
+func patternMessage(at record.Path, got string) string {
+	want := nameRule
+	if len(at) == 3 && at[0] == "rules" && at[2] == "source" {
+		want += ", or two such names written <plugin>:<name>"
+	}
+	return fmt.Sprintf("'%s' isn't a name the profile can use: %s", got, want)
 }
 
 // schemaRefusals checks a profile's plain values, data, against the profile
@@ -89,13 +107,16 @@ func schemaRefusals(m record.Map, data map[string]any) ([]Refusal, error) {
 		case *kind.AdditionalProperties:
 			for _, name := range k.Properties {
 				if len(at) == 1 && at[0] == "groups" {
-					out = append(out, refusalAt(RefusedSchema, m.LineOf(at.Field(name)), "%s isn't a name the profile can use: a lowercase letter, then lowercase letters, digits and hyphens", where(at.Field(name))))
+					out = append(out, refusalAt(RefusedSchema, m.LineOf(at.Field(name)), "%s isn't a name the profile can use: %s", where(at.Field(name)), nameRule))
 					continue
 				}
 				out = append(out, refusalAt(RefusedSchema, m.LineOf(at.Field(name)), "%s isn't a key of the profile format", where(at.Field(name))))
 			}
 		default:
 			msg := leaf.ErrorKind.LocalizedString(printer)
+			if p, ok := k.(*kind.Pattern); ok {
+				msg = patternMessage(at, p.Got)
+			}
 			if len(at) > 0 {
 				msg = fmt.Sprintf("%s: %s", where(at), msg)
 			}

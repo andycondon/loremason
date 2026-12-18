@@ -47,6 +47,24 @@ func TestUnlistedPlugins(t *testing.T) {
 	}
 }
 
+// A folder the marketplace lists through a symlink is listed.
+func TestUnlistedPluginsFollowsSymlinks(t *testing.T) {
+	fsys := symlinked(t, map[string]string{
+		MarketplacePath:              marketplace(entry("alpha", "./plugins/alpha")),
+		"real/alpha/" + ManifestPath: `{"name": "alpha"}`,
+		"real/beta/" + ManifestPath:  `{"name": "beta"}`,
+	}, map[string]string{"plugins": "real"})
+	r, err := Load(fsys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := places(Lint(Input{Repo: r}))
+	want := []string{"real/beta/" + ManifestPath + ":1 unlisted-plugin"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("places = %v, want %v", got, want)
+	}
+}
+
 // ---- notPluginFolders ----
 
 func TestNotPluginFolders(t *testing.T) {
@@ -93,23 +111,5 @@ func TestCleanMarketplace(t *testing.T) {
 	}
 	if got := places(Lint(Input{Repo: load(t, files)})); got != nil {
 		t.Errorf("places = %v, want none", got)
-	}
-}
-
-// A folder the marketplace lists through a symlink is listed.
-func TestUnlistedPluginsFollowsSymlinks(t *testing.T) {
-	fsys := symlinked(t, map[string]string{
-		MarketplacePath:              marketplace(entry("alpha", "./plugins/alpha")),
-		"real/alpha/" + ManifestPath: `{"name": "alpha"}`,
-		"real/beta/" + ManifestPath:  `{"name": "beta"}`,
-	}, map[string]string{"plugins": "real"})
-	r, err := Load(fsys)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := places(Lint(Input{Repo: r}))
-	want := []string{"real/beta/" + ManifestPath + ":1 unlisted-plugin"}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("places = %v, want %v", got, want)
 	}
 }

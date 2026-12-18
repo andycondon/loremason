@@ -198,7 +198,8 @@ func (g *Group) Has(name string) bool {
 // <plugin>:<name>, a listed plugin with neither a skill nor an agent of that
 // name, or a scan entry that leaves the repo or isn't a valid glob, or a
 // tables entry whose file is outside the repo; and another error when it
-// can't be read.
+// can't be read or is there but isn't a file, such as a folder of that name
+// or a symlink that can't be followed.
 func LoadProfile(fsys fs.FS, repo *Repo) (*Profile, error) {
 	pf, err := readProfile(fsys)
 	if err != nil {

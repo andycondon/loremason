@@ -2,8 +2,10 @@ package pluginlint
 
 import (
 	"errors"
+	"io/fs"
 	"reflect"
 	"testing"
+	"testing/fstest"
 )
 
 // ---- readProfile ----
@@ -24,6 +26,27 @@ func TestReadProfileOnlyAtTheRoot(t *testing.T) {
 		if _, err := readProfile(tree(files)); !errors.Is(err, ErrNoProfile) {
 			t.Errorf("only %q: err = %v, want ErrNoProfile", path, err)
 		}
+	}
+}
+
+// A profile that is a symlink to nothing, or a looping one, is there but
+// can't be read: an error, not ErrNoProfile.
+func TestReadProfileALinkThatLeadsNowhere(t *testing.T) {
+	for _, target := range []string{"missing.yaml", ProfilePath} {
+		fsys := symlinked(t, nil, map[string]string{ProfilePath: target})
+		_, err := readProfile(fsys)
+		if errors.Is(err, ErrNoProfile) || err == nil || err.Error() != ".mason-lint.yaml is a symlink that leads to no file" {
+			t.Errorf("link to %s: err = %v, want \".mason-lint.yaml is a symlink that leads to no file\"", target, err)
+		}
+	}
+}
+
+// A profile that is there but isn't a regular file, such as a named pipe, is
+// refused, not read.
+func TestReadProfileNotARegularFile(t *testing.T) {
+	_, err := readProfile(fstest.MapFS{ProfilePath: {Mode: fs.ModeNamedPipe}})
+	if errors.Is(err, ErrNoProfile) || err == nil || err.Error() != ".mason-lint.yaml isn't a regular file" {
+		t.Errorf("err = %v, want \".mason-lint.yaml isn't a regular file\"", err)
 	}
 }
 

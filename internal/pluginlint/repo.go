@@ -45,8 +45,8 @@ type Entry struct {
 	Name     string    // its name
 	Source   Source    // its source
 	Line     int       // the line of marketplace.json the entry starts on
-	Folder   string    // Source.Dir with its symlinks followed, as the folder is named in Repo.Folders; "" when Source names no folder
-	Manifest *Manifest // the plugin.json in the folder Source names; nil when Source names no folder or the folder holds none
+	Folder   string    // Source.Dir with its symlinks followed, as the folder is named in Repo.Folders; "" when Source names no folder, or a link on its way is absolute, leaves the repo or loops, which isn't followed
+	Manifest *Manifest // the plugin.json in the folder Folder names; nil when Folder is "" or the folder holds none
 }
 
 // Source is where an entry says its plugin is.
