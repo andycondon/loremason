@@ -22,6 +22,8 @@ func TestReadItem(t *testing.T) {
 		s + "seven/SKILL.md":     "---\n---\nUse `alpha:one`.\n",
 		s + "eight/SKILL.md":     "\ufeff---\nname: eight\nagent: alpha:helper\n---\n`alpha:one`\n",
 		s + "nine/SKILL.md":      "---\nname: nine\ndescription: a: b\nagent: [alpha\n---\n",
+		s + "ten/SKILL.md":       "---\nname: ten\ndescription: a: b\nagent:\n  alpha:helper\n---\n",
+		s + "eleven/SKILL.md":    "---\nname: eleven\ndescription: a: b\nagent: >-\n  alpha:helper\n---\n",
 		"alpha/agents/helper.md": "---\nname: helper\ndescription: a: b\nagent: nowhere\n---\nAsk `alpha:one`.\n",
 	}
 	r := load(t, shipping([]string{"alpha"}, files))
@@ -34,6 +36,11 @@ func TestReadItem(t *testing.T) {
 	}
 	if f := p.Skill("nine"); f == nil || f.AgentField != nil || f.AgentUnread == nil || f.AgentUnread.Line != 4 {
 		t.Errorf("nine: AgentUnread = %+v, want line 4 and no AgentField", p.Skill("nine"))
+	}
+	for name, line := range map[string]int{"five": 3, "nine": 4} {
+		if f := p.Skill(name); f == nil || f.AgentField != nil || f.AgentUnread == nil || f.AgentUnread.Line != line {
+			t.Errorf("%s: AgentUnread = %+v, want line %d and no AgentField", name, p.Skill(name), line)
+		}
 	}
 	for _, c := range []struct {
 		name  string
@@ -48,6 +55,8 @@ func TestReadItem(t *testing.T) {
 		{"four", false, field("four", 3), nil, nil},
 		{"five", false, nil, nil, nil},
 		{"six", false, nil, nil, nil},
+		{"ten", false, &Field{Pos: diag.Pos{Path: s + "ten/SKILL.md", Line: 5}, Value: "alpha:helper"}, &record.Error{Line: 3, Msg: "the header isn't valid YAML: mapping values are not allowed in this context"}, nil},
+		{"eleven", false, &Field{Pos: diag.Pos{Path: s + "eleven/SKILL.md", Line: 4}, Value: "alpha:helper"}, &record.Error{Line: 3, Msg: "the header isn't valid YAML: mapping values are not allowed in this context"}, nil},
 		{"seven", false, nil, nil, span(s+"seven/SKILL.md", 3, "one", "alpha:one")},
 		{"eight", false, field("eight", 3), nil, span(s+"eight/SKILL.md", 5, "one", "alpha:one")},
 		{"helper", true, nil, nil, span("alpha/agents/helper.md", 6, "one", "alpha:one")},

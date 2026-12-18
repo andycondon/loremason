@@ -8,6 +8,37 @@ import (
 
 // ---- unknownAgents ----
 // ---- bareAgents ----
+// ---- unreadAgentFields ----
+
+func TestUnreadAgentFields(t *testing.T) {
+	files := shipping([]string{"alpha"}, map[string]string{
+		"alpha/agents/helper.md":     "x",
+		"alpha/skills/x/SKILL.md":    "---\nname: x\ndescription: a: b\nagent: [alpha\n---\n",
+		"alpha/skills/list/SKILL.md": "---\nname: list\nagent: [alpha:helper]\n---\n",
+		"alpha/skills/num/SKILL.md":  "---\nname: num\nagent: 5\n---\n",
+		"alpha/skills/blk/SKILL.md":  "---\nname: blk\ndescription: a: b\nagent:\n  alpha:nohelper\n---\n",
+		"alpha/skills/fld/SKILL.md":  "---\nname: fld\ndescription: a: b\nagent: >-\n  alpha:nohelper\n---\n",
+		"alpha/skills/ok/SKILL.md":   "---\nname: ok\ndescription: a: b\nagent:\n  alpha:helper\n---\n",
+		"alpha/skills/nul/SKILL.md":  "---\nname: nul\nagent:\n---\n",
+	})
+	ps := Lint(Input{Repo: load(t, files)})
+	want := []string{
+		"alpha/skills/blk/SKILL.md:5 unknown-agent",
+		"alpha/skills/fld/SKILL.md:4 unknown-agent",
+		"alpha/skills/list/SKILL.md:3 unread-agent-field",
+		"alpha/skills/num/SKILL.md:3 unread-agent-field",
+		"alpha/skills/x/SKILL.md:4 unread-agent-field",
+	}
+	if got := places(ps); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	const msg = "can't read this agent: field as text, so what it names isn't checked; write it as a string, <plugin>:<name>"
+	for _, p := range ps {
+		if p.Code == CodeUnreadAgentField && p.Msg != msg {
+			t.Errorf("Msg = %q, want %q", p.Msg, msg)
+		}
+	}
+}
 
 func TestAgentChecks(t *testing.T) {
 	files := shipping([]string{"alpha", "beta"}, map[string]string{
@@ -46,6 +77,8 @@ func TestAgentCheckMessages(t *testing.T) {
 		{"alpha:helpr", "agent: alpha:helpr names no agent the alpha plugin ships; did you mean `alpha:helper`?", false},
 		{"gamma:helper", "agent: gamma:helper names the plugin gamma, which the repo doesn't ship", true},
 		{"helper", "agent: helper is a bare agent name, with no plugin prefix; write it as <plugin>:helper; did you mean `alpha:helper`?", false},
+		{":helper", "agent: :helper has an empty plugin prefix or agent name; write it as <plugin>:<name>; did you mean `alpha:helper`?", false},
+		{"'alpha:'", "agent: alpha: has an empty plugin prefix or agent name; write it as <plugin>:<name>", false},
 		{"nobody", "agent: nobody is a bare agent name, with no plugin prefix; write it as <plugin>:nobody", false},
 	}
 	for _, tt := range tests {

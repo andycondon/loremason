@@ -68,7 +68,14 @@ func ReadScan(fsys fs.FS, repo *Repo, profile *Profile) ([]Doc, []ScanEntry, err
 		if err != nil {
 			return nil, nil, err
 		}
-		_, body, bodyLine, _ := record.Split(raw)
+		body, bodyLine := raw, 1
+		if header, b, l, ok := record.Split(raw); ok {
+			// Only real frontmatter is skipped: a leading --- that opens a
+			// thematic break leaves its text to be read.
+			if _, _, errs := record.ParseDocument(header); len(errs) == 0 {
+				body, bodyLine = b, l
+			}
+		}
 		docs = append(docs, Doc{Path: p, Spans: readSpans(p, body, bodyLine)})
 	}
 	return docs, unmatched, nil

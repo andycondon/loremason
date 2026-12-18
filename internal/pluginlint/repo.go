@@ -91,9 +91,9 @@ type Item struct {
 	// line of its file; only its agent: line is then read, into AgentField. nil
 	// when it could, when the skill has no frontmatter, and for an agent.
 	FieldsErr *record.Error
-	// AgentUnread is where the skill's agent: line is, when FieldsErr is set
-	// and that line itself isn't YAML, so what it names is unknown; nil
-	// otherwise.
+	// AgentUnread is where the skill's agent: field is, when it isn't text
+	// (a list, a map, a number), or when FieldsErr is set and the field
+	// itself isn't YAML, so what it names is unknown; nil otherwise.
 	AgentUnread *diag.Pos
 	// Spans are the references read from the code spans of its body, the text
 	// after its frontmatter, in order.

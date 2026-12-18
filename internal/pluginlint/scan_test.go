@@ -15,7 +15,7 @@ func TestReadScan(t *testing.T) {
 		"alpha/skills/one/SKILL.md": "---\nname: one\n---\n",
 		"README.md":                 "Use `alpha:one`.\n",
 		"CLAUDE.md":                 "x\n",
-		"docs/a.md":                 "---\ntitle: `alpha:front`\n---\n`alpha:two`\n",
+		"docs/a.md":                 "---\ntitle: x\n---\n`alpha:two`\n",
 		"docs/sub/b.md":             "x",
 		"docs/sub/c.txt":            "x",
 		"docs/.hidden/d.md":         "`alpha:three`",
@@ -87,5 +87,22 @@ func TestMatchSegs(t *testing.T) {
 		if got := matchSegs(strings.Split(c.pat, "/"), strings.Split(c.name, "/")); got != c.want {
 			t.Errorf("matchSegs(%q, %q) = %v, want %v", c.pat, c.name, got, c.want)
 		}
+	}
+}
+
+func TestReadScanThematicBreakIsNotFrontmatter(t *testing.T) {
+	files := shipping([]string{"alpha"}, map[string]string{
+		"README.md": "---\nIntro `alpha:one`\n---\nRest `alpha:two`\n",
+	})
+	docs, _, err := ReadScan(tree(files), load(t, files), &Profile{Scan: []ScanEntry{{"README.md", 3}}})
+	if err != nil || len(docs) != 1 {
+		t.Fatalf("got %v, %v", docs, err)
+	}
+	var got []string
+	for _, sp := range docs[0].Spans {
+		got = append(got, sp.Text)
+	}
+	if want := []string{"alpha:one", "alpha:two"}; !slices.Equal(got, want) {
+		t.Errorf("spans = %q, want %q", got, want)
 	}
 }

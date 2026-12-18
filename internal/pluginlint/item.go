@@ -6,8 +6,6 @@ import (
 	"regexp"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"github.com/andycondon/loremason/internal/diag"
 	"github.com/andycondon/loremason/internal/record"
 )
@@ -39,35 +37,59 @@ func readItem(fsys fs.FS, it *Item, skill bool) error {
 		return nil
 	}
 	if v, ok := r.Header.Get("agent"); ok {
-		if s, ok := v.Text(); ok && s != "" {
-			it.AgentField = &Field{Pos: diag.Pos{Path: it.Path, Line: v.Line()}, Value: s}
-		}
+		setAgent(it, v, v.Line())
 	}
 	return nil
+}
+
+// setAgent records a skill's agent: value, found on line of its file: text
+// that isn't empty sets it.AgentField; an empty value, or a YAML null, is
+// ignored; any other value (a list, a map, a number) can't name an agent, so
+// it sets it.AgentUnread.
+func setAgent(it *Item, v record.Value, line int) {
+	pos := diag.Pos{Path: it.Path, Line: line}
+	if s, ok := v.Text(); ok {
+		if s != "" {
+			it.AgentField = &Field{Pos: pos, Value: s}
+		}
+		return
+	}
+	if _, ok := v.Scalar(); ok || v.IsList() {
+		it.AgentUnread = &pos
+		return
+	}
+	if _, ok := v.Map(); ok {
+		it.AgentUnread = &pos
+	}
 }
 
 // agentKey matches a header line that starts a top-level agent: field.
 var agentKey = regexp.MustCompile(`^agent[ \t]*:`)
 
 // readAgentLine reads a skill's agent: field from its first top-level
-// agent: line alone, for a header the rest of which isn't YAML. The line is
-// read through yaml.v3 on its own: a text value sets it.AgentField, as in a
-// header Parse can read; a line that isn't YAML sets it.AgentUnread, since
-// the check can't tell what the field names. A value that isn't text is
-// ignored, as it is there. The header starts on line 2 of the file.
+// agent: line and the indented lines that continue it, for a header the rest
+// of which isn't YAML. That text is read through record.ParseDocument on its
+// own: a text value sets it.AgentField, as in a header Parse can read; text
+// that isn't YAML, or a value that isn't text, sets it.AgentUnread, since the
+// check can't tell what the field names. The header starts on line 2 of the
+// file.
 func readAgentLine(it *Item, header []byte) {
-	for i, line := range strings.Split(string(header), "\n") {
+	lines := strings.Split(string(header), "\n")
+	for i, line := range lines {
 		if !agentKey.MatchString(line) {
 			continue
 		}
-		pos := diag.Pos{Path: it.Path, Line: i + 2}
-		var m map[string]any
-		if err := yaml.Unmarshal([]byte(line), &m); err != nil {
-			it.AgentUnread = &pos
+		end := i + 1
+		for end < len(lines) && (lines[end] == "" || lines[end][0] == ' ' || lines[end][0] == '\t') {
+			end++
+		}
+		m, _, errs := record.ParseDocument([]byte(strings.Join(lines[i:end], "\n")))
+		if len(errs) > 0 {
+			it.AgentUnread = &diag.Pos{Path: it.Path, Line: i + 2}
 			return
 		}
-		if s, ok := m["agent"].(string); ok && s != "" {
-			it.AgentField = &Field{Pos: pos, Value: s}
+		if v, ok := m.Get("agent"); ok {
+			setAgent(it, v, i+1+v.Line())
 		}
 		return
 	}

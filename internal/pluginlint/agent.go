@@ -26,6 +26,10 @@ func unknownAgents(in Input) []Problem {
 			if !ok {
 				continue
 			}
+			if ref.Plugin == "" || ref.Name == "" {
+				out = append(out, problemAt(f.Path, f.Line, "agent: %s has an empty plugin prefix or agent name; write it as <plugin>:<name>%s", f.Value, emptyHint(in.Repo, ref)))
+				continue
+			}
 			hint := suggest.Hint(suggest.Near(f.Value, all))
 			switch res := in.Repo.Resolve(ref); {
 			case res.Plugin == nil:
@@ -36,6 +40,17 @@ func unknownAgents(in Input) []Problem {
 		}
 	}
 	return out
+}
+
+// emptyHint suggests the first shipped agent named as the half of an
+// agent: value that is present, written with its plugin's prefix.
+func emptyHint(r *Repo, ref Ref) string {
+	for _, p := range r.Plugins {
+		if ref.Name != "" && p.Agent(ref.Name) != nil {
+			return suggest.Hint(Ref{Plugin: p.Name, Name: ref.Name}.String())
+		}
+	}
+	return ""
 }
 
 // CodeBareAgent is the check that reports a skill whose agent: is a bare agent name.
@@ -66,18 +81,18 @@ func bareAgents(in Input) []Problem {
 	return out
 }
 
-// CodeUnreadAgentField is the check that reports a skill whose agent: line can't be read.
+// CodeUnreadAgentField is the check that reports a skill whose agent: field can't be read.
 const CodeUnreadAgentField Code = "unread-agent-field"
 
-// unreadAgentFields reports each shipped skill whose frontmatter isn't YAML
-// and whose agent: line isn't either, at that line, since what it names can't
-// be checked.
+// unreadAgentFields reports each shipped skill whose agent: field isn't text
+// (a list, a map, a number), or, when its frontmatter isn't YAML, isn't YAML
+// on its own either, at that field, since what it names can't be checked.
 func unreadAgentFields(in Input) []Problem {
 	var out []Problem
 	for _, p := range in.Repo.Plugins {
 		for _, s := range p.Skills {
 			if f := s.AgentUnread; f != nil {
-				out = append(out, problemAt(f.Path, f.Line, "can't read this agent: line as YAML, so what it names isn't checked; quote its value"))
+				out = append(out, problemAt(f.Path, f.Line, "can't read this agent: field as text, so what it names isn't checked; write it as a string, <plugin>:<name>"))
 			}
 		}
 	}
