@@ -71,6 +71,11 @@ func TestModesGolden(t *testing.T) {
 			goldenRun(t, sb, "reopened")
 			return w
 		}},
+		{name: "new-help", run: func(t *testing.T, sb *strings.Builder) *testws.Workspace {
+			w := newWorkspace(t, map[string]string{})
+			goldenRun(t, sb, "new", "task", "--help")
+			return w
+		}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

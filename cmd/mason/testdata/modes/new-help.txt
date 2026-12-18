@@ -1,0 +1,21 @@
+$ mason new task --help
+exit 0
+--- stdout
+Usage:
+  mason new <record type> [flags]
+
+create a record and print its path
+
+Flags:
+  --blocked-by <record>       a record to link along blocked_by, one of any; repeatable; an initiative may be named by its slug
+  --covers <record>           a record to link along covers, one of finding; repeatable
+  --derived-from <record>     a record to link along derived_from, one of tech_spec; repeatable
+  --generated-by <record>     a record to link along generated_by, one of activity; once
+  --implements <record>       a record to link along implements, one of requirement; repeatable
+  --initiative <initiative>   the initiative of the session's activity, for evidence, finding, idea or task
+  --mentions <record>         a record to link along mentions, one of any; repeatable; an initiative may be named by its slug
+  --part-of <record>          a record to link along part_of, one of initiative; repeatable; an initiative may be named by its slug
+  --relies-on <record>        a record to link along relies_on, one of belief; repeatable
+  --title <title>             the record's title
+  --help                      show this help
+--- stderr
