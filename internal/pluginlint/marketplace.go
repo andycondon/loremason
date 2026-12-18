@@ -12,7 +12,7 @@ func unlistedPlugins(in Input) []Problem {
 	listed := map[string]bool{}
 	for _, e := range in.Repo.Marketplace.Entries {
 		if e.Source.IsPath() {
-			listed[e.Source.Dir] = true
+			listed[e.Folder] = true
 		}
 	}
 	var out []Problem

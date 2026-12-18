@@ -3,6 +3,8 @@ package pluginlint
 import (
 	"errors"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -72,7 +74,7 @@ func TestLoadReadsSources(t *testing.T) {
 	}{
 		{`"./x"`, Source{"./x", "x"}},
 		{`"./"`, Source{"./", "."}},
-		{`"./x/../y"`, Source{"./x/../y", "y"}},
+		{`"./x/../y"`, Source{"./x/../y", ""}},
 		{`"x"`, Source{"x", ""}},
 		{`"../x"`, Source{"../x", ""}},
 		{`"./x/../../y"`, Source{"./x/../../y", ""}},
@@ -96,6 +98,26 @@ func TestLoadReadsSources(t *testing.T) {
 	}
 }
 
+// An entry whose source isn't a path in the repo ships nothing the repo
+// holds: it is no plugin and no check reports it. A bad path is left to
+// `claude plugin validate`, and a remote source is valid.
+func TestOtherSourcesReportNothing(t *testing.T) {
+	r := load(t, map[string]string{
+		MarketplacePath: marketplace(
+			entry("x", "x"),
+			entry("up", "../up"),
+			`{"name": "g", "source": {"source": "github", "repo": "o/r"}}`,
+			`{"name": "n"}`,
+		),
+	})
+	if got := places(Lint(Input{Repo: r})); got != nil {
+		t.Errorf("places = %v, want none", got)
+	}
+	if len(r.Plugins) != 0 {
+		t.Errorf("got %d plugins, want none", len(r.Plugins))
+	}
+}
+
 func TestLoadReadsSourcesUnderPluginRoot(t *testing.T) {
 	tests := []struct {
 		root, in string
@@ -104,7 +126,7 @@ func TestLoadReadsSourcesUnderPluginRoot(t *testing.T) {
 		{"./plugins", `"x"`, Source{"x", "plugins/x"}},
 		{"plugins", `"x/y"`, Source{"x/y", "plugins/x/y"}},
 		{"./plugins", `"./x"`, Source{"./x", "x"}},
-		{"./plugins", `"../x"`, Source{"../x", "x"}},
+		{"./plugins", `"../x"`, Source{"../x", ""}},
 		{"./plugins", `"../../x"`, Source{"../../x", ""}},
 		{"./plugins", `"/x"`, Source{"/x", ""}},
 		{"/abs", `"x"`, Source{"x", ""}},
@@ -326,5 +348,117 @@ func TestLoadFindsPluginFolders(t *testing.T) {
 	r = load(t, map[string]string{".claude-plugin/marketplace.json": marketplace()})
 	if len(r.Folders) != 0 {
 		t.Errorf("Folders = %q, want none", r.Folders)
+	}
+}
+
+// symlinked is a TempDir holding files, with each link in links made to
+// point at its target, and an os.DirFS over it.
+func symlinked(t *testing.T, files, links map[string]string) fs.FS {
+	t.Helper()
+	root := t.TempDir()
+	for p, data := range files {
+		full := filepath.Join(root, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for p, target := range links {
+		full := filepath.Join(root, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.FromSlash(target), full); err != nil {
+			t.Skipf("can't make symlinks here: %v", err)
+		}
+	}
+	return os.DirFS(root)
+}
+
+// Claude Code installs a plugin folder, and a skills folder, that is reached
+// through a symlink inside the repo.
+func TestLoadFollowsSymlinks(t *testing.T) {
+	fsys := symlinked(t, map[string]string{
+		MarketplacePath:                marketplace(entry("alpha", "./plugins/alpha"), entry("a", "./a")),
+		"real/alpha/" + ManifestPath:   `{"name": "alpha"}`,
+		"real/alpha/skills/k/SKILL.md": "x",
+		"a/" + ManifestPath:            `{"name": "a"}`,
+		"shared/s1/SKILL.md":           "x",
+		"shared/notes/README.md":       "x",
+		"shared/helper.md":             "x",
+	}, map[string]string{
+		"plugins":  "real",
+		"a/skills": "../shared",
+	})
+	r, err := Load(fsys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Plugins) != 2 {
+		t.Fatalf("got %d plugins, want 2", len(r.Plugins))
+	}
+	if r.Plugin("alpha").Skill("k") == nil {
+		t.Errorf("alpha = %+v, want its skill k", r.Plugin("alpha"))
+	}
+	if got := r.Plugin("a").Skills; !slices.Equal(got, []Item{{"s1", "a/skills/s1/SKILL.md"}}) {
+		t.Errorf("a's skills = %v, want s1", got)
+	}
+	if got := r.Marketplace.Entries[0].Folder; got != "real/alpha" {
+		t.Errorf("Folder = %q, want real/alpha", got)
+	}
+	if got := places(Lint(Input{Repo: r})); got != nil {
+		t.Errorf("places = %v, want none", got)
+	}
+}
+
+// A link to nothing, or out of the repo, is left as it is.
+func TestResolveLinks(t *testing.T) {
+	fsys := symlinked(t, map[string]string{"real/x/f": "x"}, map[string]string{
+		"l":         "real",
+		"chain":     "l",
+		"out":       "../elsewhere",
+		"loop":      "loop",
+		"real/self": "../l/x",
+	})
+	tests := []struct{ in, want string }{
+		{"real/x", "real/x"},
+		{"l/x", "real/x"},
+		{"chain/x", "real/x"},
+		{"real/self", "real/x"},
+		{"out/x", "out/x"},
+		{"loop/x", "loop/x"},
+		{"missing/x", "missing/x"},
+	}
+	for _, tt := range tests {
+		if got := resolveLinks(fsys, tt.in); got != tt.want {
+			t.Errorf("resolveLinks(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
+// deniedFS is a file system whose folder denied can't be read.
+type deniedFS struct {
+	fstest.MapFS
+	denied string
+}
+
+func (d deniedFS) ReadDir(name string) ([]fs.DirEntry, error) {
+	if name == d.denied {
+		return nil, fs.ErrPermission
+	}
+	return d.MapFS.ReadDir(name)
+}
+
+// A folder that can't be read is an error, not a plugin folder that isn't one.
+func TestLoadReportsAnUnreadableFolder(t *testing.T) {
+	fsys := deniedFS{tree(map[string]string{
+		MarketplacePath:     marketplace(entry("a", "./a")),
+		"a/" + ManifestPath: `{"name": "a"}`,
+	}), "a/.claude-plugin"}
+	_, err := Load(fsys)
+	if !errors.Is(err, fs.ErrPermission) || !strings.Contains(err.Error(), "a/.claude-plugin") {
+		t.Errorf("Load error = %v, want a permission error naming a/.claude-plugin", err)
 	}
 }

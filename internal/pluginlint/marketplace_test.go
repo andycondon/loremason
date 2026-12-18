@@ -24,7 +24,7 @@ func TestUnlistedPlugins(t *testing.T) {
 			"a/.git/e/" + ManifestPath:  plugin("e"),
 		}, []string{"b/" + ManifestPath + ":1 unlisted-plugin", "deep/c/" + ManifestPath + ":1 unlisted-plugin"}},
 		{"all listed", map[string]string{
-			mp:                  marketplace(entry("a", "./a"), entry("b", "./x/../b")),
+			mp:                  marketplace(entry("a", "./a"), entry("b", "./b")),
 			"a/" + ManifestPath: plugin("a"),
 			"b/" + ManifestPath: plugin("b"),
 		}, nil},
@@ -80,28 +80,6 @@ func TestMisnamedPlugins(t *testing.T) {
 	}
 }
 
-// ---- sources that aren't paths ----
-
-// An entry whose source isn't a path in the repo ships nothing the repo
-// holds: it is no plugin and no check reports it. A bad path is left to
-// `claude plugin validate`, and a remote source is valid.
-func TestOtherSourcesReportNothing(t *testing.T) {
-	r := load(t, map[string]string{
-		MarketplacePath: marketplace(
-			entry("x", "x"),
-			entry("up", "../up"),
-			`{"name": "g", "source": {"source": "github", "repo": "o/r"}}`,
-			`{"name": "n"}`,
-		),
-	})
-	if got := places(Lint(Input{Repo: r})); got != nil {
-		t.Errorf("places = %v, want none", got)
-	}
-	if len(r.Plugins) != 0 {
-		t.Errorf("got %d plugins, want none", len(r.Plugins))
-	}
-}
-
 // ---- a clean marketplace ----
 
 func TestCleanMarketplace(t *testing.T) {
@@ -115,5 +93,23 @@ func TestCleanMarketplace(t *testing.T) {
 	}
 	if got := places(Lint(Input{Repo: load(t, files)})); got != nil {
 		t.Errorf("places = %v, want none", got)
+	}
+}
+
+// A folder the marketplace lists through a symlink is listed.
+func TestUnlistedPluginsFollowsSymlinks(t *testing.T) {
+	fsys := symlinked(t, map[string]string{
+		MarketplacePath:              marketplace(entry("alpha", "./plugins/alpha")),
+		"real/alpha/" + ManifestPath: `{"name": "alpha"}`,
+		"real/beta/" + ManifestPath:  `{"name": "beta"}`,
+	}, map[string]string{"plugins": "real"})
+	r, err := Load(fsys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := places(Lint(Input{Repo: r}))
+	want := []string{"real/beta/" + ManifestPath + ":1 unlisted-plugin"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("places = %v, want %v", got, want)
 	}
 }

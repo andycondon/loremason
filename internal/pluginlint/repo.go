@@ -31,6 +31,7 @@ type Entry struct {
 	Name     string    // its name
 	Source   Source    // its source
 	Line     int       // the line of marketplace.json the entry starts on
+	Folder   string    // Source.Dir with its symlinks followed, as the folder is named in Repo.Folders; "" when Source names no folder
 	Manifest *Manifest // the plugin.json in the folder Source names; nil when Source names no folder or the folder holds none
 }
 
@@ -42,7 +43,7 @@ type Source struct {
 
 // IsPath reports whether the source names a folder in the repo: a string
 // starting with ./, or another relative string under the marketplace's
-// PluginRoot, that, cleaned, stays inside the repo. Another source, such as
+// PluginRoot, that has no .. segment and, cleaned, stays inside the repo. Another source, such as
 // a remote one, ships nothing this repo holds.
 func (s Source) IsPath() bool { return s.Dir != "" }
 

@@ -9,6 +9,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 const (
@@ -52,6 +53,7 @@ func Load(fsys fs.FS) (*Repo, error) {
 		if !e.Source.IsPath() {
 			continue
 		}
+		e.Folder = resolveLinks(fsys, e.Source.Dir)
 		m, err := readManifest(fsys, e.Source.Dir)
 		if err != nil {
 			return nil, err
@@ -193,7 +195,8 @@ func lineAt(raw []byte, off int) int { return 1 + bytes.Count(raw[:off], []byte(
 // readSource reads an entry's source as marketplace.json wrote it. A string
 // starting ./ names a folder from the repo's root; another string that isn't
 // absolute names one under pluginRoot, when the marketplace sets it. Either
-// names none when, cleaned, it leaves the repo.
+// names none when, cleaned, it leaves the repo, and a source with a ".."
+// segment names none, as Claude Code refuses it.
 func readSource(raw json.RawMessage, pluginRoot string) Source {
 	if len(raw) == 0 {
 		return Source{}
@@ -202,6 +205,7 @@ func readSource(raw json.RawMessage, pluginRoot string) Source {
 	if json.Unmarshal(raw, &s) == nil {
 		src := Source{Written: s}
 		switch {
+		case slices.Contains(strings.Split(s, "/"), ".."): // names no folder
 		case strings.HasPrefix(s, "./"):
 			src.Dir = inRepo(s)
 		case pluginRoot != "" && s != "" && !strings.HasPrefix(s, "/"):
@@ -228,24 +232,48 @@ func inRepo(p string) string {
 // statExact is fs.Stat of path.Join(dir, rel), dir a folder of fsys named
 // in its exact case, except that each name in rel must match a directory
 // entry in its exact case. On a file system that ignores case, fs.Stat finds
-// a name in any case; this finds what it would on one that doesn't.
+// a name in any case; this finds what it would on one that doesn't. Like
+// fs.Stat it follows symlinks. It returns an error satisfying
+// fs.ErrNotExist when nothing of that exact name is there, and any other
+// error when a folder on the way can't be read.
 func statExact(fsys fs.FS, dir, rel string) (fs.FileInfo, error) {
-	names := strings.Split(rel, "/")
-	for i, name := range names {
-		es, err := fs.ReadDir(fsys, dir)
+	whole := path.Join(dir, rel)
+	cur := dir
+	for _, name := range strings.Split(rel, "/") {
+		fi, err := fs.Stat(fsys, cur)
 		if err != nil {
-			return nil, err
+			return nil, statError(whole, err)
 		}
-		j := slices.IndexFunc(es, func(e fs.DirEntry) bool { return e.Name() == name })
-		if j < 0 || (i < len(names)-1 && !es[j].IsDir()) {
-			break
+		if !fi.IsDir() {
+			return nil, statError(whole, fs.ErrNotExist)
 		}
-		if i == len(names)-1 {
-			return es[j].Info()
+		es, err := fs.ReadDir(fsys, cur)
+		if err != nil {
+			return nil, statError(cur, err)
 		}
-		dir = path.Join(dir, name)
+		if !slices.ContainsFunc(es, func(e fs.DirEntry) bool { return e.Name() == name }) {
+			return nil, statError(whole, fs.ErrNotExist)
+		}
+		cur = path.Join(cur, name)
 	}
-	return nil, &fs.PathError{Op: "stat", Path: path.Join(dir, rel), Err: fs.ErrNotExist}
+	fi, err := fs.Stat(fsys, cur)
+	if err != nil {
+		return nil, statError(whole, err)
+	}
+	return fi, nil
+}
+
+// statError is err as an error naming p, unless it already names a path.
+// Having a file where a folder should be counts as nothing being there.
+func statError(p string, err error) error {
+	if errors.Is(err, syscall.ENOTDIR) {
+		err = fs.ErrNotExist
+	}
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return err
+	}
+	return &fs.PathError{Op: "stat", Path: p, Err: err}
 }
 
 // readDirExact is fs.ReadDir of path.Join(dir, name), dir a folder named in
@@ -261,11 +289,71 @@ func readDirExact(fsys fs.FS, dir, name string) ([]fs.DirEntry, error) {
 	return fs.ReadDir(fsys, path.Join(dir, name))
 }
 
+// isDir reports whether e, an entry of the folder dir, is a folder, as
+// following a symlink shows it.
+func isDir(fsys fs.FS, dir string, e fs.DirEntry) (bool, error) {
+	if e.Type()&fs.ModeSymlink == 0 {
+		return e.IsDir(), nil
+	}
+	fi, err := fs.Stat(fsys, path.Join(dir, e.Name()))
+	if errors.Is(err, fs.ErrNotExist) { // a link to nothing
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return fi.IsDir(), nil
+}
+
+// fileExact reports whether dir holds a file, not a folder, named rel in its
+// exact case, and an error when one can't be told.
+func fileExact(fsys fs.FS, dir, rel string) (bool, error) {
+	fi, err := statExact(fsys, dir, rel)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return !fi.IsDir(), nil
+}
+
+// resolveLinks is dir with each symlink in it followed, relative to the
+// repo's root, or dir itself when a link leaves the repo, is absolute, or
+// loops. A file system that doesn't report links has none.
+func resolveLinks(fsys fs.FS, dir string) string {
+	cur := dir
+	for range 40 {
+		parts := strings.Split(cur, "/")
+		moved := false
+		for i := range parts {
+			prefix := path.Join(parts[:i+1]...)
+			target, err := fs.ReadLink(fsys, prefix)
+			if err != nil {
+				continue
+			}
+			if path.IsAbs(target) || strings.HasPrefix(target, "/") {
+				return dir
+			}
+			next := path.Join(append([]string{path.Dir(prefix), target}, parts[i+1:]...)...)
+			if next == ".." || strings.HasPrefix(next, "../") {
+				return dir
+			}
+			cur, moved = next, true
+			break
+		}
+		if !moved {
+			return cur
+		}
+	}
+	return dir
+}
+
 // readManifest reads the plugin.json in dir. It returns nil when dir holds none.
 func readManifest(fsys fs.FS, dir string) (*Manifest, error) {
 	p := path.Join(dir, ManifestPath)
-	if fi, err := statExact(fsys, ".", p); err != nil || fi.IsDir() {
-		return nil, nil
+	if ok, err := fileExact(fsys, ".", p); err != nil || !ok {
+		return nil, err
 	}
 	raw, err := fs.ReadFile(fsys, p)
 	if err != nil {
@@ -291,12 +379,20 @@ func readPlugin(fsys fs.FS, name, dir string) (*Plugin, error) {
 		return nil, err
 	}
 	for _, e := range es {
-		if !e.IsDir() {
+		isFolder, err := isDir(fsys, path.Join(dir, "skills"), e)
+		if err != nil {
+			return nil, err
+		}
+		if !isFolder {
 			continue
 		}
-		sp := path.Join(dir, "skills", e.Name(), "SKILL.md")
-		if fi, err := statExact(fsys, path.Join(dir, "skills", e.Name()), "SKILL.md"); err == nil && !fi.IsDir() {
-			p.Skills = append(p.Skills, Item{Name: e.Name(), Path: sp})
+		folder := path.Join(dir, "skills", e.Name())
+		ok, err := fileExact(fsys, folder, "SKILL.md")
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			p.Skills = append(p.Skills, Item{Name: e.Name(), Path: path.Join(folder, "SKILL.md")})
 		}
 	}
 	es, err = readDirExact(fsys, dir, "agents")
@@ -304,7 +400,14 @@ func readPlugin(fsys fs.FS, name, dir string) (*Plugin, error) {
 		return nil, err
 	}
 	for _, e := range es {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
+		if !strings.HasSuffix(e.Name(), ".md") {
+			continue
+		}
+		isFolder, err := isDir(fsys, path.Join(dir, "agents"), e)
+		if err != nil {
+			return nil, err
+		}
+		if isFolder {
 			continue
 		}
 		n := strings.TrimSuffix(e.Name(), ".md")
@@ -329,7 +432,11 @@ func pluginFolders(fsys fs.FS) ([]string, error) {
 		if p != "." && strings.HasPrefix(d.Name(), ".") {
 			return fs.SkipDir
 		}
-		if fi, err := statExact(fsys, p, ManifestPath); err == nil && !fi.IsDir() {
+		ok, err := fileExact(fsys, p, ManifestPath)
+		if err != nil {
+			return err
+		}
+		if ok {
 			dirs = append(dirs, p)
 		}
 		return nil
