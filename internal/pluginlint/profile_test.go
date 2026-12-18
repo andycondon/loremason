@@ -207,3 +207,191 @@ func TestLoadProfileReportsEveryRefusalByLine(t *testing.T) {
 		t.Errorf("refusals = %+v, want a plugin in two groups then an unlisted plugin, by line", rs)
 	}
 }
+
+// ---- resolveRules ----
+
+// ruleItems is the files of a repo shipping alpha and beta with a skill, an agent and a name both share.
+var ruleItems = map[string]string{
+	"alpha/skills/one/SKILL.md":  "x",
+	"alpha/agents/two.md":        "x",
+	"alpha/skills/both/SKILL.md": "x",
+	"alpha/agents/both.md":       "x",
+}
+
+// withProfile is ruleItems plus the profile text.
+func withProfile(profile string) map[string]string {
+	files := map[string]string{ProfilePath: profile}
+	for k, v := range ruleItems {
+		files[k] = v
+	}
+	return files
+}
+
+func TestRulesResolveTheirSourceAndTarget(t *testing.T) {
+	p, err := loadProfile(t, shipping([]string{"alpha", "beta"}, withProfile(`version: 1
+groups:
+  north: [alpha]
+  south: rest
+rules:
+  - source: north
+    target: south
+    may_not_name: [agents]
+  - source: alpha:one
+    target: south
+    may_not_name: [skills]
+  - source: alpha:two
+    target: north
+    may_not_name: [skills, agents]
+  - source: alpha:both
+    target: south
+    may_not_name: [agents]
+`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Rules) != 4 {
+		t.Fatalf("Rules = %d, want 4", len(p.Rules))
+	}
+	wantLines := []int{6, 9, 12, 15}
+	wantWritten := []string{"north", "alpha:one", "alpha:two", "alpha:both"}
+	wantTarget := []string{"south", "south", "north", "south"}
+	wantKinds := []ItemKinds{{Agents: true}, {Skills: true}, {Skills: true, Agents: true}, {Agents: true}}
+	for i, r := range p.Rules {
+		if r.Number != i+1 || r.Line != wantLines[i] || r.Source.Written != wantWritten[i] || r.MayNotName != wantKinds[i] {
+			t.Errorf("rule %d = %+v", i+1, r)
+		}
+		if r.Target != p.Group(wantTarget[i]) || r.Target == nil {
+			t.Errorf("rule %d target = %v, want the group %s", i+1, r.Target, wantTarget[i])
+		}
+	}
+	if r := p.Rules[0]; r.Source.Group != p.Group("north") || r.Source.Item != (Resolved{}) {
+		t.Errorf("rule 1 source = %+v, want the group north", r.Source)
+	}
+	if s := p.Rules[1].Source; s.Group != nil || s.Item.Skill == nil || s.Item.Skill.Name != "one" || s.Item.Agent != nil {
+		t.Errorf("rule 2 source = %+v, want the skill one", s)
+	}
+	if s := p.Rules[2].Source; s.Group != nil || s.Item.Agent == nil || s.Item.Agent.Name != "two" || s.Item.Skill != nil {
+		t.Errorf("rule 3 source = %+v, want the agent two", s)
+	}
+	if s := p.Rules[3].Source; s.Item.Skill == nil || s.Item.Agent == nil {
+		t.Errorf("rule 4 source = %+v, want a skill and an agent", s)
+	}
+}
+
+func TestFullProfileLoads(t *testing.T) {
+	p, err := loadProfile(t, shipping([]string{"alpha", "beta", "gamma"}, map[string]string{
+		ProfilePath:                 fullProfile,
+		"alpha/skills/one/SKILL.md": "x",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Rules) != 2 {
+		t.Errorf("Rules = %d, want 2", len(p.Rules))
+	}
+}
+
+func TestLoadProfileRefusesAnUndefinedGroup(t *testing.T) {
+	_, err := loadProfile(t, shipping([]string{"alpha", "beta"}, withProfile(`version: 1
+groups:
+  north: [alpha]
+rules:
+  - source: nowhere
+    target: north
+    may_not_name: [agents]
+  - source: north
+    target: nowhere
+    may_not_name: [agents]
+  - source: alpha
+    target: north
+    may_not_name: [agents]
+`)))
+	rs := refusalsOf(t, err)
+	if len(rs) != 3 {
+		t.Fatalf("refusals = %+v, want 3", rs)
+	}
+	want := []struct {
+		rule  int
+		group string
+		line  int
+	}{{1, "nowhere", 5}, {2, "nowhere", 9}, {3, "alpha", 11}}
+	for i, w := range want {
+		if r := rs[i]; r.Kind != RefusedUndefinedGroup || r.Rule != w.rule || r.Group != w.group || r.Line != w.line {
+			t.Errorf("refusal %d = %+v, want %+v", i, r, w)
+		}
+	}
+}
+
+func TestLoadProfileRefusesARuleOnAnUnlistedPlugin(t *testing.T) {
+	_, err := loadProfile(t, shipping([]string{"alpha"}, withProfile(`version: 1
+groups:
+  north: [alpha]
+rules:
+  - source: ghost:one
+    target: north
+    may_not_name: [agents]
+`)))
+	rs := refusalsOf(t, err)
+	if len(rs) != 1 {
+		t.Fatalf("refusals = %+v, want 1", rs)
+	}
+	if r := rs[0]; r.Kind != RefusedUnlistedPlugin || r.Rule != 1 || r.Plugin != "ghost" || r.Item != (Ref{"ghost", "one"}) || r.Line != 5 {
+		t.Errorf("refusal = %+v", r)
+	}
+}
+
+func TestLoadProfileRefusesAnUnknownItem(t *testing.T) {
+	files := shipping([]string{"alpha"}, withProfile(`version: 1
+groups:
+  north: [alpha]
+rules:
+  - source: alpha:missing
+    target: north
+    may_not_name: [agents]
+  - source: broken:one
+    target: north
+    may_not_name: [agents]
+`))
+	files[MarketplacePath] = marketplace(entry("alpha", "./alpha"), entry("broken", "./broken"))
+	files["broken/README.md"] = "x"
+	_, err := loadProfile(t, files)
+	rs := refusalsOf(t, err)
+	if len(rs) != 2 {
+		t.Fatalf("refusals = %+v, want 2", rs)
+	}
+	if r := rs[0]; r.Kind != RefusedUnknownItem || r.Rule != 1 || r.Plugin != "alpha" || r.Item != (Ref{"alpha", "missing"}) || r.Line != 5 {
+		t.Errorf("refusal 1 = %+v", r)
+	}
+	if r := rs[1]; r.Kind != RefusedUnknownItem || r.Rule != 2 || r.Plugin != "broken" || r.Item != (Ref{"broken", "one"}) {
+		t.Errorf("refusal 2 = %+v", r)
+	}
+}
+
+func TestLoadProfileReportsEveryRuleRefusal(t *testing.T) {
+	_, err := loadProfile(t, shipping([]string{"alpha"}, withProfile(`version: 1
+groups:
+  north: [alpha, ghost]
+rules:
+  - source: nowhere
+    target: north
+    may_not_name: [agents]
+  - source: ghost:one
+    target: north
+    may_not_name: [agents]
+  - source: alpha:missing
+    target: north
+    may_not_name: [agents]
+`)))
+	rs := refusalsOf(t, err)
+	if len(rs) != 4 {
+		t.Fatalf("refusals = %+v, want 4", rs)
+	}
+	for i := 1; i < len(rs); i++ {
+		if rs[i-1].Line >= rs[i].Line {
+			t.Errorf("refusals not by ascending line: %+v", rs)
+		}
+	}
+	if rs[0].Rule != 0 || rs[1].Rule != 1 || rs[2].Rule != 2 || rs[3].Rule != 3 {
+		t.Errorf("rule numbers = %d %d %d %d, want 0 1 2 3", rs[0].Rule, rs[1].Rule, rs[2].Rule, rs[3].Rule)
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/andycondon/loremason/internal/diag"
+	"github.com/andycondon/loremason/internal/suggest"
 )
 
 // ProfilePath is where a linted repo keeps its lint profile, relative to its root.
@@ -30,14 +31,20 @@ const (
 	RefusedPluginInTwoGroups
 	// RefusedTwoRestGroups is more than one group defined as rest.
 	RefusedTwoRestGroups
+	// RefusedUndefinedGroup is a naming rule that names a group the profile doesn't define.
+	RefusedUndefinedGroup
+	// RefusedUnknownItem is a naming rule's single-item source that names a plugin marketplace.json lists that ships neither a skill nor an agent of that name.
+	RefusedUnknownItem
 )
 
 // Refusal is one reason a lint profile is refused, at a line of it.
 type Refusal struct {
 	diag.Pos // the profile's path, relative to the linted repo's root, and the line
 	Kind     RefusalKind
-	Group    string   // the group it is about, such as the one listing an unlisted plugin; "" when none
-	Plugin   string   // the plugin it is about: an unlisted one, or one listed in two groups; "" when none
+	Rule     int      // the naming rule it is about, numbered from 1 in the file's order; 0 when none
+	Item     Ref      // the single-item source it is about; the zero Ref when none
+	Group    string   // the group it is about, such as the one listing an unlisted plugin, or the undefined one a rule names; "" when none
+	Plugin   string   // the plugin it is about: an unlisted one, one listed in two groups, or a single-item source's; "" when none
 	Groups   []string // the groups listing one plugin, or defined as rest, in the file's order; nil when none
 	Msg      string
 }
@@ -104,7 +111,25 @@ type Profile struct {
 	Scan       []string // the paths and globs of Markdown files it names to scan, relative to the repo's root, as written
 	NotPlugins []string // the code-span prefixes it lists as naming no plugin
 	Groups     []*Group // its groups, in the file's order
+	Rules      []Rule   // its naming rules, in the file's order
 	Tables     []Table  // the Markdown tables it maps to what is shipped, in the file's order
+}
+
+// Rule is one of a profile's naming rules: the skills and agents of Source
+// may not name the kinds of item MayNotName gives of the plugins in Target.
+type Rule struct {
+	Number     int // its place among the profile's rules, from 1
+	Line       int // the line of the profile its entry starts on
+	Source     RuleSource
+	Target     *Group // always a group
+	MayNotName ItemKinds
+}
+
+// RuleSource is what a naming rule applies to: a group, or one skill or agent.
+type RuleSource struct {
+	Written string   // as the profile writes it: a group's name, or <plugin>:<name>
+	Group   *Group   // the group, when the source is one; nil otherwise
+	Item    Resolved // when the source is <plugin>:<name>: its plugin, and its skill, its agent or both; the zero Resolved otherwise
 }
 
 // Group is one of a profile's named groups of plugins. Its name means nothing to mason lint.
@@ -141,7 +166,10 @@ func (g *Group) Has(name string) bool {
 // line, when the profile isn't YAML a profile can hold, doesn't start with
 // version: 1, doesn't match the profile format's schema, has a group that
 // lists a plugin marketplace.json doesn't list, lists one plugin in two
-// groups, or defines two groups as rest; and another error when it can't be
+// groups, defines two groups as rest, or has a naming rule that names a group
+// the profile doesn't define, a plugin marketplace.json doesn't list, or, as
+// <plugin>:<name>, a listed plugin with neither a skill nor an agent of that
+// name; and another error when it can't be
 // read.
 func LoadProfile(fsys fs.FS, repo *Repo) (*Profile, error) {
 	pf, err := readProfile(fsys)
@@ -152,6 +180,9 @@ func LoadProfile(fsys fs.FS, repo *Repo) (*Profile, error) {
 	p := &Profile{Scan: pf.scan, NotPlugins: pf.notPlugins, Tables: pf.tables}
 	var refused []Refusal
 	p.Groups, refused = resolveGroups(pf.groups, repo, listed)
+	rules, rr := resolveRules(pf.rules, p, repo, listed)
+	refused = append(refused, rr...)
+	p.Rules = rules
 	if len(refused) > 0 {
 		sortRefusals(refused)
 		return nil, &ProfileError{Refusals: refused}
@@ -243,4 +274,54 @@ func resolveGroups(gfs []groupFile, repo *Repo, listed map[string]bool) ([]*Grou
 		}
 	}
 	return groups, refused
+}
+
+// resolveRules makes each rule as written into a Rule over p's groups and
+// what repo ships, refusing each name that resolves to nothing.
+func resolveRules(rfs []ruleFile, p *Profile, repo *Repo, listed map[string]bool) ([]Rule, []Refusal) {
+	var (
+		rules   []Rule
+		refused []Refusal
+	)
+	for _, rf := range rfs {
+		n := rf.number
+		r := Rule{Number: n, Line: rf.line, MayNotName: rf.mayNotName, Source: RuleSource{Written: rf.source.name}}
+		if plugin, name, ok := strings.Cut(rf.source.name, ":"); ok {
+			ref := Ref{Plugin: plugin, Name: name}
+			switch res := repo.Resolve(ref); {
+			case !listed[plugin]:
+				f := refusalAt(RefusedUnlistedPlugin, rf.source.line, "rule %d's source %s names the plugin %s, which %s doesn't list", n, ref, plugin, MarketplacePath)
+				f.Rule, f.Plugin, f.Item = n, plugin, ref
+				refused = append(refused, f)
+			case !res.Resolves():
+				f := refusalAt(RefusedUnknownItem, rf.source.line, "rule %d's source %s names no skill or agent the plugin %s ships", n, ref, plugin)
+				f.Rule, f.Plugin, f.Item = n, plugin, ref
+				refused = append(refused, f)
+			default:
+				r.Source.Item = res
+			}
+		} else if g := p.Group(rf.source.name); g == nil {
+			refused = append(refused, undefinedGroup(n, "source", rf.source, p))
+		} else {
+			r.Source.Group = g
+		}
+		if g := p.Group(rf.target.name); g == nil {
+			refused = append(refused, undefinedGroup(n, "target", rf.target, p))
+		} else {
+			r.Target = g
+		}
+		rules = append(rules, r)
+	}
+	return rules, refused
+}
+
+// undefinedGroup refuses rule n's source or target (role) for naming a group the profile doesn't define, suggesting a near name.
+func undefinedGroup(n int, role string, at nameAt, p *Profile) Refusal {
+	names := make([]string, len(p.Groups))
+	for i, g := range p.Groups {
+		names[i] = g.Name
+	}
+	r := refusalAt(RefusedUndefinedGroup, at.line, "rule %d's %s names the group %s, which the profile doesn't define%s", n, role, at.name, suggest.Hint(suggest.Near(at.name, names)))
+	r.Rule, r.Group = n, at.name
+	return r
 }
