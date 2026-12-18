@@ -246,9 +246,19 @@ func TestTablesNotFound(t *testing.T) {
 
 // ---- tableUnshipped ----
 
+// A stale row in a scanned file is reported once, as unknown-reference; a row
+// that resolves, but to an item of the other kind, is still table-unshipped.
 func TestScannedUnknownReferenceIsNotReportedTwice(t *testing.T) {
-	files := itemFiles("Skill", "skills", "| Skill |\n|---|\n| `alpha:one` |\n| `alpha:two` |\n| `beta:three` |\n| `alpha:ghost` |\n")
+	files := itemFiles("Skill", "skills", "| Skill |\n|---|\n| `alpha:one` |\n| `alpha:two` |\n| `beta:three` |\n| `alpha:ghost` |\n| `alpha:helper` |\n")
 	files[".mason-lint.yaml"] += "scan: [README.md]\n"
+	wantSame(t, "places", lintPlaces(t, files), []string{"README.md:6 unknown-reference", "README.md:7 table-unshipped"})
+}
+
+// A shipped plugin is a plugin even when not_plugins lists it, so a stale row
+// naming it in a scanned file is reported once, as unknown-reference.
+func TestScannedShippedNotPluginsRowIsReportedOnce(t *testing.T) {
+	files := itemFiles("Skill", "skills", "| Skill |\n|---|\n| `alpha:one` |\n| `alpha:two` |\n| `beta:three` |\n| `alpha:gone` |\n")
+	files[".mason-lint.yaml"] += "scan: [README.md]\nnot_plugins: [alpha]\n"
 	wantSame(t, "places", lintPlaces(t, files), []string{"README.md:6 unknown-reference"})
 }
 

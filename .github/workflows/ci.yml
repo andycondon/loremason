@@ -28,6 +28,7 @@ jobs:
         run: claude plugin validate .
       - name: claude plugin validate (each plugin)
         run: |
-          for p in plugins/*/; do
+          set -o pipefail
+          jq -r '.plugins[].source | select(type == "string")' .claude-plugin/marketplace.json | while read -r p; do
             claude plugin validate "$p" || exit 1
           done
