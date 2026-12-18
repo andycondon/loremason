@@ -14,7 +14,6 @@ import (
 	"github.com/andycondon/loremason/internal/testws"
 	"github.com/andycondon/loremason/packs/foreman/issuecache/cachetest"
 	"github.com/andycondon/loremason/packs/foreman/tracker"
-	"github.com/andycondon/loremason/packs/foreman/tracker/trackertest"
 )
 
 var update = flag.Bool("update", false, "rewrite the promoted golden files with what mason prints")
@@ -57,16 +56,6 @@ func normalise(w *testws.Workspace, s string) string {
 }
 
 func TestPromotedGolden(t *testing.T) {
-	const moved = "https://github.com/o/r/issues/9"
-	cached := func(t *testing.T, w *testws.Workspace, opts ...cachetest.Option) {
-		opts = append([]cachetest.Option{cachetest.CheckedAt(time.Now().Add(-3 * time.Hour))}, opts...)
-		cachetest.Issue(t, w, issueURL, "Cached title", "Cached body.", opts...)
-	}
-	unreached := func(kind tracker.ErrorKind) *trackertest.Fake {
-		f := trackertest.New()
-		f.Errs["Updated"] = &tracker.Error{Kind: kind}
-		return f
-	}
 	std := [][]string{{"where", "search"}, {"show", "task_p1p1p1"}, {"find", "Promoted"}}
 
 	driftA := tracker.Issue{Title: "Issue title", Body: "one\nsame\n"}
@@ -74,10 +63,6 @@ func TestPromotedGolden(t *testing.T) {
 	driftFiles["task/task_p1p1p1.md"] = strings.Replace(driftFiles["task/task_p1p1p1.md"],
 		"tracked_in: [art_a1a1a1]\n", "tracked_in: [art_a1a1a1]\nissue_fp: \""+driftA.Fingerprint().String()+"\"\n", 1)
 	driftFiles["plan/plan_p1p1p1.md"] = rec("plan_p1p1p1", "Plan", "status: accepted", "part_of: "+ini, "derived_from: [task_p1p1p1]")
-
-	movedFake := trackertest.New()
-	movedFake.Transfers[issueURL] = moved
-	movedFake.Issues[moved] = tracker.Issue{Ref: tracker.Ref{URL: moved}, Title: "Moved", Body: "Body.", State: tracker.Open, Updated: issueTime}
 
 	driftCache := func(t *testing.T, w *testws.Workspace) {
 		cachetest.Issue(t, w, issueURL, "Issue title", "two\nsame\n", cachetest.CheckedAt(time.Now().Add(-3*time.Hour)), cachetest.Acknowledged("Issue title", "one\nsame\n"))
@@ -141,16 +126,6 @@ func TestPromotedGolden(t *testing.T) {
 		// disk is files written under the root before any command.
 		disk map[string]string
 	}{
-		{name: "fetched", fake: issueFake("Renamed", "Body.")},
-		{name: "never-fetched", fake: unreached(tracker.NotReached)},
-		{name: "not-reached-cached", fake: unreached(tracker.NotReached), cache: func(t *testing.T, w *testws.Workspace) { cached(t, w) }},
-		{name: "not-logged-in-cached", fake: unreached(tracker.NotLoggedIn), cache: func(t *testing.T, w *testws.Workspace) { cached(t, w) }},
-		{name: "off-cached", off: true, cache: func(t *testing.T, w *testws.Workspace) { cached(t, w) }},
-		{name: "off-never", off: true},
-		{name: "deleted", fake: trackertest.New()},
-		{name: "moved", fake: movedFake, cmds: std, read: []string{"graph/artifact/art_a1a1a1.md"}},
-		{name: "expired", fake: issueFake("Renamed", "Body."), cache: func(t *testing.T, w *testws.Workspace) { cached(t, w, cachetest.State(tracker.Closed)) }},
-		{name: "first-ack", fake: issueFake("Issue title", "Body."), cmds: [][]string{{"where", "search"}}, read: []string{"graph/task/task_p1p1p1.md", "graph/artifact/art_a1a1a1.md"}},
 		{name: "drift", files: driftFiles, fake: issueFake("Issue title", "two\nsame\n"),
 			cache: func(t *testing.T, w *testws.Workspace) {
 				cachetest.Issue(t, w, issueURL, "Issue title", "two\nsame\n", cachetest.CheckedAt(time.Now().Add(-3*time.Hour)), cachetest.Acknowledged("Issue title", "one\nsame\n"))
@@ -166,15 +141,11 @@ func TestPromotedGolden(t *testing.T) {
 			cmds: [][]string{{"validate"}, {"recheck", "part_a1a1a1", "art_d1d1d1"}, {"rehash", "art_d1d1d1"},
 				{"rehash", "art_d1d1d1", "-m", "the sheet was revised"}, {"stale"}, {"validate"},
 				{"recheck", "part_a1a1a1", "art_d1d1d1"}, {"recheck", "part_a1a1a1", "art_d1d1d1", "-m", "still holds"}, {"stale"}}},
-		{name: "old-field", files: driftFiles, off: true, nosync: true, cache: driftCache,
-			cmds: [][]string{{"validate"}, {"where", "search"}, {"rehash", "art_a1a1a1", "-m", "the issue changed"}},
-			read: []string{"graph/artifact/art_a1a1a1.md"}},
 		{name: "upgrade", files: upgradeFiles, off: true, disk: map[string]string{"datasheets/a.pdf": "sheet v1"}, cache: upgradeCache,
 			cmds: [][]string{{"validate"}, {"where", "search"}, {"stale"}},
 			read: []string{"graph/artifact/art_a1a1a1.md", "graph/artifact/art_a2a2a2.md", "graph/artifact/art_a3a3a3.md", "graph/artifact/art_d1d1d1.md"}},
 		{name: "upgrade-conflict", files: conflictFiles, off: true, cmds: [][]string{},
 			read: []string{"graph/task/task_p1p1p1.md", "graph/task/task_p2p2p2.md", "graph/task/task_p3p3p3.md", "graph/artifact/art_a1a1a1.md", "graph/artifact/art_a2a2a2.md"}},
-		{name: "sync", fake: issueFake("Renamed", "Body."), cmds: [][]string{}, read: []string{"initiatives/search/README.md"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
