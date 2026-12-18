@@ -48,3 +48,25 @@ func places(ps []Problem) []string {
 	}
 	return out
 }
+
+// fullProfile is a lint profile that uses every key of the format.
+const fullProfile = `version: 1
+scan:
+  - README.md
+  - docs/**/*.md
+not_plugins: [file]
+groups:
+  north: [alpha, beta]
+  south: rest
+rules:
+  - source: north
+    target: south
+    may_not_name: [agents]
+  - source: alpha:one
+    target: south
+    may_not_name: [skills, agents]
+tables:
+  - file: README.md
+    header: Plugin
+    lists: plugins
+`

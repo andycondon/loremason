@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "mason lint profile, format version 1",
+  "description": "A repo's .mason-lint.yaml, at its root: the rules mason lint applies to that repo beyond its general checks. It must start with version: 1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version"],
+  "properties": {
+    "version": {
+      "description": "the profile's format version; this format is 1",
+      "const": 1
+    },
+    "scan": {
+      "description": "Markdown files to read references from, besides the shipped skills and agents: paths or globs relative to the repo's root, such as README.md or docs/**/*.md",
+      "type": "array",
+      "items": {"type": "string", "minLength": 1},
+      "uniqueItems": true
+    },
+    "not_plugins": {
+      "description": "prefixes that name no plugin, so a code span <prefix>:<name> with one of them is not a reference, such as file",
+      "type": "array",
+      "items": {"$ref": "#/$defs/name"},
+      "uniqueItems": true
+    },
+    "groups": {
+      "description": "named groups of plugins, each a list of plugin names, or rest: every shipped plugin no other group lists. A group's name means nothing to mason lint",
+      "type": "object",
+      "propertyNames": {"$ref": "#/$defs/name"},
+      "additionalProperties": {
+        "oneOf": [
+          {"const": "rest"},
+          {"type": "array", "items": {"$ref": "#/$defs/name"}, "uniqueItems": true}
+        ]
+      }
+    },
+    "rules": {
+      "description": "naming rules: the skills and agents of source may not name the kinds of item may_not_name lists, of the plugins in target",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["source", "target", "may_not_name"],
+        "properties": {
+          "source": {
+            "description": "a group, or one skill or agent written <plugin>:<name>",
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*(:[a-z][a-z0-9-]*)?$"
+          },
+          "target": {"$ref": "#/$defs/name", "description": "a group"},
+          "may_not_name": {
+            "description": "which of the target's items the source may not name: skills, agents or both",
+            "type": "array",
+            "items": {"enum": ["skills", "agents"]},
+            "minItems": 1,
+            "uniqueItems": true
+          }
+        }
+      }
+    },
+    "tables": {
+      "description": "Markdown tables that list what the repo ships",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file", "header", "lists"],
+        "properties": {
+          "file": {"description": "the Markdown file the table is in, relative to the repo's root", "type": "string", "minLength": 1},
+          "header": {"description": "the text of the table's first header cell, which tells it from the file's other tables", "type": "string", "minLength": 1},
+          "lists": {
+            "description": "what the first cell of each row names: plugins, a shipped plugin by name, whose skills and agents the row's other cells name; skills or agents, one written <plugin>:<name>",
+            "enum": ["plugins", "skills", "agents"]
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "name": {"description": "a lowercase name: a letter, then letters, digits and hyphens", "type": "string", "pattern": "^[a-z][a-z0-9-]*$"}
+  }
+}
