@@ -293,19 +293,23 @@ func TestReferenceForbiddenByTwoRulesIsReportedOnce(t *testing.T) {
 }
 
 func TestForbiddenAndUnknownReferencesInDescriptions(t *testing.T) {
-	files := naming(northSouth("agents"), map[string]string{
+	files := naming(northSouth("agents")+"  - source: south\n    target: south\n    may_not_name: [agents]\n", map[string]string{
 		"alpha/skills/desc/SKILL.md": "---\nname: desc\ndescription: Review, via `beta:helper`, a thing.\n---\nbody\n",
-		"beta/skills/pack/SKILL.md":  "---\nname: pack\ndescription: Asks its own `beta:helper`.\n---\nbody\n",
+		"beta/skills/pack/SKILL.md":  "---\nname: pack\ndescription: Asks its own `beta:helper`, not `gamma:aide`.\n---\nbody\n",
 		"alpha/agents/stale.md":      "---\nname: stale\ndescription: Uses `alpha:nope`.\n---\nbody\n",
 	})
 	got := forbidden(t, files)
 	if !slices.Contains(got, "alpha/skills/desc/SKILL.md:3 forbidden-reference") {
 		t.Errorf("no forbidden-reference for a core description naming a pack agent: %v", got)
 	}
+	var pack []string
 	for _, g := range got {
 		if strings.HasPrefix(g, "beta/skills/pack/") {
-			t.Errorf("a pack's own agent in a description was reported: %v", got)
+			pack = append(pack, g)
 		}
+	}
+	if !slices.Equal(pack, []string{"beta/skills/pack/SKILL.md:3 forbidden-reference"}) {
+		t.Errorf("want only gamma:aide reported in the pack's description, not its own beta:helper: %v", pack)
 	}
 	repo := load(t, files)
 	if !slices.Contains(places(Lint(Input{Repo: repo})), "alpha/agents/stale.md:3 unknown-reference") {

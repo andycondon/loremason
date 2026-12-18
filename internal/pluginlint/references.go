@@ -8,7 +8,7 @@ import (
 
 // spanDocs is every text mason lint reads code-span references from: each
 // shipped plugin's skills, then its agents, in the marketplace's order, each
-// as its body's references; then the files the profile names to scan
+// as the references of its description and body; then the files the profile names to scan
 // (Input.Scanned).
 func spanDocs(in Input) []Doc {
 	var out []Doc

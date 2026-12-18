@@ -24,12 +24,12 @@ var lintCmd = &cli.Command{
 		"defines two groups as rest, or has a scan entry that leaves the repo or isn't a valid glob, or has a tables entry whose file is outside the repo; " +
 		"with none, it says so and makes only its general checks. " +
 		"It reads references only from each shipped skill's frontmatter agent: field, and from Markdown code spans whose whole text is <prefix>:<name>, " +
-		"with an optional leading / and arguments after a space, in shipped skill and agent bodies and in the files the profile's scan list names; " +
+		"with an optional leading / and arguments after a space, in the frontmatter description: and body of shipped skills and agents and in the files the profile's scan list names; " +
 		"never from plain prose or fenced code. " +
 		"It reports a reference that names nothing shipped, an agent: value with no plugin prefix, " +
 		"and a prefix that is no shipped plugin unless the profile's not_plugins lists it, " +
-		"and notes a scan entry that matches no file and a skill whose frontmatter it can't read as YAML, " +
-		"reading only its agent: line, and reports that line when it can't be read either. " +
+		"and notes a scan entry that matches no file and a skill or agent whose frontmatter it can't read as YAML, " +
+		"leaving its description unread and, for a skill, reading only its agent: line, and reports that line when it can't be read either. " +
 		"It reports a reference in a shipped skill or agent, a code span or an agent: field, that names a skill or agent of another plugin which a naming rule in the profile forbids it to name; a plugin may always name its own. " +
 		"It reports a table the profile's tables list maps that it can't find in its file by the text of its first header cell; for a table of skills or agents, each shipped skill or agent it has no row for, and each row whose first cell's <plugin>:<name> names no shipped one; for a table of plugins, each shipped plugin it has no row for, each row whose first cell names no shipped plugin, and in a plugin's row each of its skills and agents the other cells' code spans don't name by bare name, and each bare name there it ships as neither. " +
 		"A row of a table of skills or agents whose first cell names no <plugin>:<name> is reported too; in a table of plugins, a row whose first cell holds no bare name is reported, and whether a name is a skill or an agent isn't checked. " +
@@ -96,7 +96,7 @@ func runLint(env *cli.Env, args []string) error {
 		return fmt.Errorf("%s: %w", dir, err)
 	}
 	for _, s := range repo.UnreadFields() {
-		env.Notef("%s:%d: can't read its frontmatter as YAML (%s), so only its agent: line is read", s.Path, s.FieldsErr.Line, s.FieldsErr.Msg)
+		env.Notef("%s:%d: can't read its frontmatter as YAML (%s), so its description goes unread and, for a skill, only its agent: line is read", s.Path, s.FieldsErr.Line, s.FieldsErr.Msg)
 	}
 	problems := pluginlint.Lint(pluginlint.Input{Repo: repo, Profile: profile, Scanned: scanned, Tables: tables})
 	for _, p := range problems {

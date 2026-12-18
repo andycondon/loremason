@@ -15,9 +15,10 @@ import (
 // its body, and for a skill its frontmatter agent: field. The body is what
 // follows the frontmatter (record.Split), or the whole file when it has none.
 // The frontmatter is read as YAML through record.Parse; a description's spans
-// are on the line the description starts on. When a skill's frontmatter can't
-// be read, FieldsErr holds Parse's first error, and the agent: field is
-// read from its own line alone (readAgentLine); its description goes unread. Parse also returns a
+// are all reported on the line of the description: key, however many lines
+// it spans. When the frontmatter can't be read, FieldsErr holds Parse's first
+// error and the description goes unread; a skill's agent: field is then read
+// from its own line alone (readAgentLine). Parse also returns a
 // record, with errors, for YAML it can't hold, such as a field written twice;
 // the header is then still used and those errors are ignored. It returns an
 // error only when the file can't be read.
@@ -33,15 +34,19 @@ func readItem(fsys fs.FS, it *Item, skill bool) error {
 	}
 	r, errs := record.Parse(raw)
 	if r == nil {
+		it.FieldsErr = errs[0]
 		if skill {
-			it.FieldsErr = errs[0]
 			readAgentLine(it, header)
 		}
 		return nil
 	}
 	if v, ok := r.Header.Get("description"); ok {
 		if s, ok := v.Text(); ok {
-			it.Spans = append(readSpans(it.Path, []byte(s), v.Line()), it.Spans...)
+			spans := readSpans(it.Path, []byte(s), v.Line())
+			for i := range spans {
+				spans[i].Pos.Line = v.Line()
+			}
+			it.Spans = append(spans, it.Spans...)
 		}
 	}
 	if v, ok := r.Header.Get("agent"); ok && skill {

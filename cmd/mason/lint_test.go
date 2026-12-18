@@ -162,7 +162,7 @@ func TestLintNotesUnreadableFrontmatter(t *testing.T) {
 	})
 	code, out, errOut := mason("lint", dir)
 	wantErr := "mason: found no .mason-lint.yaml; running only the general checks\n" +
-		"mason: alpha/skills/one/SKILL.md:3: can't read its frontmatter as YAML (the header isn't valid YAML: mapping values are not allowed in this context), so only its agent: line is read\n"
+		"mason: alpha/skills/one/SKILL.md:3: can't read its frontmatter as YAML (the header isn't valid YAML: mapping values are not allowed in this context), so its description goes unread and, for a skill, only its agent: line is read\n"
 	if code != 0 || out != "1 plugin: 0 problems\n" || errOut != wantErr {
 		t.Errorf("got code %d, out %q, err %q", code, out, errOut)
 	}

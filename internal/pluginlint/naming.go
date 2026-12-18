@@ -21,7 +21,7 @@ type held struct {
 
 // heldRefs is each reference it, a shipped skill or agent, holds that names a
 // shipped skill or agent: its agent: field first, when that is written
-// <plugin>:<name> and names a shipped agent, then each code span of its body
+// <plugin>:<name> and names a shipped agent, then each code span of its frontmatter description: and its body
 // that resolves (Resolved.Resolves), in order.
 func heldRefs(r *Repo, it *Item) []held {
 	var out []held

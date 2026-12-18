@@ -59,7 +59,7 @@ func TestReadItem(t *testing.T) {
 		{"eleven", false, &Field{Pos: diag.Pos{Path: s + "eleven/SKILL.md", Line: 4}, Value: "alpha:helper"}, &record.Error{Line: 3, Msg: "the header isn't valid YAML: mapping values are not allowed in this context"}, nil},
 		{"seven", false, nil, nil, span(s+"seven/SKILL.md", 3, "one", "alpha:one")},
 		{"eight", false, field("eight", 3), nil, span(s+"eight/SKILL.md", 5, "one", "alpha:one")},
-		{"helper", true, nil, nil, span("alpha/agents/helper.md", 6, "one", "alpha:one")},
+		{"helper", true, nil, &record.Error{Line: 3, Msg: "the header isn't valid YAML: mapping values are not allowed in this context"}, span("alpha/agents/helper.md", 6, "one", "alpha:one")},
 	} {
 		it := p.Skill(c.name)
 		if c.agent {
@@ -76,6 +76,25 @@ func TestReadItem(t *testing.T) {
 		}
 		if !reflect.DeepEqual(it.Spans, c.spans) {
 			t.Errorf("%s: Spans = %+v, want %+v", c.name, it.Spans, c.spans)
+		}
+	}
+}
+
+func TestReadItemDescriptionSpans(t *testing.T) {
+	const bad = "---\nname: x\ndescription: Uses `alpha:other`: a thing\n---\nbody\n"
+	files := map[string]string{
+		"alpha/skills/block/SKILL.md": "---\nname: block\ndescription: |\n  Literal text\n  more\n  with `alpha:other` on line six.\n---\nbody\n",
+		"alpha/skills/bad/SKILL.md":   bad,
+		"alpha/agents/bad.md":         bad,
+		"alpha/skills/other/SKILL.md": "body",
+	}
+	p := load(t, shipping([]string{"alpha"}, files)).Plugin("alpha")
+	if got := p.Skill("block").Spans; len(got) != 1 || got[0].Pos.Line != 3 {
+		t.Errorf("block description spans = %+v, want one on line 3, the description: key", got)
+	}
+	for name, it := range map[string]*Item{"skill": p.Skill("bad"), "agent": p.Agent("bad")} {
+		if it.FieldsErr == nil || len(it.Spans) != 0 {
+			t.Errorf("%s with an unparseable header: FieldsErr = %v, Spans = %+v, want an error and no spans", name, it.FieldsErr, it.Spans)
 		}
 	}
 }

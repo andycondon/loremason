@@ -6,8 +6,8 @@
 // LoadProfile reads the linted repo's own rules for mason lint from its lint
 // profile, .mason-lint.yaml at its root, and refuses one it can't use before
 // any check runs. Load also reads the references each shipped skill and agent
-// holds: a skill's frontmatter agent: field, and the code spans of each body
-// (markdown.go); ReadScan reads those of the Markdown files the profile names
+// holds: a skill's frontmatter agent: field, and the code spans of its frontmatter
+// description: and its body (markdown.go); ReadScan reads those of the Markdown files the profile names
 // to scan. ReadTables finds the Markdown tables the profile maps to what is
 // shipped (markdown.go reads them).
 package pluginlint
@@ -88,16 +88,18 @@ type Item struct {
 	// AgentField is a skill's frontmatter agent: value, when it is non-empty
 	// text; nil for an agent, and for a skill without one.
 	AgentField *Field
-	// FieldsErr says why a skill's frontmatter couldn't be read as YAML, at a
-	// line of its file; only its agent: line is then read, into AgentField. nil
-	// when it could, when the skill has no frontmatter, and for an agent.
+	// FieldsErr says why a skill's or agent's frontmatter couldn't be read as
+	// YAML, at a line of its file; its description is then unread, and for a
+	// skill only its agent: line is read, into AgentField. nil when it could,
+	// and when the file has no frontmatter.
 	FieldsErr *record.Error
 	// AgentUnread is where the skill's agent: field is, when it isn't text
 	// (a list, a map, a number), or when FieldsErr is set and the field
 	// itself isn't YAML, so what it names is unknown; nil otherwise.
 	AgentUnread *diag.Pos
-	// Spans are the references read from the code spans of its body, the text
-	// after its frontmatter, in order.
+	// Spans are the references read from the code spans of its frontmatter
+	// description: and then of its body, the text after its frontmatter, in
+	// order.
 	Spans []Span
 }
 
@@ -181,14 +183,20 @@ func (r *Repo) Resolve(ref Ref) Resolved {
 	return Resolved{Plugin: p, Skill: p.Skill(ref.Name), Agent: p.Agent(ref.Name)}
 }
 
-// UnreadFields returns each shipped skill whose frontmatter couldn't be read
-// as YAML (Item.FieldsErr), in the marketplace's order.
+// UnreadFields returns each shipped skill, then agent, of a plugin whose
+// frontmatter couldn't be read as YAML (Item.FieldsErr), in the marketplace's
+// order.
 func (r *Repo) UnreadFields() []*Item {
 	var out []*Item
 	for _, p := range r.Plugins {
 		for i := range p.Skills {
 			if p.Skills[i].FieldsErr != nil {
 				out = append(out, &p.Skills[i])
+			}
+		}
+		for i := range p.Agents {
+			if p.Agents[i].FieldsErr != nil {
+				out = append(out, &p.Agents[i])
 			}
 		}
 	}

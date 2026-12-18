@@ -27,7 +27,7 @@ import (
 // skips a link to nothing or to a folder.
 //
 // The files of all entries are read once each, in path order. A file that is
-// a shipped skill's or agent's is left out, since Load reads its body. A
+// a shipped skill's or agent's is left out, since Load reads its description and body. A
 // file's body is what follows its frontmatter (record.Split), or the whole
 // file when it has none; the frontmatter is never read for references, and
 // lines are counted from the file's first. A nil profile, or one with no

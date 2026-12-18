@@ -103,7 +103,7 @@ func TestUnreadFields(t *testing.T) {
 	for _, s := range r.UnreadFields() {
 		got = append(got, s.Path)
 	}
-	want := []string{"alpha/skills/bad/SKILL.md", "beta/skills/worse/SKILL.md"}
+	want := []string{"alpha/skills/bad/SKILL.md", "alpha/agents/odd.md", "beta/skills/worse/SKILL.md"}
 	if !slices.Equal(got, want) {
 		t.Errorf("UnreadFields paths = %v, want %v", got, want)
 	}
