@@ -104,7 +104,7 @@ If you added the marketplace before it offered three plugins, refresh it first, 
 | `foreman` | the skills `draft-task`, `group-findings`, `review-task`, `promote-task`, `draft-code-model`, `review-code-model` and `review-change`; the agents `task-drafter`, `task-reviewer`, `code-model-drafter`, `planner` and `implementer` |
 | `sparky` | the skill `review-design` |
 
-**Upgrading from the single plugin.** Before the split, the `loremason` plugin held everything. It is now the core alone, so after it updates, install `foreman@loremason` to keep `draft-task`, `review-task`, `promote-task`, the planner and the implementer. Until a pack is installed, the session-start hook says so in a workspace that has tasks.
+**Upgrading from the single plugin.** Before the split, the `loremason` plugin held everything. It is now the core alone, so after it updates, install `foreman@loremason` to keep `draft-task`, `review-task`, `promote-task`, and the `foreman:planner` and `foreman:implementer` agents. Until a pack is installed, the session-start hook says so in a workspace that has tasks.
 
 **4. Start.** Open Claude Code in your project and ask:
 
@@ -138,7 +138,7 @@ The plugins ship the skills, the agents and a session-start hook. The skills cal
 | `foreman:review-change` | "Review the change for task_…" | nothing: `loremason:reviewer` reviews the change against the task with foreman's checklist (type names, tests, doc comments, a verification for each acceptance criterion) |
 | `sparky:review-design` | "Review the design in chain_…" | nothing: `loremason:reviewer` reviews the record with sparky's checklist (every value cited, the worst case used where a limit matters) |
 
-Each skill that writes a record finishes with `mason sync` and `mason validate` and reports the new record's ID. A pack's lens (`foreman:review-change`, `foreman:review-code-model`, `sparky:review-design`) runs the core's reviewer, so it needs the core plugin: without it, the lens says so, names the command that installs it, and stops. The core's own lens, `loremason:review-prd`, needs no pack.
+Each skill that writes a record finishes with `mason sync` and `mason validate` and reports the new record's ID. A pack's lens (`foreman:review-change`, `foreman:review-code-model`, `sparky:review-design`) runs the core's `loremason:reviewer` agent, so it needs the core plugin: without it, the lens says so, names the command that installs it, and stops. The core's own lens, `loremason:review-prd`, needs no pack.
 
 | Agent | Does |
 |---|---|

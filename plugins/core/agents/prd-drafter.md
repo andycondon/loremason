@@ -1,6 +1,6 @@
 ---
 name: prd-drafter
-description: Drafts or revises an initiative's PRD and its requirements as proposed, from the brief, the initiative's ideas, findings and accepted decisions, and any design docs the brief names in a product repo, without changing the repo; each requirement its own record mentioning the accepted decision it rests on, the PRD linking the ideas it drew on; reports dropped requirements, re-checks, contradictions and unsettled choices; used through the draft-prd skill.
+description: Drafts or revises an initiative's PRD and its requirements as proposed, from the brief, the initiative's ideas, findings and accepted decisions, and any design docs the brief names in a product repo, without changing the repo; each requirement its own record mentioning the accepted decision it rests on, the PRD linking the ideas it drew on; reports dropped requirements, re-checks, contradictions and unsettled choices; used through the `loremason:draft-prd` skill.
 tools: Read, Bash, Grep, Glob, Edit
 disallowedTools: Write
 model: opus

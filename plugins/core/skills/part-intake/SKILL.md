@@ -1,6 +1,6 @@
 ---
 name: part-intake
-description: Turn a datasheet into a part record. Checks whether the sheet is already held, files it with its checksum, has the part-intake agent extract and write the record, and has the part-spot-check agent confirm a sample of values. Use when the user gives a datasheet path or URL, or asks to add, file or read up a part.
+description: Turn a datasheet into a part record. Checks whether the sheet is already held, files it with its checksum, has the `loremason:part-intake` agent extract and write the record, and has the `loremason:part-spot-check` agent confirm a sample of values. Use when the user gives a datasheet path or URL, or asks to add, file or read up a part.
 argument-hint: "<datasheet path or URL, or a part number> [what the values are needed for]"
 ---
 

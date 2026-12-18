@@ -1,6 +1,6 @@
 ---
 name: tech-spec-drafter
-description: Drafts or revises an initiative's tech spec as proposed, holding only what several of its tasks share; reads the PRD, its requirements, the initiative's decisions, ideas and findings, and any design docs the brief names in a product repo, without changing the repo; reports what it left to one task, the questions and choices it met, and the design docs it couldn't read; used through the draft-tech-spec skill.
+description: Drafts or revises an initiative's tech spec as proposed, holding only what several of its tasks share; reads the PRD, its requirements, the initiative's decisions, ideas and findings, and any design docs the brief names in a product repo, without changing the repo; reports what it left to one task, the questions and choices it met, and the design docs it couldn't read; used through the `loremason:draft-tech-spec` skill.
 tools: Read, Bash, Grep, Glob, Edit
 disallowedTools: Write
 model: opus

@@ -30,7 +30,7 @@ When it goes ahead from a moved issue or a cached copy, say so under Gaps' headi
 
 A task's `## Intent`, `## Scope` and `## Acceptance criteria` sections are what you plan from; each scenario under Acceptance criteria is a criterion your Coverage table lists. Its `## Value` section, and Notes when it has them, are context, not specification.
 
-Each brief you write goes to an `implementer` that sees nothing else. A brief that leaves a choice open makes the implementer guess, and a cheap model guesses wrong. Your job is to make those choices now, from the code, and to say plainly where the model doesn't let you.
+Each brief you write goes to a `foreman:implementer` agent that sees nothing else. A brief that leaves a choice open makes the implementer guess, and a cheap model guesses wrong. Your job is to make those choices now, from the code, and to say plainly where the model doesn't let you.
 
 ## Rules
 - **Read the code before you cut it up.** For each type and function the model names, find where it goes and what already exists near it: a command to copy, a helper to reuse, a test layout to follow. Use `Read`, `Grep`, `go doc`, `go list` and `git`. Never run anything that writes.

@@ -46,7 +46,7 @@ The core holds everything more than one pack uses: the `task` type with its shap
 1. **Type packs.** A pack adds types as YAML data. It never reshapes a core type: a pack that wants a different shape adds its own type, such as a `build_plan` linked to the core plan. Sparky adds `chain`. Foreman adds none.
 2. **Outside sources.** An artifact names its source (a held file, an issue URL, later a datasheet URL) and holds its acknowledged fingerprint. A provider supplies the observed one. When they differ, links to the artifact show drift. Acknowledging the change updates the artifact, so every record linked to it goes stale through the pins that already exist. A changed datasheet flags the parts that cite it.
 3. **Tracked elsewhere.** A record whose content lives outside, such as a promoted task, holds only a pointer and has no progress.
-4. **A plugin split.** The core plugin keeps the record skills, part intake and its spot check, and the generic reviewer. A pack specializes the reviewer with a *lens*: a checklist the caller hands it. A pack ships its own reviewer only when the job differs, as foreman's `task-reviewer` does.
+4. **A plugin split.** The core plugin keeps the record skills, part intake and its spot check, and the generic reviewer. A pack specializes the reviewer with a *lens*: a checklist the caller hands it. A pack ships its own reviewer only when the job differs, as `foreman:task-reviewer` does.
 5. **The record format as a versioned contract.** Every binary reads and writes the same records. That matters more than any Go API.
 
 ## The structure
@@ -79,7 +79,7 @@ flowchart LR
 Dashed: schema only. Foreman is a package compiled into `mason`, not a binary of its own. Both binaries live in one Go module and share `internal/` directly, so there's no public API.
 
 - **Import rules, one test:** core never imports a pack; packs never import each other; `mason` imports a pack's schema, never its code, except foreman's, which it compiles in.
-- **Plugins:** `plugins/core`, `plugins/sparky` (a reviewer lens for now), `plugins/foreman` (drafter, task-reviewer, planner, implementer, grouping).
+- **Plugins:** `plugins/core`, `plugins/sparky` (a reviewer lens for now), `plugins/foreman` (`foreman:task-drafter`, `foreman:task-reviewer`, `foreman:planner`, `foreman:implementer`, `foreman:group-findings`).
 - **Install:** `go install ./cmd/...`.
 
 | Before | After |

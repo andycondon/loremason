@@ -1,12 +1,12 @@
 ---
 name: review-prd
-description: Review an initiative's PRD and its requirements against the initiative's accepted decisions, and any tech spec against the PRD and its requirements, through the core's reviewer agent with the spec checklist (every accepted decision covered, one testable outcome per requirement landing at one build step, each term defined once, nothing beyond an accepted decision), changing nothing. Use before a PRD and its requirements are accepted, or when the user asks to review a PRD or a spec. Pass the initiative's slug, and for a later round its number and the previous round's report.
+description: Review an initiative's PRD and its requirements against the initiative's accepted decisions, and any tech spec against the PRD and its requirements, through the core's `loremason:reviewer` agent with the spec checklist (every accepted decision covered, one testable outcome per requirement landing at one build step, each term defined once, nothing beyond an accepted decision), changing nothing. Use before a PRD and its requirements are accepted, or when the user asks to review a PRD or a spec. Pass the initiative's slug, and for a later round its number and the previous round's report.
 argument-hint: "<initiative slug> [round <2 or 3> and the previous round's report]"
 ---
 
 # Review a PRD
 
-This is the spec lens on the core reviewer: the reviewer reviews any work against its intent, and this skill adds the checks for a PRD, its requirements and a tech spec. It runs in the main session so it can refuse a round before any agent starts.
+This is the spec lens on the core's `loremason:reviewer` agent: the reviewer reviews any work against its intent, and this skill adds the checks for a PRD, its requirements and a tech spec. It runs in the main session so it can refuse a round before any agent starts.
 
 It changes no file: no record, no status, no sync. It only reads, with `mason session`, `mason where` and `mason show`, and reports. Fixing what it finds is the person's call, or another skill's.
 

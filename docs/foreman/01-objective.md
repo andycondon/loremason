@@ -38,7 +38,7 @@ Every arrow exists today; the acceptance gate is a convention, below. A task can
 | Issue cache | `packs/foreman/issuecache`, `packs/foreman/issues` | Fetched copies with an expiry. Offline-tolerant. Spots edits to an issue's content. |
 | Commands | `issue-body`, `hollow` (in `packs/foreman`, run by `mason`); `where`, `show`, `find`, `recheck` | Promotion's local half, and showing and re-checking promoted tasks. |
 | Skills | `draft-task`, `group-findings`, `new-task`, `review-task`, `promote-task` | When and how to use the agents and commands. |
-| Agents | `task-drafter`, `task-reviewer`, `planner`, `implementer`, `reviewer` | Draft and review a task; cut a plan into briefs; build; review the result. |
+| Agents | `foreman:task-drafter`, `foreman:task-reviewer`, `foreman:planner`, `foreman:implementer`, `loremason:reviewer` | Draft and review a task; cut a plan into briefs; build; review the result. |
 
 ## Principles
 

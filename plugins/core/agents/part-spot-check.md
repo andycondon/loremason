@@ -1,6 +1,6 @@
 ---
 name: part-spot-check
-description: Independently confirms a sample of a part record's values against its datasheet, given only the datasheet and the record. Reports each sampled value as confirmed, wrong or not found, changing nothing. Use through the part-intake skill after a part record is written or revised.
+description: Independently confirms a sample of a part record's values against its datasheet, given only the datasheet and the record. Reports each sampled value as confirmed, wrong or not found, changing nothing. Use through the `loremason:part-intake` skill after a part record is written or revised.
 tools: Read, Bash, Grep, Glob
 disallowedTools: Edit, Write
 model: opus

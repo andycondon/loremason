@@ -1,6 +1,6 @@
 ---
 name: task-drafter
-description: Drafts one loremason task record from what a person said about some work (intent, value, scope, Gherkin acceptance criteria), written as proposed; flags a scope with more than one outcome and proposes a split; lists left-out history as proposed decisions or findings; used through the draft-task skill.
+description: Drafts one loremason task record from what a person said about some work (intent, value, scope, Gherkin acceptance criteria), written as proposed; flags a scope with more than one outcome and proposes a split; lists left-out history as proposed decisions or findings; used through the `foreman:draft-task` skill.
 tools: Read, Bash, Grep, Glob, Edit
 disallowedTools: Write
 model: sonnet
