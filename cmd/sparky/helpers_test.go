@@ -45,19 +45,6 @@ func useVersion(t *testing.T, v string) {
 	t.Cleanup(func() { version.Loremason = old })
 }
 
-const ini = "ini_a1b2c3"
-
-// taskSections are the headings a task in force must have.
-const taskSections = "\n## Intent\n\n## Value\n\n## Scope\n\n## Acceptance criteria\n"
-
-func rec(id, title string, lines ...string) string {
-	body := "Body.\n"
-	if strings.HasPrefix(id, "task_") {
-		body += taskSections
-	}
-	return "---\nid: " + id + "\ntitle: " + title + "\n" + strings.Join(lines, "\n") + "\ncreated: 2026-11-22\n---\n\n" + body
-}
-
 const heldPart = "---\nid: part_a1b2c3\ntitle: AC100\nmanufacturer: Acme\npart_number: AC100\nlifecycle: active\ndatasheets: [%s]\ncreated: 2026-11-22\n---\n"
 
 func fileArtifact(id, path, sum string) string {
