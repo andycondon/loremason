@@ -17,3 +17,17 @@ jobs:
       - run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
       - run: go test ./...
       - run: go build ./cmd/...
+      - name: mason lint
+        run: go run ./cmd/mason lint
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code@2.1.352
+      - name: claude plugin validate (marketplace)
+        run: claude plugin validate .
+      - name: claude plugin validate (each plugin)
+        run: |
+          for p in plugins/*/; do
+            claude plugin validate "$p" || exit 1
+          done

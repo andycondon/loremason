@@ -110,7 +110,7 @@ Line numbers are hints; search for the name.
 - **Workspaces in tests.** `internal/testws` writes records into a temporary workspace and reads, edits and loads them, so tests in every package set up the same way.
 - **Tests that can't pass by accident.** A test that loads a workspace fails if the workspace has no records, so a wrong path can't pass as an empty graph.
 
-Run `go vet ./... && go test -race ./...` before committing. CI runs the same, plus `gofmt`.
+Run `go vet ./... && go test -race ./...` before committing. CI runs the same, plus `gofmt`, staticcheck, `go run ./cmd/mason lint`, and `claude plugin validate` on the marketplace and on each plugin, without `--strict`.
 
 ## Doc comments
 
