@@ -25,12 +25,13 @@
     "groups": {
       "description": "named groups of plugins, each a list of plugin names, or rest: every shipped plugin no other group lists. A group's name means nothing to mason lint",
       "type": "object",
-      "propertyNames": {"$ref": "#/$defs/name"},
-      "additionalProperties": {
-        "oneOf": [
-          {"const": "rest"},
-          {"type": "array", "items": {"$ref": "#/$defs/name"}, "uniqueItems": true}
-        ]
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[a-z][a-z0-9-]*$": {
+          "if": {"type": "array"},
+          "then": {"items": {"$ref": "#/$defs/name"}, "uniqueItems": true},
+          "else": {"const": "rest"}
+        }
       }
     },
     "rules": {

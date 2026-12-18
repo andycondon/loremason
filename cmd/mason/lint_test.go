@@ -53,6 +53,19 @@ func TestLintRefusesAProfile(t *testing.T) {
 	}
 }
 
+func TestLintCantReadTheProfile(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"r1/.claude-plugin/marketplace.json": `{"plugins": []}`,
+		"r1/.mason-lint.yaml/version.yaml":   "version: 1\n",
+	})
+	t.Chdir(dir)
+	code, out, errOut := mason("lint", "r1")
+	if code != 1 || out != "" || errOut != "mason: r1: .mason-lint.yaml is a folder, not a file\n" {
+		t.Errorf("got code %d, out %q, err %q", code, out, errOut)
+	}
+}
+
 func TestLintBadUsage(t *testing.T) {
 	if code, _, _ := mason("lint", "a", "b"); code != 2 {
 		t.Errorf("two folders: got code %d, want 2", code)

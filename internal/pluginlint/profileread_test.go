@@ -27,6 +27,14 @@ func TestReadProfileOnlyAtTheRoot(t *testing.T) {
 	}
 }
 
+func TestReadProfileAFolderOfItsName(t *testing.T) {
+	fsys := tree(map[string]string{".mason-lint.yaml/version.yaml": "version: 1\n"})
+	_, err := readProfile(fsys)
+	if err == nil || errors.Is(err, ErrNoProfile) || err.Error() != ".mason-lint.yaml is a folder, not a file" {
+		t.Errorf("err = %v, want one saying it is a folder", err)
+	}
+}
+
 func TestReadProfileRefusesYAMLItCantHold(t *testing.T) {
 	cases := []struct {
 		name, src string

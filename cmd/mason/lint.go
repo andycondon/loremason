@@ -19,8 +19,9 @@ var lintCmd = &cli.Command{
 	Summary: "check a repo's plugin marketplace against the plugins, skills and agents it ships",
 	Detail: "It lints the folder named, by default this one, which must hold .claude-plugin/marketplace.json, " +
 		"and reads no workspace. " +
-		"It reads the folder's .mason-lint.yaml, if there is one, and refuses it before any check runs when it doesn't start with version: 1, " +
-		"doesn't match the profile format's JSON Schema, names a group, plugin, skill or agent that isn't there, or lists one plugin in two groups; " +
+		"It reads the folder's .mason-lint.yaml, if there is one, and refuses it before any check runs when it isn't valid YAML, doesn't start with version: 1, " +
+		"doesn't match the profile format's JSON Schema, names a group, plugin, skill or agent that isn't there, lists one plugin in two groups, " +
+		"or defines two groups as rest; " +
 		"with none, it says so and makes only its general checks. Each problem is printed as file:line: code: message, the file relative to that folder. " +
 		"It exits 1 when it reports a problem.",
 	Args:     []string{"folder"},

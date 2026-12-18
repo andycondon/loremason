@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"strconv"
 	"sync"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -37,11 +38,9 @@ var profileSchema = sync.OnceValues(func() (*jsonschema.Schema, error) {
 // printer words the schema library's own messages.
 var printer = message.NewPrinter(language.English)
 
-// leaves returns the innermost causes of e, or e itself when it has none. A
-// property-name failure is a leaf too: its causes are located at the root of
-// the name, not at the property.
+// leaves returns the innermost causes of e, or e itself when it has none.
 func leaves(e *jsonschema.ValidationError) []*jsonschema.ValidationError {
-	if _, ok := e.ErrorKind.(*kind.PropertyNames); ok || len(e.Causes) == 0 {
+	if len(e.Causes) == 0 {
 		return []*jsonschema.ValidationError{e}
 	}
 	var out []*jsonschema.ValidationError
@@ -49,6 +48,22 @@ func leaves(e *jsonschema.ValidationError) []*jsonschema.ValidationError {
 		out = append(out, leaves(cause)...)
 	}
 	return out
+}
+
+// where words the place at in a profile for a refusal: a naming rule by its
+// number from 1, as the rule refusals that follow the schema number it, and
+// any other place by its path.
+func where(at record.Path) string {
+	if len(at) >= 2 && at[0] == "rules" {
+		if i, err := strconv.Atoi(at[1]); err == nil {
+			rule := fmt.Sprintf("rule %d", i+1)
+			if len(at) == 2 {
+				return rule
+			}
+			return fmt.Sprintf("rule %d's `%s`", i+1, at[2:])
+		}
+	}
+	return fmt.Sprintf("`%s`", at)
 }
 
 // schemaRefusals checks a profile's plain values, data, against the profile
@@ -73,14 +88,16 @@ func schemaRefusals(m record.Map, data map[string]any) ([]Refusal, error) {
 		switch k := leaf.ErrorKind.(type) {
 		case *kind.AdditionalProperties:
 			for _, name := range k.Properties {
-				out = append(out, refusalAt(RefusedSchema, m.LineOf(at.Field(name)), "`%s` isn't a key of the profile format", at.Field(name)))
+				if len(at) == 1 && at[0] == "groups" {
+					out = append(out, refusalAt(RefusedSchema, m.LineOf(at.Field(name)), "%s isn't a name the profile can use: a lowercase letter, then lowercase letters, digits and hyphens", where(at.Field(name))))
+					continue
+				}
+				out = append(out, refusalAt(RefusedSchema, m.LineOf(at.Field(name)), "%s isn't a key of the profile format", where(at.Field(name))))
 			}
-		case *kind.PropertyNames:
-			out = append(out, refusalAt(RefusedSchema, m.LineOf(at.Field(k.Property)), "`%s` isn't a name the profile can use: a lowercase letter, then lowercase letters, digits and hyphens", at.Field(k.Property)))
 		default:
 			msg := leaf.ErrorKind.LocalizedString(printer)
 			if len(at) > 0 {
-				msg = fmt.Sprintf("`%s`: %s", at, msg)
+				msg = fmt.Sprintf("%s: %s", where(at), msg)
 			}
 			out = append(out, refusalAt(RefusedSchema, m.LineOf(at), "%s", msg))
 		}

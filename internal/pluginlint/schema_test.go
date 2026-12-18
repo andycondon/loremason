@@ -83,3 +83,32 @@ func TestSchemaRefusals(t *testing.T) {
 		})
 	}
 }
+
+func TestSchemaRefusalMessages(t *testing.T) {
+	for _, c := range []struct{ name, text, want string }{
+		{"group name beside other keys", "version: 1\nscan: [README.md]\ngroups:\n  North: [alpha]\n",
+			".mason-lint.yaml:4: `groups.North` isn't a name the profile can use: a lowercase letter, then lowercase letters, digits and hyphens"},
+		{"repeated plugin, no rest leaf", "version: 1\ngroups:\n  north: [alpha, alpha]\n",
+			".mason-lint.yaml:3: `groups.north`: items at 0 and 1 are equal"},
+		{"group neither a list nor rest", "version: 1\ngroups:\n  north: other\n",
+			".mason-lint.yaml:3: `groups.north`: value must be 'rest'"},
+		{"rule numbered from 1", "version: 1\nrules:\n  - source: north\n    may_not_name: [agents]\n",
+			".mason-lint.yaml:3: rule 1: missing property 'target'"},
+		{"second rule's key", "version: 1\nrules:\n  - source: north\n    target: south\n    may_not_name: [agents]\n  - source: north\n    target: south\n    may_not_name: [agents]\n    allow: true\n",
+			".mason-lint.yaml:9: rule 2's `allow` isn't a key of the profile format"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m, data, errs := record.ParseDocument([]byte(c.text))
+			if len(errs) > 0 {
+				t.Fatalf("parse: %v", errs)
+			}
+			got, err := schemaRefusals(m, data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != 1 || got[0].String() != c.want {
+				t.Errorf("got %v, want [%s]", got, c.want)
+			}
+		})
+	}
+}

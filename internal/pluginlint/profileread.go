@@ -1,6 +1,8 @@
 package pluginlint
 
 import (
+	"errors"
+	"fmt"
 	"io/fs"
 
 	"github.com/andycondon/loremason/internal/record"
@@ -42,14 +44,21 @@ type ruleFile struct {
 // in its exact case, never one in a subfolder. It returns ErrNoProfile when
 // there is none, a *ProfileError when the file isn't YAML a profile can hold,
 // doesn't start with version: 1, or doesn't match the profile format's
-// schema, and another error when it can't be read.
+// schema, and another error when it can't be read or is there but isn't a
+// file, such as a folder of that name.
 func readProfile(fsys fs.FS) (*profileFile, error) {
-	ok, err := fileExact(fsys, ".", ProfilePath)
+	fi, err := statExact(fsys, ".", ProfilePath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, ErrNoProfile
+	}
 	if err != nil {
 		return nil, err
 	}
-	if !ok {
-		return nil, ErrNoProfile
+	if fi.IsDir() {
+		return nil, fmt.Errorf("%s is a folder, not a file", ProfilePath)
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s isn't a regular file", ProfilePath)
 	}
 	raw, err := fs.ReadFile(fsys, ProfilePath)
 	if err != nil {
