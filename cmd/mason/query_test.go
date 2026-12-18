@@ -65,14 +65,6 @@ func TestReopened(t *testing.T) {
 	}
 }
 
-// promotedShowFiles is a hollowed task tracked in the issue at issueURL, in an initiative, and a local task.
-func promotedShowFiles(t *testing.T) map[string]string {
-	files := initiativeWorkspace(t)
-	files["artifact/art_a1a1a1.md"] = rec("art_a1a1a1", "Issue one", "kind: issue", "url: "+issueURL)
-	files["task/task_p1p1p1.md"] = "---\nid: task_p1p1p1\ntitle: Promoted one\nstatus: accepted\npart_of: " + ini + "\ntracked_in: [art_a1a1a1]\ncreated: 2026-11-22\n---\n\nPromoted to [Issue one](" + issueURL + ").\n"
-	return files
-}
-
 func TestStaleWordsAReacknowledgedSource(t *testing.T) {
 	a := tracker.Issue{Title: "Issue title", Body: "one\n"}.Fingerprint().String()
 	b := tracker.Issue{Title: "Issue title", Body: "two\n"}.Fingerprint().String()

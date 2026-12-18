@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/andycondon/loremason/internal/testws"
 )
 
 func TestNew(t *testing.T) {
@@ -25,15 +23,6 @@ func TestNew(t *testing.T) {
 }
 
 const sessionIni = "ini_a1b2c3"
-
-func sessionWorkspace(t *testing.T) *testws.Workspace {
-	t.Helper()
-	w := newWorkspace(t, map[string]string{
-		"initiative/" + sessionIni + ".md": "---\nid: " + sessionIni + "\ntitle: Search\nslug: search\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
-	})
-	t.Setenv("LOREMASON_SESSION", "sess-1")
-	return w
-}
 
 const otherIni = "ini_d4e5f6"
 

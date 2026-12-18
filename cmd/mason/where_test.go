@@ -64,8 +64,6 @@ func promotedFiles(t *testing.T) map[string]string {
 	return files
 }
 
-const promotedLines = "\npromoted\n  task_p1p1p1  task  accepted  Issue title\n    issue  " + issueURL + "  open\n"
-
 func TestTrackedSection(t *testing.T) {
 	sum := func(id, title string) index.Summary { return index.Summary{ID: id, Title: title} }
 	v := &index.View{Tracked: []index.Tracked{

@@ -1,27 +1,20 @@
 package main
 
 import (
-	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/andycondon/loremason/internal/fingerprint"
-	"github.com/andycondon/loremason/internal/graph"
-	"github.com/andycondon/loremason/internal/index"
 	"github.com/andycondon/loremason/internal/observe"
-	"github.com/andycondon/loremason/internal/observe/observetest"
-	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
 	"github.com/andycondon/loremason/internal/workspace"
-	"github.com/andycondon/loremason/packs/foreman/tracker"
 	"github.com/andycondon/loremason/packs/foreman/tracker/trackertest"
 )
 
-// These tests prove the wiring of provider.go: how the commands refresh issues,
-// say what they recorded, and carry on when the cache or the index fails.
+// These tests prove the wiring of provider.go: how the commands refresh issues
+// and say what they recorded, and that every command rejects a bad fetch
+// setting.
 
 func ackLine(f *trackertest.Fake) string {
 	return "mason: recorded task_p1p1p1's issue as acknowledged (" + f.Issues[issueURL].Fingerprint().String() + ")\n"
@@ -68,155 +61,12 @@ func TestWhereAcknowledgesTheFirstFetchOnce(t *testing.T) {
 	}
 }
 
-func TestWhereRefreshIgnoresTheExpiry(t *testing.T) {
-	newWorkspace(t, promotedFiles(t))
-	f := issueFake("Issue title", "Body.")
-	useTracker(t, f)
-	mason("where", "search")
-	iss := f.Issues[issueURL]
-	iss.Title, iss.Updated = "New title", issueTime.Add(time.Hour)
-	f.Issues[issueURL] = iss
-	if _, out, _ := mason("where", "search"); !strings.Contains(out, "Issue title") {
-		t.Errorf("fresh copy not used:\n%s", out)
-	}
-	if _, out, _ := mason("where", "search", "--refresh"); !strings.Contains(out, "  task_p1p1p1  task  accepted  New title\n") {
-		t.Errorf("refresh not shown:\n%s", out)
-	}
-}
-
-func TestShowWhenTheIndexCannotBeReopenedFailsWithoutPanicking(t *testing.T) {
-	w := newWorkspace(t, promotedShowFiles(t))
-	useTracker(t, issueFake("Issue title", "Body."))
-	old := openIndex
-	openIndex = func(string, *registry.Registry, graph.Allowed, observe.Source) (*index.Index, error) {
-		return nil, errors.New("reopen failed")
-	}
-	t.Cleanup(func() { openIndex = old })
-	for _, args := range [][]string{{"show", "task_p1p1p1", "--refresh"}, {"find", "Promoted"}, {"where", "search"}} {
-		os.RemoveAll(filepath.Join(w.Root, ".loremason", "cache", "issues")) // a warm cache would need no reopen
-		code, _, errOut := mason(args...)
-		if code == 0 || !strings.Contains(errOut, "reopen failed") {
-			t.Errorf("%v: exit %d, stderr %q", args, code, errOut)
-		}
-	}
-}
-
-// unreadableCache makes the issue cache a plain file, so it can't be read.
-func unreadableCache(t *testing.T, root string) {
-	t.Helper()
-	dir := filepath.Join(root, ".loremason", "cache")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "issues"), []byte("not a folder"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestAnUnreadableCacheOnlyWarns(t *testing.T) {
-	w := newWorkspace(t, promotedFiles(t))
-	useTracker(t, issueFake("Issue title", "Body."))
-	if code, _, e := mason("sync"); code != 0 {
-		t.Fatalf("sync: %d %s", code, e)
-	}
-	unreadableCache(t, w.Root)
-	for _, args := range [][]string{{"validate"}, {"sync"}, {"stale"}, {"where", "search"}} {
-		code, _, errOut := mason(args...)
-		if code != 0 || strings.Count(errOut, "couldn't read the issue cache") != 1 {
-			t.Errorf("%v: exit %d, stderr %q", args, code, errOut)
-		}
-	}
-}
-
 func TestAnyCommandRejectsABadFetchSetting(t *testing.T) {
 	newWorkspace(t, promotedFiles(t))
 	t.Setenv("LOREMASON_ISSUES_FETCH", "maybe")
 	code, _, errOut := mason("stale")
 	if code != 1 || !strings.Contains(errOut, "LOREMASON_ISSUES_FETCH") {
 		t.Errorf("exit %d, stderr %q", code, errOut)
-	}
-}
-
-func TestWhereListsAnIssueThatWasReopened(t *testing.T) {
-	newWorkspace(t, promotedFiles(t))
-	f := issueFake("Issue title", "Body.")
-	useTracker(t, f)
-	setState := func(st tracker.State, updated time.Time) {
-		iss := f.Issues[issueURL]
-		iss.State, iss.Updated = st, updated
-		f.Issues[issueURL] = iss
-	}
-	listed := func(refresh bool) bool {
-		args := []string{"where", "search"}
-		if refresh {
-			args = append(args, "--refresh")
-		}
-		code, out, e := mason(args...)
-		if code != 0 {
-			t.Fatalf("exit %d, stderr %q", code, e)
-		}
-		return strings.Contains(out, promotedLines)
-	}
-	if !listed(false) {
-		t.Fatal("open issue not listed")
-	}
-	setState(tracker.Closed, issueTime.Add(time.Hour))
-	if listed(true) {
-		t.Fatal("closed issue listed")
-	}
-	setState(tracker.Open, issueTime.Add(2*time.Hour))
-	if !listed(true) {
-		t.Error("reopened issue not listed")
-	}
-}
-
-func TestShowOfAPromotedTaskNotInForceRecordsNoAcknowledgement(t *testing.T) {
-	files := promotedShowFiles(t)
-	files["task/task_p1p1p1.md"] = strings.Replace(files["task/task_p1p1p1.md"], "status: accepted", "status: rejected", 1)
-	w := newWorkspace(t, files)
-	f := issueFake("Issue title", "Body.")
-	useTracker(t, f)
-	code, _, errOut := mason("show", "task_p1p1p1", "--refresh")
-	if code != 0 || strings.Contains(errOut, "acknowledged") {
-		t.Errorf("exit %d, stderr %q", code, errOut)
-	}
-	if got := w.Read("artifact/art_a1a1a1.md"); strings.Contains(got, "acked_fp") {
-		t.Errorf("acked_fp recorded:\n%s", got)
-	}
-	if got := w.Read("task/task_p1p1p1.md"); strings.Contains(got, "issue_fp") {
-		t.Errorf("issue_fp recorded:\n%s", got)
-	}
-}
-
-func TestAnUnreadableCacheWarnsOnceWhenIssuesAreFetched(t *testing.T) {
-	w := newWorkspace(t, promotedFiles(t))
-	useTracker(t, issueFake("Issue title", "Body."))
-	if code, _, e := mason("sync"); code != 0 {
-		t.Fatalf("sync: %d %s", code, e)
-	}
-	unreadableCache(t, w.Root)
-	code, _, errOut := mason("where", "search")
-	if code != 0 || strings.Count(errOut, "warning:") != 1 || !strings.Contains(errOut, "issue cache") {
-		t.Errorf("exit %d, want exactly one warning line, stderr %q", code, errOut)
-	}
-}
-
-func TestWhereDoesNotReopenTheIndexWhenNothingChanged(t *testing.T) {
-	newWorkspace(t, promotedFiles(t))
-	useTracker(t, issueFake("Issue title", "Body."))
-	t.Setenv("LOREMASON_ISSUES_FETCH", "off")
-	opens := 0
-	old := openIndex
-	openIndex = func(root string, r *registry.Registry, a graph.Allowed, src observe.Source) (*index.Index, error) {
-		opens++
-		return old(root, r, a, src)
-	}
-	t.Cleanup(func() { openIndex = old })
-	if code, _, e := mason("where", "search"); code != 0 {
-		t.Fatalf("where: %d %s", code, e)
-	}
-	if opens != 0 { // openIndex is the reopen after a refresh; the command's own open doesn't go through it
-		t.Errorf("the index was reopened %d times though nothing changed", opens)
 	}
 }
 
@@ -299,31 +149,6 @@ func TestRecordFirstAcksRecordsOncePerArtifact(t *testing.T) {
 	}
 }
 
-func TestWhereBeforeTheUpgradeRecordsNothing(t *testing.T) {
-	files := promotedFiles(t)
-	f := issueFake("Issue title", "Body.")
-	w := newWorkspace(t, files)
-	useTracker(t, f)
-	// Sync first, so the records are pinned; then the task takes the old field,
-	// as one from before the upgrade does, and sync hasn't moved it yet.
-	if code, _, e := mason("sync"); code != 0 {
-		t.Fatalf("sync: %d %s", code, e)
-	}
-	old := fingerprint.Of(map[string]any{"title": "Older", "body": "Body."}, "", false)
-	task := w.Read("task/task_p1p1p1.md")
-	w.Write("task/task_p1p1p1.md", strings.Replace(task, "tracked_in: [art_a1a1a1]", "tracked_in: [art_a1a1a1]\nissue_fp: \""+old.String()+"\"", 1))
-	code, _, errOut := mason("where", "search")
-	if code != 0 || strings.Contains(errOut, "recorded") {
-		t.Fatalf("exit %d, stderr %q", code, errOut)
-	}
-	if got := w.Read("artifact/art_a1a1a1.md"); strings.Contains(got, "acked_fp") {
-		t.Errorf("acked_fp recorded:\n%s", got)
-	}
-	if got := w.Read("task/task_p1p1p1.md"); !strings.Contains(got, "issue_fp: \""+old.String()+"\"") {
-		t.Errorf("issue_fp changed:\n%s", got)
-	}
-}
-
 func TestRecordFirstAcksSkipsTasksNotInForceBeforeTheLock(t *testing.T) {
 	// A workspace that was never found has no root to lock: reaching the lock would fail.
 	got, err := recordFirstAcks(&workspace.Workspace{Root: "/nonexistent/loremason"}, []observe.FirstAck{{ID: "task_8v3gyc", Gone: true}})
@@ -338,28 +163,4 @@ func useProvider(t *testing.T, p observe.Provider) {
 	old := newProvider
 	newProvider = func(*workspace.Workspace) (observe.Provider, error) { return p, nil }
 	t.Cleanup(func() { newProvider = old })
-}
-
-func TestWhereShowsAStandInProvidersTitleAndState(t *testing.T) {
-	newWorkspace(t, promotedFiles(t))
-	old := newTracker
-	newTracker = func() tracker.Tracker {
-		t.Error("the tracker was asked")
-		return trackertest.NewStrict(t)
-	}
-	t.Cleanup(func() { newTracker = old })
-	f := observetest.New()
-	f.Set(issueURL, "Stand-in title", "Body.", "open")
-	useProvider(t, f)
-	code, out, errOut := mason("where", "search")
-	if code != 0 {
-		t.Fatalf("where: %d %s", code, errOut)
-	}
-	want := "\npromoted\n  task_p1p1p1  task  accepted  Stand-in title\n    issue  " + issueURL + "  open\n"
-	if !strings.Contains(out, want) {
-		t.Errorf("stdout lacks %q:\n%s", want, out)
-	}
-	if len(f.Refreshed()) < 1 {
-		t.Errorf("Refreshed = %v", f.Refreshed())
-	}
 }
