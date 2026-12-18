@@ -8,6 +8,8 @@
 // any check runs.
 package pluginlint
 
+import "github.com/andycondon/loremason/internal/diag"
+
 // Repo is a linted repo's plugin marketplace and what it ships, as Load reads it.
 type Repo struct {
 	Marketplace Marketplace
@@ -102,11 +104,19 @@ func (p *Plugin) Agent(name string) *Item {
 
 // Ref is a reference to a skill or an agent, written <plugin>:<name>.
 type Ref struct {
-	Plugin string // the plugin's name, as the marketplace lists it
+	Plugin string // the prefix: a plugin's name as the marketplace lists it, when it names a shipped plugin
 	Name   string // the skill's or agent's name
 }
 
 func (r Ref) String() string { return r.Plugin + ":" + r.Name }
+
+// Span is a reference read from a Markdown code span whose whole text has a
+// reference's shape (see spanRef).
+type Span struct {
+	diag.Pos        // the file, relative to the repo's root, and the line the span starts on
+	Ref      Ref    // its prefix, as Ref.Plugin, and its name; the prefix may name no shipped plugin
+	Text     string // the span's whole text, its line endings made spaces, such as /tool:run-task <arg>
+}
 
 // Resolved is what a Ref names among what a repo ships.
 type Resolved struct {
