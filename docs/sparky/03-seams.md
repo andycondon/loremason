@@ -26,7 +26,7 @@ The core turns a datasheet into a part record with cited values, and that's usef
 
 ## How sparky splits out
 
-1. **Fence.** Already in place: `packs/sparky/margin` imports only core packages. The import-rules test keeps it that way.
+1. **Fence.** Already in place: `packs/sparky/margin` imports only core packages. The depguard rules in the golangci-lint config keep it that way.
 2. **Pack.** Done: the `chain` type and the margin check are the sparky pack.
 3. **Binary.** Done: the `sparky` binary (`cmd/sparky`) takes `margin`, and `mason` no longer has it. It will take later electrical commands, such as power systems. `mason` keeps only the `chain` schema. Sparky is the first pack to split out, because it splits cleanly.
 

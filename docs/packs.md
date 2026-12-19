@@ -78,7 +78,7 @@ flowchart LR
 
 Dashed: schema only. Foreman is a package compiled into `mason`, not a binary of its own. Both binaries live in one Go module and share `internal/` directly, so there's no public API.
 
-- **Import rules, one test:** core never imports a pack; packs never import each other; `mason` imports a pack's schema, never its code, except foreman's, which it compiles in.
+- **Import rules, in the golangci-lint config:** core never imports a pack; packs never import each other; `mason` imports a pack's schema, never its code, except foreman's, which it compiles in. The depguard lists in `.golangci.yml` that hold them are written per pack: a new pack adds its own pack-, cmd- and schema- lists, modelled on sparky's, adds its folders to the exclusions of `unlisted-pack` and `cmd-other`, and adds its schema (`packs/<pack>/schema$` and `packs/<pack>/schema/`) to `cmd-mason`'s allow list. Until then `unlisted-pack` refuses its every pack import, its own included.
 - **Plugins:** `plugins/core`, `plugins/sparky` (a reviewer lens for now), `plugins/foreman` (`foreman:task-drafter`, `foreman:task-reviewer`, `foreman:planner`, `foreman:implementer`, `foreman:group-findings`).
 - **Install:** `make install` from a clone.
 
