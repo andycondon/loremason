@@ -94,7 +94,7 @@ Later electrical commands land in `sparky`, so `mason --help` doesn't grow with 
 
 ## Build order
 
-1. **Fence.** The core's issue words become general ones (tracked, observed, acknowledged), the issue cache goes behind the provider interface, and the import-rules test lands. `packs/sparky/margin` is already fenced.
+1. **Fence.** The core's issue words become general ones (tracked, observed, acknowledged), the issue cache goes behind the provider interface, and the import rules land (held today by depguard in `.golangci.yml`). `packs/sparky/margin` is already fenced.
 2. **Type packs and the plugin split.** Sparky's `chain` is the first pack type.
 3. **The outside-source hook.** The acknowledgement moves onto the artifact (`issue_fp` moves from tasks to issue artifacts), and a held file's drift flags its dependents.
 4. **The `sparky` binary.** `margin` moves into it. Done.
