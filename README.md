@@ -104,7 +104,7 @@ If you added the marketplace before it offered three plugins, refresh it first, 
 | `foreman` | the skills `draft-task`, `group-findings`, `review-task`, `promote-task`, `draft-code-model`, `review-code-model` and `review-change`; the agents `task-drafter`, `task-reviewer`, `code-model-drafter`, `planner` and `implementer` |
 | `sparky` | the skill `review-design` |
 
-**Upgrading from the single plugin.** Before the split, the `loremason` plugin held everything. It is now the core alone, so after it updates, install `foreman@loremason` to keep `draft-task`, `review-task`, `promote-task`, and the `foreman:planner` and `foreman:implementer` agents. Until a pack is installed, the session-start hook says so in a workspace that has tasks.
+**Upgrading from the single plugin.** Before the split, the `loremason` plugin held everything. It is now the core alone, so after it updates, install `foreman@loremason` to keep `draft-task`, `review-task`, `promote-task`, and the `foreman:planner` and `foreman:implementer` agents.
 
 **4. Start.** Open Claude Code in your project and ask:
 
@@ -153,7 +153,7 @@ Each skill that writes a record finishes with `mason sync` and `mason validate` 
 | `loremason:part-intake` | Reads one datasheet into an extraction file, then, in a separate run, writes the part record from that file alone, each value with its page and how it was read |
 | `loremason:part-spot-check` | Confirms a sample of a part record's values against the datasheet, seeing only the two |
 
-Inside Claude Code, `mason` reads the session's ID from `CLAUDE_CODE_SESSION_ID`, so findings and tasks recorded in it trace back to the session and its initiative. `LOREMASON_SESSION` overrides it, and names the session anywhere else. The core's hook only prints context. One line at startup: the session's initiative, or a hint to name one with `mason session <slug>`; if `mason` isn't on your `PATH`, it says how to install it. With no usable session ID, it says to pass `--part-of <slug>` to `mason new`. In a workspace with task records and no pack plugin installed, a second line names the foreman and sparky plugins and the commands that install them.
+Inside Claude Code, `mason` reads the session's ID from `CLAUDE_CODE_SESSION_ID`, so findings and tasks recorded in it trace back to the session and its initiative. `LOREMASON_SESSION` overrides it, and names the session anywhere else. The core's hook only prints context. One line at startup: the session's initiative, or a hint to name one with `mason session <slug>`; if `mason` isn't on your `PATH`, it says how to install it. With no usable session ID, it says to pass `--part-of <slug>` to `mason new`.
 
 Plugin updates aren't automatic for this marketplace. Turn auto-update on in `/plugin` under Marketplaces, or update by hand there.
 
