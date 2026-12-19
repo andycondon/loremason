@@ -48,6 +48,8 @@ linters:
             - "!${base-path}/internal/vcs/**"
             - "!${base-path}/internal/index/**"
             - "!${base-path}/packs/foreman/tracker/github/**"
+            # The test-support folders: keep in step with the other depguard
+            # rule and the forbidigo exclusion (linters.exclusions.rules).
             - "!${base-path}/internal/testws/**"
             - "!${base-path}/**test/**"
           deny:
@@ -69,6 +71,8 @@ linters:
           files:
             - "${base-path}/**.go"
             - "!$test"
+            # The test-support folders: keep in step with the other depguard
+            # rule and the forbidigo exclusion (linters.exclusions.rules).
             - "!${base-path}/internal/testws/**"
             - "!${base-path}/**test/**"
           deny:
@@ -234,6 +238,8 @@ linters:
       # A //nolint directive without a reason fails the lint.
       require-explanation: true
   exclusions:
+    # Files marked as generated are linted too: the rules hold them like any other.
+    generated: disable
     # Paths are relative to this file (run.relative-path-mode's default,
     # cfg), so ^ anchors them at the clone's root.
     rules:
@@ -243,6 +249,8 @@ linters:
         path: _test\.go$
       # outside the test-support packages: internal/testws and below, and
       # every folder whose name ends in "test", with the folders below it.
+      # The test-support folders: keep in step with the depguard rules'
+      # test-support exclusions (domain-no-adapter, test-support-only-in-tests).
       - linters:
           - forbidigo
         path: ^internal/testws/|(^|/)[^/]*test/
@@ -251,10 +259,10 @@ linters:
           - forbidigo
         path-except: ^(internal|packs)/
         text: domain code reads no environment or clock
-      # cmd/ and internal/registry build the types.
+      # cmd/ and the files of internal/registry itself (not the packages below it) build the types.
       - linters:
           - forbidigo
-        path: ^(cmd|internal/registry)/
+        path: ^(cmd/|internal/registry/[^/]+$)
         text: only a command builds the types
 
 issues:
