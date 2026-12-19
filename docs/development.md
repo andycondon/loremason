@@ -108,7 +108,7 @@ Line numbers are hints; search for the name.
 - **Workspaces in tests.** `internal/testws` writes records into a temporary workspace and reads, edits and loads them, so tests in every package set up the same way.
 - **Tests that can't pass by accident.** A test that loads a workspace fails if the workspace has no records, so a wrong path can't pass as an empty graph.
 
-Run `go vet ./... && go test -race ./...` before committing. CI runs the same, with `go test` without `-race`, plus `gofmt`, staticcheck, and `claude plugin validate` on the marketplace and on each plugin it lists, without `--strict`.
+Run `make check` before committing; CI runs the same target. It runs `gofmt`, `go vet`, golangci-lint, the tests with `-race`, and `claude plugin validate` on the marketplace and on each plugin it lists, without `--strict`; the [Makefile](../Makefile) holds the commands. `make test` runs only the tests, and `make install` installs `mason` and `sparky` from your clone.
 
 ## Doc comments
 

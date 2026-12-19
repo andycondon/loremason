@@ -80,7 +80,7 @@ Dashed: schema only. Foreman is a package compiled into `mason`, not a binary of
 
 - **Import rules, one test:** core never imports a pack; packs never import each other; `mason` imports a pack's schema, never its code, except foreman's, which it compiles in.
 - **Plugins:** `plugins/core`, `plugins/sparky` (a reviewer lens for now), `plugins/foreman` (`foreman:task-drafter`, `foreman:task-reviewer`, `foreman:planner`, `foreman:implementer`, `foreman:group-findings`).
-- **Install:** `go install ./cmd/...`.
+- **Install:** `make install` from a clone.
 
 | Before | After |
 |---|---|

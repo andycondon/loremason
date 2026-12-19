@@ -234,10 +234,11 @@ Each record is a Markdown file with YAML front matter under `graph/<type>/`, lin
 ## Contributing
 
 ```sh
-go test ./...                       # run the tests
+make test                           # run the tests, with the race detector
+make check                          # run every check a commit must pass, as CI does
 go test ./internal/check -update    # rewrite the expected diagnostics of the check fixtures
 go run ./cmd/mason --version        # run without installing
-go install ./cmd/...                # install mason and sparky from your clone
+make install                        # install mason and sparky from your clone
 claude --plugin-dir plugins/core --plugin-dir plugins/foreman --plugin-dir plugins/sparky   # run Claude Code with the plugins loaded from your clone
 ```
 
