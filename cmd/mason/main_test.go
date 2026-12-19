@@ -76,7 +76,6 @@ const help = "mason creates and checks the records of a context graph, keeps the
 	"  reopened     list the commitments resting on a belief that has fallen\n" +
 	"  where        show where an initiative stands\n" +
 	"  session      name the initiative this session works under, or show it\n" +
-	"  lint         check a repo's plugin marketplace against the plugins, skills and agents it ships\n" +
 	"\n" +
 	"Run `mason <command> --help` for a command's arguments and flags.\n" +
 	"\n" +

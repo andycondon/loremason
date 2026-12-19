@@ -10,7 +10,6 @@ cmd/sparky/         the sparky commands (margin), built the same way; it carries
 internal/cli/       commands, flags, help and exit codes; knows nothing about loremason
 internal/graph/     the model: Graph, File, Node, Edge, Ref, Pin; Load and Create
 internal/check/     rules over a loaded graph, and the disk pass over held files that `validate` runs
-internal/pluginlint/ reads a repo's plugin marketplace into a table of the plugins, skills and agents it ships and the references they hold (a skill's agent: field, and Markdown code spans in skill and agent descriptions and bodies and in the files the profile names to scan), reads the repo's lint profile (.mason-lint.yaml, checked against internal/pluginlint/profile.schema.json) and refuses one it can't use, finds the Markdown tables the profile maps to what is shipped, and makes mason lint's checks over them, each declared a resolution or a naming check
 internal/words/     wording helpers shared across packages, check included
 internal/index/     a SQLite index of the graph, rebuilt when the files change, and the queries over it
 internal/vcs/       asks git about a workspace's files and finds the main checkout
@@ -63,7 +62,6 @@ Start reading at `internal/graph/graph.go`, then `load.go`, then `internal/check
 - Field paths (`support[0].direction`) are written only by `record.Path`.
 - A revision entry is read and written only in `graph/revision.go`, and a pinned link (`{to, rev, fp, via}`) only in `graph/pin.go`. Tools decide what they say; those files decide how it's written.
 - A markdown table in a body section is read only in graph/table.go (Node.Table).
-- Which Markdown code span mason lint reads as a reference to a skill or agent (its whole text `<prefix>:<name>`, both kebab-case, with an optional leading `/` and arguments after a space) is decided only in `internal/pluginlint/markdown.go`, which is also where it parses Markdown, its tables included, and reads a bare name in a table's code span.
 - A body's member list (a PRD's requirements: its marker comments, its lines, where sync puts it, and what the fingerprint leaves out) is read and written only in `internal/graph/list.go`.
 - A quantity with its unit, and the quantities and labels a rating cell holds, are read only in `packs/sparky/margin/quantity.go`.
 - Product ids and held paths (`iot:docs/a.pdf`) are read only in `internal/graph/heldfile.go`.
@@ -110,7 +108,7 @@ Line numbers are hints; search for the name.
 - **Workspaces in tests.** `internal/testws` writes records into a temporary workspace and reads, edits and loads them, so tests in every package set up the same way.
 - **Tests that can't pass by accident.** A test that loads a workspace fails if the workspace has no records, so a wrong path can't pass as an empty graph.
 
-Run `go vet ./... && go test -race ./...` before committing. CI runs the same, with `go test` without `-race`, plus `gofmt`, staticcheck, `go run ./cmd/mason lint`, and `claude plugin validate` on the marketplace and on each plugin it lists, without `--strict`.
+Run `go vet ./... && go test -race ./...` before committing. CI runs the same, with `go test` without `-race`, plus `gofmt`, staticcheck, and `claude plugin validate` on the marketplace and on each plugin it lists, without `--strict`.
 
 ## Doc comments
 
@@ -142,14 +140,7 @@ The repo is a Claude Code marketplace of three plugins. `.claude-plugin/marketpl
 - `plugins/foreman`, named `foreman`: the agents `foreman:task-drafter`, `foreman:task-reviewer`, `foreman:code-model-drafter`, `foreman:planner` and `foreman:implementer`, their skills, and the `review-code-model` and `review-change` lenses.
 - `plugins/sparky`, named `sparky`: the `review-design` lens.
 
-A skill or agent names another skill or agent in a code span with its plugin's prefix (`foreman:planner`, `loremason:reviewer`), never by its bare name; the role word "the reviewer" after a prefixed mention is plain text. `mason lint` checks these references: run `go run ./cmd/mason lint` at the repo's root after changing a skill, an agent, the README, `CLAUDE.md` or a doc. It reads a reference only from a skill's frontmatter `agent:` field and from a Markdown code span whose whole text is `<plugin>:<name>`, in the frontmatter `description:` and body of skills and agents and in the files `.mason-lint.yaml` names to scan, never from plain prose or fenced code, so a reference written in plain text goes unchecked. `mason lint --help` lists every check.
-
-Its general checks are in its code. loremason's own rules are in `.mason-lint.yaml`, at the repo's root:
-
-- it scans `README.md`, `CLAUDE.md` and `docs/**/*.md`;
-- `file` is no plugin, so `file:line` isn't read as a reference;
-- it defines two groups, `core` (the `loremason` plugin) and `packs` (every other plugin): the core names no pack's agent, and a pack names no other pack's agent; the core's PRD, tech-spec and idea skills, their drafters and `loremason:review-prd` name no pack's skill, so each works with the core alone (the profile lists them);
-- the README's table of plugins, its skills table and its Agent table each list exactly what is shipped.
+A skill or agent names another skill or agent in a code span with its plugin's prefix (`foreman:planner`, `loremason:reviewer`), never by its bare name; the role word "the reviewer" after a prefixed mention is plain text.
 
 A lens on the reviewer runs in the session, not as a fork: a pack's lens so it can say the core is missing instead of running a general agent, and the core's `review-prd` so it can refuse a round before any agent starts.
 
