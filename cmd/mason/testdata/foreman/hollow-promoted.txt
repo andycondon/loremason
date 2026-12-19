@@ -1,5 +1,0 @@
-$ mason hollow task_9w4hzd --tracked-in art_a1a1a1
-exit 1
---- stdout
---- stderr
-mason: task_9w4hzd is already promoted

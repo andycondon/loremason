@@ -1,0 +1,5 @@
+$ mason find --links index
+exit 0
+--- stdout
+[Build the index](file://<ws>/graph/task/task_a1a1a1.md) (task_a1a1a1)  task  accepted
+--- stderr

@@ -86,7 +86,7 @@ Swapping trackers already fits the `Tracker` interface, so the hard part is gett
    - Foreman's issue cache is one provider.
 3. **"Tracked elsewhere" as a core record state:** no body beyond a pointer, no progress, never unfinished, and listed in its own `where` section. Today's `Promoted`, renamed.
 4. **A provider seam that `where`, `show` and `find` can call,** so a tracked record shows its outside title, state and content without the core importing a tracker. Compiled into `mason`.
-5. **A plugin split:** the core keeps the record skills and the generic reviewer, which foreman gives a lens for checking acceptance criteria. Foreman takes the drafter, task-reviewer, planner, implementer and the grouping skill.
+5. **A plugin split:** the core keeps the record skills and the generic `loremason:reviewer` agent, which foreman gives a lens for checking acceptance criteria. Foreman takes the agents `foreman:task-drafter`, `foreman:task-reviewer`, `foreman:planner` and `foreman:implementer`, and the grouping skill, `foreman:group-findings`.
 6. **The record format as the contract,** versioned. Foreman's code that writes hollow records must agree with the core on those fields.
 
 ## Next step

@@ -1,0 +1,10 @@
+$ mason sync --dry-run
+exit 0
+--- stdout
+graph/decision/dec_c3c3c3.md: would write revision 1
+graph/question/q_a1b2c3.md: would write revision 1
+graph/task/task_a1a1a1.md: would write revision 1
+graph/task/task_b2b2b2.md: would write revision 1
+initiatives/.gitattributes: would update the lines that mark the pages as generated
+initiatives/search/README.md: would write the page
+--- stderr

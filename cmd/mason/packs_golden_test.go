@@ -1,11 +1,9 @@
 package main
 
 import (
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -34,29 +32,6 @@ func packsBase(t *testing.T) map[string]string {
 		files[rel] = text
 	}
 	return files
-}
-
-// readTree adds every file under dir to files, keyed by its path under dir.
-func readTree(t *testing.T, files map[string]string, dir string) {
-	t.Helper()
-	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
-		}
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(dir, p)
-		if err != nil {
-			return err
-		}
-		files[filepath.ToSlash(rel)] = string(b)
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
 }
 
 // newRecord runs mason new for a type, then writes the transcript and the new
@@ -95,32 +70,6 @@ func TestPacksGolden(t *testing.T) {
 		files func(t *testing.T) map[string]string
 		run   func(t *testing.T, w *testws.Workspace, sb *strings.Builder)
 	}{
-		{name: "validate-chain",
-			files: func(t *testing.T) map[string]string {
-				files := packsBase(t)
-				files["chain/chain_c2c2c2.md"] = "---\nid: chain_c2c2c2\ntitle: Loose chain\ncurrent: 1 A\naccepts:\n  - Fits: a 5 V rail\npart_of: [" + ini + "]\nelements:\n  - {id: e1, title: Source}\ncreated: 2026-11-22\n---\n\nA chain.\n"
-				return files
-			},
-			run: func(t *testing.T, w *testws.Workspace, sb *strings.Builder) {
-				goldenRun(t, sb, "validate")
-			}},
-		{name: "validate-every-type",
-			files: func(t *testing.T) map[string]string {
-				files := packsBase(t)
-				readTree(t, files, "../../testdata/worked-example/graph")
-				lines, err := filepath.Glob("../../testdata/check/bom-lines/graph/bom-line/*.md")
-				if err != nil || len(lines) == 0 {
-					t.Fatalf("no bom lines: %v", err)
-				}
-				sort.Strings(lines)
-				b, err := os.ReadFile(lines[0])
-				if err != nil {
-					t.Fatal(err)
-				}
-				files["bom-line/"+filepath.Base(lines[0])] = string(b)
-				return files
-			},
-			run: func(t *testing.T, w *testws.Workspace, sb *strings.Builder) { goldenRun(t, sb, "validate") }},
 		{name: "first-ack",
 			files: func(t *testing.T) map[string]string {
 				files := promotedFiles(t)
@@ -142,23 +91,6 @@ func TestPacksGolden(t *testing.T) {
 		{name: "new-task", files: packsBase,
 			run: func(t *testing.T, w *testws.Workspace, sb *strings.Builder) {
 				newRecord(t, w, sb, "new", "task", "--title", title)
-			}},
-		{name: "new-plan", files: packsBase,
-			run: func(t *testing.T, w *testws.Workspace, sb *strings.Builder) {
-				newRecord(t, w, sb, "new", "plan", "--title", title)
-			}},
-		{name: "new-step",
-			files: func(t *testing.T) map[string]string {
-				files := packsBase(t)
-				files["plan/plan_p9p9p9.md"] = rec("plan_p9p9p9", "The plan", "status: accepted", "part_of: "+ini, "derived_from: []")
-				return files
-			},
-			run: func(t *testing.T, w *testws.Workspace, sb *strings.Builder) {
-				newRecord(t, w, sb, "new", "step", "--title", title, "--part-of", "plan_p9p9p9")
-			}},
-		{name: "new-chain", files: packsBase,
-			run: func(t *testing.T, w *testws.Workspace, sb *strings.Builder) {
-				newRecord(t, w, sb, "new", "chain", "--title", title)
 			}},
 		{name: "chain-commands",
 			files: func(t *testing.T) map[string]string {
@@ -186,23 +118,7 @@ func TestPacksGolden(t *testing.T) {
 			goldenRun(t, &sb, "session", "search")
 			c.run(t, w, &sb)
 			got := packsNormalise(w, sb.String())
-			path := filepath.Join("testdata", "packs", c.name+".txt")
-			if *update {
-				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
-					t.Fatal(err)
-				}
-				return
-			}
-			want, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got != string(want) {
-				t.Errorf("%s differs from %s; run with -update to rewrite it\n--- got\n%s\n--- want\n%s", c.name, path, got, want)
-			}
+			checkGolden(t, filepath.Join("testdata", "packs", c.name+".txt"), got)
 		})
 	}
 }

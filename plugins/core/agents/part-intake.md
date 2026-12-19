@@ -1,6 +1,6 @@
 ---
 name: part-intake
-description: Reads one datasheet into an extraction file, or writes one part record from an extraction file, through the part-intake skill. The skill runs it twice, once per step, so the step that writes the record never sees the datasheet. Use only through the part-intake skill, which checks first whether the sheet is already held.
+description: Reads one datasheet into an extraction file, or writes one part record from an extraction file, through the `loremason:part-intake` skill. The skill runs it twice, once per step, so the step that writes the record never sees the datasheet. Use only through the `loremason:part-intake` skill, which checks first whether the sheet is already held.
 tools: Read, Bash, Grep, Glob, Edit, Write
 model: sonnet
 effort: medium

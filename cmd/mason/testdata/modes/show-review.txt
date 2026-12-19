@@ -1,0 +1,5 @@
+$ mason show --review bel_7k3m9q
+exit 0
+--- stdout
+cd <ws> && bin/review bel_7k3m9q
+--- stderr

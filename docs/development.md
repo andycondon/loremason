@@ -101,14 +101,14 @@ Line numbers are hints; search for the name.
 
 ## Tests
 
-- **Test a rule in its own package.** Check rules are tested in `check`, pinning in `pinning`, parsing and help in `cli`. Foreman's commands are tested in `packs/foreman`, with `foreman.Mason` stubbed, and `cmd/mason` tests only that it wires them in. The command's tests in `cmd/mason` and `cmd/sparky` cover only the wiring: that each command calls the domain, prints what it returns and exits with the right code, with one test per path. If a command test is the only thing proving a rule, the test is in the wrong place.
+- **Test a rule in its own package.** Check rules are tested in `check`, pinning in `pinning`, parsing and help in `cli`. Foreman's commands are tested in `packs/foreman`, with `foreman.Mason` stubbed, and `cmd/mason` tests only that it wires them in. The command's tests in `cmd/mason` and `cmd/sparky` cover only the wiring: that each command calls the domain, prints what it returns and exits with the right code. Keep at least one wiring test per command and one golden-file test per output mode (a rendering that a flag of the command selects, plus its default, plus any help the command builds itself in `cmd/mason`, such as `new <type> --help`). A rule belongs in a domain package and is proven there. Where one still lives in `cmd/mason` (the issue-address refusal in `gate`, a new requirement reopening its PRD), move it out rather than add back a command test. If a command test is the only thing proving a rule, the test is in the wrong place.
 - **Fixture workspaces.** Each folder in `testdata/check/` is a small workspace for one check rule, with `want.txt` holding exactly the diagnostics it reports. To add a rule, add a fixture. To accept a wording change, run `go test ./internal/check -update` and review the diff.
 - **The worked example.** `testdata/worked-example/` is the design's worked example as records, and it must always check clean. The design's "a belief changes" walk-through runs as tests in `pinning`.
 - **Test files mirror source files.** `load.go` is tested in `load_test.go`, in the same order as the code, with sections marked `// ---- … ----`. Shared helpers go in `helpers_test.go`. A test writes the records it needs inline, so what it proves is on the page; fixture folders are for `check`, whose rules need whole workspaces.
 - **Workspaces in tests.** `internal/testws` writes records into a temporary workspace and reads, edits and loads them, so tests in every package set up the same way.
 - **Tests that can't pass by accident.** A test that loads a workspace fails if the workspace has no records, so a wrong path can't pass as an empty graph.
 
-Run `go vet ./... && go test -race ./...` before committing. CI runs the same, plus `gofmt`.
+Run `go vet ./... && go test -race ./...` before committing. CI runs the same, with `go test` without `-race`, plus `gofmt`, staticcheck, and `claude plugin validate` on the marketplace and on each plugin it lists, without `--strict`.
 
 ## Doc comments
 
@@ -136,11 +136,13 @@ Each task goes through the same steps:
 
 The repo is a Claude Code marketplace of three plugins. `.claude-plugin/marketplace.json` lists them, and each has a folder under `plugins/` with its own `.claude-plugin/plugin.json`, `skills/` and `agents/`:
 
-- `plugins/core`, the plugin named `loremason`: the record skills, part intake and its two agents, the generic reviewer and its `review-prd` lens, the `draft-prd` and `draft-tech-spec` skills and their drafters, and `hooks/`, which holds the session-start hook. It works with no pack installed.
-- `plugins/foreman`, named `foreman`: the task drafter and reviewer, the code-model drafter, the planner, the implementer, their skills, and the `review-code-model` and `review-change` lenses.
+- `plugins/core`, the plugin named `loremason`: the record skills, part intake and its two agents (`loremason:part-intake` and `loremason:part-spot-check`), the generic `loremason:reviewer` agent and its `review-prd` lens, the `draft-prd` and `draft-tech-spec` skills and their drafters (`loremason:prd-drafter` and `loremason:tech-spec-drafter`), and `hooks/`, which holds the session-start hook. It works with no pack installed.
+- `plugins/foreman`, named `foreman`: the agents `foreman:task-drafter`, `foreman:task-reviewer`, `foreman:code-model-drafter`, `foreman:planner` and `foreman:implementer`, their skills, and the `review-code-model` and `review-change` lenses.
 - `plugins/sparky`, named `sparky`: the `review-design` lens.
 
-A skill or agent names another agent with its plugin's prefix (`foreman:planner`, `loremason:reviewer`), never by its bare name. The core names no pack's agent, and a pack names only its own and the core's. `internal/registry/skills_test.go` checks this in every skill and agent, with or without backticks. It also checks that the README, `CLAUDE.md` and `docs/` name no skill or agent under the wrong plugin, and that `.claude-plugin/marketplace.json` lists every plugin folder under its own name. A lens on the reviewer runs in the session, not as a fork: a pack's lens so it can say the core is missing instead of running a general agent, and the core's `review-prd` so it can refuse a round before any agent starts.
+A skill or agent names another skill or agent in a code span with its plugin's prefix (`foreman:planner`, `loremason:reviewer`), never by its bare name; the role word "the reviewer" after a prefixed mention is plain text.
+
+A lens on the reviewer runs in the session, not as a fork: a pack's lens so it can say the core is missing instead of running a general agent, and the core's `review-prd` so it can refuse a round before any agent starts.
 
 To try your checkout in one session, run `claude --plugin-dir <checkout>/plugins/core --plugin-dir <checkout>/plugins/foreman --plugin-dir <checkout>/plugins/sparky`, leaving out the packs you don't want; nothing is installed. The hook's tests are in `cmd/mason/hook_test.go`.
 

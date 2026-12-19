@@ -70,6 +70,22 @@ func Parse(data []byte) (*Record, []*Error) {
 	return r, c.errs
 }
 
+// Split separates a file's YAML header, the lines between its first two ---
+// lines, from the Markdown body after it, without reading the YAML, for a file
+// whose header may not be YAML Parse accepts. A leading byte order mark is
+// dropped, as Parse drops it. bodyLine is the file's line the body starts on:
+// the line after the closing ---. ok is false when the file doesn't start with
+// a --- line or has no closing one; header is then nil, and body is the whole
+// file, from line 1.
+func Split(data []byte) (header, body []byte, bodyLine int, ok bool) {
+	data = bytes.TrimPrefix(data, []byte("\ufeff"))
+	header, body, ok = split(data)
+	if !ok {
+		return nil, data, 1, false
+	}
+	return header, body, bytes.Count(data[:len(data)-len(body)], []byte("\n")) + 1, true
+}
+
 // ParseFields reads text that is a YAML mapping, such as a type's template,
 // into its fields in order. Empty text has none. Text that isn't a mapping,
 // repeats a field or uses YAML a record can't hold gives an *Error.
@@ -91,6 +107,27 @@ func ParseFields(text string) ([]KV, error) {
 		fields = append(fields, KV{Key: n.Content[i].Value, Val: Out{node: n.Content[i+1]}})
 	}
 	return fields, nil
+}
+
+// ParseDocument reads text that is one YAML mapping, such as a config file,
+// into its fields, with lines counted from the text's first line, and the
+// same fields as plain values for a JSON Schema check, as Record.Data holds a
+// header. Empty text, or text holding only comments, gives the zero Map and a
+// nil map. Text that isn't valid YAML or isn't a mapping gives one *Error;
+// YAML a record can't hold (anchors and aliases, merge keys, tags, a field
+// written twice, a field name that isn't plain text) gives an *Error for
+// each, and the fields are still returned.
+func ParseDocument(text []byte) (Map, map[string]any, []*Error) {
+	n, e := parseMapping(text, "")
+	if e != nil {
+		return Map{}, nil, []*Error{e}
+	}
+	if n == nil {
+		return Map{}, nil, nil
+	}
+	var c converter
+	data, _ := c.value(n).(map[string]any)
+	return Map{node: n}, data, c.errs
 }
 
 // parseMapping parses YAML text into its top-level mapping. subject begins the

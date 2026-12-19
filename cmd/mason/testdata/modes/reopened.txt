@@ -1,0 +1,5 @@
+$ mason reopened
+exit 0
+--- stdout
+task_9w4hzd  task  accepted  Do it  rests on  bel_7k3m9q  validate and encodings  (incorrect)
+--- stderr

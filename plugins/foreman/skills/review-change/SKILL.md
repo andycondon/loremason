@@ -1,12 +1,12 @@
 ---
 name: review-change
-description: Review a code change against its task, through the core plugin's reviewer agent with foreman's checklist (untyped data past the boundary, string-literal type names, tests that prove each rule, true doc comments, and a verification for each acceptance criterion). Use after a task is built, before it merges. Pass the task's ID and the change (a branch, a commit range or a worktree path), and the change's report when there is one.
+description: Review a code change against its task, through the core plugin's `loremason:reviewer` agent with foreman's checklist (untyped data past the boundary, string-literal type names, tests that prove each rule, true doc comments, and a verification for each acceptance criterion). Use after a task is built, before it merges. Pass the task's ID and the change (a branch, a commit range or a worktree path), and the change's report when there is one.
 argument-hint: "<task id> <branch, commit range or worktree> [the change's report]"
 ---
 
 # Review a change
 
-This is foreman's lens on the core reviewer: the reviewer reviews any change against its intent, and this skill adds the checks foreman knows about code.
+This is foreman's lens on the core's `loremason:reviewer` agent: the reviewer reviews any change against its intent, and this skill adds the checks foreman knows about code.
 
 1. **Check that the core plugin is installed.** If `loremason:reviewer` isn't among the agents you can start, say: "The loremason core plugin isn't installed, so there's no reviewer to run. Install it with `claude plugin install loremason@loremason`." Then stop: start no agent, report no review and write no record.
 2. **Start the `loremason:reviewer` agent** with this brief, and nothing about why the author made their choices:

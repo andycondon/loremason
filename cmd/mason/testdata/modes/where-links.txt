@@ -1,0 +1,32 @@
+$ mason where --links search
+exit 0
+--- stdout
+[Search](file://<ws>/graph/initiative/ini_a1b2c3.md) (ini_a1b2c3)  initiative  active
+
+stage
+  ideation
+    missing  no PRD
+
+in progress
+  [Build the index](file://<ws>/graph/task/task_a1a1a1.md) (task_a1a1a1)  task  accepted
+
+next up
+  none
+
+blocked
+  [Ship it](file://<ws>/graph/task/task_b2b2b2.md) (task_b2b2b2)  task  accepted
+    waiting on  [Build the index](file://<ws>/graph/task/task_a1a1a1.md) (task_a1a1a1)  task  accepted
+
+promoted
+  none
+
+open questions
+  [Which engine?](file://<ws>/graph/question/q_a1b2c3.md) (q_a1b2c3)  question  -
+    answer waiting  [Use SQLite](file://<ws>/graph/decision/dec_c3c3c3.md) (dec_c3c3c3)  decision  leaning
+
+needs a re-check
+  none
+
+notes
+  Body.
+--- stderr

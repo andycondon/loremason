@@ -1,12 +1,12 @@
 ---
 name: review-prd
-description: Review an initiative's PRD and its requirements against the initiative's accepted decisions, and any tech spec against the PRD and its requirements, through the core's reviewer agent with the spec checklist (every accepted decision covered, one testable outcome per requirement landing at one build step, each term defined once, nothing beyond an accepted decision), changing nothing. Use before a PRD and its requirements are accepted, or when the user asks to review a PRD or a spec. Pass the initiative's slug, and for a later round its number and the previous round's report.
+description: Review an initiative's PRD and its requirements against the initiative's accepted decisions, and any tech spec against the PRD and its requirements, through the core's `loremason:reviewer` agent with the spec checklist (every accepted decision covered, one testable outcome per requirement landing at one build step, each term defined once, nothing beyond an accepted decision), changing nothing. Use before a PRD and its requirements are accepted, or when the user asks to review a PRD or a spec. Pass the initiative's slug, and for a later round its number and the previous round's report.
 argument-hint: "<initiative slug> [round <2 or 3> and the previous round's report]"
 ---
 
 # Review a PRD
 
-This is the spec lens on the core reviewer: the reviewer reviews any work against its intent, and this skill adds the checks for a PRD, its requirements and a tech spec. It runs in the main session so it can refuse a round before any agent starts.
+This is the spec lens on the core's `loremason:reviewer` agent: the reviewer reviews any work against its intent, and this skill adds the checks for a PRD, its requirements and a tech spec. It runs in the main session so it can refuse a round before any agent starts.
 
 It changes no file: no record, no status, no sync. It only reads, with `mason session`, `mason where` and `mason show`, and reports. Fixing what it finds is the person's call, or another skill's.
 
@@ -28,7 +28,7 @@ Take the round from $ARGUMENTS: "round 2" or "round 3" with the previous round's
    - each decision, with its status.
 
    From its links out, note each decision the initiative record `mentions`, with its status.
-3. **No PRD in force:** say "<slug> has no PRD, so there is nothing to review. Draft one first, with the `draft-prd` skill, or by hand with `mason new prd`." Then stop: review nothing else and start no agent.
+3. **No PRD in force:** say "<slug> has no PRD, so there is nothing to review. Draft one first, with the `loremason:draft-prd` skill, or by hand with `mason new prd`." Then stop: review nothing else and start no agent.
 4. For each PRD, run `mason show <prd>`. Its links in that are `part_of` are its requirements; keep those in force. Its links out list the decisions it `mentions`, with their status.
 5. **The initiative's accepted decisions** are the accepted decisions `part_of` the initiative, and the accepted decisions its PRD or its initiative record `mentions`, even when they are part of another initiative. A decision of the initiative that is proposed or leaning is not one of them, but goes in the brief, so a requirement resting on it can be named.
 6. Note for the report:
