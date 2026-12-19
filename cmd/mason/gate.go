@@ -171,7 +171,7 @@ func gateTask(x *index.Index, p observe.Provider, arg string) (*index.Detail, er
 		case len(inForce) > 1:
 			return nil, &refusal{kind: recordsTrack, url: url, tasks: summaries(inForce)}
 		case len(closed) == 1:
-			return nil, &refusal{kind: outOfForce, task: closed[0].Task}
+			return nil, &refusal{kind: outOfForce, task: closed[0].Task, url: url}
 		case len(closed) > 1:
 			return nil, &refusal{kind: recordsTrack, url: url, tasks: summaries(closed)}
 		default:

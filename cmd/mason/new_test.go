@@ -4,11 +4,11 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/andycondon/loremason/internal/graph"
-	"github.com/andycondon/loremason/internal/session"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -81,8 +81,34 @@ func TestNewInitiativeBindsTheSessionToIt(t *testing.T) {
 	code, _, errOut := mason("new", "initiative", "--title", "Fresh start")
 	require.Equal(t, 0, code, errOut)
 	created := newRecordOnDisk(t, root, "initiative", sessionIni, otherIni)
-	actv := (&session.Session{Key: "sess-1"}).ActivityID()
+	actv := sessionActivity()
 	assert.Equal(t, []string{created}, partOfOnDisk(t, root, actv))
+}
+
+// When the session can't be bound to the new initiative, the command fails
+// and no initiative record is left behind.
+func TestNewInitiativeKeepsNothingWhenTheBindingFails(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a folder that refuses writes")
+	}
+	root := twoInitiatives(t)
+	initiatives := func() []string {
+		entries, err := os.ReadDir(filepath.Join(root, "graph", "initiative"))
+		require.NoError(t, err)
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		return names
+	}
+	before := initiatives()
+	activity := filepath.Join(root, "graph", "activity")
+	require.NoError(t, os.MkdirAll(activity, 0o755))
+	require.NoError(t, os.Chmod(activity, 0o555))
+	t.Cleanup(func() { _ = os.Chmod(activity, 0o755) })
+	code, _, _ := mason("new", "initiative", "--title", "Fresh start")
+	assert.NotEqual(t, 0, code)
+	assert.Equal(t, before, initiatives())
 }
 
 // Without --part-of, a record whose part_of can only be an initiative is
@@ -114,7 +140,7 @@ func TestNewWithoutPartOfFilesTheRecordUnderTheSessionsInitiative(t *testing.T) 
 		w := sessionWorkspaceWith(t, nil)
 		code, _, errOut := mason("new", "activity", "--title", "Something")
 		require.Equal(t, 0, code, errOut)
-		actv := newRecordOnDisk(t, w.Root, "activity", (&session.Session{Key: "sess-1"}).ActivityID())
+		actv := newRecordOnDisk(t, w.Root, "activity", sessionActivity())
 		assert.Empty(t, partOfOnDisk(t, w.Root, actv))
 	})
 }
