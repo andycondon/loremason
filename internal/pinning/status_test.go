@@ -12,6 +12,8 @@ import (
 	"github.com/andycondon/loremason/internal/testws"
 	"github.com/andycondon/loremason/internal/testws/coretypes"
 	"github.com/andycondon/loremason/internal/textdiff"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 const statusBody = "\n## Intent\n\nSay it.\n\n## Value\n\nWorth it.\n\n## Scope\n\nAll.\n\n## Acceptance criteria\n\n- Done.\n"
@@ -283,7 +285,7 @@ func TestSetStatusNames(t *testing.T) {
 	if got := sp.Reason(sp.Outcomes[2]); got != "`task_aaaaa2@r2` names a revision; name the record, `task_aaaaa2`" {
 		t.Errorf("reason = %q", got)
 	}
-	if got := sp.Reason(sp.Outcomes[3]); got != "`fnd_bbbbbb` is a finding; mason status sets only these types: decision, idea, prd, requirement, task" {
+	if got := sp.Reason(sp.Outcomes[3]); got != "`fnd_bbbbbb` is a finding; mason status sets only these types: decision, idea, initiative, prd, requirement, task" {
 		t.Errorf("reason = %q", got)
 	}
 	if sp.Outcomes[4].From != "accepted" || sp.Outcomes[4].To != "accepted" {
@@ -451,10 +453,10 @@ func TestSetStatusKeepsACommentAboveStatusOnce(t *testing.T) {
 }
 
 func TestSetStatusNotCoveredReasonUsesTheRightArticle(t *testing.T) {
-	w := testws.New(t, map[string]string{"initiative/ini_aaaaa1.md": "---\nid: ini_aaaaa1\ntitle: I\nstatus: proposed\ncreated: 2026-11-22\n---\n\nBody.\n"})
-	sp := setStatus(t, w, []string{"ini_aaaaa1"}, "accepted")
+	w := testws.New(t, map[string]string{"actor/who_aaaaa1.md": "---\nid: who_aaaaa1\ntitle: A\nkind: person\ncreated: 2026-11-22\n---\n"})
+	sp := setStatus(t, w, []string{"who_aaaaa1"}, "accepted")
 	wantResults(t, sp, NotCovered)
-	if got := sp.Reason(sp.Outcomes[0]); !strings.Contains(got, "is an initiative;") {
+	if got := sp.Reason(sp.Outcomes[0]); !strings.Contains(got, "is an actor;") {
 		t.Errorf("reason = %q", got)
 	}
 }
@@ -488,4 +490,41 @@ func TestSetStatusKeepsACommentBelowStatusOnce(t *testing.T) {
 	if n := strings.Count(got, "# why this status\n"); n != 1 {
 		t.Errorf("the comment appears %d times:\n%s", n, got)
 	}
+}
+
+// ---- initiatives ----
+
+func statusInitiative(id, status string) string {
+	return fmt.Sprintf("---\nid: %s\ntitle: Initiative %s\nslug: search\nstatus: %s\npurpose: Find things.\ngoals: []\ncreated: 2026-11-22\n---\n\nBody.\n", id, id, status)
+}
+
+func TestSetStatusSetsAnInitiativesStatusWithATrail(t *testing.T) {
+	w := testws.New(t, map[string]string{"initiative/ini_aaaaa1.md": statusInitiative("ini_aaaaa1", "active")})
+	for _, to := range []string{"paused", "done", "active"} {
+		sp := setStatus(t, w, []string{"ini_aaaaa1"}, to)
+		require.Len(t, sp.Outcomes, 1)
+		require.Equal(t, Changed, sp.Outcomes[0].Result, sp.Reason(sp.Outcomes[0]))
+		require.NoError(t, Apply(w.Root, sp.Plan))
+
+		got := w.Read("initiative/ini_aaaaa1.md")
+		assert.Contains(t, got, "\nstatus: "+to+"\n")
+		assert.Contains(t, got, "\nstatus_set: {status: "+to+", session: s1, actor: ann}\n")
+		assert.Empty(t, problems(t, w))
+
+		n, err := checked(t, w).Graph.Lookup("ini_aaaaa1")
+		require.NoError(t, err)
+		trail, ok := n.StatusSet()
+		require.True(t, ok)
+		assert.Equal(t, graph.StatusSet{Status: to, Session: "s1", Actor: "ann"}, trail)
+	}
+}
+
+func TestSetStatusRefusesAStatusAnInitiativeDoesNotHave(t *testing.T) {
+	w := testws.New(t, map[string]string{"initiative/ini_aaaaa1.md": statusInitiative("ini_aaaaa1", "active")})
+	before := w.Read("initiative/ini_aaaaa1.md")
+	sp := setStatus(t, w, []string{"ini_aaaaa1"}, "accepted")
+	require.Len(t, sp.Outcomes, 1)
+	assert.Equal(t, WouldBreak, sp.Outcomes[0].Result)
+	assert.True(t, sp.Empty())
+	assert.Equal(t, before, w.Read("initiative/ini_aaaaa1.md"))
 }

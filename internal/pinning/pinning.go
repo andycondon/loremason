@@ -388,10 +388,14 @@ func (p *Plan) unlist(f *graph.File) {
 // refreshUnsealed plans refreshing the current revision's recorded fingerprint
 // when one is recorded (not Implicit, not zero), it no longer matches the
 // fingerprint of the body the plan writes (or the record as it is), and
-// nothing seals the revision, as sync does. It reports whether it did.
+// nothing seals the revision, as sync does. It reports whether it did. A
+// record with no revisions (its type isn't revisable) has nothing to refresh.
 func (p *Plan) refreshUnsealed(f *graph.File) bool {
 	n := f.Node
-	cur := n.Revisions[len(n.Revisions)-1]
+	cur := n.Current()
+	if cur == nil {
+		return false
+	}
 	fp := p.fingerprint(f)
 	if cur.Implicit || cur.FP.IsZero() || cur.FP == fp || n.Sealed(cur.Rev) {
 		return false

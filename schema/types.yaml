@@ -367,6 +367,7 @@ types:
     layer: scope
     meaning: [title, purpose, goals]
     identity: [slug]
+    status_set_field: status_set
     edges:
       involves: {to: [actor], propagates: false}
     template: |
