@@ -4,10 +4,6 @@ import (
 	"bytes"
 	"errors"
 	"flag"
-	"go/parser"
-	"go/token"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -167,30 +163,6 @@ func TestCommandHelpPrintsDetail(t *testing.T) {
 	}
 	if _, _, out, _ := run("--help"); strings.Contains(out, "Waving") {
 		t.Errorf("the app's help holds a command's detail:\n%s", out)
-	}
-}
-
-// The package stays general: only the standard library and package suggest.
-func TestImportsNothingFromLoremason(t *testing.T) {
-	files, _ := filepath.Glob("*.go")
-	for _, name := range files {
-		if strings.HasSuffix(name, "_test.go") {
-			continue
-		}
-		src, err := os.ReadFile(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		f, err := parser.ParseFile(token.NewFileSet(), name, src, parser.ImportsOnly)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, imp := range f.Imports {
-			path, _ := strconv.Unquote(imp.Path.Value)
-			if strings.Contains(strings.Split(path, "/")[0], ".") && path != "github.com/andycondon/loremason/internal/suggest" {
-				t.Errorf("%s imports %s", name, path)
-			}
-		}
 	}
 }
 

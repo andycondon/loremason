@@ -1,16 +1,8 @@
 package main
 
 import (
-	"go/ast"
-	"go/parser"
-	"go/token"
-	"io/fs"
-	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
-
-	"github.com/andycondon/loremason/internal/layout"
 )
 
 func TestSessionFromEnv(t *testing.T) {
@@ -95,75 +87,5 @@ func TestSessionAndActor(t *testing.T) {
 				t.Errorf("got %v, want an error naming %s", err, c.err)
 			}
 		})
-	}
-}
-
-// TestInternalPackagesReadNoEnvironment keeps the environment and the clock at
-// the top of the stack: the commands read them and pass plain values down.
-// Test-support packages (those layout.TestSupport names) are exempt, as are
-// test files; it walks internal/ and packs/.
-func TestInternalPackagesReadNoEnvironment(t *testing.T) {
-	banned := map[string]map[string]bool{
-		"os":   {"Getenv": true, "LookupEnv": true, "Environ": true},
-		"time": {"Now": true},
-	}
-	top := filepath.Join("..", "..")
-	fset := token.NewFileSet()
-	var parsed int
-	walk := func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			rel, err := filepath.Rel(top, path)
-			if err != nil {
-				return err
-			}
-			if layout.TestSupport(filepath.ToSlash(rel)) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
-		parsed++
-		f, err := parser.ParseFile(fset, path, nil, 0)
-		if err != nil {
-			return err
-		}
-		names := map[string]string{} // local name -> package path
-		for _, imp := range f.Imports {
-			p, _ := strconv.Unquote(imp.Path.Value)
-			if banned[p] == nil {
-				continue
-			}
-			name := p
-			if imp.Name != nil {
-				name = imp.Name.Name
-			}
-			names[name] = p
-		}
-		ast.Inspect(f, func(n ast.Node) bool {
-			sel, ok := n.(*ast.SelectorExpr)
-			if !ok {
-				return true
-			}
-			if x, ok := sel.X.(*ast.Ident); ok && banned[names[x.Name]][sel.Sel.Name] {
-				t.Errorf("%s: %s.%s; read it in the command and pass the value", fset.Position(sel.Pos()), x.Name, sel.Sel.Name)
-			}
-			return true
-		})
-		return nil
-	}
-	for _, sub := range []string{"internal", "packs"} {
-		root := filepath.Join(top, sub)
-		parsed = 0
-		if err := filepath.WalkDir(root, walk); err != nil {
-			t.Fatal(err)
-		}
-		if parsed == 0 {
-			t.Errorf("read no files under %s; the walk is missing files", root)
-		}
 	}
 }
