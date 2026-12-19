@@ -28,8 +28,10 @@ linters:
       # pass every list its file is in. Paths start at ${base-path}, the
       # folder holding this file, so a folder above the clone can't match.
       # The pack lists are written per pack: a new pack needs its own
-      # pack-, cmd- and schema- lists, modelled on sparky's, and its folders
-      # added to the exclusions of unlisted-pack and cmd-other. Until then
+      # pack-, cmd- and schema- lists, modelled on sparky's, its folders
+      # added to the exclusions of unlisted-pack and cmd-other, and its schema
+      # (packs/<pack>/schema$ and packs/<pack>/schema/) added to cmd-mason's
+      # allow list. Until then
       # unlisted-pack refuses its every pack import, its own included.
       rules:
         # Domain code is every non-test file outside cmd/, the adapters
@@ -49,17 +51,17 @@ linters:
             - "!${base-path}/**test/**"
           deny:
             - pkg: "github.com/andycondon/loremason/internal/vcs$"
-              desc: "domain code doesn't run git: take the value it needs as an argument, which the command reads through internal/vcs"
+              desc: &d1 "domain code doesn't run git: take the value it needs as an argument, which the command reads through internal/vcs"
             - pkg: "github.com/andycondon/loremason/internal/vcs/"
-              desc: "domain code doesn't run git: take the value it needs as an argument, which the command reads through internal/vcs"
+              desc: *d1
             - pkg: "github.com/andycondon/loremason/internal/index$"
-              desc: "domain code doesn't open the SQLite index: take the query's result, or an interface the command satisfies with the index"
+              desc: &d2 "domain code doesn't open the SQLite index: take the query's result, or an interface the command satisfies with the index"
             - pkg: "github.com/andycondon/loremason/internal/index/"
-              desc: "domain code doesn't open the SQLite index: take the query's result, or an interface the command satisfies with the index"
+              desc: *d2
             - pkg: "github.com/andycondon/loremason/packs/foreman/tracker/github$"
-              desc: "domain code doesn't call GitHub: use packs/foreman/tracker's types; cmd/mason builds the provider over tracker/github"
+              desc: &d3 "domain code doesn't call GitHub: use packs/foreman/tracker's types; cmd/mason builds the provider over tracker/github"
             - pkg: "github.com/andycondon/loremason/packs/foreman/tracker/github/"
-              desc: "domain code doesn't call GitHub: use packs/foreman/tracker's types; cmd/mason builds the provider over tracker/github"
+              desc: *d3
         # Only test files and the test-support packages import test support.
         test-support-only-in-tests:
           list-mode: lax
@@ -70,13 +72,13 @@ linters:
             - "!${base-path}/**test/**"
           deny:
             - pkg: "github.com/andycondon/loremason/internal/testws$"
-              desc: "internal/testws is test support: import it only from a _test.go file or another test-support package"
+              desc: &d4 "internal/testws is test support: import it only from a _test.go file or another test-support package"
             - pkg: "github.com/andycondon/loremason/internal/testws/"
-              desc: "internal/testws is test support: import it only from a _test.go file or another test-support package"
+              desc: *d4
             - pkg: "github.com/andycondon/loremason/packs/foreman/issuecache/cachetest$"
-              desc: "cachetest is test support: import it only from a _test.go file or another test-support package"
+              desc: &d5 "cachetest is test support: import it only from a _test.go file or another test-support package"
             - pkg: "github.com/andycondon/loremason/packs/foreman/issuecache/cachetest/"
-              desc: "cachetest is test support: import it only from a _test.go file or another test-support package"
+              desc: *d5
         # The core (everything outside cmd/ and packs/), test files
         # included, imports no pack.
         core-no-pack:
@@ -117,7 +119,7 @@ linters:
             - "!${base-path}/packs/sparky/**"
           deny:
             - pkg: "github.com/andycondon/loremason/packs/"
-              desc: "this pack has no depguard lists of its own: add its pack-, cmd- and schema- lists to .golangci.yml, modelled on sparky's"
+              desc: "this pack has no depguard lists of its own: add its pack-, cmd- and schema- lists to .golangci.yml, modelled on sparky's, and its schema (packs/<pack>/schema$ and packs/<pack>/schema/) to cmd-mason's allow list"
         # A pack schema's non-test files import nothing else from their pack:
         # mason links the schema, so it must not reach the pack's code.
         schema-foreman:
@@ -130,9 +132,9 @@ linters:
             - "github.com/andycondon/loremason/packs/foreman/schema/"
           deny:
             - pkg: "github.com/andycondon/loremason/packs/foreman$"
-              desc: "a pack's schema imports nothing else from its pack: mason links the schema, so move what it needs into the schema"
+              desc: &d6 "a pack's schema imports nothing else from its pack: mason links the schema, so move what it needs into the schema"
             - pkg: "github.com/andycondon/loremason/packs/foreman/"
-              desc: "a pack's schema imports nothing else from its pack: mason links the schema, so move what it needs into the schema"
+              desc: *d6
         schema-sparky:
           list-mode: lax
           files:
@@ -143,9 +145,9 @@ linters:
             - "github.com/andycondon/loremason/packs/sparky/schema/"
           deny:
             - pkg: "github.com/andycondon/loremason/packs/sparky$"
-              desc: "a pack's schema imports nothing else from its pack: mason links the schema, so move what it needs into the schema"
+              desc: &d7 "a pack's schema imports nothing else from its pack: mason links the schema, so move what it needs into the schema"
             - pkg: "github.com/andycondon/loremason/packs/sparky/"
-              desc: "a pack's schema imports nothing else from its pack: mason links the schema, so move what it needs into the schema"
+              desc: *d7
         # Under cmd/, test files included, only cmd/mason (pack schemas and
         # foreman's code, which it compiles in) and a pack's own cmd/<pack>
         # (that pack's packages) import a pack. Each list holds the files
@@ -161,7 +163,7 @@ linters:
             - "github.com/andycondon/loremason/packs/sparky/schema/"
           deny:
             - pkg: "github.com/andycondon/loremason/packs/"
-              desc: "cmd/mason imports only a pack's schema and foreman's code: a pack's other code belongs in its own cmd/<pack>"
+              desc: "cmd/mason imports only foreman's code and the schemas listed here: add a new pack's schema to this list, or put a pack's other code in its own cmd/<pack>"
         cmd-foreman:
           list-mode: lax
           files:
@@ -204,7 +206,7 @@ linters:
             - "github.com/andycondon/loremason/internal/suggest$"
           deny:
             - pkg: "github.com/andycondon/loremason/"
-              desc: "internal/cli knows nothing about loremason: it imports only the standard library and internal/suggest"
+              desc: "internal/cli knows nothing about loremason: take what it needs as a value or func the command passes in through App or Env, and import only the standard library and internal/suggest"
     nolintlint:
       # A //nolint directive without a reason fails the lint.
       require-explanation: true

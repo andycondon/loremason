@@ -19,7 +19,9 @@ test:
 
 # check runs everything a commit must pass, in order, and stops at the first
 # that fails: gofmt (which exits 0 even when it lists files, so the recipe
-# fails when it lists any), go vet, golangci-lint with .golangci.yml, the
+# fails when it lists any), go vet, golangci-lint with .golangci.yml (the host
+# build, then with the race tag, then for Windows, so depguard also reads the
+# files behind those build constraints), the
 # tests, then claude plugin validate on the marketplace and on each plugin
 # it lists.
 check:
@@ -27,6 +29,8 @@ check:
 	if [ -n "$$out" ]; then echo "gofmt -l . lists files that need gofmt:"; echo "$$out"; exit 1; fi
 	go vet ./...
 	go tool -modfile=tools/go.mod golangci-lint run
+	go tool -modfile=tools/go.mod golangci-lint run --build-tags race
+	GOOS=windows "$$(go tool -modfile=tools/go.mod -n golangci-lint)" run
 	$(MAKE) --no-print-directory test
 	claude plugin validate .
 	set -o pipefail; \
