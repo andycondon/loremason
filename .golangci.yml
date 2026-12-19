@@ -9,6 +9,7 @@ linters:
     - unused
     - nolintlint
     - depguard
+    - forbidigo
   settings:
     staticcheck:
       # Standalone staticcheck's defaults (every check but its non-default
@@ -207,9 +208,54 @@ linters:
           deny:
             - pkg: "github.com/andycondon/loremason/"
               desc: "internal/cli knows nothing about loremason: take what it needs as a value or func the command passes in through App or Env, and import only the standard library and internal/suggest"
+    forbidigo:
+      # The calls domain code doesn't make. With analyze-types, pkg matches
+      # the package a name resolves to, so an aliased or dot import is
+      # caught too. Setting forbid replaces forbidigo's default fmt.Print
+      # pattern. forbidigo has no per-path settings: the files each rule
+      # holds are set in linters.exclusions.rules below, keyed on the start
+      # of its message.
+      analyze-types: true
+      forbid:
+        # Domain code reads no environment or clock (internal/ and packs/).
+        - pattern: '^os\.(Getenv|LookupEnv|Environ)$'
+          pkg: '^os$'
+          msg: "domain code reads no environment or clock: take the value as an argument, which the command reads from the environment"
+        - pattern: '^time\.Now$'
+          pkg: '^time$'
+          msg: "domain code reads no environment or clock: take the time as an argument, which the command reads with time.Now"
+        # Only a command builds the types. forbidigo matches the call, not
+        # its arguments, so this refuses registry.Parse whatever it is
+        # given, not only the core schema's FS.
+        - pattern: '^registry\.Parse$'
+          pkg: '^github\.com/andycondon/loremason/internal/registry$'
+          msg: "only a command builds the types: take the *registry.Registry the command built, or coretypes.Registry() in a test"
     nolintlint:
       # A //nolint directive without a reason fails the lint.
       require-explanation: true
+  exclusions:
+    # Paths are relative to this file (run.relative-path-mode's default,
+    # cfg), so ^ anchors them at the clone's root.
+    rules:
+      # forbidigo's rules hold only non-test files,
+      - linters:
+          - forbidigo
+        path: _test\.go$
+      # outside the test-support packages: internal/testws and below, and
+      # every folder whose name ends in "test", with the folders below it.
+      - linters:
+          - forbidigo
+        path: ^internal/testws/|(^|/)[^/]*test/
+      # The environment and clock rule holds only internal/ and packs/.
+      - linters:
+          - forbidigo
+        path-except: ^(internal|packs)/
+        text: domain code reads no environment or clock
+      # cmd/ and internal/registry build the types.
+      - linters:
+          - forbidigo
+        path: ^(cmd|internal/registry)/
+        text: only a command builds the types
 
 issues:
   max-issues-per-linter: 0
