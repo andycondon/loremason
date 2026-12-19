@@ -79,8 +79,9 @@ func normalise(w *testws.Workspace, s string) string {
 
 // ---- builders added for the behaviour tests ----
 // The others they use live beside the tests that first needed them: rec and
-// iniRec, promotedFiles (where_test.go), twoInitiatives (session_cmd_test.go),
-// sessionWorkspaceWith (recheck_test.go), issueURL and sessionIni.
+// promotedFiles (where_test.go), iniRec (status_test.go), twoInitiatives
+// (session_cmd_test.go), sessionWorkspaceWith (recheck_test.go), issueURL
+// (where_test.go) and sessionIni (new_test.go).
 
 // sessionKey is the session the workspace builders bind with
 // LOREMASON_SESSION.

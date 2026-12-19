@@ -153,7 +153,7 @@ Each skill that writes a record finishes with `mason sync` and `mason validate` 
 | `loremason:part-intake` | Reads one datasheet into an extraction file, then, in a separate run, writes the part record from that file alone, each value with its page and how it was read |
 | `loremason:part-spot-check` | Confirms a sample of a part record's values against the datasheet, seeing only the two |
 
-Inside Claude Code, `mason` reads the session's ID from `CLAUDE_CODE_SESSION_ID`, so findings and tasks recorded in it trace back to the session and its initiative. `LOREMASON_SESSION` overrides it, and names the session anywhere else. The core's hook only prints context. One line at startup: the session's initiative, or a hint to name one with `mason session <slug>`; if `mason` isn't on your `PATH`, it says how to install it. With no usable session ID, it says to pass `--part-of <slug>` to `mason new`.
+Inside Claude Code, `mason` reads the session's ID from `CLAUDE_CODE_SESSION_ID`, so findings and tasks recorded in it trace back to the session and its initiative. `LOREMASON_SESSION` overrides it, and names the session anywhere else. The core's hook only prints context. At startup, usually one line: the session's initiative, or a hint to name one with `mason session <slug>`; if `mason` isn't on your `PATH`, it says how to install it. With no usable session ID, it says to pass `--part-of <slug>` to `mason new`.
 
 Plugin updates aren't automatic for this marketplace. Turn auto-update on in `/plugin` under Marketplaces, or update by hand there.
 

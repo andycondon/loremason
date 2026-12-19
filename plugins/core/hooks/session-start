@@ -1,7 +1,9 @@
 #!/bin/sh
-# SessionStart hook: prints one line of context for the session, for the
-# session mason will use: LOREMASON_SESSION if set, else the ID in the input,
-# else CLAUDE_CODE_SESSION_ID. It sets nothing. Always exits 0.
+# SessionStart hook: prints a line or two of context for the session (a
+# warning when LOREMASON_SESSION overrides this Claude session, then the
+# initiative line), for the session mason will use: LOREMASON_SESSION if set,
+# else the ID in the input, else CLAUDE_CODE_SESSION_ID. It sets nothing.
+# Always exits 0.
 
 # Bytes, not characters: sed's bracket expressions must not choke on input
 # that isn't valid in the user's locale.

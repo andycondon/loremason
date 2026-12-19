@@ -9,6 +9,7 @@ import (
 
 	"github.com/andycondon/loremason/internal/testws"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // runHook runs the core plugin's hooks/session-start with stdin and a PATH
@@ -328,15 +329,9 @@ func TestHookNamesTheInitiativeEndToEnd(t *testing.T) {
 func taskWorkspace(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, ".loremason"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(root, "graph", "task"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "graph", "task", "task_abc123.md"), []byte("---\nid: task_abc123\n---\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".loremason"), 0o755))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "graph", "task"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "graph", "task", "task_abc123.md"), []byte("---\nid: task_abc123\n---\n"), 0o644))
 	return root
 }
 

@@ -106,10 +106,11 @@ Line numbers are hints; search for the name.
 - **Fixture workspaces.** Each folder in `testdata/check/` is a small workspace for one check rule, with `want.txt` holding exactly the diagnostics it reports. To add a rule, add a fixture. To accept a wording change, run `go test ./internal/check -update` and review the diff.
 - **The worked example.** `testdata/worked-example/` is the design's worked example as records, and it must always check clean. The design's "a belief changes" walk-through runs as tests in `pinning`.
 - **Test files mirror source files.** `load.go` is tested in `load_test.go`, in the same order as the code, with sections marked `// ---- … ----`. Shared helpers go in `helpers_test.go`. A test writes the records it needs inline, so what it proves is on the page; fixture folders are for `check`, whose rules need whole workspaces.
+- **Assertions.** New tests assert with testify (`require` for setup that must succeed, `assert` for checks). Existing tests aren't rewritten just for that.
 - **Workspaces in tests.** `internal/testws` writes records into a temporary workspace and reads, edits and loads them, so tests in every package set up the same way.
 - **Tests that can't pass by accident.** A test that loads a workspace fails if the workspace has no records, so a wrong path can't pass as an empty graph.
 
-Run `make check` before committing; CI runs the same target. It runs `gofmt`, `go vet`, golangci-lint, the tests with `-race`, and `claude plugin validate` on the marketplace and on each plugin it lists, without `--strict`; the [Makefile](../Makefile) holds the commands. `make test` runs only the tests, and `make install` installs `mason` and `sparky` from your clone.
+Run `make check` before committing; CI runs the same target, and the [Makefile](../Makefile) says what it runs. It needs Go, the `claude` CLI and `jq` on your `PATH`. `make test` runs only the tests, and `make install` installs `mason` and `sparky` from your clone.
 
 ## Doc comments
 
