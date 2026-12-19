@@ -72,3 +72,28 @@ func normalise(w *testws.Workspace, s string) string {
 	s = isoTime.ReplaceAllString(s, "<time>")
 	return isoDate.ReplaceAllString(s, "<date>")
 }
+
+// ---- records and state shared by the behaviour tests ----
+
+// promotedRecord is a task part of ini whose content moved to the issue at
+// issueURL: it is tracked in art_a1a1a1, which promotedFiles holds.
+func promotedRecord(id, title, status string) string {
+	return "---\nid: " + id + "\ntitle: " + title + "\nstatus: " + status + "\npart_of: " + ini + "\ntracked_in: [art_a1a1a1]\ncreated: 2026-11-22\n---\n\nSee the issue.\n"
+}
+
+// promotedWith is promotedFiles with one promoted task per status, each
+// tracking the issue at issueURL: task_p1p1p1 ("Promoted one") with the
+// first, then task_p2p2p2 ("Promoted two") with the second. It takes one or
+// two statuses.
+func promotedWith(t *testing.T, statuses ...string) map[string]string {
+	t.Helper()
+	tasks := []struct{ id, title string }{{"task_p1p1p1", "Promoted one"}, {"task_p2p2p2", "Promoted two"}}
+	if len(statuses) == 0 || len(statuses) > len(tasks) {
+		t.Fatalf("promotedWith takes one or two statuses, not %d", len(statuses))
+	}
+	files := promotedFiles(t)
+	for i, s := range statuses {
+		files["task/"+tasks[i].id+".md"] = promotedRecord(tasks[i].id, tasks[i].title, s)
+	}
+	return files
+}
