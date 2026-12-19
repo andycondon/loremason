@@ -13,7 +13,7 @@ import (
 	"syscall"
 
 	"github.com/andycondon/loremason/internal/diag"
-	"github.com/andycondon/loremason/internal/index"
+	"github.com/andycondon/loremason/internal/index" //nolint:depguard // Plan reads the initiatives from the index the command opens; turning this around is left for later
 )
 
 // AttributesPath is the file where `mason sync` keeps the line that marks the

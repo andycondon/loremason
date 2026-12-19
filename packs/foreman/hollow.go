@@ -7,7 +7,7 @@ import (
 	"github.com/andycondon/loremason/internal/check"
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/pinning"
-	"github.com/andycondon/loremason/internal/vcs"
+	"github.com/andycondon/loremason/internal/vcs" //nolint:depguard // hollow asks git for the commit that holds the task as it is now; turning this around is left for later
 )
 
 // hollow is `hollow <task ID> --tracked-in <artifact>`: it replaces a task's
