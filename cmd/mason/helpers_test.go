@@ -6,10 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/stretchr/testify/require"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files under testdata with what mason prints")
@@ -96,4 +99,43 @@ func promotedWith(t *testing.T, statuses ...string) map[string]string {
 		files["task/"+tasks[i].id+".md"] = promotedRecord(tasks[i].id, tasks[i].title, s)
 	}
 	return files
+}
+
+// nodeOnDisk loads the workspace at root with mason's types and returns the
+// record id, failing the test when it isn't there.
+func nodeOnDisk(t *testing.T, root, id string) *graph.Node {
+	t.Helper()
+	g, _, err := graph.Load(root, types(), nil)
+	require.NoError(t, err)
+	n := g.Node(id)
+	require.NotNil(t, n, "no record %s on disk", id)
+	return n
+}
+
+// partOfOnDisk is the IDs the record id's part_of links name on disk, in
+// order; nil when it has none.
+func partOfOnDisk(t *testing.T, root, id string) []string {
+	t.Helper()
+	var ids []string
+	for _, e := range nodeOnDisk(t, root, id).Links("part_of") {
+		ids = append(ids, e.To.Name)
+	}
+	return ids
+}
+
+// newRecordOnDisk is the ID of the one record in graph/<folder>/ that isn't
+// in known: the record a command just wrote. It fails the test unless there
+// is exactly one.
+func newRecordOnDisk(t *testing.T, root, folder string, known ...string) string {
+	t.Helper()
+	paths, err := filepath.Glob(filepath.Join(root, "graph", folder, "*.md"))
+	require.NoError(t, err)
+	var fresh []string
+	for _, p := range paths {
+		if id := strings.TrimSuffix(filepath.Base(p), ".md"); !slices.Contains(known, id) {
+			fresh = append(fresh, id)
+		}
+	}
+	require.Len(t, fresh, 1, "new records in graph/%s", folder)
+	return fresh[0]
 }
