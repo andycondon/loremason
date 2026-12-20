@@ -237,6 +237,7 @@ Each record is a Markdown file with YAML front matter under `graph/<type>/`, lin
 ```sh
 make test                           # run the fast tests, with the race detector
 make test-slow                      # run every test, the slow ones that run git or go included
+make bench                          # compare benchmarks with main (benchstat), on demand
 make check                          # run every check a commit must pass, as CI does
 go test ./internal/check -update    # rewrite the expected diagnostics of the check fixtures
 go run ./cmd/mason --version        # run without installing

@@ -6,15 +6,15 @@ argument-hint: "[the situation to prove]"
 
 # Testing method for Go
 
-Prove each behaviour once, in the layer that owns it, with fast tests by default and slow ones behind a build tag. These rules apply to new tests. Where a repo's own development guide states a different test rule, the guide wins until that repo takes the method up. When asked how to prove a situation, or when writing a test, answer with the four things the next section gives, in its order: the layer, the port and fake, the `slow` tag, and the golden file.
+Prove each behaviour once, in the layer that owns it, with fast tests by default and slow ones behind a build tag. These rules apply to new tests. Where a repo's own development guide states a different test rule, the guide wins until that repo takes the method up; once it has, a rule its guide states that this skill doesn't cover still stands. When asked how to prove a situation, or when writing a test, answer with the four things the next section gives, in its order: the layer, the port and fake, the `slow` tag, and the golden file.
 
 ## Where to prove a situation
 
 | Situation | Layer | Port and fake | `slow` tag | Golden file |
 |---|---|---|---|---|
 | A rule over values the domain holds | the domain | no port and no fake | not needed | not needed |
-| Code that reads or writes disk | an adapter, tested on a temp folder | a port, and a fake that shares one contract test with the adapter | not needed | not needed |
-| Code that runs another program, a container, a long-running server or the network | an adapter, tested against the real thing | a port, and a fake that shares one contract test with the adapter | needed | not needed |
+| Code that reads or writes disk | tested on a temp folder, fast; a tool whose domain is files may do disk I/O in the domain itself | a port and a fake only when the domain asks the disk during its work; the fake shares one contract test with the adapter | not needed | not needed |
+| Code that runs another program, a container, a long-running server or the network | an adapter, tested against the real thing | a port only when the domain asks during its work, with a fake that shares one contract test with the adapter; otherwise main reads the value and passes it in | needed | not needed |
 | Code that reads the clock or the environment | the domain, given the value as an argument; main reads it | no port | not needed | not needed |
 | A new output mode or output flag on a command | the command | no new port | not needed | needed for the new output mode |
 | That a command calls the domain and prints what it returns | the command, in its one wiring test | no new port | not needed | not needed |
@@ -23,13 +23,15 @@ A situation that fits no row is placed by the same four questions, in order: whe
 
 ## Test rules
 
-- A domain test builds real domain values and calls real domain code. It fakes only a port: a small interface the domain asks through, named for its question, whose answer comes from outside the process (disk, the network, another program, the clock or the environment).
+- A domain test builds real domain values and calls real domain code. It fakes only a port (a small interface the domain asks through, named for its question), or an in-process service the domain is handed (a struct of funcs a pack is given, say).
 - A domain type hard to build without faking another is a design to fix, not a fake to write.
 - Domain code takes the clock and the environment as values; main reads them. A value needs no port and no fake.
-- Each adapter is tested against the real thing it wraps, proving the adapter, not behaviour.
+- Each adapter is tested against the real thing where a test can reach it, its own logic (queries, reply parsing, error classification) included. Where it can't, as for a remote service, the adapter runs its program through a small runner interface, and fast tests fake the runner.
 - An adapter with a fake shares one contract test with it, run against both.
 - Each command keeps one wiring test, and at least one golden-file test per output mode.
-- No test sleeps or checks a wall-clock bound. Wait on the event, or give the code a clock value.
+- No test checks a wall-clock bound. To guard against a blow-up, count the work (queries run, rows visited, records loaded) when that's cheap. Otherwise write a benchmark, which `make bench` compares against main with benchstat, on demand.
+- A timeout test gives a short deadline and asserts the error that comes back (`ctx.Err()`, the classified error). A hang is caught by `go test -timeout`.
+- No test sleeps to wait for an event: wait on the event itself. The one exception is a test proving something blocks, which may wait briefly, with a comment saying why.
 
 ## Slow tests
 
@@ -69,7 +71,8 @@ Keep the tag hard to miss. One test-support package, whose files all carry the t
 
 - `make check` runs the linters, again with the `slow` tag, then `make test`.
 - `make test` runs only the fast tests (no `slow` tag), with the race detector.
-- The slow suite has its own make target: the `slow` tag, no race detector, no test cache. It runs on demand and on GitHub.
+- `make test-slow` runs the whole suite with the `slow` tag (Go can't select tests by tag), with no race detector and no test cache. It runs on demand and on GitHub.
+- `make bench` compares benchmarks on the tree with `main` using benchstat. It runs on demand only.
 - Each test run lists its slowest tests against a soft budget of about one second per fast test. No test fails on the budget.
 - CI tests each tree once. It keeps Go's build and test cache between runs; the fast suite never runs with `-count=1`; a change touching no code (records, docs, the README) skips the Go jobs.
 - Mutation testing runs only as `make mutate`, on demand, never in a build loop.
@@ -78,7 +81,7 @@ Keep the tag hard to miss. One test-support package, whose files all carry the t
 
 - A rule a tool can check (an import, a call) is held by a linter, not by a test or an agent instruction.
 - Each new linter starts from one line on what it takes off agents and how often that breaks.
-- A repo's development guide names the method and lists no packages.
+- A repo's development guide names the method and lists no domain packages.
 - A package departing from the method says how in its own package doc comment.
 
 ## The reference to copy
@@ -87,8 +90,8 @@ loremason's `Makefile`, `tools/go.mod` and `.golangci.yml`, at the root of https
 
 What a repo copies and adapts:
 
-- the `install`, `test`, `test-slow` and `check` targets, and `tools/test.sh`, which lists the slowest tests;
-- golangci-lint pinned in `tools/go.mod` and run with `go tool`;
+- the `install`, `test`, `test-slow`, `bench` and `check` targets, and `tools/test.sh`, which lists the slowest tests, and `tools/bench.sh`;
+- golangci-lint and benchstat pinned in `tools/go.mod` and run with `go tool`;
 - depguard's layer rule, which counts every package outside `cmd/` and the named adapter folders as domain;
 - forbidigo refusing reads of the environment and the clock outside main and the adapters. The reference's rule also holds its adapters, so a repo whose adapter reads either exempts that adapter;
 - depguard's rule refusing `os/exec` in test files outside the slow test-support package;
@@ -97,4 +100,5 @@ What a repo copies and adapts:
 Where the reference differs from the method:
 
 - Its `check` also runs `claude plugin validate`, which only a plugin repo needs. A copying repo drops the loremason-only steps.
+- Its `check` also lints with the `race` tag and for Windows, for files behind those constraints; a copying repo keeps them only if it has such files.
 - It has no `mutate` target: the first repo needing one writes it.

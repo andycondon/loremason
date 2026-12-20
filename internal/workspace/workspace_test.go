@@ -266,7 +266,7 @@ func TestLockWaitsForTheHolder(t *testing.T) {
 	select {
 	case u := <-got:
 		u()
-	case <-time.After(5 * time.Second):
+	case <-time.After(5 * time.Second): // a backstop: a hang fails here, not at go test -timeout
 		t.Fatal("the second Lock never returned after the first unlocked")
 	}
 }

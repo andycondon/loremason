@@ -6,7 +6,7 @@ SHELL := /bin/bash
 
 .DEFAULT_GOAL := check
 
-.PHONY: install test test-slow check
+.PHONY: install test test-slow bench check
 
 # install builds mason and sparky from this clone into $GOBIN, or
 # $(go env GOPATH)/bin when GOBIN is unset.
@@ -18,12 +18,17 @@ install:
 test:
 	tools/test.sh -race ./...
 
-# test-slow runs the whole suite with the slow build tag: the tests that run
-# another program, a container, a server or the network, besides the fast
-# ones. It runs with no race detector and no test cache, because a slow test
-# talks to things outside the build. CI runs it in its own job.
+# test-slow runs the whole suite with the slow build tag, the fast tests
+# included, since Go can't select tests by tag. It runs with no race detector
+# and no test cache, because a slow test talks to things outside the build.
+# CI runs it in its own job.
 test-slow:
 	tools/test.sh -tags slow -count=1 ./...
+
+# bench runs the benchmarks on main and on this tree, and compares them with
+# benchstat. On demand only: it is in neither check nor CI.
+bench:
+	tools/bench.sh
 
 # check runs everything a commit must pass, in order, and stops at the first
 # that fails: gofmt (which exits 0 even when it lists files, so the recipe
