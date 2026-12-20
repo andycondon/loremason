@@ -285,7 +285,7 @@ func TestSetStatusNames(t *testing.T) {
 	if got := sp.Reason(sp.Outcomes[2]); got != "`task_aaaaa2@r2` names a revision; name the record, `task_aaaaa2`" {
 		t.Errorf("reason = %q", got)
 	}
-	if got := sp.Reason(sp.Outcomes[3]); got != "`fnd_bbbbbb` is a finding; mason status sets only these types: decision, idea, initiative, prd, requirement, task" {
+	if got := sp.Reason(sp.Outcomes[3]); got != "`fnd_bbbbbb` is a finding; mason status sets only these types: decision, idea, initiative, plan, prd, requirement, task" {
 		t.Errorf("reason = %q", got)
 	}
 	if sp.Outcomes[4].From != "accepted" || sp.Outcomes[4].To != "accepted" {
@@ -527,4 +527,99 @@ func TestSetStatusRefusesAStatusAnInitiativeDoesNotHave(t *testing.T) {
 	assert.Equal(t, WouldBreak, sp.Outcomes[0].Result)
 	assert.True(t, sp.Empty())
 	assert.Equal(t, before, w.Read("initiative/ini_aaaaa1.md"))
+}
+
+// ---- plans ----
+
+func statusPlan(id, status string) string {
+	return fmt.Sprintf("---\nid: %s\ntitle: Plan %s\nstatus: %s\ncreated: 2026-11-22\n---\n\nSteps.\n", id, id, status)
+}
+
+func TestSetStatusSetsAPlansStatusWithATrail(t *testing.T) {
+	w := testws.New(t, map[string]string{"plan/plan_aaaaa1.md": statusPlan("plan_aaaaa1", "proposed")})
+	sp := setStatus(t, w, []string{"plan_aaaaa1"}, "accepted")
+	require.Len(t, sp.Outcomes, 1)
+	require.Equal(t, Changed, sp.Outcomes[0].Result, sp.Reason(sp.Outcomes[0]))
+	require.NoError(t, Apply(w.Root, sp.Plan))
+
+	got := w.Read("plan/plan_aaaaa1.md")
+	assert.Contains(t, got, "\nstatus: accepted\n")
+	assert.Contains(t, got, "\nstatus_set: {status: accepted, session: s1, actor: ann}\n")
+	assert.Empty(t, problems(t, w))
+}
+
+// ---- progress ----
+
+func setProgress(t *testing.T, w *testws.Workspace, names []string, to string) *StatusPlan {
+	t.Helper()
+	res := checked(t, w)
+	sp, err := SetProgress(res.Graph, names, to, coretypes.Registry().ProgressTypes(), res.Broken(), judgeFrom(t, w, res))
+	require.NoError(t, err)
+	return sp
+}
+
+func TestSetProgressWritesTheFieldAndNothingElse(t *testing.T) {
+	w := testws.New(t, map[string]string{"task/task_aaaaa1.md": statusTask("task_aaaaa1", "accepted", "progress: todo # keep\n")})
+	for _, to := range []string{"in_progress", "blocked", "done", "todo"} {
+		sp := setProgress(t, w, []string{"task_aaaaa1"}, to)
+		require.Len(t, sp.Outcomes, 1)
+		require.Equal(t, Changed, sp.Outcomes[0].Result, sp.Reason(sp.Outcomes[0]))
+		require.NoError(t, Apply(w.Root, sp.Plan))
+
+		got := w.Read("task/task_aaaaa1.md")
+		assert.Contains(t, got, "\nprogress: "+to+" # keep\n")
+		assert.NotContains(t, got, "status_set")
+		assert.Empty(t, problems(t, w))
+	}
+}
+
+func TestSetProgressAddsAMissingFieldAndKnowsTheDefault(t *testing.T) {
+	w := testws.New(t, map[string]string{"task/task_aaaaa1.md": statusTask("task_aaaaa1", "accepted", "")})
+	sp := setProgress(t, w, []string{"task_aaaaa1"}, "todo")
+	wantResults(t, sp, Already)
+	assert.True(t, sp.Empty())
+
+	sp = setProgress(t, w, []string{"task_aaaaa1"}, "done")
+	wantResults(t, sp, Changed)
+	assert.Equal(t, "todo", sp.Outcomes[0].From)
+	require.NoError(t, Apply(w.Root, sp.Plan))
+	assert.Contains(t, w.Read("task/task_aaaaa1.md"), "\nprogress: done\n")
+	assert.Empty(t, problems(t, w))
+}
+
+func TestSetProgressOpensNoRevision(t *testing.T) {
+	w := testws.New(t, map[string]string{"task/task_aaaaa1.md": statusTask("task_aaaaa1", "accepted", "progress: todo\n")})
+	before := checked(t, w)
+	n, err := before.Graph.Lookup("task_aaaaa1")
+	require.NoError(t, err)
+	fp := n.Current().Rev
+
+	sp := setProgress(t, w, []string{"task_aaaaa1"}, "done")
+	require.NoError(t, Apply(w.Root, sp.Plan))
+	n, err = checked(t, w).Graph.Lookup("task_aaaaa1")
+	require.NoError(t, err)
+	assert.Equal(t, fp, n.Current().Rev)
+}
+
+func TestSetProgressRefusesWhatItCannotSet(t *testing.T) {
+	w := testws.New(t, map[string]string{
+		"task/task_aaaaa1.md":    statusTask("task_aaaaa1", "accepted", "progress: todo\n"),
+		"decision/dec_aaaaa1.md": statusDecision("dec_aaaaa1", "proposed", "", "Body."),
+	})
+	sp := setProgress(t, w, []string{"task_aaaaa1", "dec_aaaaa1", "task_zzzzz9"}, "finished")
+	wantResults(t, sp, WouldBreak, NotCovered, NotFound)
+	assert.Equal(t, "`dec_aaaaa1` is a decision; mason progress sets only these types: task", sp.Reason(sp.Outcomes[1]))
+	assert.Contains(t, sp.Reason(sp.Outcomes[0]), "setting this task's progress to finished would give:")
+	assert.True(t, sp.Empty())
+}
+
+func TestSetProgressLeavesAPromotedTaskToItsIssue(t *testing.T) {
+	w := testws.New(t, map[string]string{
+		"artifact/art_a1a1a1.md": promotedIssue,
+		"task/task_aaaaa1.md":    "---\nid: task_aaaaa1\ntitle: Task\nstatus: accepted\ntracked_in: [art_a1a1a1]\ncreated: 2026-11-22\n---\n\nPromoted to [o/r#1](https://github.com/o/r/issues/1).\n",
+	})
+	sp := setProgress(t, w, []string{"task_aaaaa1"}, "done")
+	wantResults(t, sp, Promoted)
+	assert.Equal(t, "it is promoted, so its progress lives in its issue; change it there", sp.Reason(sp.Outcomes[0]))
+	assert.True(t, sp.Empty())
 }

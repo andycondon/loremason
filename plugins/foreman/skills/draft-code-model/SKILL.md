@@ -71,7 +71,7 @@ Hand the model over only now, after the review. Give the person:
 - the drafter's summary of the two diagrams, the files touched and the overlaps with other plans;
 - each scenario the drafter couldn't name a test for, and each choice it left open;
 - for a promoted task, that the content came from a cached copy, or from the issue at its new address, naming it, when it did;
-- that the plan is `proposed`: the person reads it, and only they accept it, by setting `status: accepted` in its header (`mason status` doesn't set a plan's status), then running `mason sync`.
+- that the plan is `proposed`: the person reads it, and only they accept it, with `mason status accepted <plan>`.
 
 ## Rules
 

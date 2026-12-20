@@ -76,6 +76,7 @@ const help = "mason creates and checks the records of a context graph, keeps the
 	"  sync         pin links, record fingerprints and regenerate the pages\n" +
 	"  revise       open a new revision before changing a record's meaning\n" +
 	"  status       set the status of one or more records, leaving a trail on each\n" +
+	"  progress     set the progress of one or more records whose type has progress (tasks)\n" +
 	"  recheck      show what changed in a link's target, or with -m record that it still holds: re-pins each pinned link and records the current acknowledgement on each link that follows an outside source; a closed or fallen target is refused\n" +
 	"  rehash       show how the source an artifact names changed since it was acknowledged, or with -m acknowledge the change, with the reason as evidence: a held file or an issue\n" +
 	"  find         list the records whose title or body has all of the words\n" +

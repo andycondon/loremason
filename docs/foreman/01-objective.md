@@ -51,7 +51,7 @@ Every arrow exists today; the acceptance gate is a convention, below. A task can
 ## Task lifecycle
 
 - **`status` is the commitment.** A task is `proposed` until a person accepts it, and `accepted` is the go-ahead to build. Only a person sets it.
-- **`progress` is the work.** The closing step sets `done` once the criteria are verified and the work is merged.
+- **`progress` is the work.** The closing step sets `done` (`mason progress done <task>`) once the criteria are verified and the work is merged.
 - **A finished blocker releases what it blocks.** `blocked_by` counts as satisfied once its target is done or its issue is closed. The link stays as history.
 - **A task traces to the session that drafted it** through `generated_by: activity`, as plans and findings do.
 - **Initiatives are the milestones.** An initiative's goals are its exit criteria.

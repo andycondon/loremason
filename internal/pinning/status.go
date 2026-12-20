@@ -24,6 +24,7 @@ const (
 	WouldBreak                         // the change would add an error, to its file or another
 	ChangedMeanwhile                   // a file changed on disk while the command ran
 	TakesItsStatus                     // an in-force status on a record that takes its status from another (a requirement from its PRD)
+	Promoted                           // for mason progress, a promoted task: its progress lives in its issue
 )
 
 // Outcome is one name given, and what became of it.
@@ -36,6 +37,8 @@ type Outcome struct {
 	Err       error     // for NotFound, Lookup's error, with its suggestion
 	At        diag.List // for WouldBreak, the added errors
 	Refreshed bool      // for Changed, the current revision's fingerprint was refreshed (refreshUnsealed)
+	sets      string    // what was set, as the reasons name it: "" for the status, "progress" for the progress
+	cmd       string    // the command that set it, as NotCovered names it
 }
 
 // Reason is the outcome in words for the command's line, made from Err or At
@@ -51,8 +54,10 @@ func (o Outcome) reason(covered []string) string {
 		return fmt.Sprintf("`%s` names a revision; name the record, `%s`", o.Name, ref.Name)
 	case NotCovered:
 		kind := o.Node.Kind.Name
-		return fmt.Sprintf("`%s` is %s; mason status sets only these types: %s",
-			o.Node.ID, words.Article(kind), strings.Join(covered, ", "))
+		return fmt.Sprintf("`%s` is %s; %s sets only these types: %s",
+			o.Node.ID, words.Article(kind), o.cmd, strings.Join(covered, ", "))
+	case Promoted:
+		return "it is promoted, so its progress lives in its issue; change it there"
 	case HasErrors:
 		return "its file has errors; fix them first (see `mason validate`)"
 	case TakesItsStatus:
@@ -71,7 +76,11 @@ func (o Outcome) reason(covered []string) string {
 			other = true
 			msgs = append(msgs, fmt.Sprintf("%s:%d: %s", d.Path, d.Line, d.Msg))
 		}
-		s := fmt.Sprintf("setting this %s to %s would give: %s", o.Node.Type().Name, o.To, strings.Join(msgs, "; "))
+		what := o.Node.Type().Name
+		if o.sets != "" {
+			what += "'s " + o.sets
+		}
+		s := fmt.Sprintf("setting this %s to %s would give: %s", what, o.To, strings.Join(msgs, "; "))
 		if other {
 			s += "; if that record was edited since the last sync, run `mason sync`, then this again"
 		}
@@ -159,12 +168,50 @@ type Judge func(*Plan) (added diag.List, changed []string, err error)
 // A status the type doesn't have is refused this way, by the schema's
 // error. Only errors refuse; warnings are left for after sync.
 func SetStatus(g *graph.Graph, names []string, to string, trail Trail, covered []string, broken Broken, judge Judge) (*StatusPlan, error) {
+	return setField(g, names, to, covered, judge, fieldSetter{
+		cmd: "mason status",
+		classify: func(n *graph.Node) (string, ResultKind) {
+			from := n.HeldStatus().Status
+			switch {
+			case n.IsSubrecord() || n.Type().StatusSetField == "":
+				return from, NotCovered
+			case takesStatusFrom(n, to):
+				return from, TakesItsStatus
+			case broken[n.File.Path]:
+				return from, HasErrors
+			case n.Status() == to:
+				return from, Already
+			}
+			return from, Changed
+		},
+		write: func(p *Plan, n *graph.Node, from string) bool {
+			p.setStatus(n, graph.StatusSet{Status: to, Session: trail.Session, Actor: trail.Actor})
+			refreshed := p.refreshUnsealed(n.File)
+			p.say(n.File, "status %s -> %s", from, to)
+			return refreshed
+		},
+	})
+}
+
+// fieldSetter is what differs between setting a status and setting a
+// progress: how a record is classed (Changed means it is to be set), and how
+// one is written, which returns whether it refreshed a fingerprint.
+type fieldSetter struct {
+	cmd      string // the command, for NotCovered's reason
+	sets     string // what it sets, for WouldBreak's reason; "" for the status
+	classify func(n *graph.Node) (from string, r ResultKind)
+	write    func(p *Plan, n *graph.Node, from string) (refreshed bool)
+}
+
+// setField is SetStatus's work, shared with SetProgress: the names, the
+// batch judged in rounds, and the plan.
+func setField(g *graph.Graph, names []string, to string, covered []string, judge Judge, set fieldSetter) (*StatusPlan, error) {
 	var outs []Outcome
 	taken := map[*graph.Node]bool{}
 	missing := map[string]bool{} // names Lookup couldn't find
 	var left []int               // indexes into outs of the records still to set
 	for _, name := range names {
-		o := Outcome{Name: name, To: to}
+		o := Outcome{Name: name, To: to, sets: set.sets, cmd: set.cmd}
 		ref, err := graph.ParseRef(name)
 		switch {
 		case err == nil && ref.Rev != 0:
@@ -189,18 +236,13 @@ func SetStatus(g *graph.Graph, names []string, to string, trail Trail, covered [
 			continue
 		}
 		taken[n] = true
-		o.Node, o.From = n, n.HeldStatus().Status
-		switch {
-		case n.IsSubrecord() || n.Type().StatusSetField == "":
-			o.Result = NotCovered
-		case takesStatusFrom(n, to):
-			o.Result = TakesItsStatus
-		case broken[n.File.Path]:
-			o.Result = HasErrors
-		case n.Status() == to:
-			o.Result = Already
-		default:
+		o.Node = n
+		var r ResultKind
+		o.From, r = set.classify(n)
+		if r == Changed {
 			left = append(left, len(outs))
+		} else {
+			o.Result = r
 		}
 		outs = append(outs, o)
 	}
@@ -210,10 +252,7 @@ func SetStatus(g *graph.Graph, names []string, to string, trail Trail, covered [
 		refreshed := make([]bool, len(idx))
 		for i, k := range idx {
 			n := outs[k].Node
-			f := n.File
-			p.setStatus(n, graph.StatusSet{Status: to, Session: trail.Session, Actor: trail.Actor})
-			refreshed[i] = p.refreshUnsealed(f)
-			p.say(f, "status %s -> %s", outs[k].From, to)
+			refreshed[i] = set.write(p, n, outs[k].From)
 		}
 		return p, refreshed
 	}
@@ -335,6 +374,38 @@ func SetStatus(g *graph.Graph, names []string, to string, trail Trail, covered [
 	return &StatusPlan{Plan: p, Outcomes: outs, Covered: covered}, nil
 }
 
+// SetProgress plans setting one progress, to, on the records names give,
+// as SetStatus does a status, and with the same outcomes. covered is the
+// types that declare progress (registry.ProgressTypes). A promoted task is
+// Promoted: its progress lives in its issue. Progress is no part of a
+// record's meaning, so nothing is revised and no trail is written. A value
+// the schema doesn't allow is WouldBreak, by the schema's error.
+func SetProgress(g *graph.Graph, names []string, to string, covered []string, broken Broken, judge Judge) (*StatusPlan, error) {
+	return setField(g, names, to, covered, judge, fieldSetter{
+		cmd:  "mason progress",
+		sets: "progress",
+		classify: func(n *graph.Node) (string, ResultKind) {
+			from := n.Progress()
+			switch {
+			case n.IsSubrecord() || n.Type().Progress == nil:
+				return from, NotCovered
+			case n.Tracked():
+				return from, Promoted
+			case broken[n.File.Path]:
+				return from, HasErrors
+			case from == to:
+				return from, Already
+			}
+			return from, Changed
+		},
+		write: func(p *Plan, n *graph.Node, from string) bool {
+			p.setProgress(n, to)
+			p.say(n.File, "progress %s -> %s", from, to)
+			return false
+		},
+	})
+}
+
 // setStatus plans writing s.Status into n's status field, keeping the
 // field's comments, and s as the trail in its type's status_set_field.
 func (p *Plan) setStatus(n *graph.Node, s graph.StatusSet) {
@@ -350,6 +421,21 @@ func (p *Plan) setStatus(n *graph.Node, s graph.StatusSet) {
 	}
 	setField := n.Type().StatusSetField
 	e.set[setField] = record.Render(setField, s.Out())
+}
+
+// setProgress plans writing progress into n's progress field, keeping the
+// field's comments.
+func (p *Plan) setProgress(n *graph.Node, progress string) {
+	e := p.edit(n.File)
+	if e.set == nil {
+		e.set = map[string]string{}
+	}
+	field := n.Type().Progress.Field
+	if v, ok := n.Fields.Get(field); ok {
+		e.set[field] = v.Rewrite(record.Str(progress).WithCommentsOf(v))
+	} else {
+		e.set[field] = record.Render(field, record.Str(progress))
+	}
 }
 
 // Reopen plans what changing n does to the record it takes its status from,

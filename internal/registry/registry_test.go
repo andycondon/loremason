@@ -755,8 +755,11 @@ func TestStatusSetTypes(t *testing.T) {
 	if got := r.StatusSetTypes(); !slices.Equal(got, []string{"alpha", "zeta"}) {
 		t.Errorf("StatusSetTypes = %v", got)
 	}
-	if got := coreTypes(t).StatusSetTypes(); !slices.Equal(got, []string{"decision", "idea", "initiative", "prd", "requirement", "task"}) {
+	if got := coreTypes(t).StatusSetTypes(); !slices.Equal(got, []string{"decision", "idea", "initiative", "plan", "prd", "requirement", "task"}) {
 		t.Errorf("shipped StatusSetTypes = %v", got)
+	}
+	if got := coreTypes(t).ProgressTypes(); !slices.Equal(got, []string{"task"}) {
+		t.Errorf("shipped ProgressTypes = %v", got)
 	}
 	for _, n := range []string{"task", "decision", "initiative"} {
 		if got := typ(t, n).StatusSetField; got != "status_set" {

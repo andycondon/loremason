@@ -20,6 +20,9 @@
     "status": {
       "$ref": "common.json#/$defs/maturity"
     },
+    "status_set": {
+      "$ref": "common.json#/$defs/status_set"
+    },
     "part_of": {
       "$ref": "common.json#/$defs/links"
     },

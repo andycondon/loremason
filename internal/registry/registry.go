@@ -1317,6 +1317,19 @@ func (r *Registry) StatusSetTypes() []string {
 	return names
 }
 
+// ProgressTypes lists the names of the types that declare progress
+// (Type.Progress), in order.
+func (r *Registry) ProgressTypes() []string {
+	var names []string
+	for n, t := range r.Types {
+		if t.Progress != nil {
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
 // SubschemaAt returns the compiled schema at a location a validation error
 // names, or nil.
 func (r *Registry) SubschemaAt(url string) *jsonschema.Schema {
