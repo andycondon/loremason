@@ -38,7 +38,7 @@ To refuse, write no plan. Your whole report is:
 
 Then check the mode against `mason show <task ID>`'s links in by `derived_from`: in `new` mode no plan in force may be derived from the task, and in `revise <plan>` and `fix <plan>` mode that plan must be the one, and `proposed`. If they don't match, refuse the same way, saying what you found.
 
-The task's `## Intent`, `## Scope` and `## Acceptance criteria` sections are what you model; each scenario under Acceptance criteria gets a row in the tests table. Its `## Value` section, and Notes when it has them, are context.
+The task's `## Intent`, `## Scope` and `## Acceptance criteria` sections are what you model; each scenario under Acceptance criteria, and each row of a Scenario Outline's examples, gets a row in the tests table. Its `## Value` section, and Notes when it has them, are context.
 
 ## Fix mode
 
@@ -67,7 +67,7 @@ The body opens with the two diagrams, each a ```` ```mermaid ```` block with a `
 
 Then, each under its heading:
 - `## Typed model`: each new or changed type, field, method and function, with the package or file it lives in and what callers use; type names the schema declares are named from the schema, not invented.
-- `## Tests per scenario`: a table with a row for each of the task's scenarios, naming the test that will prove it (its package or file, and its name) and what it checks. A scenario that no test can prove is marked so, with why.
+- `## Tests per scenario`: a table with columns Scenario, Test, Layer, Why above the domain and Checks, and a row for each of the task's scenarios and for each row of a Scenario Outline's examples. Test names the test that will prove it (its package or file, and its name); Checks says what it checks. Layer is the layer that proves it: the domain, a command or one user journey. The domain is the layer by default, and a row proven at the domain leaves Why above the domain empty: it needs no reason for its layer. A row proven at a command or a user journey says, in Why above the domain, why the domain can't prove it. A scenario that no test can prove is marked so in Test, with why, and names no layer. An adapter's own test proves the adapter, not a scenario, so no row's layer is an adapter.
 - `## Files touched`: every file the change adds or changes, tests, fixtures and docs included.
 - `## Overlaps with other plans`: each plan in force that names the same files or types, and what is shared; "None found" if none.
 
