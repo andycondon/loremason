@@ -126,3 +126,20 @@ func TestMainCheckoutThroughASymlink(t *testing.T) {
 		want(t, filepath.Join(link, "sub"), filepath.Join(c.wantDir, "sub"))
 	}
 }
+
+func TestCommitHoldsAFileAsItIsNow(t *testing.T) {
+	m := filepath.Join(setup(t), "m")
+	repo(t, m)
+	head := slowtest.Git(t, m, "rev-parse", "HEAD")
+	if got := Commit(m, "sub/f"); got != head || got == "" {
+		t.Errorf("clean tracked file: Commit = %q, want HEAD %q", got, head)
+	}
+	os.WriteFile(filepath.Join(m, "sub", "f"), []byte("changed"), 0o644)
+	if got := Commit(m, "sub/f"); got != "" {
+		t.Errorf("modified file: Commit = %q, want none", got)
+	}
+	os.WriteFile(filepath.Join(m, "new"), []byte("y"), 0o644)
+	if got := Commit(m, "new"); got != "" {
+		t.Errorf("untracked file: Commit = %q, want none", got)
+	}
+}
