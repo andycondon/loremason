@@ -16,7 +16,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/andycondon/loremason/internal/index"
+	"github.com/andycondon/loremason/internal/index" //nolint:depguard // a page renders the index's Overview and PageEntry types; turning this around is left for later
 	"github.com/andycondon/loremason/internal/mdlink"
 )
 

@@ -43,7 +43,35 @@ const (
 	modelsOutOfForce                        // "task_x (T) has no code model in force: plan_a (P) is rejected; draft a new one with foreman:draft-code-model and accept it"
 	modelRecheck                            // "task_x (T)'s code model needs a re-check: plan_a derived_from task_x (stale); run loremason:recheck on that link"
 	modelUnpinned                           // "task_x (T)'s code model isn't pinned to it yet: plan_a derived_from task_x; run mason sync, then mason gate again"
+	outOfForce                              // the one task tracking an issue address is out of force; worded as notAccepted
 )
+
+// The error values of gate's issue-address refusals. A *refusal of one of
+// those kinds is its kind's value for errors.Is (refusal.Is); the other kinds
+// have none.
+var (
+	errNoRecordTracks = errors.New("no task record tracks the issue address")
+	errOutOfForce     = errors.New("the task record tracking the issue address is out of force")
+	errRecordsTrack   = errors.New("more than one task record tracks the issue address")
+	errNotAnAddress   = errors.New("the argument isn't a record ID or an issue address")
+)
+
+// value is the error value of an issue-address refusal kind, or nil for the
+// other kinds.
+func (k refusalKind) value() error {
+	switch k {
+	case noRecordTracks:
+		return errNoRecordTracks
+	case outOfForce:
+		return errOutOfForce
+	case recordsTrack:
+		return errRecordsTrack
+	case notAnAddress:
+		return errNotAnAddress
+	default:
+		return nil
+	}
+}
 
 // refusal is mason gate's answer when the task may not be planned or
 // built. Error is the one line the agents quote.
@@ -59,11 +87,17 @@ type refusal struct {
 	edge   string          // modelRecheck and modelUnpinned: the code model's edge to the task, for naming each link
 }
 
+// Is reports whether target is the error value of r's kind (refusalKind.value).
+func (r *refusal) Is(target error) bool {
+	v := r.kind.value()
+	return v != nil && v == target
+}
+
 func (r *refusal) Error() string {
 	switch r.kind {
 	case notATask:
 		return fmt.Sprintf("%s is %s, which has no progress, so it isn't planned or built", r.task.ID, words.Article(r.task.Type))
-	case notAccepted:
+	case notAccepted, outOfForce:
 		return fmt.Sprintf("%s (%s) is %s, not accepted", r.task.ID, r.task.Title, r.task.Status)
 	case noRecordTracks:
 		return fmt.Sprintf("no task record tracks %s", r.url)
@@ -110,7 +144,7 @@ func (r *refusal) Error() string {
 
 // gateTask resolves arg to the one record it names, by x.Show. When
 // p.Address(arg) is ok, the record is found through tracking: the one in
-// force tracking it; else, when none in force do, a notAccepted refusal for
+// force tracking it; else, when none in force do, an outOfForce refusal for
 // the one out of force, or recordsTrack for more; noRecordTracks only when
 // none do at all; and recordsTrack for two or more in force. Otherwise arg
 // itself goes to x.Show as a record ID, sub-record ID or alias. When Show
@@ -137,7 +171,7 @@ func gateTask(x *index.Index, p observe.Provider, arg string) (*index.Detail, er
 		case len(inForce) > 1:
 			return nil, &refusal{kind: recordsTrack, url: url, tasks: summaries(inForce)}
 		case len(closed) == 1:
-			return nil, &refusal{kind: notAccepted, task: closed[0].Task}
+			return nil, &refusal{kind: outOfForce, task: closed[0].Task, url: url}
 		case len(closed) > 1:
 			return nil, &refusal{kind: recordsTrack, url: url, tasks: summaries(closed)}
 		default:

@@ -1,0 +1,274 @@
+version: "2"
+
+linters:
+  default: none
+  enable:
+    # staticcheck and unused together are what standalone staticcheck runs:
+    # golangci-lint splits staticcheck's U1000 out as the unused linter.
+    - staticcheck
+    - unused
+    - nolintlint
+    - depguard
+    - forbidigo
+  settings:
+    staticcheck:
+      # Standalone staticcheck's defaults (every check but its non-default
+      # SA9003, ST1000, ST1003, ST1016, ST1020, ST1021, ST1022 and ST1023),
+      # plus ST1020, ST1021 and ST1022. Standalone staticcheck doesn't run
+      # the QF quickfix checks, so they stay off here too. This list mirrors
+      # the defaults of the staticcheck version golangci-lint bundles:
+      # recheck it when golangci-lint is upgraded.
+      checks:
+        - all
+        - -SA9003
+        - -ST1000
+        - -ST1003
+        - -ST1016
+        - -ST1023
+        - -QF*
+    depguard:
+      # The import rules. Each list holds the files it names; an import must
+      # pass every list its file is in. Paths start at ${base-path}, the
+      # folder holding this file, so a folder above the clone can't match.
+      # The pack lists are written per pack: a new pack needs its own
+      # pack-, cmd- and schema- lists, modelled on sparky's, its folders
+      # added to the exclusions of unlisted-pack and cmd-other, and its schema
+      # (packs/<pack>/schema$ and packs/<pack>/schema/) added to cmd-mason's
+      # allow list. Until then
+      # unlisted-pack refuses its every pack import, its own included.
+      rules:
+        # Domain code is every non-test file outside cmd/, the adapters
+        # (internal/vcs, internal/index, packs/foreman/tracker/github) and
+        # the test-support packages (internal/testws and below, and every
+        # folder whose name ends in "test", with the folders below it).
+        domain-no-adapter:
+          list-mode: lax
+          files:
+            - "${base-path}/**.go"
+            - "!$test"
+            - "!${base-path}/cmd/**"
+            - "!${base-path}/internal/vcs/**"
+            - "!${base-path}/internal/index/**"
+            - "!${base-path}/packs/foreman/tracker/github/**"
+            # The test-support folders: keep in step with the other depguard
+            # rule and the forbidigo exclusion (linters.exclusions.rules).
+            - "!${base-path}/internal/testws/**"
+            - "!${base-path}/**test/**"
+          deny:
+            - pkg: "github.com/andycondon/loremason/internal/vcs$"
+              desc: &d1 "domain code doesn't run git: take the value it needs as an argument, which the command reads through internal/vcs"
+            - pkg: "github.com/andycondon/loremason/internal/vcs/"
+              desc: *d1
+            - pkg: "github.com/andycondon/loremason/internal/index$"
+              desc: &d2 "domain code doesn't open the SQLite index: take the query's result, or an interface the command satisfies with the index"
+            - pkg: "github.com/andycondon/loremason/internal/index/"
+              desc: *d2
+            - pkg: "github.com/andycondon/loremason/packs/foreman/tracker/github$"
+              desc: &d3 "domain code doesn't call GitHub: use packs/foreman/tracker's types; cmd/mason builds the provider over tracker/github"
+            - pkg: "github.com/andycondon/loremason/packs/foreman/tracker/github/"
+              desc: *d3
+        # Only test files and the test-support packages import test support.
+        test-support-only-in-tests:
+          list-mode: lax
+          files:
+            - "${base-path}/**.go"
+            - "!$test"
+            # The test-support folders: keep in step with the other depguard
+            # rule and the forbidigo exclusion (linters.exclusions.rules).
+            - "!${base-path}/internal/testws/**"
+            - "!${base-path}/**test/**"
+          deny:
+            - pkg: "github.com/andycondon/loremason/internal/testws$"
+              desc: &d4 "internal/testws is test support: import it only from a _test.go file or another test-support package"
+            - pkg: "github.com/andycondon/loremason/internal/testws/"
+              desc: *d4
+            - pkg: "github.com/andycondon/loremason/packs/foreman/issuecache/cachetest$"
+              desc: &d5 "cachetest is test support: import it only from a _test.go file or another test-support package"
+            - pkg: "github.com/andycondon/loremason/packs/foreman/issuecache/cachetest/"
+              desc: *d5
+        # The core (everything outside cmd/ and packs/), test files
+        # included, imports no pack.
+        core-no-pack:
+          list-mode: lax
+          files:
+            - "${base-path}/**.go"
+            - "!${base-path}/cmd/**"
+            - "!${base-path}/packs/**"
+          deny:
+            - pkg: "github.com/andycondon/loremason/packs/"
+              desc: "the core imports no pack: reach pack behaviour through a core interface (as observe.Provider) that cmd/mason wires a pack into"
+        # A pack, test files included, imports only its own packs/ folders.
+        pack-foreman:
+          list-mode: lax
+          files:
+            - "${base-path}/packs/foreman/**"
+          allow:
+            - "github.com/andycondon/loremason/packs/foreman$"
+            - "github.com/andycondon/loremason/packs/foreman/"
+          deny:
+            - pkg: "github.com/andycondon/loremason/packs/"
+              desc: "a pack imports no other pack: move what both need into the core, or wire them together in cmd/mason"
+        pack-sparky:
+          list-mode: lax
+          files:
+            - "${base-path}/packs/sparky/**"
+          allow:
+            - "github.com/andycondon/loremason/packs/sparky$"
+            - "github.com/andycondon/loremason/packs/sparky/"
+          deny:
+            - pkg: "github.com/andycondon/loremason/packs/"
+              desc: "a pack imports no other pack: move what both need into the core, or wire them together in cmd/mason"
+        unlisted-pack:
+          list-mode: lax
+          files:
+            - "${base-path}/packs/**"
+            - "!${base-path}/packs/foreman/**"
+            - "!${base-path}/packs/sparky/**"
+          deny:
+            - pkg: "github.com/andycondon/loremason/packs/"
+              desc: "this pack has no depguard lists of its own: add its pack-, cmd- and schema- lists to .golangci.yml, modelled on sparky's, and its schema (packs/<pack>/schema$ and packs/<pack>/schema/) to cmd-mason's allow list"
+        # A pack schema's non-test files import nothing else from their pack:
+        # mason links the schema, so it must not reach the pack's code.
+        schema-foreman:
+          list-mode: lax
+          files:
+            - "${base-path}/packs/foreman/schema/**"
+            - "!$test"
+          allow:
+            - "github.com/andycondon/loremason/packs/foreman/schema$"
+            - "github.com/andycondon/loremason/packs/foreman/schema/"
+          deny:
+            - pkg: "github.com/andycondon/loremason/packs/foreman$"
+              desc: &d6 "a pack's schema imports nothing else from its pack: mason links the schema, so move what it needs into the schema"
+            - pkg: "github.com/andycondon/loremason/packs/foreman/"
+              desc: *d6
+        schema-sparky:
+          list-mode: lax
+          files:
+            - "${base-path}/packs/sparky/schema/**"
+            - "!$test"
+          allow:
+            - "github.com/andycondon/loremason/packs/sparky/schema$"
+            - "github.com/andycondon/loremason/packs/sparky/schema/"
+          deny:
+            - pkg: "github.com/andycondon/loremason/packs/sparky$"
+              desc: &d7 "a pack's schema imports nothing else from its pack: mason links the schema, so move what it needs into the schema"
+            - pkg: "github.com/andycondon/loremason/packs/sparky/"
+              desc: *d7
+        # Under cmd/, test files included, only cmd/mason (pack schemas and
+        # foreman's code, which it compiles in) and a pack's own cmd/<pack>
+        # (that pack's packages) import a pack. Each list holds the files
+        # directly in its folder, so cmd/<pack>/sub is held by cmd-other.
+        cmd-mason:
+          list-mode: lax
+          files:
+            - "${base-path}/cmd/mason/*.go"
+          allow:
+            - "github.com/andycondon/loremason/packs/foreman$"
+            - "github.com/andycondon/loremason/packs/foreman/"
+            - "github.com/andycondon/loremason/packs/sparky/schema$"
+            - "github.com/andycondon/loremason/packs/sparky/schema/"
+          deny:
+            - pkg: "github.com/andycondon/loremason/packs/"
+              desc: "cmd/mason imports only foreman's code and the schemas listed here: add a new pack's schema to this list, or put a pack's other code in its own cmd/<pack>"
+        cmd-foreman:
+          list-mode: lax
+          files:
+            - "${base-path}/cmd/foreman/*.go"
+          allow:
+            - "github.com/andycondon/loremason/packs/foreman$"
+            - "github.com/andycondon/loremason/packs/foreman/"
+          deny:
+            - pkg: "github.com/andycondon/loremason/packs/"
+              desc: "a pack's command imports only its own pack: wire another pack in from cmd/mason"
+        cmd-sparky:
+          list-mode: lax
+          files:
+            - "${base-path}/cmd/sparky/*.go"
+          allow:
+            - "github.com/andycondon/loremason/packs/sparky$"
+            - "github.com/andycondon/loremason/packs/sparky/"
+          deny:
+            - pkg: "github.com/andycondon/loremason/packs/"
+              desc: "a pack's command imports only its own pack: wire another pack in from cmd/mason"
+        cmd-other:
+          list-mode: lax
+          files:
+            - "${base-path}/cmd/**"
+            - "!${base-path}/cmd/mason/*.go"
+            - "!${base-path}/cmd/foreman/*.go"
+            - "!${base-path}/cmd/sparky/*.go"
+          deny:
+            - pkg: "github.com/andycondon/loremason/packs/"
+              desc: "only cmd/mason and a pack's own cmd/<pack> import a pack: move this code into one of them"
+        # internal/cli knows nothing about loremason: its non-test files
+        # import only the standard library and internal/suggest.
+        cli-std-and-suggest-only:
+          list-mode: strict
+          files:
+            - "${base-path}/internal/cli/*.go"
+            - "!$test"
+          allow:
+            - "$gostd"
+            - "github.com/andycondon/loremason/internal/suggest$"
+          deny:
+            - pkg: "github.com/andycondon/loremason/"
+              desc: "internal/cli knows nothing about loremason: take what it needs as a value or func the command passes in through App or Env, and import only the standard library and internal/suggest"
+    forbidigo:
+      # The calls domain code doesn't make. With analyze-types, pkg matches
+      # the package a name resolves to, so an aliased or dot import is
+      # caught too. Setting forbid replaces forbidigo's default fmt.Print
+      # pattern. forbidigo has no per-path settings: the files each rule
+      # holds are set in linters.exclusions.rules below, keyed on the start
+      # of its message.
+      analyze-types: true
+      forbid:
+        # Domain code reads no environment or clock (internal/ and packs/).
+        - pattern: '^os\.(Getenv|LookupEnv|Environ)$'
+          pkg: '^os$'
+          msg: "domain code reads no environment or clock: take the value as an argument, which the command reads from the environment"
+        - pattern: '^time\.Now$'
+          pkg: '^time$'
+          msg: "domain code reads no environment or clock: take the time as an argument, which the command reads with time.Now"
+        # Only a command builds the types. forbidigo matches the call, not
+        # its arguments, so this refuses registry.Parse whatever it is
+        # given, not only the core schema's FS.
+        - pattern: '^registry\.Parse$'
+          pkg: '^github\.com/andycondon/loremason/internal/registry$'
+          msg: "only a command builds the types: take the *registry.Registry the command built, or coretypes.Registry() in a test"
+    nolintlint:
+      # A //nolint directive without a reason fails the lint.
+      require-explanation: true
+  exclusions:
+    # Files marked as generated are linted too: the rules hold them like any other.
+    generated: disable
+    # Paths are relative to this file (run.relative-path-mode's default,
+    # cfg), so ^ anchors them at the clone's root.
+    rules:
+      # forbidigo's rules hold only non-test files,
+      - linters:
+          - forbidigo
+        path: _test\.go$
+      # outside the test-support packages: internal/testws and below, and
+      # every folder whose name ends in "test", with the folders below it.
+      # The test-support folders: keep in step with the depguard rules'
+      # test-support exclusions (domain-no-adapter, test-support-only-in-tests).
+      - linters:
+          - forbidigo
+        path: ^internal/testws/|(^|/)[^/]*test/
+      # The environment and clock rule holds only internal/ and packs/.
+      - linters:
+          - forbidigo
+        path-except: ^(internal|packs)/
+        text: domain code reads no environment or clock
+      # cmd/ and the files of internal/registry itself (not the packages below it) build the types.
+      - linters:
+          - forbidigo
+        path: ^(cmd/|internal/registry/[^/]+$)
+        text: only a command builds the types
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  # Keep a second issue on the same line.
+  uniq-by-line: false

@@ -59,7 +59,7 @@ func issueFake(title, body string) *trackertest.Fake {
 func promotedFiles(t *testing.T) map[string]string {
 	files := initiativeWorkspace(t)
 	files["artifact/art_a1a1a1.md"] = rec("art_a1a1a1", "Issue one", "kind: issue", "url: "+issueURL)
-	files["task/task_p1p1p1.md"] = "---\nid: task_p1p1p1\ntitle: Promoted one\nstatus: accepted\npart_of: " + ini + "\ntracked_in: [art_a1a1a1]\ncreated: 2026-11-22\n---\n\nSee the issue.\n"
+	files["task/task_p1p1p1.md"] = promotedRecord("task_p1p1p1", "Promoted one", "accepted")
 	files["task/task_c3c3c3.md"] = rec("task_c3c3c3", "Write the docs", "status: proposed", "part_of: "+ini)
 	return files
 }

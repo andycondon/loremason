@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/andycondon/loremason/internal/graph"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 // NotMarkedError is returned by Find when the override names a folder that

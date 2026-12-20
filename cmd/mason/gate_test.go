@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"errors"
+	"flag"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -9,13 +11,18 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/index"
 	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/packs/foreman/issuecache/cachetest"
 	"github.com/andycondon/loremason/packs/foreman/tracker/trackertest"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestGateJudge(t *testing.T) {
@@ -300,4 +307,93 @@ func TestGateLetsAnAcceptedTaskThrough(t *testing.T) {
 		t.Errorf("stdout has an issue line: %q", out)
 	}
 	noCalls(t, f)
+}
+
+// ---- gate's issue-address refusals ----
+
+// gateErr runs mason gate's action in-process on arg, in the workspace
+// newWorkspace pointed mason at, and returns its error, which run would turn
+// into an exit code. It fails the test when gate changed graph/ or the cache,
+// or printed to stdout while refusing.
+func gateErr(t *testing.T, w *testws.Workspace, arg string) error {
+	t.Helper()
+	before := gateState(t, w)
+	var stdout, stderr bytes.Buffer
+	act := gateCmd.Setup(flag.NewFlagSet("gate", flag.ContinueOnError))
+	err := act(&cli.Env{Stdout: &stdout, Stderr: &stderr}, []string{arg})
+	assert.Equal(t, before, gateState(t, w), "mason gate changed the workspace")
+	if err != nil {
+		assert.Empty(t, stdout.String(), "mason gate refused but printed to stdout")
+	}
+	return err
+}
+
+// addressRefusals are the error values of gate's four issue-address refusals.
+var addressRefusals = []error{errNoRecordTracks, errOutOfForce, errRecordsTrack, errNotAnAddress}
+
+// requireAddressRefusal checks that err is want, and none of the other
+// issue-address refusals.
+func requireAddressRefusal(t *testing.T, err, want error) {
+	t.Helper()
+	require.Error(t, err)
+	for _, v := range addressRefusals {
+		assert.Equal(t, v == want, errors.Is(err, v), "errors.Is(%q, %q)", err, v)
+	}
+}
+
+// heldCopy puts a copy of the issue at issueURL in the workspace's issue
+// cache, fetched 3 hours ago.
+func heldCopy(t *testing.T, w *testws.Workspace, opts ...cachetest.Option) {
+	t.Helper()
+	cachetest.Issue(t, w, issueURL, "Cached title", "Cached body.",
+		append([]cachetest.Option{cachetest.CheckedAt(time.Now().Add(-3 * time.Hour))}, opts...)...)
+}
+
+func TestGateRefusesAnAddressNoTaskTracks(t *testing.T) {
+	w := newWorkspace(t, promotedFiles(t))
+	requireAddressRefusal(t, gateErr(t, w, "https://github.com/o/r/issues/7"), errNoRecordTracks)
+}
+
+func TestGateRefusesAnAddressWhoseTaskIsOutOfForce(t *testing.T) {
+	t.Run("its address", func(t *testing.T) {
+		w := newWorkspace(t, promotedWith(t, "rejected"))
+		requireAddressRefusal(t, gateErr(t, w, issueURL), errOutOfForce)
+	})
+	// The held copy says the issue moved, so only its current address
+	// matches the task.
+	t.Run("the address its issue moved to", func(t *testing.T) {
+		const movedURL = "https://github.com/o/r/issues/9"
+		w := newWorkspace(t, promotedWith(t, "rejected"))
+		heldCopy(t, w, cachetest.CurrentURL(movedURL))
+		requireAddressRefusal(t, gateErr(t, w, movedURL), errOutOfForce)
+	})
+}
+
+func TestGateRefusesAnAddressMoreThanOneTaskTracks(t *testing.T) {
+	for _, tc := range []struct{ name, first, second string }{
+		{"in force", "accepted", "accepted"},
+		{"out of force", "rejected", "superseded"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorkspace(t, promotedWith(t, tc.first, tc.second))
+			requireAddressRefusal(t, gateErr(t, w, issueURL), errRecordsTrack)
+		})
+	}
+}
+
+func TestGateRefusesAnArgumentThatIsntAnAddress(t *testing.T) {
+	for _, arg := range []string{"notes/task.md", "task#1"} {
+		t.Run(arg, func(t *testing.T) {
+			w := newWorkspace(t, promotedFiles(t))
+			requireAddressRefusal(t, gateErr(t, w, arg), errNotAnAddress)
+		})
+	}
+	// An unknown ID holds neither "/" nor "#": it stays a record not found.
+	t.Run("an unknown record ID", func(t *testing.T) {
+		w := newWorkspace(t, promotedFiles(t))
+		err := gateErr(t, w, "task_z9z9z9")
+		var nf *index.NotFoundError
+		require.ErrorAs(t, err, &nf)
+		assert.NotErrorIs(t, err, errNotAnAddress)
+	})
 }

@@ -33,7 +33,7 @@ Once sealed, a change of substance (a claim, a criterion, wording that changes m
 
 - **Breaking:** what was built on it needs a re-check. Removing or narrowing something is breaking. When unsure, choose breaking.
 - **Non-breaking:** links to it are re-pinned quietly by `mason sync`. Adding something is usually non-breaking.
-- Status changes, new support links and formatting are not substance and need no revision. Set a task's or decision's status with `mason status <status> <id>...`; edit other such changes in place. Formatting means whitespace and line wrapping only. Markdown markup and typo fixes in meaning fields need a revision.
+- Status changes, new support links and formatting are not substance and need no revision. Set the status of a task, decision, idea, PRD, requirement or initiative with `mason status <status> <id>...`; edit other such changes in place. Formatting means whitespace and line wrapping only. Markdown markup and typo fixes in meaning fields need a revision.
 - If `validate` says a sealed record changed without a revision, undo the edit, run `mason revise`, then make the edit again.
 
 ## Syncing

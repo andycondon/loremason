@@ -63,7 +63,7 @@ func sessionWorkspaceWith(t *testing.T, records map[string]string) *testws.Works
 		all[k] = v
 	}
 	w := newWorkspace(t, all)
-	t.Setenv("LOREMASON_SESSION", "sess-1")
+	t.Setenv("LOREMASON_SESSION", sessionKey)
 	if code, _, errOut := mason("session", "search"); code != 0 {
 		t.Fatalf("mason session search: exit %d, stderr %q", code, errOut)
 	}

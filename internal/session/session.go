@@ -13,7 +13,7 @@ import (
 
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/id"
-	"github.com/andycondon/loremason/internal/index"
+	"github.com/andycondon/loremason/internal/index" //nolint:depguard // the session opens the index to resolve the initiative a reference names; turning this around is left for later
 	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/publish"
 	"github.com/andycondon/loremason/internal/record"

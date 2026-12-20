@@ -13,7 +13,7 @@ func twoInitiatives(t *testing.T) string {
 		"initiative/" + sessionIni + ".md": "---\nid: " + sessionIni + "\ntitle: Search\nslug: search\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
 		"initiative/" + otherIni + ".md":   "---\nid: " + otherIni + "\ntitle: Billing\nslug: billing\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
 	})
-	t.Setenv("LOREMASON_SESSION", "sess-1")
+	t.Setenv("LOREMASON_SESSION", sessionKey)
 	return w.Root
 }
 

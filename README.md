@@ -104,7 +104,7 @@ If you added the marketplace before it offered three plugins, refresh it first, 
 | `foreman` | the skills `draft-task`, `group-findings`, `review-task`, `promote-task`, `draft-code-model`, `review-code-model` and `review-change`; the agents `task-drafter`, `task-reviewer`, `code-model-drafter`, `planner` and `implementer` |
 | `sparky` | the skill `review-design` |
 
-**Upgrading from the single plugin.** Before the split, the `loremason` plugin held everything. It is now the core alone, so after it updates, install `foreman@loremason` to keep `draft-task`, `review-task`, `promote-task`, and the `foreman:planner` and `foreman:implementer` agents. Until a pack is installed, the session-start hook says so in a workspace that has tasks.
+**Upgrading from the single plugin.** Before the split, the `loremason` plugin held everything. It is now the core alone, so after it updates, install `foreman@loremason` to keep `draft-task`, `review-task`, `promote-task`, and the `foreman:planner` and `foreman:implementer` agents.
 
 **4. Start.** Open Claude Code in your project and ask:
 
@@ -153,7 +153,7 @@ Each skill that writes a record finishes with `mason sync` and `mason validate` 
 | `loremason:part-intake` | Reads one datasheet into an extraction file, then, in a separate run, writes the part record from that file alone, each value with its page and how it was read |
 | `loremason:part-spot-check` | Confirms a sample of a part record's values against the datasheet, seeing only the two |
 
-Inside Claude Code, `mason` reads the session's ID from `CLAUDE_CODE_SESSION_ID`, so findings and tasks recorded in it trace back to the session and its initiative. `LOREMASON_SESSION` overrides it, and names the session anywhere else. The core's hook only prints context. One line at startup: the session's initiative, or a hint to name one with `mason session <slug>`; if `mason` isn't on your `PATH`, it says how to install it. With no usable session ID, it says to pass `--part-of <slug>` to `mason new`. In a workspace with task records and no pack plugin installed, a second line names the foreman and sparky plugins and the commands that install them.
+Inside Claude Code, `mason` reads the session's ID from `CLAUDE_CODE_SESSION_ID`, so findings and tasks recorded in it trace back to the session and its initiative. `LOREMASON_SESSION` overrides it, and names the session anywhere else. The core's hook only prints context. At startup, usually one line: the session's initiative, or a hint to name one with `mason session <slug>`; if `mason` isn't on your `PATH`, it says how to install it. With no usable session ID, it says to pass `--part-of <slug>` to `mason new`.
 
 Plugin updates aren't automatic for this marketplace. Turn auto-update on in `/plugin` under Marketplaces, or update by hand there.
 
@@ -178,7 +178,7 @@ The skills run these for you, but every record is a plain file and `mason` works
 | `mason recheck <id> <target>` | Show what changed in a link's target, or with `-m` record that it still holds (an issue or file change is acknowledged with `rehash` first) |
 | `mason rehash <artifact>` | Show a held file's checksums or an issue's change, or with `-m` acknowledge it; the records that follow it are then flagged for `recheck` |
 | `mason revise <id>` | Open a new revision before changing a record's meaning. Revising a requirement under an accepted PRD puts the PRD back to proposed, with a trail naming the requirement |
-| `mason status <status> <id>...` | Set the status of one or more tasks, decisions, PRDs and requirements. A requirement under a PRD takes the PRD's status, so only rejected, deprecated or superseded can be set on it. A change validate would call an error is refused and the rest go through. Each record changed carries a trail (the status, session and actor, and for a PRD that `mason new` or `mason revise` put back to proposed, which command and which requirement) that `mason show` names, and the command then syncs |
+| `mason status <status> <id>...` | Set the status of one or more tasks, decisions, ideas, PRDs, requirements and initiatives. A requirement under a PRD takes the PRD's status, so only rejected, deprecated or superseded can be set on it. A change validate would call an error is refused and the rest go through. Each record changed carries a trail (the status, session and actor, and for a PRD that `mason new` or `mason revise` put back to proposed, which command and which requirement) that `mason show` names, and the command then syncs |
 | `mason issue-body <task>` | Print a task's body to file as an issue, warning about links that won't work there. Refuses a task that is promoted or not ready |
 | `mason hollow <task> --tracked-in <artifact>` | Promote a task: replace its content with a link to the issue artifact. The issue becomes the source of truth. `mason new task --tracked-in` is refused; use this |
 | `mason reopened` | List the work resting on an assumption that has turned out wrong |
@@ -234,10 +234,11 @@ Each record is a Markdown file with YAML front matter under `graph/<type>/`, lin
 ## Contributing
 
 ```sh
-go test ./...                       # run the tests
+make test                           # run the tests, with the race detector
+make check                          # run every check a commit must pass, as CI does
 go test ./internal/check -update    # rewrite the expected diagnostics of the check fixtures
 go run ./cmd/mason --version        # run without installing
-go install ./cmd/...                # install mason and sparky from your clone
+make install                        # install mason and sparky from your clone
 claude --plugin-dir plugins/core --plugin-dir plugins/foreman --plugin-dir plugins/sparky   # run Claude Code with the plugins loaded from your clone
 ```
 

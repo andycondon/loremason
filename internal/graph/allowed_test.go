@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/andycondon/loremason/internal/testws/coretypes"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 func TestAllowedHas(t *testing.T) {
