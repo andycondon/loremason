@@ -1,6 +1,6 @@
 ---
 name: review-design
-description: Review an electrical design record (a chain, a part's use, a margin) against its intent, through the core plugin's `loremason:reviewer` agent with sparky's checklist (every value cites its source; the worst case is used where a limit matters). Use when a design record is written or changed, before anything is built from it. Pass the record's ID and what it is meant to show.
+description: "Review an electrical design record against its intent, through the `loremason:reviewer` agent with sparky's checklist. Use when a design record is written or changed, before anything is built from it. Pass the record's ID and what it is meant to show."
 argument-hint: "<record id> [what the design is meant to show]"
 ---
 

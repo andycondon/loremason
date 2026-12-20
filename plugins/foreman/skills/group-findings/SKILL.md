@@ -1,6 +1,6 @@
 ---
 name: group-findings
-description: "Propose how an initiative's findings that no task covers yet group into tasks, and draft each group the person picks as a proposed task that covers its findings, through `foreman:draft-task`. Use when the user wants an initiative's findings, or a review's findings, turned into tasks, or asks which findings still have no task. Pass the initiative slug, and any findings the person named."
+description: "Propose how an initiative's findings that no task covers group into tasks, and draft the groups the person picks. Use when the user wants findings turned into tasks, or asks which findings have no task. Pass the initiative slug."
 argument-hint: "[initiative slug] [finding IDs]"
 ---
 

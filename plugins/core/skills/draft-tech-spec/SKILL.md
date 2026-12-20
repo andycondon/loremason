@@ -1,6 +1,6 @@
 ---
 name: draft-tech-spec
-description: "Draft an initiative's optional tech spec, status proposed, through the `loremason:tech-spec-drafter` agent: how the initiative meets its requirements, holding only what several of its tasks share, short and declarative with dense diagrams. Revises a proposed tech spec in place, and leaves an accepted one unchanged, listing what a revision would add. Use only when the user asks for a tech spec. Pass what the person said about the shared design, in their own words where they matter, the initiative slug, and any design docs to read as <product>:<path>."
+description: "Draft or revise an initiative's optional tech spec as proposed, holding only what several of its tasks share, through the `loremason:tech-spec-drafter` agent. Use only when the user asks for a tech spec. Pass the person's own words about the design and the initiative slug."
 argument-hint: "<what was said> <initiative slug> [<product>:<path> of design docs]"
 ---
 

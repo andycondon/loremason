@@ -1,6 +1,6 @@
 ---
 name: review-code-model
-description: "Review a proposed code model (a plan derived from a task) before the person sees it, through the core plugin's `loremason:reviewer` agent with foreman's code-model checklist (every scenario proven by a test, each claim about the code cited at file:line, each test failing without its change, each step compiling and leaving the suite passing, deterministic golden output, nothing left to judgment), reproducing each claim in a scratch clone. Between rounds `foreman:code-model-drafter` applies the paste-in fixes; each round's report is saved as evidence on the plan. At most three rounds on the plan's current revision since its latest re-draft, the third giving only paste-in fixes, then the model goes to the person; without the product repo, one round by reading alone that never says ready. Refuses a plan that isn't proposed. Use after a code model is drafted; `foreman:draft-code-model` starts it itself. Pass the plan's ID, and the product id and its folder when known."
+description: "Review a proposed code model against foreman's code-model checklist, through the `loremason:reviewer` agent, in at most three rounds. Use after a code model is drafted; `foreman:draft-code-model` starts it itself. Pass the plan's ID, and the product id and folder when known."
 argument-hint: "<plan ID> [<product id> <product folder>]"
 ---
 
