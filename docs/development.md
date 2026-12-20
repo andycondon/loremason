@@ -139,7 +139,7 @@ Each task goes through the same steps:
 The repo is a Claude Code marketplace of three plugins. `.claude-plugin/marketplace.json` lists them, and each has a folder under `plugins/` with its own `.claude-plugin/plugin.json`, `skills/` and `agents/`:
 
 - `plugins/core`, the plugin named `loremason`: the record skills, part intake and its two agents (`loremason:part-intake` and `loremason:part-spot-check`), the generic `loremason:reviewer` agent and its `review-prd` lens, the `draft-prd` and `draft-tech-spec` skills and their drafters (`loremason:prd-drafter` and `loremason:tech-spec-drafter`), and `hooks/`, which holds the session-start hook. It works with no pack installed.
-- `plugins/foreman`, named `foreman`: the agents `foreman:task-drafter`, `foreman:task-reviewer`, `foreman:code-model-drafter`, `foreman:planner` and `foreman:implementer`, their skills, and the `review-code-model` and `review-change` lenses.
+- `plugins/foreman`, named `foreman`: the agents `foreman:task-drafter`, `foreman:task-reviewer`, `foreman:code-model-drafter`, `foreman:planner` and `foreman:implementer`, their skills, the `review-code-model` and `review-change` lenses, and the `testing-method` skill.
 - `plugins/sparky`, named `sparky`: the `review-design` lens.
 
 A skill or agent names another skill or agent in a code span with its plugin's prefix (`foreman:planner`, `loremason:reviewer`), never by its bare name; the role word "the reviewer" after a prefixed mention is plain text.
