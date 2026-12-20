@@ -1,0 +1,104 @@
+---
+name: testing-method
+description: "Go testing method: the layer proving a situation, ports and fakes, the slow tag, golden files, test cost. Use when writing, moving or deleting Go tests."
+argument-hint: "[the situation to prove]"
+---
+
+# Testing method for Go
+
+Prove each behaviour once, in the layer that owns it, with fast tests by default and slow ones behind a build tag. These rules apply to new tests. Where a repo's own development guide states a different test rule, the guide wins until that repo takes the method up. When asked how to prove a situation, or when writing a test, answer with the four things the next section gives, in its order: the layer, the port and fake, the `slow` tag, and the golden file.
+
+## Where to prove a situation
+
+| Situation | Layer | Port and fake | `slow` tag | Golden file |
+|---|---|---|---|---|
+| A rule over values the domain holds | the domain | no port and no fake | not needed | not needed |
+| Code that reads or writes disk | an adapter, tested on a temp folder | a port, and a fake that shares one contract test with the adapter | not needed | not needed |
+| Code that runs another program, a container, a long-running server or the network | an adapter, tested against the real thing | a port, and a fake that shares one contract test with the adapter | needed | not needed |
+| Code that reads the clock or the environment | the domain, given the value as an argument; main reads it | no port | not needed | not needed |
+| A new output mode or output flag on a command | the command | no new port | not needed | needed for the new output mode |
+| That a command calls the domain and prints what it returns | the command, in its one wiring test | no new port | not needed | not needed |
+
+A situation that fits no row is placed by the same four questions, in order: where its answer comes from; whether that is a port; whether its test runs a slow thing; whether it adds an output mode.
+
+## Test rules
+
+- A domain test builds real domain values and calls real domain code. It fakes only a port: a small interface the domain asks through, named for its question, whose answer comes from outside the process (disk, the network, another program, the clock or the environment).
+- A domain type hard to build without faking another is a design to fix, not a fake to write.
+- Domain code takes the clock and the environment as values; main reads them. A value needs no port and no fake.
+- Each adapter is tested against the real thing it wraps, proving the adapter, not behaviour.
+- An adapter with a fake shares one contract test with it, run against both.
+- Each command keeps one wiring test, and at least one golden-file test per output mode.
+- No test sleeps or checks a wall-clock bound. Wait on the event, or give the code a clock value.
+
+## Slow tests
+
+- A test that runs a container, another program, a long-running server or the network carries the `slow` build tag, so `make test` never builds it. Every other test is fast, a test on a temp folder included.
+- A slow test calls `t.Parallel()` unless it shares state.
+- An expensive fixture starts once per package, in `TestMain`, and each test gets its own namespace in it.
+
+```go
+//go:build slow
+
+package store_test
+
+import (
+	"testing"
+
+	"example.com/repo/internal/slowtest"
+)
+
+var db *slowtest.Database
+
+func TestMain(m *testing.M) {
+	db = slowtest.StartDatabase()
+	defer db.Stop()
+	m.Run()
+}
+
+func TestStoreSavesARecord(t *testing.T) {
+	t.Parallel()
+	ns := db.Namespace(t)
+	// test the adapter against ns
+}
+```
+
+Keep the tag hard to miss. One test-support package, whose files all carry the tag, holds every helper that runs a container, another program, a long-running server or the network. The repo's depguard refuses imports of the container library and `os/exec` in test files outside it. So a test that uses one of its helpers without the tag fails to build in `make test`. Name the package so it ends in `test` (`slowtest`, say), so the reference's test-support exclusions in `.golangci.yml` already hold it.
+
+## Make targets and CI
+
+- `make check` runs the linters, again with the `slow` tag, then `make test`.
+- `make test` runs only the fast tests (no `slow` tag), with the race detector.
+- The slow suite has its own make target: the `slow` tag, no race detector, no test cache. It runs on demand and on GitHub.
+- Each test run lists its slowest tests against a soft budget of about one second per fast test. No test fails on the budget.
+- CI tests each tree once. It keeps Go's build and test cache between runs; the fast suite never runs with `-count=1`; a change touching no code (records, docs, the README) skips the Go jobs.
+- Mutation testing runs only as `make mutate`, on demand, never in a build loop.
+
+## Where rules live
+
+- A rule a tool can check (an import, a call) is held by a linter, not by a test or an agent instruction.
+- Each new linter starts from one line on what it takes off agents and how often that breaks.
+- A repo's development guide names the method and lists no packages.
+- A package departing from the method says how in its own package doc comment.
+
+## The reference to copy
+
+loremason's `Makefile`, `tools/go.mod` and `.golangci.yml`, at the root of https://github.com/andycondon/loremason, are the reference. A repo copies them once and owns its copy; nothing in the copy links back.
+
+What a repo copies and adapts:
+
+- the `install`, `test` and `check` targets;
+- golangci-lint pinned in `tools/go.mod` and run with `go tool`;
+- depguard's layer rule, which counts every package outside `cmd/` and the named adapter folders as domain;
+- forbidigo refusing reads of the environment and the clock outside main and the adapters. The reference's rule also holds its adapters, so a repo whose adapter reads either exempts that adapter;
+- nolintlint requiring a reason on each `//nolint`.
+
+Where the reference differs from the method:
+
+- Its `check` lints the host build, with the `race` tag and for Windows, but never with a `slow` tag: loremason hasn't taken the method up, so none of its tests carries the tag, those that run git included. A copying repo adds the `slow`-tag lint, and keeps the `race` and Windows lints only for files behind those constraints.
+- Its `test` runs every test. A copying repo keeps `test` to the fast tests, which `go test -race ./...` does once slow files carry the tag.
+- Its `check` also runs `claude plugin validate`, which only a plugin repo needs. A copying repo drops the loremason-only steps.
+- Its targets list no slowest tests. A copying repo adds the listing.
+- Its depguard has no rule refusing `os/exec` or a container library in test files, and its own tests import `os/exec`. A copying repo writes the rule that keeps them in its slow test-support package.
+
+The `mutate` and slow-suite targets aren't in the reference: the first repo needing each writes it.
