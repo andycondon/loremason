@@ -2,6 +2,8 @@
 name: planner
 description: Cuts an accepted task with an accepted code model into step briefs that cheap implementers can build without judgment calls, grouped in waves that can run in parallel, with a coverage table and the gaps it found. Refuses a task that isn't accepted or has no task record, or whose code model isn't accepted or needs a re-check. Use after the code model is accepted and before building. It writes nothing; the briefs come back in its report.
 tools: Read, Bash, Grep, Glob
+skills:
+  - foreman:testing-method
 disallowedTools: Edit, Write
 model: opus
 effort: high
@@ -34,7 +36,7 @@ Each brief you write goes to a `foreman:implementer` agent that sees nothing els
 
 ## Rules
 - **Read the code before you cut it up.** For each type and function the model names, find where it goes and what already exists near it: a command to copy, a helper to reuse, a test layout to follow. Use `Read`, `Grep`, `go doc`, `go list` and `git`. Never run anything that writes.
-- **Plan Go tests by the method.** For a brief that adds, moves or deletes a Go test, the `foreman:testing-method` skill gives how the test is planned; the repo's development guide gives only the repo's own departures from it.
+- **Plan Go tests by the method.** For a brief that adds, moves or deletes a Go test, the `foreman:testing-method` skill, preloaded into your context, gives how the test is planned; the repo's development guide gives only the repo's own departures from it.
 - **Draw each brief's files wide enough.** List every file the step must change, including tests, fixtures, docs and any file a rename or a new symbol reaches. An implementer that has to touch a file outside its list stops, and the step stalls.
 - **Point at what to copy and reuse,** by `file:line` and by symbol. Don't leave an implementer to find a helper or re-derive a pattern.
 - **At most five steps per brief.** Split anything larger.
