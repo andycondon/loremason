@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -21,7 +22,7 @@ func TestExecRunnerWithoutGh(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "isn't installed") {
 		t.Errorf("err = %v, want the not-installed error", err)
 	}
-	if !slowtest.IsNotFound(err) {
+	if !errors.Is(err, exec.ErrNotFound) {
 		t.Errorf("err = %v, want it to wrap exec.ErrNotFound", err)
 	}
 	if got := classify(err); got.Kind != tracker.Unreachable {
@@ -68,7 +69,8 @@ func TestExecRunnerStderrWrapsTheCause(t *testing.T) {
 	if err == nil || !strings.HasPrefix(err.Error(), "gh issue view: no such issue") {
 		t.Fatalf("err = %v, want gh's stderr after the first two args", err)
 	}
-	if code, ok := slowtest.ExitCode(err); !ok || code != 3 {
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 3 {
 		t.Errorf("err = %v, want it to wrap the ExitError", err)
 	}
 }

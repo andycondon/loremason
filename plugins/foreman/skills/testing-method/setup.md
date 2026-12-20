@@ -4,7 +4,7 @@ The rules for writing tests are in [SKILL.md](SKILL.md). This file is for settin
 
 ## The slow tag
 
-Keep the tag hard to miss. One test-support package, whose files all carry the tag, holds every helper that runs a container, another program, a long-running server or the network. The repo's depguard refuses imports of the container library and `os/exec` in test files and test-support packages outside it. So a test that uses one of its helpers without the tag fails to build in `make test`. Name the package so it ends in `test` (`slowtest`), so the reference's `.golangci.yml` exclusions already hold it.
+Keep the tag hard to miss. A test that runs a container, another program, a long-running server or the network lives in a `*_slow_test.go` file with `//go:build slow`, and calls `os/exec` or the container library directly. The repo's depguard refuses those imports in untagged test files and in test-support packages. Depguard can't see build tags, so it skips `*_slow_test.go` files, and a step in `make check` keeps the name and the tag together. Helpers with real logic live in one test-support package whose files all carry the tag; name it to end in `test` (`slowtest`), so the reference's `.golangci.yml` exclusions already hold it.
 
 ## Make targets
 
@@ -29,7 +29,7 @@ What a repo copies and adapts:
 - golangci-lint and benchstat pinned in `tools/go.mod` and run with `go tool`;
 - depguard's layer rule, which counts every package outside `cmd/` and the named adapter folders as domain;
 - forbidigo refusing reads of the environment and the clock outside main and the adapters. The reference's rule also holds its adapters, so a repo whose adapter reads either exempts that adapter;
-- depguard's rule refusing `os/exec` in test files and test-support packages outside the slow one;
+- depguard's rule refusing `os/exec` in untagged test files and test-support packages, and the `make check` step (`tools/slowtag.sh`) that keeps `*_slow_test.go` names and the `slow` tag together;
 - nolintlint requiring a reason on each `//nolint`.
 - the CI workflow, whose comments give its rules; a repo keeps the jobs it needs.
 

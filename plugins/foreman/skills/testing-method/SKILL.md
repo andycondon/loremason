@@ -65,7 +65,7 @@ func TestStoreSavesARecord(t *testing.T) {
 }
 ```
 
-Helpers that run a container, another program, a long-running server or the network live in the repo's one slow test-support package (`slowtest`), whose files all carry the tag, so a test that uses one without the tag fails to build.
+A test using `os/exec` or the container library goes in a `*_slow_test.go` file with the tag; helpers with real logic live in the repo's one slow test-support package (`slowtest`), whose files all carry the tag.
 
 ## Running tests
 
