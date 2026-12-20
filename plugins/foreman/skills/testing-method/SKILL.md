@@ -65,41 +65,20 @@ func TestStoreSavesARecord(t *testing.T) {
 }
 ```
 
-Keep the tag hard to miss. One test-support package, whose files all carry the tag, holds every helper that runs a container, another program, a long-running server or the network. The repo's depguard refuses imports of the container library and `os/exec` in test files and test-support packages outside it. So a test that uses one of its helpers without the tag fails to build in `make test`. Name the package so it ends in `test` (`slowtest`), so the reference's `.golangci.yml` exclusions already hold it.
+Helpers that run a container, another program, a long-running server or the network live in the repo's one slow test-support package (`slowtest`), whose files all carry the tag, so a test that uses one without the tag fails to build.
 
-## Make targets
+## Running tests
 
-- `make check` runs the linters, again with the `slow` tag, then `make test`.
-- `make test` runs only the fast tests (no `slow` tag), with the race detector and `-timeout`.
-- `make test-slow` runs the whole suite with the `slow` tag (Go can't select tests by tag), with `-timeout`, no race detector and no test cache. It runs on demand and in CI.
-- `make bench` compares benchmarks on the tree against its merge base with `main` using benchstat. It runs on demand only.
-- Each test run lists its slowest tests against a soft budget of about one second per fast test; none fails on it.
+- `make test` runs the fast tests, `make test-slow` the whole suite with the `slow` tag, and `make bench` compares benchmarks, on demand.
+- Each run lists its slowest tests against a soft budget of about one second per fast test; none fails on it.
 - Mutation testing runs only as `make mutate`, on demand, never in a build loop.
 
 ## Where rules live
 
 - A rule a tool can check (an import, a call) is held by a linter, not by a test or an agent instruction.
-- Each new linter starts from one line on what it takes off agents and how often that breaks.
-- A repo's development guide names the method and lists no domain packages.
 - An exception to a linter's rule is a `//nolint` with its reason at the line, or a path exclusion in the linter config with its reason.
 - Any other exception is stated in the package doc comment (one package) or the development guide (the repo).
 
-## The reference to copy
+## Setting up a repo
 
-loremason's `Makefile`, `tools/go.mod`, `.golangci.yml` and `.github/workflows/ci.yml`, at the root of https://github.com/andycondon/loremason, are the reference. A repo copies them once and owns the copy.
-
-What a repo copies and adapts:
-
-- the `install`, `test`, `test-slow`, `bench` and `check` targets, and `tools/test.sh`, which lists the slowest tests, and `tools/bench.sh`;
-- golangci-lint and benchstat pinned in `tools/go.mod` and run with `go tool`;
-- depguard's layer rule, which counts every package outside `cmd/` and the named adapter folders as domain;
-- forbidigo refusing reads of the environment and the clock outside main and the adapters. The reference's rule also holds its adapters, so a repo whose adapter reads either exempts that adapter;
-- depguard's rule refusing `os/exec` in test files and test-support packages outside the slow one;
-- nolintlint requiring a reason on each `//nolint`.
-- the CI workflow, whose comments give its rules; a repo keeps the jobs it needs.
-
-Where the reference differs from the method:
-
-- Its `check` also runs `claude plugin validate`, which only a plugin repo needs. A copying repo drops the loremason-only steps.
-- Its `check` also lints with the `race` tag and for Windows, for files behind those constraints; a copying repo keeps them only for such files.
-- It has no `mutate` target: the first repo needing one writes it.
+When setting up or changing a repo's Makefile, linters or CI, read [setup.md](setup.md).
