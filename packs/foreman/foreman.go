@@ -2,7 +2,8 @@
 // mason runs. Foreman is the pack mason compiles in: its tracker code is in
 // the folders below this one, and only cmd/mason wires it in. The commands
 // take what they need from mason through Mason, so this package imports no
-// command.
+// command. Mason's funcs stand in for code in cmd/ that a pack may not import,
+// and tests stub them.
 package foreman
 
 import (

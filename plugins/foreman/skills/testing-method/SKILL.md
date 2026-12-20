@@ -13,7 +13,7 @@ Prove each behaviour once, in the layer that owns it, with fast tests by default
 | Situation | Layer | Port and fake | `slow` tag | Golden file |
 |---|---|---|---|---|
 | A rule over values the domain holds | the domain | no port and no fake | not needed | not needed |
-| Code that reads or writes disk | an adapter, or the domain itself in a tool whose domain is files; on a temp folder, fast | a port and a fake only when the domain asks the disk during its work | not needed | not needed |
+| Code that reads or writes disk | an adapter, tested on a temp folder, fast | a port and a fake only when the domain asks the disk during its work | not needed | not needed |
 | Code that runs another program, a container, a long-running server or the network | an adapter, tested against the real thing; where a test can't reach it (a remote service), through a faked runner, fast | a port only when the domain asks during its work, with a fake; otherwise main reads the value and passes it in | needed for the real thing, not for the faked runner | not needed |
 | Code that reads the clock or the environment | the domain, given the value as an argument; main reads it | no port | not needed | not needed |
 | A new output mode or output flag on a command | the command | no new port | not needed | needed for the new output mode |
@@ -23,7 +23,7 @@ A situation that fits no row is placed by the same four questions in order: wher
 
 ## Test rules
 
-- A domain test builds real domain values and calls real domain code. It fakes only a port (a small interface the domain asks through, named for its question, whose answer comes from outside the process), or a set of funcs main hands the domain in place of code it may not import.
+- A domain test builds real domain values and calls real domain code. It fakes only a port (a small interface the domain asks through, named for its question, whose answer comes from outside the process).
 - A domain type hard to build without faking another is a design to fix, not a fake to write.
 - Domain code takes the clock and the environment as values; main reads them. A value needs no port and no fake.
 - Each adapter is tested against the real thing where a test can reach it, its own logic (queries, reply parsing, error classification) included; where it can't (a remote service), through a faked runner.
@@ -82,7 +82,7 @@ Keep the tag hard to miss. One test-support package, whose files all carry the t
 - A rule a tool can check (an import, a call) is held by a linter, not by a test or an agent instruction.
 - Each new linter starts from one line on what it takes off agents and how often that breaks.
 - A repo's development guide names the method and lists no domain packages.
-- A package departing from the method says how in its own package doc comment.
+- An exception to a rule a linter holds is a `//nolint` with its reason, at the line; a package-wide departure goes in the package doc comment; a repo-wide rule goes in the development guide.
 
 ## The reference to copy
 
