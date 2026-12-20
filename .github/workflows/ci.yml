@@ -6,6 +6,10 @@ name: CI
 # docs/ skips the Go jobs. A Markdown file anywhere else (a plugin's skill, a
 # test fixture or golden file) still runs them. Later patterns override
 # earlier ones.
+#
+# setup-go keeps Go's build and test cache between runs, so the fast suite
+# reruns only what changed; it never runs with -count=1. The slow suite runs
+# with -count=1 in its own job, since what it tests lives outside the tree.
 on:
   push:
     branches: [main]

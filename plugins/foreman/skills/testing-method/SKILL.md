@@ -67,14 +67,13 @@ func TestStoreSavesARecord(t *testing.T) {
 
 Keep the tag hard to miss. One test-support package, whose files all carry the tag, holds every helper that runs a container, another program, a long-running server or the network. The repo's depguard refuses imports of the container library and `os/exec` in test files and test-support packages outside it. So a test that uses one of its helpers without the tag fails to build in `make test`. Name the package so it ends in `test` (`slowtest`), so the reference's `.golangci.yml` exclusions already hold it.
 
-## Make targets and CI
+## Make targets
 
 - `make check` runs the linters, again with the `slow` tag, then `make test`.
 - `make test` runs only the fast tests (no `slow` tag), with the race detector and `-timeout`.
 - `make test-slow` runs the whole suite with the `slow` tag (Go can't select tests by tag), with `-timeout`, no race detector and no test cache. It runs on demand and in CI.
 - `make bench` compares benchmarks on the tree against its merge base with `main` using benchstat. It runs on demand only.
 - Each test run lists its slowest tests against a soft budget of about one second per fast test; none fails on it.
-- CI tests each tree once. It keeps Go's build and test cache between runs; the fast suite never runs with `-count=1`; a change touching no code (records, docs, the README) skips the Go jobs.
 - Mutation testing runs only as `make mutate`, on demand, never in a build loop.
 
 ## Where rules live
@@ -87,7 +86,7 @@ Keep the tag hard to miss. One test-support package, whose files all carry the t
 
 ## The reference to copy
 
-loremason's `Makefile`, `tools/go.mod` and `.golangci.yml`, at the root of https://github.com/andycondon/loremason, are the reference. A repo copies them once and owns the copy.
+loremason's `Makefile`, `tools/go.mod`, `.golangci.yml` and `.github/workflows/ci.yml`, at the root of https://github.com/andycondon/loremason, are the reference. A repo copies them once and owns the copy.
 
 What a repo copies and adapts:
 
@@ -97,6 +96,7 @@ What a repo copies and adapts:
 - forbidigo refusing reads of the environment and the clock outside main and the adapters. The reference's rule also holds its adapters, so a repo whose adapter reads either exempts that adapter;
 - depguard's rule refusing `os/exec` in test files and test-support packages outside the slow one;
 - nolintlint requiring a reason on each `//nolint`.
+- the CI workflow, whose comments give its rules; a repo keeps the jobs it needs.
 
 Where the reference differs from the method:
 
