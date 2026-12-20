@@ -1,3 +1,5 @@
+//go:build slow
+
 package vcs
 
 import (
@@ -5,12 +7,12 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/slowtest"
 )
 
 func setup(t *testing.T) string {
 	t.Helper()
-	testws.Git(t, t.TempDir(), "--version") // skips without git; clears GIT_* variables
+	slowtest.Git(t, t.TempDir(), "--version") // skips without git; clears GIT_* variables
 	tmp, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -22,11 +24,11 @@ func setup(t *testing.T) string {
 func repo(t *testing.T, dir string, extra ...string) {
 	t.Helper()
 	os.MkdirAll(dir, 0o755)
-	testws.Git(t, dir, append([]string{"init", "-q"}, extra...)...)
+	slowtest.Git(t, dir, append([]string{"init", "-q"}, extra...)...)
 	os.MkdirAll(filepath.Join(dir, "sub"), 0o755)
 	os.WriteFile(filepath.Join(dir, "sub", "f"), []byte("x"), 0o644)
-	testws.Git(t, dir, "add", ".")
-	testws.Git(t, dir, "commit", "-q", "-m", "one")
+	slowtest.Git(t, dir, "add", ".")
+	slowtest.Git(t, dir, "commit", "-q", "-m", "one")
 }
 
 func want(t *testing.T, root, wantDir string) {
@@ -63,7 +65,7 @@ func TestMainCheckoutFromALinkedWorktree(t *testing.T) {
 	m := filepath.Join(tmp, "m")
 	repo(t, m)
 	wt := filepath.Join(tmp, "wt")
-	testws.Git(t, m, "worktree", "add", "-q", "--detach", wt)
+	slowtest.Git(t, m, "worktree", "add", "-q", "--detach", wt)
 	want(t, wt, m)
 	want(t, filepath.Join(wt, "sub"), filepath.Join(m, "sub"))
 	// A product folder written relative to the workspace resolves the same
@@ -82,15 +84,15 @@ func TestMainCheckoutRefusesBareAndSeparateGitDirs(t *testing.T) {
 	m := filepath.Join(tmp, "m")
 	repo(t, m)
 	bare := filepath.Join(tmp, "b", ".git")
-	testws.Git(t, tmp, "clone", "-q", "--bare", m, bare)
+	slowtest.Git(t, tmp, "clone", "-q", "--bare", m, bare)
 	bwt := filepath.Join(tmp, "bwt")
-	testws.Git(t, bare, "worktree", "add", "-q", "--detach", bwt)
+	slowtest.Git(t, bare, "worktree", "add", "-q", "--detach", bwt)
 	wantNot(t, bwt)
 
 	s := filepath.Join(tmp, "s")
 	repo(t, s, "--separate-git-dir", filepath.Join(tmp, "sep.git"))
 	swt := filepath.Join(tmp, "swt")
-	testws.Git(t, s, "worktree", "add", "-q", "--detach", swt)
+	slowtest.Git(t, s, "worktree", "add", "-q", "--detach", swt)
 	wantNot(t, swt)
 	want(t, s, s)
 }
@@ -114,7 +116,7 @@ func TestMainCheckoutThroughASymlink(t *testing.T) {
 	m := filepath.Join(tmp, "m")
 	repo(t, m)
 	wt := filepath.Join(tmp, "wt")
-	testws.Git(t, m, "worktree", "add", "-q", "--detach", wt)
+	slowtest.Git(t, m, "worktree", "add", "-q", "--detach", wt)
 	for _, c := range []struct{ real, wantDir string }{{m, m}, {wt, m}} {
 		link := filepath.Join(tmp, "link-"+filepath.Base(c.real))
 		if err := os.Symlink(c.real, link); err != nil {
@@ -122,5 +124,22 @@ func TestMainCheckoutThroughASymlink(t *testing.T) {
 		}
 		want(t, link, c.wantDir)
 		want(t, filepath.Join(link, "sub"), filepath.Join(c.wantDir, "sub"))
+	}
+}
+
+func TestCommitHoldsAFileAsItIsNow(t *testing.T) {
+	m := filepath.Join(setup(t), "m")
+	repo(t, m)
+	head := slowtest.Git(t, m, "rev-parse", "HEAD")
+	if got := Commit(m, "sub/f"); got != head || got == "" {
+		t.Errorf("clean tracked file: Commit = %q, want HEAD %q", got, head)
+	}
+	os.WriteFile(filepath.Join(m, "sub", "f"), []byte("changed"), 0o644)
+	if got := Commit(m, "sub/f"); got != "" {
+		t.Errorf("modified file: Commit = %q, want none", got)
+	}
+	os.WriteFile(filepath.Join(m, "new"), []byte("y"), 0o644)
+	if got := Commit(m, "new"); got != "" {
+		t.Errorf("untracked file: Commit = %q, want none", got)
 	}
 }

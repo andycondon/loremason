@@ -38,3 +38,27 @@ func TestHollowPromotesAReadyTask(t *testing.T) {
 		t.Errorf("again: exit %d, %s", code, errOut)
 	}
 }
+
+// A stubbed commitOf reaches foreman's hollow command through its wiring.
+func TestHollowRecordsTheCommitMainFinds(t *testing.T) {
+	w := newWorkspace(t, map[string]string{
+		"artifact/art_a1a1a1.md": issueArtifact,
+		"task/task_9w4hzd.md":    readyTaskFile(""),
+		// The plan derived from the task seals its current revision, so hollow
+		// opens a new one and records where the old wording is kept.
+		"plan/plan_k2x8wd.md": "---\nid: plan_k2x8wd\ntitle: A plan\nstatus: accepted\nderived_from: task_9w4hzd\ncreated: 2026-11-22\n---\n\nDo it.\n",
+	})
+	t.Setenv("LOREMASON_ISSUES_FETCH", "off")
+	if code, out, errOut := mason("sync"); code != 0 {
+		t.Fatalf("sync: exit %d, %s%s", code, out, errOut)
+	}
+	old := commitOf
+	commitOf = func(root, rel string) string { return "abc123" }
+	t.Cleanup(func() { commitOf = old })
+	if code, out, errOut := mason("hollow", "task_9w4hzd", "--tracked-in", "art_a1a1a1"); code != 0 {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	if got := w.Read("task/task_9w4hzd.md"); !strings.Contains(got, "abc123") {
+		t.Errorf("revision doesn't record the stubbed commit:\n%s", got)
+	}
+}

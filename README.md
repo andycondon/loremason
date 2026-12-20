@@ -101,7 +101,7 @@ If you added the marketplace before it offered three plugins, refresh it first, 
 | Plugin | Brings |
 |---|---|
 | `loremason` (the core) | the skills `new-initiative`, `new-task`, `capture-question`, `capture-idea`, `record-decision`, `record-finding`, `recheck`, `part-intake`, `review-prd`, `draft-prd` and `draft-tech-spec`; the agents `part-intake`, `part-spot-check`, `reviewer`, `prd-drafter` and `tech-spec-drafter`; the session-start hook |
-| `foreman` | the skills `draft-task`, `group-findings`, `review-task`, `promote-task`, `draft-code-model`, `review-code-model` and `review-change`; the agents `task-drafter`, `task-reviewer`, `code-model-drafter`, `planner` and `implementer` |
+| `foreman` | the skills `draft-task`, `group-findings`, `review-task`, `promote-task`, `draft-code-model`, `review-code-model`, `review-change` and `testing-method`; the agents `task-drafter`, `task-reviewer`, `code-model-drafter`, `planner` and `implementer` |
 | `sparky` | the skill `review-design` |
 
 **Upgrading from the single plugin.** Before the split, the `loremason` plugin held everything. It is now the core alone, so after it updates, install `foreman@loremason` to keep `draft-task`, `review-task`, `promote-task`, and the `foreman:planner` and `foreman:implementer` agents.
@@ -136,6 +136,7 @@ The plugins ship the skills, the agents and a session-start hook. The skills cal
 | `foreman:promote-task` | `/foreman:promote-task <task> [owner/repo]` (run only by you) | a GitHub issue that takes the task's content, and a link from the hollowed task to it |
 | `loremason:part-intake` | "Add a part record from this datasheet" | a part record and its held datasheet, spot-checked by `loremason:part-spot-check`, with the spot check as evidence; needs `pdftotext`, `pdftoppm` and `pdfinfo` (Poppler), and `shasum` or `sha256sum` |
 | `foreman:review-change` | "Review the change for task_…" | nothing: `loremason:reviewer` reviews the change against the task with foreman's checklist (type names, tests, doc comments, a verification for each acceptance criterion) |
+| `foreman:testing-method` | "How do I prove this adapter?", or loaded on its own when Go tests are written, moved or deleted | nothing: the method for Go tests (the layer, ports and fakes, the slow tag, golden files, the make targets and CI) and loremason's build files as the reference a repo copies |
 | `sparky:review-design` | "Review the design in chain_…" | nothing: `loremason:reviewer` reviews the record with sparky's checklist (every value cited, the worst case used where a limit matters) |
 
 Each skill that writes a record finishes with `mason sync` and `mason validate` and reports the new record's ID. A pack's lens (`foreman:review-change`, `foreman:review-code-model`, `sparky:review-design`) runs the core's `loremason:reviewer` agent, so it needs the core plugin: without it, the lens says so, names the command that installs it, and stops. The core's own lens, `loremason:review-prd`, needs no pack.
@@ -234,7 +235,9 @@ Each record is a Markdown file with YAML front matter under `graph/<type>/`, lin
 ## Contributing
 
 ```sh
-make test                           # run the tests, with the race detector
+make test                           # run the fast tests, with the race detector
+make test-slow                      # run every test, the slow ones that run git or go included
+make bench                          # compare benchmarks with main (benchstat), on demand
 make check                          # run every check a commit must pass, as CI does
 go test ./internal/check -update    # rewrite the expected diagnostics of the check fixtures
 go run ./cmd/mason --version        # run without installing

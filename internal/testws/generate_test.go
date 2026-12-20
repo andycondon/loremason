@@ -4,7 +4,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	"github.com/andycondon/loremason/internal/check"
 	"github.com/andycondon/loremason/internal/graph"
@@ -73,16 +72,13 @@ func TestGenerateHasStalePinsAndReopeningEdges(t *testing.T) {
 	}
 }
 
-func TestGenerateIsFast(t *testing.T) {
-	if testing.Short() {
-		t.Skip("timing test")
-	}
-	start := time.Now()
-	if err := Generate(t.TempDir(), 3000, 1); err != nil {
-		t.Fatal(err)
-	}
-	if d := time.Since(start); d > 2*time.Second {
-		t.Errorf("3000 records took %v", d)
+// BenchmarkGenerate measures making a 3,000-record workspace; make bench
+// compares it with main.
+func BenchmarkGenerate(b *testing.B) {
+	for i := 0; i < b.N; i++ {
+		if err := Generate(b.TempDir(), 3000, 1); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 

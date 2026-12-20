@@ -1,8 +1,8 @@
-package testws
+//go:build slow
+
+package slowtest
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"os"
 	"os/exec"
 	"strings"
@@ -33,11 +33,4 @@ func Git(t testing.TB, dir string, args ...string) string {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
 	return strings.TrimSpace(string(out))
-}
-
-// SumHex is the SHA-256 of b in lowercase hexadecimal, the form a record's
-// checksum field takes.
-func SumHex(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
 }

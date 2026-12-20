@@ -6,29 +6,44 @@ SHELL := /bin/bash
 
 .DEFAULT_GOAL := check
 
-.PHONY: install test check
+.PHONY: install test test-slow bench check
 
 # install builds mason and sparky from this clone into $GOBIN, or
 # $(go env GOPATH)/bin when GOBIN is unset.
 install:
 	go install ./cmd/...
 
-# test runs every test with the race detector.
+# test runs the fast tests (those without the slow build tag) with the race
+# detector, then lists the five slowest against a soft budget of one second.
 test:
-	go test -race ./...
+	tools/test.sh -race -timeout 2m ./...
+
+# test-slow runs the whole suite with the slow build tag, the fast tests
+# included, since Go can't select tests by tag. It runs with no race detector
+# and no test cache, because a slow test talks to things outside the build.
+# CI runs it in its own job.
+test-slow:
+	tools/test.sh -tags slow -count=1 -timeout 5m ./...
+
+# bench runs the benchmarks on the merge base with main and on this tree, and compares
+# them with benchstat. On demand only: it is in neither check nor CI.
+bench:
+	tools/bench.sh
 
 # check runs everything a commit must pass, in order, and stops at the first
 # that fails: gofmt (which exits 0 even when it lists files, so the recipe
-# fails when it lists any), go vet, golangci-lint with .golangci.yml (the host
-# build, then with the race tag, then for Windows, so depguard also reads the
-# files behind those build constraints), the
-# tests, then claude plugin validate on the marketplace and on each plugin
-# it lists.
+# fails when it lists any), go vet and golangci-lint with .golangci.yml (the
+# host build, then with the slow tag, then, for lint, with the race tag and for
+# Windows, so depguard also reads the files behind those build constraints),
+# the fast tests (the slow suite is make test-slow), then claude plugin
+# validate on the marketplace and on each plugin it lists.
 check:
 	@out="$$(gofmt -l .)" || exit 1; \
 	if [ -n "$$out" ]; then echo "gofmt -l . lists files that need gofmt:"; echo "$$out"; exit 1; fi
 	go vet ./...
+	go vet -tags slow ./...
 	go tool -modfile=tools/go.mod golangci-lint run
+	go tool -modfile=tools/go.mod golangci-lint run --build-tags slow
 	go tool -modfile=tools/go.mod golangci-lint run --build-tags race
 	GOOS=windows "$$(go tool -modfile=tools/go.mod -n golangci-lint)" run
 	$(MAKE) --no-print-directory test

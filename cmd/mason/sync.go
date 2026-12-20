@@ -201,6 +201,10 @@ func commit(root string, plan *pinning.Plan, between func()) error {
 	return pr.Commit()
 }
 
+// commitOf finds the commit that holds a record as it is now: git, through
+// the vcs adapter. Tests stand in a stub, so a fast test runs no program.
+var commitOf = vcs.Commit
+
 var reviseCmd = &cli.Command{
 	Name:    "revise",
 	Summary: "open a new revision before changing a record's meaning",
@@ -234,7 +238,7 @@ var reviseCmd = &cli.Command{
 			if err != nil {
 				return err
 			}
-			plan, err := pinning.Revise(n, *breaking, res.Broken(), today(), vcs.Commit(w.Root, n.File.Path), pinning.Trail{Session: key, Actor: actor})
+			plan, err := pinning.Revise(n, *breaking, res.Broken(), today(), commitOf(w.Root, n.File.Path), pinning.Trail{Session: key, Actor: actor})
 			if err != nil {
 				return err
 			}

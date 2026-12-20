@@ -4,7 +4,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/testws"
@@ -136,10 +135,9 @@ func BenchmarkReopened(b *testing.B) {
 	}
 }
 
-// TestScale builds the index of 3,000 records, then runs each query, and
-// wants each to take under five seconds (ten with the race detector).
-// Locally they take a fraction of a second, so it only fails when something
-// has gone badly wrong. -short skips it.
+// TestScale builds the index of 3,000 records, then runs each query and checks
+// each finds something. It checks no time: the benchmarks above track the
+// cost, and a hang is caught by go test -timeout. -short skips it.
 func TestScale(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds a 3,000-record workspace")
@@ -147,21 +145,15 @@ func TestScale(t *testing.T) {
 	root := scaleWorkspace(t)
 	removeAll(t, root)
 
-	within := func(what string, f func() error) {
+	must := func(what string, f func() error) {
 		t.Helper()
-		start := time.Now()
 		if err := f(); err != nil {
 			t.Fatalf("%s: %v", what, err)
-		}
-		if d := time.Since(start); d > slowdown*time.Second {
-			t.Errorf("%s took %v, want under %dx1s", what, d, slowdown)
-		} else {
-			t.Logf("%s took %v", what, d)
 		}
 	}
 
 	var x *Index
-	within("Open with a rebuild", func() (err error) {
+	must("Open with a rebuild", func() (err error) {
 		x, err = Open(root, coretypes.Registry(), nil, nil)
 		return err
 	})
@@ -170,21 +162,33 @@ func TestScale(t *testing.T) {
 		t.Fatal("the index should have been built")
 	}
 	id, word := scaleFacts(t, x)
-	within("Find", func() error {
+	must("Find", func() error {
 		got, err := x.Find(word)
 		if err == nil && len(got) == 0 {
 			t.Errorf("Find(%q) found nothing", word)
 		}
 		return err
 	})
-	within("Show", func() error { _, err := x.Show(id); return err })
-	within("Dependents", func() error {
+	must("Show", func() error { _, err := x.Show(id); return err })
+	must("Dependents", func() error {
 		got, err := x.Dependents(id)
 		if err == nil && len(got) == 0 {
 			t.Errorf("Dependents(%s) found nothing", id)
 		}
 		return err
 	})
-	within("Stale", func() error { _, err := x.Stale(); return err })
-	within("Reopened", func() error { _, err := x.Reopened(); return err })
+	must("Stale", func() error {
+		got, err := x.Stale()
+		if err == nil && len(got) == 0 {
+			t.Error("Stale found nothing")
+		}
+		return err
+	})
+	must("Reopened", func() error {
+		got, err := x.Reopened()
+		if err == nil && len(got) == 0 {
+			t.Error("Reopened found nothing")
+		}
+		return err
+	})
 }

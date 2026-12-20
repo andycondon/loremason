@@ -1,8 +1,6 @@
 package main
 
 import (
-	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -112,7 +110,7 @@ func TestPacksGolden(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			w := newWorkspace(t, c.files(t))
-			onlyGitOnThePath(t)
+			noProgramsOnThePath(t)
 			t.Setenv("LOREMASON_SESSION", "sess-1")
 			var sb strings.Builder
 			goldenRun(t, &sb, "session", "search")
@@ -123,17 +121,9 @@ func TestPacksGolden(t *testing.T) {
 	}
 }
 
-// onlyGitOnThePath makes git the only program on the PATH, so a case proves
-// mason works with no sparky installed.
-func onlyGitOnThePath(t *testing.T) {
+// noProgramsOnThePath leaves nothing on the PATH, so a case proves mason
+// works with no sparky installed, and runs no program of its own.
+func noProgramsOnThePath(t *testing.T) {
 	t.Helper()
-	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Fatal(err)
-	}
-	bin := t.TempDir()
-	if err := os.Symlink(git, filepath.Join(bin, "git")); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin)
+	t.Setenv("PATH", t.TempDir())
 }

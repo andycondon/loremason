@@ -2,7 +2,9 @@
 // mason runs. Foreman is the pack mason compiles in: its tracker code is in
 // the folders below this one, and only cmd/mason wires it in. The commands
 // take what they need from mason through Mason, so this package imports no
-// command.
+// command. Departs from the testing method's "fakes only a port" rule: Mason's
+// funcs stand in for code in cmd/ that a pack may not import, and tests stub
+// them.
 package foreman
 
 import (
@@ -20,6 +22,9 @@ type Mason struct {
 	Types func() *registry.Registry
 	// Today is today's date, as revisions record it.
 	Today func() string
+	// Commit returns the commit that holds a file exactly as it is now, or
+	// "" when none does, as revisions record it.
+	Commit func(root, rel string) string
 	// Sync pins links and regenerates the pages, as mason sync does, after a
 	// command's own write. Conflicts, when not nil, are artifacts it left
 	// alone; the caller says so.

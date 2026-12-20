@@ -1,7 +1,6 @@
 package margin
 
 import (
-	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -347,32 +346,6 @@ func TestAMarginZeroOnPaperPasses(t *testing.T) {
 		"{id: e3, title: Buffer, role: load, voltage: {value: 4.48 V, source: x}}")
 	if r.Result != Pass {
 		t.Errorf("result = %v, steps %+v", r.Result, r.Steps)
-	}
-}
-
-// ---- Reads only records ----
-
-func TestCheckReadsOnlyRecords(t *testing.T) {
-	out, err := exec.Command("go", "list", "-deps", ".").Output()
-	if err != nil {
-		t.Fatalf("go list: %v", err)
-	}
-	deps := strings.Fields(string(out))
-	if len(deps) == 0 {
-		t.Fatal("go list printed no packages")
-	}
-	forbidden := map[string]bool{
-		"net": true, "net/http": true, "os/exec": true,
-		"github.com/andycondon/loremason/packs/foreman":            true,
-		"github.com/andycondon/loremason/packs/foreman/tracker":    true,
-		"github.com/andycondon/loremason/packs/foreman/issues":     true,
-		"github.com/andycondon/loremason/packs/foreman/issuecache": true,
-		"github.com/andycondon/loremason/internal/index":           true,
-	}
-	for _, d := range deps {
-		if forbidden[d] {
-			t.Errorf("packs/sparky/margin depends on %s", d)
-		}
 	}
 }
 

@@ -4,6 +4,9 @@
 // (index writes the ignore line). Only issues.Refresh writes it. Each write
 // is one rename, so a reader sees whole entries only, and a file that won't
 // read counts as never fetched. Read takes one Snapshot per command.
+// Departs from the testing method's disk-row adapter rule: it reads and writes
+// its cache files directly, without a port, because the workspace's files are
+// the domain.
 package issuecache
 
 import (
