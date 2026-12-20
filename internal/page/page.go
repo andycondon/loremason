@@ -9,6 +9,10 @@
 // is, reporting it. Pages whose initiative is gone are deleted, but not when
 // the records had errors. The design is in
 // docs/context-graph/03-implementation.md, section 7.
+//
+// Departs from the testing method's disk-row adapter rule: it writes the
+// generated pages directly, without a port, because the workspace's files are
+// the domain.
 package page
 
 import (

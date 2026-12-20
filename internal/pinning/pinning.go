@@ -3,8 +3,9 @@
 // and say why, and Apply writes it. The forms of a revision entry and a pinned
 // link belong to package graph; this package only decides what they should
 // say. The design is in docs/context-graph/03-implementation.md, sections 4
-// and 5. Like package graph, it writes record files directly, without a port,
-// because the files are the domain; its tests use temp folders.
+// and 5. Departs from the testing method's disk-row adapter rule, like package
+// graph: it reads and writes workspace files directly, without a port, because
+// the workspace's files are the domain; its tests use temp folders.
 package pinning
 
 import (

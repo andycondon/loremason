@@ -1,7 +1,8 @@
 // Package graph is the context graph as loaded from a workspace's graph/
-// folder: the files, the nodes they hold, and the edges between nodes. It reads
-// and writes record files directly, without a port, because records are files
-// and the files are the domain; its tests use temp folders.
+// folder: the files, the nodes they hold, and the edges between nodes. Departs from
+// the testing method's disk-row adapter rule: it reads and writes workspace files
+// directly, without a port, because the workspace's files are the domain; its
+// tests use temp folders.
 package graph
 
 import (

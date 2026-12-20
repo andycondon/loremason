@@ -1,7 +1,8 @@
 // Package session knows which session a command runs in, and attaches what
-// it writes to the session's activity. Like package graph, it writes record
-// files directly, without a port, because the files are the domain; its tests
-// use temp folders.
+// it writes to the session's activity. Departs from the testing
+// method's disk-row adapter rule, like package graph: it reads and writes
+// workspace files directly, without a port, because the workspace's files are
+// the domain; its tests use temp folders.
 package session
 
 import (

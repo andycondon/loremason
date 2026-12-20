@@ -1,4 +1,7 @@
 // Package workspace finds or creates a loremason workspace and reads its configuration.
+// Departs from the testing method's disk-row adapter rule: it reads and writes
+// the workspace's config and lock files directly, without a port, because the
+// workspace's files are the domain.
 package workspace
 
 import (
