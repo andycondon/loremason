@@ -20,6 +20,9 @@ type Mason struct {
 	Types func() *registry.Registry
 	// Today is today's date, as revisions record it.
 	Today func() string
+	// Commit returns the commit that holds a file exactly as it is now, or
+	// "" when none does, as revisions record it.
+	Commit func(root, rel string) string
 	// Sync pins links and regenerates the pages, as mason sync does, after a
 	// command's own write. Conflicts, when not nil, are artifacts it left
 	// alone; the caller says so.

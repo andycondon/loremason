@@ -28,6 +28,7 @@ func newWorkspace(t *testing.T, records map[string]string) *testws.Workspace {
 	t.Setenv("LOREMASON_WORKSPACE", w.Root)
 	t.Setenv("LOREMASON_ISSUES_FETCH", "")
 	useTracker(t, trackertest.NewStrict(t))
+	useNoCommit(t)
 	// The caller's own session must not leak into a test.
 	for _, v := range sessionEnvVars {
 		t.Setenv(v, "")
@@ -41,6 +42,15 @@ func useTracker(t *testing.T, tr tracker.Tracker) {
 	old := newTracker
 	newTracker = func() tracker.Tracker { return tr }
 	t.Cleanup(func() { newTracker = old })
+}
+
+// useNoCommit makes no commit hold any record for the rest of the test, as in
+// a workspace outside git, and runs no git.
+func useNoCommit(t *testing.T) {
+	t.Helper()
+	old := commitOf
+	commitOf = func(root, rel string) string { return "" }
+	t.Cleanup(func() { commitOf = old })
 }
 
 func useVersion(t *testing.T, v string) {

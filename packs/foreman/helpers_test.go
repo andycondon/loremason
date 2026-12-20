@@ -33,9 +33,10 @@ func newStub(t *testing.T, records map[string]string) *stubMason {
 
 func (s *stubMason) mason() Mason {
 	return Mason{
-		Open:  func(*cli.Env) (*workspace.Workspace, error) { return workspace.Find(s.ws.Root, s.ws.Root) },
-		Types: func() *registry.Registry { return s.ws.Reg() },
-		Today: func() string { return "2026-12-01" },
+		Open:   func(*cli.Env) (*workspace.Workspace, error) { return workspace.Find(s.ws.Root, s.ws.Root) },
+		Types:  func() *registry.Registry { return s.ws.Reg() },
+		Today:  func() string { return "2026-12-01" },
+		Commit: func(root, rel string) string { return "" },
 		Sync: func(*cli.Env, *workspace.Workspace) (*pinning.AckConflictError, error) {
 			s.syncs++
 			return s.conflicts, s.syncErr
