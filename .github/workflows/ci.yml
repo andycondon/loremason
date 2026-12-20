@@ -1,10 +1,14 @@
 name: CI
 
-# A change that touches only a Markdown file at the root or under docs/ skips
-# the Go jobs. A Markdown file anywhere else (a plugin's skill, a test fixture
-# or golden file) still runs them. Later patterns override earlier ones.
+# Each tree is tested once: a pull request runs CI on its commits, and a push
+# runs it only on main, where it also saves the Go cache that pull requests
+# restore. A change that touches only a Markdown file at the root or under
+# docs/ skips the Go jobs. A Markdown file anywhere else (a plugin's skill, a
+# test fixture or golden file) still runs them. Later patterns override
+# earlier ones.
 on:
   push:
+    branches: [main]
     paths:
       - "**"
       - "!*.md"
