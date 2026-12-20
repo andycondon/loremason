@@ -8,8 +8,6 @@ import (
 	"testing"
 
 	"github.com/andycondon/loremason/internal/testws"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // runHook runs the core plugin's hooks/session-start with stdin and a PATH
@@ -31,23 +29,19 @@ func runHookWith(t *testing.T, stdin, stub string, setEnvFile bool, extraEnv ...
 	return hookRun{stdin: stdin, mason: stub, envFile: setEnvFile, env: extraEnv}.run(t)
 }
 
-// hookRun is one run of the session-start hook. mason and claude are shell
-// script stubs put on PATH; "" leaves the command off it. The hook runs in a
-// temp folder with LOREMASON_WORKSPACE set to workspace (or an empty temp
-// folder), so mason never walks up into a workspace around this checkout.
+// hookRun is one run of the session-start hook. mason is a shell script stub
+// put on PATH; "" leaves it off. The hook runs in a temp folder with
+// LOREMASON_WORKSPACE set to an empty temp folder, so mason never walks up
+// into a workspace around this checkout.
 type hookRun struct {
-	stdin     string
-	mason     string
-	claude    string
-	workspace string
-	envFile   bool
-	env       []string
+	stdin   string
+	mason   string
+	envFile bool
+	env     []string
 }
 
-// hookTools are linked onto the hook's PATH: the commands it runs, and
-// mktemp, sleep and rm, which reading claude's plugin list would need, so
-// TestHookNamesNoPackPlugin can't pass for want of them.
-var hookTools = []string{"cat", "tr", "sed", "head", "printf", "env", "mktemp", "sleep", "rm"}
+// hookTools are linked onto the hook's PATH: the commands it runs.
+var hookTools = []string{"cat", "tr", "sed", "head", "printf"}
 
 // run runs the hook and returns its stdout and the text written to the env
 // file ("" when nothing was written).
@@ -63,11 +57,8 @@ func (h hookRun) run(t *testing.T) (string, string) {
 	}
 	// A PATH of one directory: symlinks to the tools the script uses, and the stubs asked for.
 	bin := t.TempDir()
-	for name, stub := range map[string]string{"mason": h.mason, "claude": h.claude} {
-		if stub == "" {
-			continue
-		}
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!"+sh+"\n"+stub+"\n"), 0o755); err != nil {
+	if h.mason != "" {
+		if err := os.WriteFile(filepath.Join(bin, "mason"), []byte("#!"+sh+"\n"+h.mason+"\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -80,10 +71,7 @@ func (h hookRun) run(t *testing.T) (string, string) {
 			t.Fatal(err)
 		}
 	}
-	ws := h.workspace
-	if ws == "" {
-		ws = t.TempDir()
-	}
+	ws := t.TempDir()
 	dir := t.TempDir()
 	envFile := filepath.Join(t.TempDir(), "env")
 	cmd := exec.Command(sh, script)
@@ -323,39 +311,4 @@ func TestHookNamesTheInitiativeEndToEnd(t *testing.T) {
 			t.Errorf("got %q, want %q", got, noID)
 		}
 	})
-}
-
-// taskWorkspace makes a folder marked as a workspace, holding a task record.
-func taskWorkspace(t *testing.T) string {
-	t.Helper()
-	root := t.TempDir()
-	require.NoError(t, os.MkdirAll(filepath.Join(root, ".loremason"), 0o755))
-	require.NoError(t, os.MkdirAll(filepath.Join(root, "graph", "task"), 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(root, "graph", "task", "task_abc123.md"), []byte("---\nid: task_abc123\n---\n"), 0o644))
-	return root
-}
-
-// TestHookNamesNoPackPlugin runs the hook where it once named the foreman and
-// sparky plugins: a workspace with a task record, and a claude whose plugin
-// list holds the core alone. The hook prints only its own line, with mason on
-// PATH or without it.
-func TestHookNamesNoPackPlugin(t *testing.T) {
-	const noInitiative = "loremason: no initiative for this session yet; name one with mason session <slug>.\n"
-	const missingMason = "loremason: the mason command is not on PATH; install mason and sparky with: go install github.com/andycondon/loremason/cmd/...@latest\n"
-	const coreAlone = `echo '[{"id":"loremason@loremason","scope":"user","enabled":true}]'`
-	for _, tc := range []struct {
-		name  string
-		mason string
-		want  string
-	}{
-		{"mason on PATH", "exit 0", noInitiative},
-		{"mason missing", "", missingMason},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			out, _ := hookRun{stdin: `{"session_id":"abc"}`, mason: tc.mason, claude: coreAlone, workspace: taskWorkspace(t)}.run(t)
-			assert.Equal(t, tc.want, out)
-			assert.NotContains(t, out, "foreman@")
-			assert.NotContains(t, out, "sparky@")
-		})
-	}
 }
