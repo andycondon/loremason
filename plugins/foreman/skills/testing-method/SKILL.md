@@ -59,7 +59,7 @@ func TestMain(m *testing.M) {
 func TestStoreSavesARecord(t *testing.T) {
 	t.Parallel()
 	ns := db.Namespace(t)
-	// test the adapter against ns
+	_ = ns // test the adapter against ns
 }
 ```
 
