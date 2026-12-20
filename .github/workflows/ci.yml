@@ -1,21 +1,19 @@
 name: CI
 
-# A change that touches only Markdown or docs/ skips the Go jobs. A Markdown
-# file under plugins/ (a skill, an agent) still runs them, since make check
-# validates the plugins. Later patterns override earlier ones.
+# A change that touches only a Markdown file at the root or under docs/ skips
+# the Go jobs. A Markdown file anywhere else (a plugin's skill, a test fixture
+# or golden file) still runs them. Later patterns override earlier ones.
 on:
   push:
     paths:
       - "**"
-      - "!**.md"
+      - "!*.md"
       - "!docs/**"
-      - "plugins/**"
   pull_request:
     paths:
       - "**"
-      - "!**.md"
+      - "!*.md"
       - "!docs/**"
-      - "plugins/**"
 
 jobs:
   test:
