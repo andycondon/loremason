@@ -1,6 +1,6 @@
 ---
 name: review-change
-description: Review a code change against its task, through the core plugin's `loremason:reviewer` agent with foreman's checklist (untyped data past the boundary, string-literal type names, tests that prove each rule, true doc comments, and a verification for each acceptance criterion). Use after a task is built, before it merges. Pass the task's ID and the change (a branch, a commit range or a worktree path), and the change's report when there is one.
+description: "Review a code change against its task, through the `loremason:reviewer` agent with foreman's checklist. Use after a task is built, before it merges. Pass the task's ID and the change (a branch, a commit range or a worktree path), and its report if there is one."
 argument-hint: "<task id> <branch, commit range or worktree> [the change's report]"
 ---
 

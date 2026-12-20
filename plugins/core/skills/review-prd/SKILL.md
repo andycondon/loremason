@@ -1,6 +1,6 @@
 ---
 name: review-prd
-description: Review an initiative's PRD and its requirements against the initiative's accepted decisions, and any tech spec against the PRD and its requirements, through the core's `loremason:reviewer` agent with the spec checklist (every accepted decision covered, one testable outcome per requirement landing at one build step, each term defined once, nothing beyond an accepted decision), changing nothing. Use before a PRD and its requirements are accepted, or when the user asks to review a PRD or a spec. Pass the initiative's slug, and for a later round its number and the previous round's report.
+description: "Review an initiative's PRD, its requirements and any tech spec against its accepted decisions, through the `loremason:reviewer` agent, changing nothing. Use before a PRD is accepted, or when the user asks to review a PRD or spec. Pass the initiative slug, and for a later round its number and the previous report."
 argument-hint: "<initiative slug> [round <2 or 3> and the previous round's report]"
 ---
 

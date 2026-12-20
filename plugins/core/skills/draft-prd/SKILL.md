@@ -1,6 +1,6 @@
 ---
 name: draft-prd
-description: "Distill an initiative's ideas, findings and accepted decisions, and any design docs in a product repo, into a proposed PRD and its requirements, through the `loremason:prd-drafter` agent: each requirement its own record resting on an accepted decision, the PRD linking the ideas it drew on. Revises a proposed PRD in place, and leaves an accepted one unchanged, listing what it would add. Use once an initiative's ideation has settled and the user asks for a PRD. Pass what the person said about the work, in their own words where they matter, the initiative slug, and any design docs to read as <product>:<path>."
+description: "Draft or revise an initiative's PRD and its requirements as proposed, from its accepted decisions, ideas and findings, through the `loremason:prd-drafter` agent. Use once ideation has settled and the user asks for a PRD. Pass the person's own words about the work and the initiative slug."
 argument-hint: "<what was said> <initiative slug> [<product>:<path> of design docs]"
 ---
 
