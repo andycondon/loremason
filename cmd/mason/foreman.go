@@ -10,9 +10,9 @@ import (
 // foremanCmds are foreman's commands, issue-body and hollow, compiled into
 // mason and wired here with what they take from it.
 var foremanCmds = foreman.Commands(foreman.Mason{
-	Open:   open,
-	Types:  types,
-	Today:  today,
+	Open:  open,
+	Types: types,
+	Today: today,
 	// The closure is load-bearing: foremanCmds is built at package load, so
 	// only a late read of commitOf reaches a test's stub.
 	Commit: func(root, rel string) string { return commitOf(root, rel) },
