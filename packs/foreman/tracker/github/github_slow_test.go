@@ -5,9 +5,11 @@ package github
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -96,25 +98,30 @@ func TestExecRunnerDoesNotHangOnLeftoverChild(t *testing.T) {
 	waitDelay = 100 * time.Millisecond
 	t.Cleanup(func() { waitDelay = old })
 	// gh leaves a child holding stdout open after it is killed. Cancel only
-	// once the child exists, so the test doesn't race gh's start-up.
+	// once the child exists, so the test doesn't race gh's start-up: gh
+	// writes to a FIFO after it starts the child, and the test waits to read.
 	ready := filepath.Join(t.TempDir(), "ready")
-	slowtest.FakeProgram(t, "gh", "sleep 3 &\ntouch "+ready+"\nexec sleep 3")
+	if err := syscall.Mkfifo(ready, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	slowtest.FakeProgram(t, "gh", "sleep 3 &\necho > "+ready+"\nexec sleep 3")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() {
-		for {
-			if _, err := os.Stat(ready); err == nil {
-				cancel()
-				return
-			}
-			time.Sleep(10 * time.Millisecond)
+		if f, err := os.Open(ready); err == nil { // blocks until gh writes
+			io.Copy(io.Discard, f)
+			f.Close()
 		}
+		cancel()
 	}()
 	start := time.Now()
 	_, err := ExecRunner{}.Run(ctx, "", "issue", "view")
 	if err == nil {
 		t.Fatal("want an error")
 	}
+	// The exception to "no test checks a wall-clock bound": WaitDelay is
+	// a duration, and only a time shows that it cut the wait short. The
+	// leftover child holds stdout for 3s; the bound is generous.
 	if d := time.Since(start); d > 2*time.Second {
 		t.Errorf("Run took %v; WaitDelay should have cut it short", d)
 	}

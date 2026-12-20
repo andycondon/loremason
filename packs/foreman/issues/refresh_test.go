@@ -435,11 +435,7 @@ func TestRefreshDeadline(t *testing.T) {
 	g.issue(u2, "Two", "b")
 	ts := []observe.Target{target("task_a1", u1, fingerprint.FP{}), target("task_a2", u2, fingerprint.FP{})}
 	g.fake.Block = true
-	start := time.Now()
 	run := g.refresh(false, ts...)
-	if time.Since(start) > time.Second {
-		t.Fatal("refresh held on")
-	}
 	wantCalls(t, g, "Updated2")
 	const why = "GitHub couldn't be reached in time (50ms)"
 	for _, id := range []string{"task_a1", "task_a2"} {

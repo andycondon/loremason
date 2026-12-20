@@ -254,6 +254,8 @@ func TestLockWaitsForTheHolder(t *testing.T) {
 		}
 		got <- u
 	}()
+	// The exception to "no test waits on the clock": proving something
+	// blocks needs a short wait, since a blocked call sends no event.
 	select {
 	case <-got:
 		t.Fatal("a second Lock returned while the first was held")

@@ -170,7 +170,6 @@ func TestBlockWaitsForDeadline(t *testing.T) {
 	for _, op := range []string{"Get", "Updated"} {
 		f := seeded()
 		f.Block = true
-		start := time.Now() // before the deadline is set, so a pause between can't make the wait look short
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 		var err error
 		if op == "Get" {
@@ -178,12 +177,12 @@ func TestBlockWaitsForDeadline(t *testing.T) {
 		} else {
 			_, _, err = f.Updated(ctx, asks(false, a1))
 		}
+		if ctx.Err() == nil {
+			t.Errorf("%s returned before the deadline", op)
+		}
 		cancel()
 		if kindOf(t, err) != tracker.NotReached {
 			t.Errorf("%s: err = %v, want NotReached", op, err)
-		}
-		if time.Since(start) < 20*time.Millisecond {
-			t.Errorf("%s returned before the deadline", op)
 		}
 	}
 }

@@ -6,12 +6,12 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/observe/observetest"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 )
 
 // ---- the index is a cache ----
@@ -338,11 +338,13 @@ func TestDependentsStopAtACycle(t *testing.T) {
 	}
 }
 
-func TestDependentsOfADenseGraphAreFast(t *testing.T) {
-	// Every task implements every other: the number of paths is astronomical,
-	// the number of records is not.
-	const n = 60
-	name := func(i int) string { return fmt.Sprintf("task_%06d", i) }
+// denseName names the i'th task of a dense graph.
+func denseName(i int) string { return fmt.Sprintf("task_%06d", i) }
+
+// denseFiles makes n tasks that each implement every other: the number of
+// paths is astronomical, the number of records is not.
+func denseFiles(n int) map[string]string {
+	name := denseName
 	files := map[string]string{}
 	for i := 0; i < n; i++ {
 		var links []string
@@ -353,14 +355,18 @@ func TestDependentsOfADenseGraphAreFast(t *testing.T) {
 		}
 		files["task/"+name(i)+".md"] = record(name(i), name(i), "status: accepted", "implements: ["+strings.Join(links, ", ")+"]")
 	}
-	x := open(t, newWS(t, files))
-	start := time.Now()
+	return files
+}
+
+// A hang here is caught by go test -timeout; BenchmarkDependentsOfADenseGraph
+// tracks the cost.
+func TestDependentsOfADenseGraph(t *testing.T) {
+	const n = 60
+	name := denseName
+	x := open(t, newWS(t, denseFiles(n)))
 	got, err := x.Dependents(name(0))
 	if err != nil {
 		t.Fatal(err)
-	}
-	if took := time.Since(start); took > 2*time.Second {
-		t.Errorf("Dependents took %v", took)
 	}
 	if len(got) != n-1 {
 		t.Fatalf("got %d dependents, want %d", len(got), n-1)
@@ -368,6 +374,21 @@ func TestDependentsOfADenseGraphAreFast(t *testing.T) {
 	for i, d := range got {
 		if d.Depth != 1 || d.On.ID != name(0) || d.ID != name(i+1) {
 			t.Fatalf("dependent %d = %+v", i, d)
+		}
+	}
+}
+
+func BenchmarkDependentsOfADenseGraph(b *testing.B) {
+	w := testws.New(b, denseFiles(60))
+	x, err := Open(w.Root, coretypes.Registry(), nil, observetest.New())
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { x.Close() })
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := x.Dependents(denseName(0)); err != nil {
+			b.Fatal(err)
 		}
 	}
 }

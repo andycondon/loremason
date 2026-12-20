@@ -4,7 +4,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/testws"
@@ -136,10 +135,9 @@ func BenchmarkReopened(b *testing.B) {
 	}
 }
 
-// TestScale builds the index of 3,000 records, then runs each query, and
-// wants each to take under five seconds (ten with the race detector).
-// Locally they take a fraction of a second, so it only fails when something
-// has gone badly wrong. -short skips it.
+// TestScale builds the index of 3,000 records, then runs each query and checks
+// each finds something. It checks no time: the benchmarks above track the
+// cost, and a hang is caught by go test -timeout. -short skips it.
 func TestScale(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds a 3,000-record workspace")
@@ -149,14 +147,8 @@ func TestScale(t *testing.T) {
 
 	within := func(what string, f func() error) {
 		t.Helper()
-		start := time.Now()
 		if err := f(); err != nil {
 			t.Fatalf("%s: %v", what, err)
-		}
-		if d := time.Since(start); d > slowdown*time.Second {
-			t.Errorf("%s took %v, want under %dx1s", what, d, slowdown)
-		} else {
-			t.Logf("%s took %v", what, d)
 		}
 	}
 
