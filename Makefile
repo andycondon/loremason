@@ -16,14 +16,14 @@ install:
 # test runs the fast tests (those without the slow build tag) with the race
 # detector, then lists the five slowest against a soft budget of one second.
 test:
-	tools/test.sh -race ./...
+	tools/test.sh -race -timeout 2m ./...
 
 # test-slow runs the whole suite with the slow build tag, the fast tests
 # included, since Go can't select tests by tag. It runs with no race detector
 # and no test cache, because a slow test talks to things outside the build.
 # CI runs it in its own job.
 test-slow:
-	tools/test.sh -tags slow -count=1 ./...
+	tools/test.sh -tags slow -count=1 -timeout 5m ./...
 
 # bench runs the benchmarks on main and on this tree, and compares them with
 # benchstat. On demand only: it is in neither check nor CI.
