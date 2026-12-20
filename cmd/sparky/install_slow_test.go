@@ -1,23 +1,26 @@
+//go:build slow
+
 package main
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/andycondon/loremason/internal/slowtest"
 )
 
 // TestInstallPutsBothBinariesOnThePath installs every command into an empty
 // folder, finds each by name on a PATH of only that folder, and checks they
 // report the same version.
 func TestInstallPutsBothBinariesOnThePath(t *testing.T) {
-	goTool, err := exec.LookPath("go")
+	goTool, err := slowtest.LookPath("go")
 	if err != nil {
 		t.Skip("no go")
 	}
 	bin := t.TempDir()
-	install := exec.Command(goTool, "install", "./cmd/...")
+	install := slowtest.Command(goTool, "install", "./cmd/...")
 	install.Dir = filepath.Join("..", "..")
 	install.Env = append(os.Environ(), "GOBIN="+bin, "GOPROXY=off", "GOFLAGS=-buildvcs=false")
 	if out, err := install.CombinedOutput(); err != nil {
@@ -26,14 +29,14 @@ func TestInstallPutsBothBinariesOnThePath(t *testing.T) {
 	t.Setenv("PATH", bin)
 	versions := map[string]string{}
 	for _, name := range []string{"mason", "sparky"} {
-		path, err := exec.LookPath(name)
+		path, err := slowtest.LookPath(name)
 		if err != nil {
 			t.Fatalf("%s is not on the path: %v", name, err)
 		}
 		if filepath.Dir(path) != bin {
 			t.Errorf("%s found at %s, want it in %s", name, path, bin)
 		}
-		out, err := exec.Command(path, "--version").Output()
+		out, err := slowtest.Command(path, "--version").Output()
 		if err != nil {
 			t.Fatalf("%s --version: %v", name, err)
 		}

@@ -1,12 +1,14 @@
+//go:build slow
+
 package main
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/andycondon/loremason/internal/slowtest"
 	"github.com/andycondon/loremason/internal/testws"
 )
 
@@ -51,7 +53,7 @@ func (h hookRun) run(t *testing.T) (string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sh, err := exec.LookPath("sh")
+	sh, err := slowtest.LookPath("sh")
 	if err != nil {
 		t.Skip("no sh")
 	}
@@ -63,7 +65,7 @@ func (h hookRun) run(t *testing.T) (string, string) {
 		}
 	}
 	for _, name := range hookTools {
-		target, err := exec.LookPath(name)
+		target, err := slowtest.LookPath(name)
 		if err != nil {
 			continue // printf is a shell builtin on some systems
 		}
@@ -74,7 +76,7 @@ func (h hookRun) run(t *testing.T) (string, string) {
 	ws := t.TempDir()
 	dir := t.TempDir()
 	envFile := filepath.Join(t.TempDir(), "env")
-	cmd := exec.Command(sh, script)
+	cmd := slowtest.Command(sh, script)
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader(h.stdin)
 	cmd.Env = append([]string{"PATH=" + bin, "PWD=" + dir, "LOREMASON_WORKSPACE=" + ws}, h.env...)
@@ -95,6 +97,7 @@ const noID = "loremason: no session ID, so pass --part-of <slug> to mason new.\n
 func markedMason(marker string) string { return "echo ran >>" + marker }
 
 func TestHookNeverWritesToTheEnvFile(t *testing.T) {
+	t.Parallel()
 	out, got := runHook(t, `{"session_id":"abc-123_DEF","source":"startup"}`, true, true)
 	if got != "" {
 		t.Errorf("env file = %q, want nothing", got)
@@ -105,6 +108,7 @@ func TestHookNeverWritesToTheEnvFile(t *testing.T) {
 }
 
 func TestHookReadsPrettyPrintedJSON(t *testing.T) {
+	t.Parallel()
 	out, _ := runHookWith(t, "{\n  \"session_id\": \"abc-123_DEF\",\n  \"source\": \"startup\"\n}\n", `[ "$LOREMASON_SESSION" = abc-123_DEF ] && echo my-init`, true)
 	if want := "loremason: this session's initiative is my-init.\n"; out != want {
 		t.Errorf("out = %q, want %q", out, want)
@@ -112,6 +116,7 @@ func TestHookReadsPrettyPrintedJSON(t *testing.T) {
 }
 
 func TestHookRefusesUnsafeSessionID(t *testing.T) {
+	t.Parallel()
 	for name, stdin := range map[string]string{
 		"newline":    "{\"session_id\":\"abc\ndef\"}",
 		"escaped nl": `{"session_id":"abc\ndef"}`,
@@ -122,6 +127,7 @@ func TestHookRefusesUnsafeSessionID(t *testing.T) {
 		"missing":    `{}`,
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			marker := filepath.Join(t.TempDir(), "ran")
 			out, _ := runHookWith(t, stdin, markedMason(marker), false)
 			if out != noID {
@@ -135,6 +141,7 @@ func TestHookRefusesUnsafeSessionID(t *testing.T) {
 }
 
 func TestHookContextLine(t *testing.T) {
+	t.Parallel()
 	out, _ := runHook(t, `{"session_id":"abc"}`, false, true)
 	if !strings.Contains(out, "not on PATH") || !strings.Contains(out, "go install github.com/andycondon/loremason/cmd/...@latest") {
 		t.Errorf("mason missing: %q", out)
@@ -157,6 +164,7 @@ func TestHookContextLine(t *testing.T) {
 }
 
 func TestHookTakesTheFirstSessionID(t *testing.T) {
+	t.Parallel()
 	out, _ := runHookWith(t, `{"session_id":"abc","nested":{"session_id":"evil"}}`, `[ "$LOREMASON_SESSION" = abc ] && echo my-init`, true)
 	if want := "loremason: this session's initiative is my-init.\n"; out != want {
 		t.Errorf("out = %q, want %q", out, want)
@@ -164,6 +172,7 @@ func TestHookTakesTheFirstSessionID(t *testing.T) {
 }
 
 func TestHookRefusesNonASCIIInAnyLocale(t *testing.T) {
+	t.Parallel()
 	for _, loc := range []string{"LC_ALL=en_US.UTF-8", "LC_ALL=C", "LANG=en_US.UTF-8"} {
 		marker := filepath.Join(t.TempDir(), "ran")
 		out, _ := runHookWith(t, `{"session_id":"abc\u00e9"}`, markedMason(marker), false, loc)
@@ -183,6 +192,7 @@ func TestHookRefusesNonASCIIInAnyLocale(t *testing.T) {
 // The hook reports the session mason will use: LOREMASON_SESSION from the
 // shell, else the input's ID, else CLAUDE_CODE_SESSION_ID.
 func TestHookNamesTheSessionMasonWillUse(t *testing.T) {
+	t.Parallel()
 	// Print the session the hook asks about, as the initiative.
 	stub := `echo "$LOREMASON_SESSION"`
 	const override = "loremason: LOREMASON_SESSION from the shell (old) overrides this Claude session; unset it to use this session.\n"
@@ -217,6 +227,7 @@ func TestHookNamesTheSessionMasonWillUse(t *testing.T) {
 }
 
 func TestHookContextLineIsOneLineWhateverTheInitiative(t *testing.T) {
+	t.Parallel()
 	out, _ := runHookWith(t, `{"session_id":"abc"}`, `printf '%s\n%s\n' 'x\c' 'second line'`, false)
 	if want := "loremason: this session's initiative is x\\c.\n"; out != want {
 		t.Errorf("out = %q, want %q", out, want)
@@ -227,25 +238,25 @@ func TestHookContextLineIsOneLineWhateverTheInitiative(t *testing.T) {
 // built here, in workspaces of its own: a bound activity, another session, and
 // no usable session id.
 func TestHookNamesTheInitiativeEndToEnd(t *testing.T) {
-	if _, err := exec.LookPath("go"); err != nil {
+	if _, err := slowtest.LookPath("go"); err != nil {
 		t.Skip("no go")
 	}
 	script, err := filepath.Abs("../../plugins/core/hooks/session-start")
 	if err != nil {
 		t.Fatal(err)
 	}
-	sh, err := exec.LookPath("sh")
+	sh, err := slowtest.LookPath("sh")
 	if err != nil {
 		t.Skip("no sh")
 	}
 	bin := t.TempDir()
 	mason := filepath.Join(bin, "mason")
-	build := exec.Command("go", "build", "-ldflags", "-X github.com/andycondon/loremason/internal/version.Loremason="+testws.Version, "-o", mason, ".")
+	build := slowtest.Command("go", "build", "-ldflags", "-X github.com/andycondon/loremason/internal/version.Loremason="+testws.Version, "-o", mason, ".")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
 	for _, name := range []string{"cat", "tr", "sed", "head", "printf", "env"} {
-		if target, err := exec.LookPath(name); err == nil {
+		if target, err := slowtest.LookPath(name); err == nil {
 			if err := os.Symlink(target, filepath.Join(bin, name)); err != nil {
 				t.Fatal(err)
 			}
@@ -253,7 +264,7 @@ func TestHookNamesTheInitiativeEndToEnd(t *testing.T) {
 	}
 	hook := func(t *testing.T, root, stdin string, env ...string) string {
 		t.Helper()
-		cmd := exec.Command(sh, script)
+		cmd := slowtest.Command(sh, script)
 		cmd.Stdin = strings.NewReader(stdin)
 		cmd.Env = append([]string{"PATH=" + bin, "LOREMASON_WORKSPACE=" + root}, env...)
 		out, err := cmd.Output()
@@ -270,7 +281,7 @@ func TestHookNamesTheInitiativeEndToEnd(t *testing.T) {
 
 	t.Run("bound activity", func(t *testing.T) {
 		w := newWorkspace(t, records)
-		bind := exec.Command(mason, "session", "search")
+		bind := slowtest.Command(mason, "session", "search")
 		bind.Env = []string{"LOREMASON_WORKSPACE=" + w.Root, "LOREMASON_SESSION=abc"}
 		if out, err := bind.CombinedOutput(); err != nil {
 			t.Fatalf("mason session: %v\n%s", err, out)
@@ -284,7 +295,7 @@ func TestHookNamesTheInitiativeEndToEnd(t *testing.T) {
 	})
 	t.Run("inherited session", func(t *testing.T) {
 		w := newWorkspace(t, records)
-		bind := exec.Command(mason, "session", "search")
+		bind := slowtest.Command(mason, "session", "search")
 		bind.Env = []string{"LOREMASON_WORKSPACE=" + w.Root, "LOREMASON_SESSION=abc"}
 		if out, err := bind.CombinedOutput(); err != nil {
 			t.Fatalf("mason session: %v\n%s", err, out)
@@ -296,7 +307,7 @@ func TestHookNamesTheInitiativeEndToEnd(t *testing.T) {
 	})
 	t.Run("session from CLAUDE_CODE_SESSION_ID", func(t *testing.T) {
 		w := newWorkspace(t, records)
-		bind := exec.Command(mason, "session", "search")
+		bind := slowtest.Command(mason, "session", "search")
 		bind.Env = []string{"LOREMASON_WORKSPACE=" + w.Root, "CLAUDE_CODE_SESSION_ID=abc"}
 		if out, err := bind.CombinedOutput(); err != nil {
 			t.Fatalf("mason session: %v\n%s", err, out)

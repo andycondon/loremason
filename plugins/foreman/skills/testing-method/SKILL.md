@@ -87,18 +87,14 @@ loremason's `Makefile`, `tools/go.mod` and `.golangci.yml`, at the root of https
 
 What a repo copies and adapts:
 
-- the `install`, `test` and `check` targets;
+- the `install`, `test`, `test-slow` and `check` targets, and `tools/test.sh`, which lists the slowest tests;
 - golangci-lint pinned in `tools/go.mod` and run with `go tool`;
 - depguard's layer rule, which counts every package outside `cmd/` and the named adapter folders as domain;
 - forbidigo refusing reads of the environment and the clock outside main and the adapters. The reference's rule also holds its adapters, so a repo whose adapter reads either exempts that adapter;
+- depguard's rule refusing `os/exec` in test files outside the slow test-support package;
 - nolintlint requiring a reason on each `//nolint`.
 
 Where the reference differs from the method:
 
-- Its `check` lints the host build, with the `race` tag and for Windows, but never with a `slow` tag: loremason hasn't taken the method up, so none of its tests carries the tag, those that run git included. A copying repo adds the `slow`-tag lint, and keeps the `race` and Windows lints only for files behind those constraints.
-- Its `test` runs every test. A copying repo keeps `test` to the fast tests, which `go test -race ./...` does once slow files carry the tag.
 - Its `check` also runs `claude plugin validate`, which only a plugin repo needs. A copying repo drops the loremason-only steps.
-- Its targets list no slowest tests. A copying repo adds the listing.
-- Its depguard has no rule refusing `os/exec` or a container library in test files, and its own tests import `os/exec`. A copying repo writes the rule that keeps them in its slow test-support package.
-
-The `mutate` and slow-suite targets aren't in the reference: the first repo needing each writes it.
+- It has no `mutate` target: the first repo needing one writes it.

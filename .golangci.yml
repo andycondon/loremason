@@ -86,6 +86,22 @@ linters:
               desc: &d5 "cachetest is test support: import it only from a _test.go file or another test-support package"
             - pkg: "github.com/andycondon/loremason/packs/foreman/issuecache/cachetest/"
               desc: *d5
+            - pkg: "github.com/andycondon/loremason/internal/slowtest$"
+              desc: &d8 "internal/slowtest is test support: import it only from a _test.go file or another test-support package"
+            - pkg: "github.com/andycondon/loremason/internal/slowtest/"
+              desc: *d8
+        # A test file runs another program only through internal/slowtest,
+        # whose files all carry the slow build tag, so a test using one of its
+        # helpers without the tag fails to build in make test. Non-test files
+        # (the adapters, the helpers themselves) are unaffected.
+        test-no-exec:
+          list-mode: lax
+          files:
+            - "$test"
+            - "!${base-path}/internal/slowtest/**"
+          deny:
+            - pkg: "os/exec"
+              desc: "a test runs another program only through internal/slowtest, whose files carry the slow build tag: add a helper there and put the test in a *_slow_test.go file with //go:build slow"
         # The core (everything outside cmd/ and packs/), test files
         # included, imports no pack.
         core-no-pack:
