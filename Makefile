@@ -36,10 +36,13 @@ bench:
 # host build, then with the slow tag, then, for lint, with the race tag and for
 # Windows, so depguard also reads the files behind those build constraints),
 # the fast tests (the slow suite is make test-slow), then claude plugin
-# validate on the marketplace and on each plugin it lists.
+# validate on the marketplace and on each plugin it lists. It also fails when
+# a *_slow_test.go file or a .go file in internal/slowtest lacks the slow
+# build tag, or a tagged _test.go file isn't named *_slow_test.go (tools/slowtag.sh).
 check:
 	@out="$$(gofmt -l .)" || exit 1; \
 	if [ -n "$$out" ]; then echo "gofmt -l . lists files that need gofmt:"; echo "$$out"; exit 1; fi
+	tools/slowtag.sh
 	go vet ./...
 	go vet -tags slow ./...
 	go tool -modfile=tools/go.mod golangci-lint run

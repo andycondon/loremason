@@ -4,11 +4,11 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/andycondon/loremason/internal/slowtest"
 	"github.com/andycondon/loremason/internal/testws"
 )
 
@@ -53,7 +53,7 @@ func (h hookRun) run(t *testing.T) (string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sh, err := slowtest.LookPath("sh")
+	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Skip("no sh")
 	}
@@ -65,7 +65,7 @@ func (h hookRun) run(t *testing.T) (string, string) {
 		}
 	}
 	for _, name := range hookTools {
-		target, err := slowtest.LookPath(name)
+		target, err := exec.LookPath(name)
 		if err != nil {
 			continue // printf is a shell builtin on some systems
 		}
@@ -76,7 +76,7 @@ func (h hookRun) run(t *testing.T) (string, string) {
 	ws := t.TempDir()
 	dir := t.TempDir()
 	envFile := filepath.Join(t.TempDir(), "env")
-	cmd := slowtest.Command(sh, script)
+	cmd := exec.Command(sh, script)
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader(h.stdin)
 	cmd.Env = append([]string{"PATH=" + bin, "PWD=" + dir, "LOREMASON_WORKSPACE=" + ws}, h.env...)
@@ -238,25 +238,25 @@ func TestHookContextLineIsOneLineWhateverTheInitiative(t *testing.T) {
 // built here, in workspaces of its own: a bound activity, another session, and
 // no usable session id.
 func TestHookNamesTheInitiativeEndToEnd(t *testing.T) {
-	if _, err := slowtest.LookPath("go"); err != nil {
+	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("no go")
 	}
 	script, err := filepath.Abs("../../plugins/core/hooks/session-start")
 	if err != nil {
 		t.Fatal(err)
 	}
-	sh, err := slowtest.LookPath("sh")
+	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Skip("no sh")
 	}
 	bin := t.TempDir()
 	mason := filepath.Join(bin, "mason")
-	build := slowtest.Command("go", "build", "-ldflags", "-X github.com/andycondon/loremason/internal/version.Loremason="+testws.Version, "-o", mason, ".")
+	build := exec.Command("go", "build", "-ldflags", "-X github.com/andycondon/loremason/internal/version.Loremason="+testws.Version, "-o", mason, ".")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
 	for _, name := range []string{"cat", "tr", "sed", "head", "printf", "env"} {
-		if target, err := slowtest.LookPath(name); err == nil {
+		if target, err := exec.LookPath(name); err == nil {
 			if err := os.Symlink(target, filepath.Join(bin, name)); err != nil {
 				t.Fatal(err)
 			}
@@ -264,7 +264,7 @@ func TestHookNamesTheInitiativeEndToEnd(t *testing.T) {
 	}
 	hook := func(t *testing.T, root, stdin string, env ...string) string {
 		t.Helper()
-		cmd := slowtest.Command(sh, script)
+		cmd := exec.Command(sh, script)
 		cmd.Stdin = strings.NewReader(stdin)
 		cmd.Env = append([]string{"PATH=" + bin, "LOREMASON_WORKSPACE=" + root}, env...)
 		out, err := cmd.Output()
@@ -281,7 +281,7 @@ func TestHookNamesTheInitiativeEndToEnd(t *testing.T) {
 
 	t.Run("bound activity", func(t *testing.T) {
 		w := newWorkspace(t, records)
-		bind := slowtest.Command(mason, "session", "search")
+		bind := exec.Command(mason, "session", "search")
 		bind.Env = []string{"LOREMASON_WORKSPACE=" + w.Root, "LOREMASON_SESSION=abc"}
 		if out, err := bind.CombinedOutput(); err != nil {
 			t.Fatalf("mason session: %v\n%s", err, out)
@@ -295,7 +295,7 @@ func TestHookNamesTheInitiativeEndToEnd(t *testing.T) {
 	})
 	t.Run("inherited session", func(t *testing.T) {
 		w := newWorkspace(t, records)
-		bind := slowtest.Command(mason, "session", "search")
+		bind := exec.Command(mason, "session", "search")
 		bind.Env = []string{"LOREMASON_WORKSPACE=" + w.Root, "LOREMASON_SESSION=abc"}
 		if out, err := bind.CombinedOutput(); err != nil {
 			t.Fatalf("mason session: %v\n%s", err, out)
@@ -307,7 +307,7 @@ func TestHookNamesTheInitiativeEndToEnd(t *testing.T) {
 	})
 	t.Run("session from CLAUDE_CODE_SESSION_ID", func(t *testing.T) {
 		w := newWorkspace(t, records)
-		bind := slowtest.Command(mason, "session", "search")
+		bind := exec.Command(mason, "session", "search")
 		bind.Env = []string{"LOREMASON_WORKSPACE=" + w.Root, "CLAUDE_CODE_SESSION_ID=abc"}
 		if out, err := bind.CombinedOutput(); err != nil {
 			t.Fatalf("mason session: %v\n%s", err, out)

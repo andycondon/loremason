@@ -90,20 +90,23 @@ linters:
               desc: &d8 "internal/slowtest is test support: import it only from a _test.go file or another test-support package"
             - pkg: "github.com/andycondon/loremason/internal/slowtest/"
               desc: *d8
-        # A test file or a test-support package runs another program only
-        # through internal/slowtest, whose files all carry the slow build tag,
-        # so a test using one of its helpers without the tag fails to build in
-        # make test. The adapters are unaffected.
+        # A test using os/exec goes in a *_slow_test.go file with the slow
+        # build tag, so make test never builds it. Depguard can't see build
+        # tags, so those files are excluded here and make check keeps the
+        # name and the tag together. Test-support packages may use os/exec
+        # only inside internal/slowtest, whose files all carry the tag. The
+        # adapters are unaffected.
         test-no-exec:
           list-mode: lax
           files:
             - "$test"
             - "${base-path}/internal/testws/**"
             - "${base-path}/**test/**"
+            - "!${base-path}/**/*_slow_test.go"
             - "!${base-path}/internal/slowtest/**"
           deny:
             - pkg: "os/exec"
-              desc: "a test runs another program only through internal/slowtest, whose files carry the slow build tag: add a helper there and put the test in a *_slow_test.go file with //go:build slow"
+              desc: "a test that runs another program goes in a *_slow_test.go file with //go:build slow, so make test never builds it"
         # The core (everything outside cmd/ and packs/), test files
         # included, imports no pack.
         core-no-pack:
