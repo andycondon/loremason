@@ -254,21 +254,17 @@ func TestLockWaitsForTheHolder(t *testing.T) {
 		}
 		got <- u
 	}()
-	// The exception to "no test waits on the clock": proving something
-	// blocks needs a short wait, since a blocked call sends no event.
+	// The skill's exception to "No test sleeps to wait for an event": "a test
+	// proving something blocks, which may wait briefly, with a comment saying
+	// why". A blocked call sends no event, so only a short wait shows it held.
 	select {
 	case <-got:
 		t.Fatal("a second Lock returned while the first was held")
 	case <-time.After(200 * time.Millisecond):
 	}
 	unlock()
-	unlock() // harmless twice
-	select {
-	case u := <-got:
-		u()
-	case <-time.After(5 * time.Second): // a backstop: a hang fails here, not at go test -timeout
-		t.Fatal("the second Lock never returned after the first unlocked")
-	}
+	unlock()  // harmless twice
+	(<-got)() // a hang here is caught by go test -timeout
 }
 
 func TestLockOnAReadOnlyWorkspaceIsANoOp(t *testing.T) {

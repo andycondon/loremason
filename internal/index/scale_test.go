@@ -145,7 +145,7 @@ func TestScale(t *testing.T) {
 	root := scaleWorkspace(t)
 	removeAll(t, root)
 
-	within := func(what string, f func() error) {
+	must := func(what string, f func() error) {
 		t.Helper()
 		if err := f(); err != nil {
 			t.Fatalf("%s: %v", what, err)
@@ -153,7 +153,7 @@ func TestScale(t *testing.T) {
 	}
 
 	var x *Index
-	within("Open with a rebuild", func() (err error) {
+	must("Open with a rebuild", func() (err error) {
 		x, err = Open(root, coretypes.Registry(), nil, nil)
 		return err
 	})
@@ -162,21 +162,33 @@ func TestScale(t *testing.T) {
 		t.Fatal("the index should have been built")
 	}
 	id, word := scaleFacts(t, x)
-	within("Find", func() error {
+	must("Find", func() error {
 		got, err := x.Find(word)
 		if err == nil && len(got) == 0 {
 			t.Errorf("Find(%q) found nothing", word)
 		}
 		return err
 	})
-	within("Show", func() error { _, err := x.Show(id); return err })
-	within("Dependents", func() error {
+	must("Show", func() error { _, err := x.Show(id); return err })
+	must("Dependents", func() error {
 		got, err := x.Dependents(id)
 		if err == nil && len(got) == 0 {
 			t.Errorf("Dependents(%s) found nothing", id)
 		}
 		return err
 	})
-	within("Stale", func() error { _, err := x.Stale(); return err })
-	within("Reopened", func() error { _, err := x.Reopened(); return err })
+	must("Stale", func() error {
+		got, err := x.Stale()
+		if err == nil && len(got) == 0 {
+			t.Error("Stale found nothing")
+		}
+		return err
+	})
+	must("Reopened", func() error {
+		got, err := x.Reopened()
+		if err == nil && len(got) == 0 {
+			t.Error("Reopened found nothing")
+		}
+		return err
+	})
 }
