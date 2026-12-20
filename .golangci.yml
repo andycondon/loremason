@@ -90,14 +90,16 @@ linters:
               desc: &d8 "internal/slowtest is test support: import it only from a _test.go file or another test-support package"
             - pkg: "github.com/andycondon/loremason/internal/slowtest/"
               desc: *d8
-        # A test file runs another program only through internal/slowtest,
-        # whose files all carry the slow build tag, so a test using one of its
-        # helpers without the tag fails to build in make test. Non-test files
-        # (the adapters, the helpers themselves) are unaffected.
+        # A test file or a test-support package runs another program only
+        # through internal/slowtest, whose files all carry the slow build tag,
+        # so a test using one of its helpers without the tag fails to build in
+        # make test. The adapters are unaffected.
         test-no-exec:
           list-mode: lax
           files:
             - "$test"
+            - "${base-path}/internal/testws/**"
+            - "${base-path}/**test/**"
             - "!${base-path}/internal/slowtest/**"
           deny:
             - pkg: "os/exec"
