@@ -25,7 +25,7 @@ test:
 test-slow:
 	tools/test.sh -tags slow -count=1 -timeout 5m ./...
 
-# bench runs the benchmarks on main and on this tree, and compares them with
+# bench runs the benchmarks on the merge base with main and on this tree, and compares them with
 # benchstat. On demand only: it is in neither check nor CI.
 bench:
 	tools/bench.sh
