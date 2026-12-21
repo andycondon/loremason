@@ -101,9 +101,9 @@ Draft the groups one at a time, each through the `foreman:draft-task` skill. Its
 
 Then, for that group:
 
-- **The drafter says the scope isn't cohesive.** No task is written for it. Show the person the outcomes it named and the split it proposed. Go on to the next group.
+- **The drafter says the scope isn't cohesive.** No task is written for it. Show the person the outcomes it named and the split it proposed. Move on to the next group.
 - **The drafter reports a task.** Run `mason show <task>`, and check that it is `proposed` and that its links out hold a `covers` line for each finding the group takes up fully, and none for a finding it only mentions. Tell the person about any finding it doesn't cover.
-- **The drafter fails, or reports no task.** Run `mason show <finding>` for the group's findings, and look under links in for a `covers` line from a task that wasn't there before. If there is one, name its ID: it is half-written, and it covers the group's findings until the person finishes it or rejects it with `mason status rejected <task>`. If there is none, say no task was created for the group. Go on to the next group.
+- **The drafter fails, or reports no task.** Run `mason show <finding>` for the group's findings, and look under links in for a `covers` line from a task that wasn't there before. If there is one, name its ID: it is half-written, and it covers the group's findings until the person finishes it or rejects it with `mason status rejected <task>`. If there is none, say no task was created for the group. Move on to the next group.
 
 ## 7. The drafter's reports
 
