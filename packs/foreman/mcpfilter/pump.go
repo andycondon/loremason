@@ -8,17 +8,23 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"time"
 )
+
+// shutdownGrace is how long Pump keeps carrying the server's replies after
+// the client's input ends, waiting for the server to stop on its own.
+const shutdownGrace = 5 * time.Second
 
 // ErrServerClosed is reported by Pump when the server's output ends.
 var ErrServerClosed = errors.New("the lookup server stopped")
 
 // Pump carries newline-delimited JSON-RPC between a client and a server
-// through f. It returns nil when the client's input ends (after closing
-// toServer, if it is an io.Closer), ErrServerClosed when the server's output
-// ends, a wrapped error for any other read or write failure, and ctx.Err()
-// when ctx is done. It returns on the first of these without waiting for the
-// other direction.
+// through f. When the client's input ends it closes toServer (if it is an
+// io.Closer) and keeps carrying the server's replies until the server's
+// output ends or a short grace period passes, then returns nil. It returns
+// ErrServerClosed when the server's output ends first, a wrapped error for
+// any other read or write failure, and ctx.Err() when ctx is done. It
+// returns on the first of these without waiting for the other direction.
 func Pump(ctx context.Context, f *Filter, client io.Reader, toClient io.Writer, server io.Reader, toServer io.Writer) error {
 	var clientMu sync.Mutex
 	writeClient := func(b []byte) error {
@@ -26,18 +32,37 @@ func Pump(ctx context.Context, f *Filter, client io.Reader, toClient io.Writer, 
 		defer clientMu.Unlock()
 		return writeLine(toClient, b)
 	}
-	done := make(chan error, 2)
+	clientDone := make(chan error, 1)
+	serverDone := make(chan error, 1)
 
 	go func() {
-		done <- pumpClient(f, client, toServer, writeClient)
+		clientDone <- pumpClient(f, client, toServer, writeClient)
 	}()
 	go func() {
-		done <- pumpServer(f, server, writeClient)
+		serverDone <- pumpServer(f, server, writeClient)
 	}()
 
 	select {
-	case err := <-done:
+	case err := <-serverDone:
 		return err
+	case err := <-clientDone:
+		if err != nil {
+			return err
+		}
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	// The client is done: wait for the server to answer and stop.
+	timer := time.NewTimer(shutdownGrace)
+	defer timer.Stop()
+	select {
+	case err := <-serverDone:
+		if errors.Is(err, ErrServerClosed) {
+			return nil
+		}
+		return err
+	case <-timer.C:
+		return nil
 	case <-ctx.Done():
 		return ctx.Err()
 	}

@@ -2,14 +2,18 @@ name: go
 files: ["*.go", "go.mod", "go.sum"]
 install: go install github.com/andycondon/loremason/cmd/foreman@latest && go install golang.org/x/tools/gopls@latest
 gate:
-  format: 'out="$(gofmt -l .)"; [ -z "$out" ] || { echo "gofmt -l lists files that need gofmt:"; echo "$out"; exit 1; }'
+  format: |
+    files="$(go list -f '{{$d:=.Dir}}{{range .GoFiles}}{{$d}}/{{.}} {{end}}{{range .CgoFiles}}{{$d}}/{{.}} {{end}}{{range .TestGoFiles}}{{$d}}/{{.}} {{end}}{{range .XTestGoFiles}}{{$d}}/{{.}} {{end}}' ./...)" || exit 1
+    [ -n "$files" ] || exit 0
+    out="$(gofmt -l $files)" || exit 1
+    [ -z "$out" ] || { echo "gofmt -l lists files that need gofmt:"; echo "$out"; exit 1; }
   build: go build ./...
   check: go vet ./...
   api: foreman go-symbols ./...
   test: go test ./...
 fixers:
   - name: gofmt
-    run: gofmt -w .
+    run: go fmt ./...
   - name: tidy
     run: go mod tidy
 symbols: foreman go-symbols ./...

@@ -54,3 +54,40 @@ func TestNewRejectsAnUnusableAllowList(t *testing.T) {
 	_, err = mcpfilter.New([]string{" "})
 	assert.Error(t, err)
 }
+
+func TestFilterRefusesMessagesThatReadersMightSeeDifferently(t *testing.T) {
+	f, err := mcpfilter.New([]string{"go_search"})
+	require.NoError(t, err)
+	for name, line := range map[string]string{
+		"Name beside name":     `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"go_rename_symbol","Name":"go_search"}}`,
+		"NAME beside name":     `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"go_search","NAME":"go_rename_symbol"}}`,
+		"duplicate name":       `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"go_search","name":"go_rename_symbol"}}`,
+		"Method beside method": `{"jsonrpc":"2.0","id":5,"method":"tools/call","Method":"ping","params":{"name":"go_rename_symbol"}}`,
+		"Method alone":         `{"jsonrpc":"2.0","id":5,"Method":"ping","params":{"name":"go_rename_symbol"}}`,
+		"duplicate method":     `{"jsonrpc":"2.0","id":5,"method":"ping","method":"tools/call","params":{"name":"go_rename_symbol"}}`,
+		"null":                 `null`,
+		"true":                 `true`,
+		"string":               `"x"`,
+		"trailing value":       `{"jsonrpc":"2.0","id":1,"method":"ping"} {}`,
+	} {
+		toServer, toClient := f.FromClient([]byte(line))
+		assert.Nil(t, toServer, name)
+		assert.Contains(t, string(toClient), "-326", name)
+	}
+}
+
+func TestFilterMatchesTheListReplyToItsRequestWhateverTheIdSpelling(t *testing.T) {
+	for _, c := range []struct{ asked, answered string }{
+		{`"\u0032"`, `"2"`},
+		{`2.0`, `2`},
+		{`2e0`, `2`},
+		{`2`, `2.0`},
+	} {
+		f, err := mcpfilter.New([]string{"go_search"})
+		require.NoError(t, err)
+		toServer, _ := f.FromClient([]byte(`{"jsonrpc":"2.0","id":` + c.asked + `,"method":"tools/list"}`))
+		require.NotNil(t, toServer)
+		out := f.FromServer([]byte(`{"jsonrpc":"2.0","id":` + c.answered + `,"result":{"tools":[{"name":"go_search"},{"name":"go_vulncheck"}]}}`))
+		assert.NotContains(t, string(out), "go_vulncheck", c.asked)
+	}
+}

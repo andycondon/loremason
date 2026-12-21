@@ -103,3 +103,44 @@ func TestLookupAnswersSymbolReferences(t *testing.T) {
 		t.Errorf("exit %d: %s", code, stderr.String())
 	}
 }
+
+// runLookupWith runs `foreman lookup --allow go_search -- <server>` with
+// input as the client's side, and returns the exit code, stdout and stderr.
+func runLookupWith(t *testing.T, input string, server ...string) (int, string, string) {
+	t.Helper()
+	old := stdin
+	stdin = strings.NewReader(input)
+	t.Cleanup(func() { stdin = old })
+	var stdout, stderr bytes.Buffer
+	code := run(append([]string{"lookup", "--allow", "go_search", "--"}, server...), &stdout, &stderr)
+	return code, stdout.String(), stderr.String()
+}
+
+func TestLookupReportsAServerThatStopsAtOnce(t *testing.T) {
+	// The server's output ends while the client's input stays open.
+	old := stdin
+	r, w := io.Pipe()
+	stdin = r
+	t.Cleanup(func() { stdin = old; w.Close() })
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"lookup", "--allow", "go_search", "--", "sh", "-c", "exit 3"}, &stdout, &stderr)
+	if code != 1 || !strings.Contains(stderr.String(), "the lookup server stopped: exit status 3") {
+		t.Errorf("exit %d, stderr %q", code, stderr.String())
+	}
+}
+
+func TestLookupReportsAServerThatCannotStart(t *testing.T) {
+	code, _, stderr := runLookupWith(t, "", "no-such-server-binary")
+	if code != 1 || !strings.Contains(stderr, "can't start no-such-server-binary") {
+		t.Errorf("exit %d, stderr %q", code, stderr)
+	}
+}
+
+func TestLookupDeliversRepliesThatComeAfterTheClientClosed(t *testing.T) {
+	reply := `{"jsonrpc":"2.0","id":1,"result":{}}`
+	code, stdout, stderr := runLookupWith(t, `{"jsonrpc":"2.0","id":1,"method":"ping"}`+"\n",
+		"sh", "-c", `read l; sleep 0.2; echo '`+reply+`'`)
+	if code != 0 || strings.TrimSpace(stdout) != reply {
+		t.Errorf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}

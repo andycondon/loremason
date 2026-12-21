@@ -58,9 +58,10 @@ func TestPumpCarriesLinesBothWays(t *testing.T) {
 		readLine(t, p.toClient))
 
 	require.NoError(t, p.clientW.Close())
-	require.NoError(t, <-p.done)
 	_, err := p.toServ.ReadByte()
 	assert.Equal(t, io.EOF, err)
+	require.NoError(t, p.serverW.Close()) // the server stops once its input is closed
+	require.NoError(t, <-p.done)
 }
 
 func TestPumpReportsTheServerStopping(t *testing.T) {
@@ -74,4 +75,22 @@ func TestPumpStopsWhenCancelled(t *testing.T) {
 	p := startPump(t, ctx)
 	cancel()
 	assert.ErrorIs(t, <-p.done, context.Canceled)
+}
+
+func TestPumpDeliversRepliesThatArriveAfterTheClientClosed(t *testing.T) {
+	p := startPump(t, context.Background())
+
+	go func() { _, _ = p.clientW.Write([]byte(`{"jsonrpc":"2.0","id":1,"method":"ping"}` + "\n")) }()
+	readLine(t, p.toServ)
+	require.NoError(t, p.clientW.Close())
+	_, err := p.toServ.ReadByte()
+	assert.Equal(t, io.EOF, err, "the server's input is closed")
+
+	reply := `{"jsonrpc":"2.0","id":1,"result":{}}` + "\n"
+	go func() {
+		_, _ = p.serverW.Write([]byte(reply))
+		_ = p.serverW.Close()
+	}()
+	assert.Equal(t, reply, readLine(t, p.toClient))
+	assert.NoError(t, <-p.done)
 }

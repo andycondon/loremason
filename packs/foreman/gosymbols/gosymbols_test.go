@@ -140,3 +140,19 @@ func step(a, b int) int { return a + b }
 	assert.True(t, d.Changed[0].SignatureChanged())
 	assert.True(t, build(v1).Compare(build(v3)).Empty())
 }
+
+func TestBuildHashIgnoresCommentsInsideATypeAndLineBreaks(t *testing.T) {
+	base := "package p\ntype T struct {\n\tA int // old\n}\ntype I interface {\n\tM() int\n}\n"
+	same := "package p\ntype T struct {\n\t// new doc\n\tA int // new\n}\ntype I interface {\n\t// M does.\n\tM() int\n}\n"
+	changed := "package p\ntype T struct {\n\tA string // old\n}\ntype I interface {\n\tM() int\n}\n"
+	build := func(src string) *symbols.Table { return gosymbols.Build([]gosymbols.Package{pkgOf(t, src)}) }
+	assert.True(t, build(base).Compare(build(same)).Empty())
+	d := build(base).Compare(build(changed))
+	require.Len(t, d.Changed, 1)
+	assert.Equal(t, "p.T", d.Changed[0].New.Name)
+}
+
+func TestBuildListsARecursiveFuncAmongItsOwnCallers(t *testing.T) {
+	got := build(t, "package p\nfunc F(n int) int { if n == 0 { return 0 }; return F(n-1) }\n")
+	assert.Equal(t, []string{"p.F"}, got["p.F"].Callers)
+}

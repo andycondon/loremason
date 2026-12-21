@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"go/ast"
 	"go/printer"
+	"go/scanner"
 	"go/token"
 	"go/types"
 	"sort"
@@ -38,10 +40,11 @@ type referrer struct {
 // and const is a symbol named <path>.<name>, or <path>.<type>.<name> for a
 // method; a blank name and init are left out. Its signature is the type
 // checker's description of the object, relative to its package. Its source
-// hash is the first 16 hex digits of the SHA-256 of its printed declaration,
-// leaving out the doc comment and comments, so formatting and comments do not
-// change it. Callers are static references from other funcs, methods and
-// package-level var initialisers: a call through an interface names the
+// hash is the first 16 hex digits of the SHA-256 of the Go tokens of its
+// printed declaration, so comments (doc, trailing and inside a body),
+// formatting and line breaks do not change it. Callers are static references
+// from funcs, methods and package-level var initialisers, a recursive func
+// among its own callers: a call through an interface names the
 // interface's method, and a func taken as a value counts. Only funcs and
 // methods have callers; a generic method is found through its origin.
 //
@@ -234,12 +237,27 @@ func mustHash(fset *token.FileSet, node ast.Node) string {
 	return h
 }
 
-// hashDecl returns the first 16 hex digits of the SHA-256 of node as printed.
+// hashDecl returns the first 16 hex digits of the SHA-256 of the tokens of
+// node as printed. Comments are skipped, and so are line breaks: only the
+// token kinds and their text count.
 func hashDecl(fset *token.FileSet, node ast.Node) (string, error) {
 	var buf bytes.Buffer
 	if err := printer.Fprint(&buf, fset, node); err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256(buf.Bytes())
-	return hex.EncodeToString(sum[:])[:16], nil
+	src := buf.Bytes()
+	var sc scanner.Scanner
+	sc.Init(token.NewFileSet().AddFile("", -1, len(src)), src, nil, 0)
+	h := sha256.New()
+	for {
+		_, tok, lit := sc.Scan()
+		if tok == token.EOF {
+			break
+		}
+		if tok == token.SEMICOLON {
+			lit = "" // an explicit ; and a line break mean the same
+		}
+		fmt.Fprintf(h, "%d %s\n", tok, lit)
+	}
+	return hex.EncodeToString(h.Sum(nil))[:16], nil
 }

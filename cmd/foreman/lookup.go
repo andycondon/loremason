@@ -29,11 +29,7 @@ var lookupCmd = &cli.Command{
 			if strings.TrimSpace(*allow) == "" {
 				return cli.Usagef("lookup needs --allow: the tools the server may offer")
 			}
-			names := strings.Split(*allow, ",")
-			for i := range names {
-				names[i] = strings.TrimSpace(names[i])
-			}
-			f, err := mcpfilter.New(names)
+			f, err := mcpfilter.New(strings.Split(*allow, ","))
 			if err != nil {
 				return cli.Usagef("--allow: %v", err)
 			}
@@ -62,6 +58,8 @@ func runLookup(env *cli.Env, f *mcpfilter.Filter, args []string) error {
 	err = mcpfilter.Pump(ctx, f, stdin, env.Stdout, serverStdout, serverStdin)
 	switch {
 	case err == nil:
+		// The client closed the server's stdin and the server has answered
+		// and stopped, or was given its grace period; end it if it still runs.
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait() // the kill causes its error
 		return nil

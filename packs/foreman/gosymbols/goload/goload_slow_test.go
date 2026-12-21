@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -58,5 +59,5 @@ func TestLoadRefusesCodeThatDoesNotBuild(t *testing.T) {
 	require.True(t, errors.As(err, &be))
 	require.NotEmpty(t, be.Errors)
 	assert.Contains(t, be.Errors[0], "broken.go:3:")
-	assert.True(t, len(err.Error()) > 0 && err.Error()[:len("the code doesn't build:")] == "the code doesn't build:")
+	assert.True(t, strings.HasPrefix(err.Error(), "the code doesn't build:"))
 }

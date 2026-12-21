@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"strings"
 	"sync"
 )
@@ -85,8 +86,75 @@ func errorLine(id json.RawMessage, code int, msg string) []byte {
 	return encode(errorReply{JSONRPC: "2.0", ID: id, Error: rpcError{Code: code, Message: msg}})
 }
 
+// idKey names a JSON-RPC id by its value, so that "2", "\u0032" and the
+// numbers 2, 2.0 and 2e0 each match however the two sides spelled them.
 func idKey(id json.RawMessage) string {
-	return strings.TrimSpace(string(id))
+	dec := json.NewDecoder(bytes.NewReader(id))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return "raw:" + strings.TrimSpace(string(id))
+	}
+	switch v := v.(type) {
+	case string:
+		return "s:" + v
+	case json.Number:
+		if r, ok := new(big.Rat).SetString(v.String()); ok {
+			return "n:" + r.RatString()
+		}
+		return "n:" + v.String()
+	}
+	return "raw:" + strings.TrimSpace(string(id))
+}
+
+// parseObject splits a JSON object into its members. It fails when the value
+// isn't an object, when two keys differ only in case or are repeated, or when
+// a key matches one of known ignoring case but not exactly: a reader that
+// matches keys differently from the filter must not see another message than
+// the filter checked.
+func parseObject(raw []byte, known ...string) (map[string]json.RawMessage, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return nil, errors.New("not an object")
+	}
+	members := map[string]json.RawMessage{}
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+		key := tok.(string)
+		var val json.RawMessage
+		if err := dec.Decode(&val); err != nil {
+			return nil, err
+		}
+		for other := range members {
+			if strings.EqualFold(other, key) {
+				return nil, fmt.Errorf("key %q repeats %q", key, other)
+			}
+		}
+		for _, k := range known {
+			if key != k && strings.EqualFold(key, k) {
+				return nil, fmt.Errorf("key %q is spelled differently from %q", key, k)
+			}
+		}
+		members[key] = val
+	}
+	if _, err := dec.Token(); err != nil {
+		return nil, err
+	}
+	if dec.More() {
+		return nil, errors.New("more than one value")
+	}
+	return members, nil
+}
+
+func unmarshalMember[T any](members map[string]json.RawMessage, key string) (v T, ok bool) {
+	raw, present := members[key]
+	if !present {
+		return v, false
+	}
+	return v, json.Unmarshal(raw, &v) == nil
 }
 
 // FromClient handles one line from the client. It returns the line to send to
@@ -97,21 +165,27 @@ func (f *Filter) FromClient(line []byte) (toServer, toClient []byte) {
 	if len(trimmed) > 0 && trimmed[0] == '[' {
 		return nil, errorLine(nil, codeInvalidRequest, "a batch isn't supported: send one JSON-RPC message per line")
 	}
-	var m message
-	if err := json.Unmarshal(line, &m); err != nil {
+	members, err := parseObject(trimmed, "jsonrpc", "id", "method", "params", "result", "error")
+	if err != nil {
 		return nil, errorLine(nil, codeInvalidRequest, "not a JSON-RPC message")
 	}
-	switch m.Method {
+	id := members["id"]
+	method, _ := unmarshalMember[string](members, "method")
+	switch method {
 	case "tools/call":
-		var p toolRef
-		_ = json.Unmarshal(m.Params, &p)
-		if !f.allow[p.Name] {
-			return nil, errorLine(m.ID, codeInvalidParams, "tool "+p.Name+" isn't offered")
+		var name string
+		if params, err := parseObject(members["params"], "name"); err == nil {
+			name, _ = unmarshalMember[string](params, "name")
+		} else if len(members["params"]) > 0 {
+			return nil, errorLine(id, codeInvalidParams, "the params aren't usable")
+		}
+		if !f.allow[name] {
+			return nil, errorLine(id, codeInvalidParams, "tool "+name+" isn't offered")
 		}
 	case "tools/list":
-		if len(m.ID) > 0 {
+		if len(id) > 0 {
 			f.mu.Lock()
-			f.pending[idKey(m.ID)] = true
+			f.pending[idKey(id)] = true
 			f.mu.Unlock()
 		}
 	}

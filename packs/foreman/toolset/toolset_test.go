@@ -139,7 +139,7 @@ func TestShippedGoGivesEachGateStepAndItsFixers(t *testing.T) {
 		assert.Equal(t, toolset.RoleGate, tl.Role, tl.Name)
 		assert.NotEmpty(t, strings.TrimSpace(string(tl.Command)), tl.Name)
 	}
-	for name, cmd := range map[string]string{"gofmt": "gofmt -w .", "tidy": "go mod tidy"} {
+	for name, cmd := range map[string]string{"gofmt": "go fmt ./...", "tidy": "go mod tidy"} {
 		tl, ok := ts.Tool(name)
 		require.True(t, ok, name)
 		assert.Equal(t, toolset.RoleFixer, tl.Role, name)
