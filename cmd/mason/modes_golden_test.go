@@ -10,8 +10,8 @@ import (
 
 // TestModesGolden pins, word for word, the output modes that no other
 // golden-file test covers: find, show and where with --links, show with
-// --review, sync with --dry-run, and init, status, gate and reopened. Run with
-// -update to rewrite testdata/modes.
+// --review, sync with --dry-run, and init, status, gate and reopened, and symbols
+// check and diff. Run with -update to rewrite testdata/modes.
 func TestModesGolden(t *testing.T) {
 	cases := []struct {
 		name string
@@ -75,6 +75,24 @@ func TestModesGolden(t *testing.T) {
 			w := newWorkspace(t, map[string]string{})
 			goldenRun(t, sb, "new", "task", "--help")
 			return w
+		}},
+		{name: "symbols-check", run: func(t *testing.T, sb *strings.Builder) *testws.Workspace {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			writeTables(t, dir, map[string]string{"good.json": wellFormedTable, "bad.json": missingHashTable, "other.json": notATable})
+			goldenRun(t, sb, "symbols", "check", "good.json")
+			goldenRun(t, sb, "symbols", "check", "bad.json")
+			goldenRun(t, sb, "symbols", "check", "other.json")
+			return &testws.Workspace{Root: dir}
+		}},
+		{name: "symbols-diff", run: func(t *testing.T, sb *strings.Builder) *testws.Workspace {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			writeTables(t, dir, map[string]string{"old.json": oldTable, "new.json": newTable, "bad.json": missingHashTable})
+			goldenRun(t, sb, "symbols", "diff", "old.json", "new.json")
+			goldenRun(t, sb, "symbols", "diff", "old.json", "old.json")
+			goldenRun(t, sb, "symbols", "diff", "old.json", "bad.json")
+			return &testws.Workspace{Root: dir}
 		}},
 	}
 	for _, c := range cases {

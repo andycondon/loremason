@@ -1,0 +1,17 @@
+$ mason symbols check good.json
+exit 0
+--- stdout
+good.json: a well formed symbol table (go, 1 symbol)
+--- stderr
+$ mason symbols check bad.json
+exit 1
+--- stdout
+bad.json:5: error: symbol "example.com/p.Run" has no source_hash
+bad.json: not well formed, 1 error
+--- stderr
+$ mason symbols check other.json
+exit 1
+--- stdout
+other.json:1: error: isn't a symbol table: it has no format field
+other.json: not well formed, 1 error
+--- stderr
