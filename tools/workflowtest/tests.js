@@ -20,6 +20,46 @@ function endOfRun() { return FS[RF + '/end-of-run.md'] || '' }
 function wellFormed(l) { return typeof l.ended === 'string' && l.ended !== '' && !!l.cost && typeof l.cost.model === 'string' && l.cost.agents >= 1 }
 
 var TESTS = {
+  'a reviewer that sets ok false with findings sends them to a fix round, not a stopped run': async function () {
+    CHOICES['task_A review 1 result'] = { ok: false, problem: 'not acceptable', verdict: 'needs changes', findings: ['f-one'], deferred: [] }
+    var r = await runOnce()
+    eq('fix planned', has('task_A fix plan 1') && has('task_A fix 1 F1'), true)
+    eq('next task built', has('task_B B1'), true)
+    eq('no block', r.blocked, [])
+  },
+  'a reviewer that sets ok false with no findings has its problem fixed as a finding': async function () {
+    CHOICES['task_A review 1 result'] = { ok: false, problem: 'the feature is missing', verdict: 'not acceptable', findings: [], deferred: [] }
+    await runOnce()
+    eq('problem planned', has('task_A fix plan 1') && /the feature is missing/.test(PROMPTS['task_A fix plan 1']), true)
+  },
+  'a review step that fails with no verdict still stops the run': async function () {
+    FAIL['task_A review 1'] = true
+    await runOnce()
+    eq('no fix plan', has('task_A fix plan 1'), false)
+    eq('next task not built', has('task_B B1'), false)
+  },
+  'saving a stage runs one command the workflow wrote, and keeps quotes in the JSON': async function () {
+    CHOICES['task_A review 1 findings'] = ["it's broken"]
+    await runOnce()
+    var L = 'record round-1/review'
+    var lines = PROMPTS[L].split('\n')
+    eq('one command', lines[lines.length - 1].indexOf('mkdir -p ') === 0, true)
+    eq('runs nothing else', /run no other command/.test(PROMPTS[L]), true)
+    eq('quote kept', FS[tf('task_A', 1) + '/round-1/review/output.json'].findings, ["it's broken"])
+  },
+  'saving the run log runs one command the workflow wrote, and keeps quotes in its lines': async function () {
+    CHOICES['task_A review 1 findings'] = ["it's broken"]
+    await runOnce()
+    eq('one command', PROMPTS['save run log'].split('\n').pop().indexOf("printf '%s\\n' ") === 0, true)
+    eq('quote kept', JSON.stringify(FS[RF + '/run-log.jsonl']).indexOf("it's broken") >= 0, true)
+  },
+  'the scorecard line is dated from the pass start the skill passes in': async function () {
+    ARGS.efficiencyNotes = '/ws/notes.md'
+    try {
+      await runOnce()
+      eq('dated', FS['/ws/notes.md'][0].indexOf('2026-01-02 R ') === 0, true)
+    } finally { delete ARGS.efficiencyNotes }
+  },
   'brief and planner lines carry the turns and tokens their agents used': async function () {
     USAGE['task_A B1'] = { turns: 7, output: 300 }
     USAGE['task_A plan'] = { turns: 4, output: 900 }
