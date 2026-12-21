@@ -31,7 +31,7 @@ A session on a small app. An *initiative* is a feature or goal that groups the w
 > Start an initiative for user accounts
   → an initiative: what it's for and what done looks like
 > Build the accepted PRD for user accounts
-  → foreman:build writes the tasks, accepts what passes review as run:<run id>, drafts their change contracts, then plans, builds and reviews each in turn, without stopping
+  → foreman:build writes the tasks, accepts what passes review as run:<run id>, drafts their change contracts, then plans, builds and reviews each in turn on one branch, without stopping
 > Or, one task at a time: write up a task to let users reset their password
   → a task: why it matters, what's in scope, and how we'll know it works
 > Capture a question: should reset links expire after an hour or a day?
@@ -138,7 +138,7 @@ The plugins ship the skills, the agents and a session-start hook. The skills cal
 | `foreman:promote-task` | `/foreman:promote-task <task> [owner/repo]` (run only by you) | a GitHub issue that takes the task's content, and a link from the hollowed task to it |
 | `loremason:part-intake` | "Add a part record from this datasheet" | a part record and its held datasheet, spot-checked by `loremason:part-spot-check`, with the spot check as evidence; needs `pdftotext`, `pdftoppm` and `pdfinfo` (Poppler), and `shasum` or `sha256sum` |
 | `foreman:review-change` | "Review the change for task_…" | nothing: `loremason:reviewer` reviews the change against the task with foreman's checklist (type names, tests, doc comments, a verification for each acceptance criterion) |
-| `foreman:build` | "Build the accepted PRD prd_… for <product>" | a run that writes the PRD's tasks in build order, accepts each that passes review, drafts and reviews a change contract where one is needed, then plans, builds, slow-tests, reviews and fixes each task in turn, saving each stage's input and output under `.loremason/runs/<run id>/`, and accepting as `run:<run id>`, which `mason show` names in the trail; it refuses a PRD that isn't accepted and asks nothing until it ends |
+| `foreman:build` | "Build the accepted PRD prd_… for <product>" | a run that writes the PRD's tasks in build order, accepts each that passes review, drafts and reviews a change contract where one is needed, then plans, builds, slow-tests, reviews and fixes each task in turn, all on one worktree and branch (`.worktrees/<run id>` in the workspace, branch `<run id>`), each task's review covering only the commits that task made; it takes no `--from`, `--to` or `--task`; running it again for the same PRD and product resumes the run that isn't finished, on its worktree and branch, skipping saved stages, finished tasks and briefs whose gate passed, and reusing the saved plan (a stage is redone by deleting its saved output by hand); it saves each stage's input and output under `.loremason/runs/<run id>/`, and accepting as `run:<run id>`, which `mason show` names in the trail; it refuses a PRD that isn't accepted and asks nothing until it ends |
 | `foreman:testing-method` | "How do I prove this adapter?", or loaded on its own when Go tests are written, moved or deleted | nothing: the method for Go tests (the layer, ports and fakes, the slow tag, golden files, the make targets and CI) and loremason's build files as the reference a repo copies |
 | `sparky:review-design` | "Review the design in chain_…" | nothing: `loremason:reviewer` reviews the record with sparky's checklist (every value cited, the worst case used where a limit matters) |
 
