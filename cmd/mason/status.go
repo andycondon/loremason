@@ -10,6 +10,7 @@ import (
 	"github.com/andycondon/loremason/internal/diag"
 	"github.com/andycondon/loremason/internal/pinning"
 	"github.com/andycondon/loremason/internal/registry"
+	"github.com/andycondon/loremason/internal/session"
 )
 
 var statusCmd = &cli.Command{
@@ -18,10 +19,17 @@ var statusCmd = &cli.Command{
 	Args:     []string{"status", "record ID"},
 	Variadic: true,
 	Setup: func(fs *flag.FlagSet) cli.Action {
+		by := fs.String("by", "", "the `actor` to record in each trail, such as run:<run id>; wins over LOREMASON_ACTOR")
 		return func(env *cli.Env, args []string) error {
 			key, actor, err := sessionAndActor()
 			if err != nil {
 				return err
+			}
+			if *by != "" {
+				if err := session.CheckActor(*by); err != nil {
+					return cli.Usagef("--by: %v", err)
+				}
+				actor = *by
 			}
 			return setRecords(env, func(reg *registry.Registry, before *check.Result, judge pinning.Judge) (*pinning.StatusPlan, error) {
 				return pinning.SetStatus(before.Graph, args[1:], args[0], pinning.Trail{Session: key, Actor: actor}, reg.StatusSetTypes(), before.Broken(), judge)
