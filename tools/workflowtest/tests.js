@@ -657,6 +657,24 @@ var TESTS = {
     eq('B1', saved('B1'), ['c' + GIT.indexOf('task_A B1')])
     eq('B2', saved('B2'), ['c' + GIT.indexOf('task_A B2')])
   },
+  'an edit brief cut short with commits but no report gets a fallback report from git': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    CUT['task_A B1'] = 2
+    await runOnce()
+    var r = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json'].result
+    eq('written by', r.writtenBy, 'build')
+    eq('commits', r.commits, ['c1', 'c2'])
+    eq('problem', r.problem, 'no report: the implementer stopped without one; its commits, from git: c1, c2')
+  },
+  'an edit brief cut short with no commits gets a report saying so': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    CUT['task_A B1'] = 0
+    await runOnce()
+    var r = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json'].result
+    eq('written by', r.writtenBy, 'build')
+    eq('commits', r.commits, [])
+    eq('problem', r.problem, 'no report: the implementer stopped without one, and the brief made no commits')
+  },
   'a commit with no Brief line goes to the one brief owning its files and fails that brief': async function () {
     PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
     BRIEFLINE['task_A B2'] = ''

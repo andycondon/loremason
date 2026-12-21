@@ -524,6 +524,8 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
     }
     return sorted
   }
+  // a null result means the implementer stopped at its turn cap or ended without its report; the two can't be told apart
+  const fallbackReport = (mine) => ({ ok: false, problem: mine.length ? `no report: the implementer stopped without one; its commits, from git: ${mine.map((c) => c.hash).join(', ')}` : 'no report: the implementer stopped without one, and the brief made no commits', writtenBy: 'build', commits: mine.map((c) => c.hash), departures: [], choices: [] })
   // a brief's gate, on a throwaway checkout of its last commit (never the shared worktree, where other briefs may still be writing): the steps of GATE_STEPS in order, stopping at the first that fails, and the checkout removed when the gate ends
   const runGate = async (b, w, commit, waveStart, mine, strays, foreign, waveBriefs, tag) => {
     const dir = `${I.worktree}-gate-${id}-${b.id}`
@@ -774,7 +776,8 @@ Return the briefs in order, each with its id, wave, title, full text, model, tes
         gate = await runGate(b, w, gateCommit, start.head, mine, strays, foreign, waveBriefs, 'gate')
         if (!gate.ok) problem = gate.problem
       }
-      const r = problem ? { ...r0, ok: false, problem } : r0
+      if (!r0) log(`${id}: brief ${b.id}: no report; fallback report written from git`)
+      const r = problem ? { ...r0, ok: false, problem } : (r0 || fallbackReport(mine))
       const v = { b, r, mine, regate: !!(good(r) && gate && gate.ok && gate.regate), gate, gateCommit, strays, foreign }
       // a brief owed a regate is not recorded as passed: a re-run reads it as implemented and gates it again
       await record(`${TF}/waves/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, briefOut(v, v.regate ? { gatePassed: false, regatePending: true, implemented: true, waveStart: start.head } : {}), 'Build')
