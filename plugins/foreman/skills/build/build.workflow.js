@@ -107,11 +107,88 @@ function record(stageFolder, input, output, phase) {
 
 const good = (r) => r && r.ok
 
-// saveRunLog appends the run's log lines to run-log.jsonl in the run folder; a re-run adds its own lines after the earlier ones
+// saveRunLog appends the run's log lines to run-log.jsonl in the run folder; a re-run adds its own lines after the earlier ones. It returns every line the file holds after the append (all passes), or this pass's lines alone when the step fails.
 async function saveRunLog() {
-  if (!RUN_LOG.length) return
-  await step('save run log', 'Build',
-    `${HEAD(I.runFolder)}\n\nAppend each line below, exactly as given, as one line to ${I.runFolder}/run-log.jsonl. Create the file when it is absent; keep the lines it already has unchanged. Change nothing else.\n\nLines:\n${RUN_LOG.map((l) => JSON.stringify(l)).join('\n')}`)
+  if (!RUN_LOG.length) return []
+  const r = await step('save run log', 'Build',
+    `${HEAD(I.runFolder)}\n\nAppend each line below, exactly as given, as one line to ${I.runFolder}/run-log.jsonl. Create the file when it is absent; keep the lines it already has unchanged. Change nothing else. Then read every line of ${I.runFolder}/run-log.jsonl back with jq -c . and return them parsed, in file order, in lines.\n\nLines:\n${RUN_LOG.map((l) => JSON.stringify(l)).join('\n')}`,
+    obj({ lines: { type: 'array', items: { type: 'object' } } }, ['lines']))
+  if (good(r) && Array.isArray(r.lines)) return r.lines
+  log('save run log: could not read the whole log back; the end-of-run list covers this pass only')
+  return RUN_LOG
+}
+
+// the last line for each key (kind, task, round, id, what): a line a later pass wrote again replaces the earlier one
+function latest(lines) {
+  const m = new Map()
+  for (const l of lines) {
+    const k = [l.kind, l.task, l.round, l.id, l.what].join('|')
+    m.delete(k)
+    m.set(k, l)
+  }
+  return [...m.values()]
+}
+// a brief whose gate accepted more than this many strays has its plan marked off; the threshold starts at more than 2 and is retuned from the run logs
+const STRAYS_OVER = 2
+const REASON_CLASSES = ['not accepted', 'names no product', 'depends on blocked task', 'contradicts', 'trace', 'past the PRD', 'public interface', "review didn't settle", "examples don't build", 'unbuildable', 'contract broken', 'full test suite fails', 'findings still open']
+const reasonClass = (reason) => REASON_CLASSES.find((c) => String(reason).toLowerCase().includes(c.toLowerCase())) || 'other'
+function scorecard(lines) {
+  const ls = latest(lines)
+  const briefs = ls.filter((l) => l.kind === 'brief')
+  const firstTry = briefs.filter((l) => l.ended === 'gate passed' && l.restarts === 0 && l.recuts === 0).length
+  const byReason = []
+  for (const l of ls.filter((x) => x.kind === 'task' && x.blocked)) {
+    const c = reasonClass(l.reason)
+    const e = byReason.find((x) => x.reason === c)
+    if (e) e.count++
+    else byReason.push({ reason: c, count: 1 })
+  }
+  return {
+    briefs: briefs.length,
+    firstTry,
+    firstTryShare: `${firstTry} of ${briefs.length}`,
+    roundsPerTask: ls.filter((l) => l.kind === 'task').map((l) => ({ task: l.task, rounds: (l.rounds || []).length })),
+    blockedByReason: byReason,
+    decisionsRecorded: 0,
+    requirementsUnclear: 0,
+  }
+}
+// the briefs whose gate accepted more than STRAYS_OVER strays
+const plansOff = (lines) => latest(lines).filter((l) => l.kind === 'brief' && (l.acceptedStrays || []).length > STRAYS_OVER).map((l) => ({ task: l.task, round: l.round, id: l.id, strays: l.acceptedStrays }))
+// every deferred (low severity) finding of every task's review rounds
+const leftForNextBuild = (lines) => latest(lines).filter((l) => l.kind === 'task').flatMap((l) => (l.rounds || []).flatMap((r) => (r.deferred || []).map((finding) => ({ task: l.task, round: r.n, finding }))))
+// the end-of-run list, as Markdown: the scorecard first, then each part, an empty part showing None.
+function endOfRunList(lines, blocks, extra) {
+  const sc = scorecard(lines)
+  const section = (name, items) => `## ${name}\n\n${items.length ? items.join('\n') : 'None.'}\n`
+  const ex = { decisions: [], acceptances: [], unclear: [], ...(extra || {}) }
+  const scoreItems = [
+    `- Briefs: ${sc.briefs}`,
+    `- Passed the gate on the first try: ${sc.firstTryShare}`,
+    `- Review and fix rounds per task: ${sc.roundsPerTask.length ? sc.roundsPerTask.map((t) => `${t.task} ${t.rounds}`).join(', ') : 'none'}`,
+    `- Blocked tasks by reason: ${sc.blockedByReason.length ? sc.blockedByReason.map((b) => `${b.reason} ${b.count}`).join(', ') : 'none'}`,
+    `- Decisions recorded: ${sc.decisionsRecorded}`,
+    `- Requirements marked unclear: ${sc.requirementsUnclear}`,
+  ]
+  const blockItems = (blocks || []).flatMap((b) => [`- ${b.task}: ${b.reason} (last review verdict: ${b.lastVerdict || 'none'})`, ...(b.openFindings || []).map((f) => `  - ${f}`)])
+  return [
+    `# End of run ${I.runID}\n`,
+    section('Scorecard', scoreItems),
+    section('Decisions by task', ex.decisions.map((d) => `- ${typeof d === 'string' ? d : JSON.stringify(d)}`)),
+    section('Accepted only by the run', ex.acceptances.map((a) => `- ${typeof a === 'string' ? a : JSON.stringify(a)}`)),
+    section('Blocked tasks', blockItems),
+    section('Left for the next build', leftForNextBuild(lines).map((x) => `- ${x.task} (round ${x.round}): ${x.finding}`)),
+    section('Requirements marked unclear', ex.unclear.map((u) => `- ${typeof u === 'string' ? u : JSON.stringify(u)}`)),
+    section('Briefs whose plan was off', plansOff(lines).map((p) => `- ${p.task} brief ${p.id}: accepted strays ${p.strays.join(', ')}`)),
+  ].join('\n')
+}
+// saveEndOfRun writes the list to the run folder's end-of-run.md, from the whole run log and the blocks found so far; it returns the text
+async function saveEndOfRun(blocks) {
+  const lines = await saveRunLog()
+  const text = endOfRunList(lines, blocks, { decisions: [], acceptances: [], unclear: [] })
+  await step('save end-of-run list', 'Build',
+    `${HEAD(I.runFolder)}\n\nWrite ${I.runFolder}/end-of-run.md holding exactly the text after the line 'Text:'. Change nothing else.\n\nText:\n${text}`)
+  return text
 }
 
 // a block or a refusal: kind is 'blocked' (stops the task until a person deletes its block file) or 'refused' (an unaccepted task, rechecked on every run) or 'dependent' (a dependency is blocked, rechecked on every run)
@@ -1311,8 +1388,8 @@ Run no slow test and no slow measurement yourself. Give the fix briefs ids F1, F
 const saved = await resumeState()
 if (!good(saved)) {
   log('resume: could not read the run folder; stopping so nothing is redone')
-  await saveRunLog()
-  return { runID: I.runID, finished: false, problem: 'could not read the run folder' }
+  const endOfRun = await saveEndOfRun([])
+  return { runID: I.runID, finished: false, problem: 'could not read the run folder', endOfRun }
 }
 if (saved.writeTasks.saved) {
   accepted.push(...saved.writeTasks.tasks)
@@ -1330,8 +1407,8 @@ if (saved.writeTasks.saved) {
 } else await writeTasks()
 if (!writeTasksOK) {
   log('write-tasks: not saved; building nothing')
-  await saveRunLog()
-  return { runID: I.runID, finished: false, problem: 'write-tasks not saved' }
+  const endOfRun = await saveEndOfRun([])
+  return { runID: I.runID, finished: false, problem: 'write-tasks not saved', endOfRun }
 }
 // taskLine adds a task's line to the run log: its review rounds, what was left open, whether it blocked and why, and the agent calls it used
 function taskLine(id, T, blocked, stopped, calls0) {
@@ -1381,5 +1458,5 @@ if (finished) {
   await step('save finished', 'Build',
     `${HEAD(I.runFolder)}\n\nWrite ${I.runFolder}/finished.json holding exactly ${JSON.stringify({ finished: true, tasks: accepted, blocked: blocks })}. Write the text as given; change nothing else.`)
 }
-await saveRunLog()
-return { runID: I.runID, finished, tasks: results, blocked: blocks, turnCaps: TURN_CAPS }
+const endOfRun = await saveEndOfRun(blocks)
+return { runID: I.runID, finished, tasks: results, blocked: blocks, turnCaps: TURN_CAPS, endOfRun }

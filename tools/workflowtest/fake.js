@@ -103,8 +103,9 @@ async function agent(prompt, opts) {
   if (L === 'save run log') {
     var lines = prompt.split('Lines:\n')[1].split('\n').filter(function (x) { return x })
     FS[RF + '/run-log.jsonl'] = (FS[RF + '/run-log.jsonl'] || []).concat(lines.map(function (x) { return JSON.parse(x) }))
-    return { ok: true, problem: '' }
+    return { ok: true, problem: '', lines: FS[RF + '/run-log.jsonl'] }
   }
+  if (L === 'save end-of-run list') { FS[RF + '/end-of-run.md'] = prompt.slice(prompt.indexOf('\nText:\n') + 7); return { ok: true, problem: '' } }
   if (L === 'save tasks') { FS[RF + '/write-tasks/tasks.json'] = JSON.parse(prompt.match(/holding exactly (\{.*\})\./)[1]); return { ok: true, problem: '' } }
   if (L === 'save symbols') return { ok: true, problem: '', tasks: [], symbolsCommand: '' }
   if (/ task check$/.test(L)) { var cid = L.split(' ')[0]; return { ok: true, problem: '', status: STATUS[cid] || 'accepted', namesProduct: !NOPRODUCT[cid] } }

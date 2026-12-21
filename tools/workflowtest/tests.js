@@ -1279,6 +1279,53 @@ var TESTS = {
     eq('rounds', l.rounds.length, 3)
     eq('open', l.openFindings, ['open-3'])
   },
+  'a run that ended opens its list with the scorecard': async function () {
+    ;[1, 2, 3].forEach(function (n) { CHOICES['task_B review ' + n + ' findings'] = ['open-' + n] })
+    var r = await runOnce()
+    var md = FS[RF + '/end-of-run.md']
+    eq('returned', r.endOfRun, md)
+    eq('title', md.indexOf('# End of run R\n') === 0, true)
+    eq('first section', md.match(/^## .*$/m)[0], '## Scorecard')
+    eq('first try', md.indexOf('- Passed the gate on the first try: 8 of 8') >= 0, true)
+    eq('rounds', md.indexOf('- Review and fix rounds per task: task_A 1, task_B 3, task_C 1') >= 0, true)
+    eq('by reason', md.indexOf('- Blocked tasks by reason: findings still open 1\n') >= 0, true)
+  },
+  'a brief whose gate accepted 3 strays has its plan marked off': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    FILES['task_A B1'] = ['f1', 'h1', 'h2', 'h3']
+    await runOnce()
+    var md = FS[RF + '/end-of-run.md']
+    eq('listed', md.split('## Briefs whose plan was off')[1].indexOf('task_A brief B1: accepted strays h1, h2, h3') >= 0, true)
+  },
+  'a brief whose gate accepted 2 strays is not marked': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    FILES['task_A B1'] = ['f1', 'h1', 'h2']
+    await runOnce()
+    eq('none', FS[RF + '/end-of-run.md'].split('## Briefs whose plan was off\n\n')[1], 'None.\n')
+  },
+  'a blocked task is listed with its reason, last verdict and open findings': async function () {
+    CHOICES['task_B review 1 findings'] = ['open-1']
+    CHOICES['task_B review 2 findings'] = ['open-2']
+    CHOICES['task_B review 3 findings'] = ['open-a', 'open-b']
+    await runOnce()
+    var part = FS[RF + '/end-of-run.md'].split('## Blocked tasks\n\n')[1].split('\n## ')[0]
+    eq('task', part.indexOf('- task_B: task_B: findings still open after three review and fix rounds (last review verdict: ok)') >= 0, true)
+    eq('findings', part.indexOf('  - open-a\n  - open-b') >= 0, true)
+  },
+  'a deferred finding is listed under left for the next build': async function () {
+    CHOICES['task_A review 1 deferred'] = ['f-wording']
+    await runOnce()
+    var part = FS[RF + '/end-of-run.md'].split('## Left for the next build\n\n')[1].split('\n## ')[0]
+    eq('listed', part.indexOf('task_A (round 1): f-wording') >= 0, true)
+  },
+  'a run with nothing to report still gives a list': async function () {
+    await runOnce()
+    var md = FS[RF + '/end-of-run.md']
+    eq('first section', md.match(/^## .*$/m)[0], '## Scorecard')
+    ;['Decisions by task', 'Accepted only by the run', 'Blocked tasks', 'Left for the next build', 'Requirements marked unclear', 'Briefs whose plan was off'].forEach(function (n) {
+      eq(n, md.split('## ' + n + '\n\n')[1].split('\n')[0], 'None.')
+    })
+  },
   'a re-run appends its lines and keeps the first pass lines': async function () {
     FAIL['task_B wave 2 commits'] = true
     await runOnce()
