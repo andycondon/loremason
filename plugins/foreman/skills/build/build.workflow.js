@@ -424,6 +424,21 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
   }
   // the files a brief may change: its bounds and what they reach
   const filesOf = (b) => [...b.bounds.files, ...b.bounds.helperFiles, ...((b.derived && b.derived.callSites) || []), ...((b.derived && b.derived.goldenFiles) || [])]
+  // a wave's commits by brief: a commit goes to the brief its Brief line names; one with no Brief line goes, marked stray, to the one brief whose files hold all its files; any other is left unassigned
+  const assignCommits = (commits, waveBriefs) => {
+    const byBrief = {}
+    const unassigned = []
+    const put = (bid, hash, stray) => { (byBrief[bid] = byBrief[bid] || []).push({ hash, stray }) }
+    for (const c of commits) {
+      if (c.brief) {
+        if (waveBriefs.some((b) => b.id === c.brief)) put(c.brief, c.hash, false); else unassigned.push(c.hash)
+        continue
+      }
+      const owners = waveBriefs.filter((b) => { const fs = filesOf(b); return c.files.every((f) => fs.includes(f)) })
+      if (owners.length === 1) put(owners[0].id, c.hash, true); else unassigned.push(c.hash)
+    }
+    return { byBrief, unassigned }
+  }
   // two briefs of a wave that would change the same file go to different waves: the later one moves to a new wave straight after, and is checked again there
   const splitWaves = (p) => {
     const sorted = [...p.briefs].sort((a, b) => a.wave - b.wave)
@@ -544,27 +559,65 @@ Return the briefs in order, each with its id, wave, title, full text, model, tes
   const waveNums = [...new Set(briefs.map((b) => b.wave))]
   let pick = null
   for (const w of waveNums) {
-    const results = await Promise.all(briefs.filter((b) => b.wave === w).map(async (b) => {
+    const waveBriefs = briefs.filter((b) => b.wave === w)
+    const built = waveBriefs.filter((b) => !(planSaved && s.passed.includes(b.id)))
+    let start = null
+    if (built.length) {
+      start = await step(`${id} wave ${w} start`, 'Build', `${H('waves')}\n\nRun git rev-parse HEAD in ${I.worktree} and return it as head. Change nothing.`, obj({ head: STR }, ['head']))
+      if (!good(start)) { wavesOut.ok = false; wavesOut.problem = `wave ${w}: start step failed${start && start.problem ? ': ' + start.problem : ''}`; break }
+    }
+    const results = await Promise.all(waveBriefs.map(async (b) => {
       if (planSaved && s.passed.includes(b.id)) {
         log(`${id}: brief ${b.id} gate passed; not built again`)
         wavesOut.briefs.push({ id: b.id, skipped: 'gate passed' })
-        return { b, r: { ok: true, problem: '' } }
+        return { b, r: { ok: true, problem: '' }, skipped: true }
       }
       const model = w === 0 ? 'sonnet' : (b.model === 'haiku' || b.model === 'sonnet' ? b.model : 'sonnet')
       const r0 = await A(implPrompt(b),
         { label: `${id} ${b.id}`, phase: 'Build', model, agentType: 'foreman:implementer', schema: S.impl })
+      return { b, r0 }
+    }))
+    // the wave's commits come from git, not from what the implementers reported
+    let assigned = { byBrief: {}, unassigned: [] }
+    if (built.length) {
+      const cs = await step(`${id} wave ${w} commits`, 'Build',
+        `${H('waves')}\n\nList the commits of wave ${w}: run git log --reverse --name-only --format='%x01%H%x02%B%x03' ${start.head}..HEAD in ${I.worktree}. For each commit return its hash, its brief (the value of the last line of its message that reads Brief: <id>, or an empty string when it has none) and the files it touches. Change nothing.`,
+        obj({ commits: { type: 'array', items: { type: 'object', properties: { hash: STR, brief: STR, files: STRS }, required: ['hash', 'brief', 'files'] } } }, ['commits']))
+      if (!good(cs)) { wavesOut.ok = false; wavesOut.problem = `wave ${w}: commits step failed${cs && cs.problem ? ': ' + cs.problem : ''}`; break }
+      await record(`${TF}/waves/wave-${w}`, { wave: w, start: start.head }, cs, 'Build')
+      assigned = assignCommits(cs.commits, built)
+      assigned.unassigned.forEach((h) => log(`${id}: wave ${w}: commit ${h} belongs to no brief`))
+    }
+    const verdicts = []
+    for (const x of results) {
+      if (x.skipped) { verdicts.push(x); continue }
+      const { b, r0 } = x
       // a brief that says the change contract doesn't fit is not passed
       const cw = r0 && r0.ok && r0.contractWrong ? r0.contractWrong : ''
       // a brief whose test command selects the slow tag fails its gate
       const st = r0 && r0.ok ? slowTag(b.test) : ''
       if (st) log(`${id}: brief ${b.id}: ${st}`)
-      const r = cw ? { ...r0, ok: false, problem: `contract wrong: ${cw}` } : st ? { ...r0, ok: false, problem: st } : r0
-      await record(`${TF}/waves/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, { ok: !!good(r), problem: good(r) ? '' : (r ? r.problem : 'implementer failed'), gatePassed: !!good(r), ...(st ? { slowTag: st } : {}), result: r }, 'Build')
+      const mine = assigned.byBrief[b.id] || []
+      const strays = mine.filter((c) => c.stray)
+      let problem = cw ? `contract wrong: ${cw}` : st ? st : ''
+      if (!problem && r0 && r0.ok && strays.length) problem = strays.map((c) => `commit ${c.hash} has no Brief line`).join('; ')
+      // wave 0 passes only when its tests build and all fail
+      let w0 = null
+      if (!problem && r0 && r0.ok && w === 0) {
+        w0 = await step(`${id} ${b.id} wave 0 check`, 'Build',
+          `${H('waves')}\n\nRun the brief's test command in ${I.worktree}: ${b.test}\nReturn builds (whether the tests build), ran (how many tests ran) and passed (the names of those that passed). Change nothing.`,
+          obj({ builds: { type: 'boolean' }, ran: { type: 'number' }, passed: STRS }, ['builds', 'ran', 'passed']))
+        if (!good(w0)) problem = `wave 0 check failed${w0 && w0.problem ? ': ' + w0.problem : ''}`
+        else if (!w0.builds || !(w0.ran > 0)) problem = "wave 0's tests don't build"
+        else if (w0.passed.length) problem = w0.passed.map((n) => `wave 0's test ${n} passes`).join('; ')
+      }
+      const r = problem ? { ...r0, ok: false, problem } : r0
+      await record(`${TF}/waves/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, { ok: !!good(r), problem: good(r) ? '' : (r ? r.problem : 'implementer failed'), gatePassed: !!good(r), commits: mine.map((c) => c.hash), stray: strays.map((c) => c.hash), ...(st ? { slowTag: st } : {}), result: r }, 'Build')
       wavesOut.briefs.push({ id: b.id, result: r })
-      return { b, r }
-    }))
-    const failed = results.filter((x) => !good(x.r))
-    const picked = results.find((x) => good(x.r) && (x.r.contradicts || []).length)
+      verdicts.push({ b, r })
+    }
+    const failed = verdicts.filter((x) => !good(x.r))
+    const picked = verdicts.find((x) => good(x.r) && (x.r.contradicts || []).length)
     if (picked) { pick = picked.r.contradicts; break }
     if (failed.length) { wavesOut.ok = false; wavesOut.problem = failed.map((x) => `brief ${x.b.id} failed${x.r ? ': ' + x.r.problem : ''}`).join('; '); break }
   }

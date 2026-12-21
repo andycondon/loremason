@@ -412,6 +412,73 @@ var TESTS = {
     eq('report', r.blocked[0].openFindings, ['round 3\nVerdict: needs changes'])
     eq('no plan call', has('task_B plan'), false)
   },
+  'each wave brief saves the commits whose Brief line names it, however they interleave': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2']), brief('B3', 1, ['f3'])]
+    BRIEFLINE['task_A B1'] = 'B3'; BRIEFLINE['task_A B2'] = 'B1'; BRIEFLINE['task_A B3'] = 'B2'
+    await runOnce()
+    var idx = function (e) { return 'c' + GIT.indexOf(e) }
+    var saved = function (id) { return FS[tf('task_A', 1) + '/waves/briefs/' + id + '/output.json'].commits }
+    eq('B1', saved('B1'), [idx('task_A B2')])
+    eq('B2', saved('B2'), [idx('task_A B3')])
+    eq('B3', saved('B3'), [idx('task_A B1')])
+    eq('wave record', FS[tf('task_A', 1) + '/waves/wave-1/output.json'].commits.length, 3)
+  },
+  'the commits a brief saves come from git, not from what its implementer reported': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
+    REPORTED['task_A B1'] = []; REPORTED['task_A B2'] = ['bogus']
+    await runOnce()
+    var saved = function (id) { return FS[tf('task_A', 1) + '/waves/briefs/' + id + '/output.json'].commits }
+    eq('B1', saved('B1'), ['c' + GIT.indexOf('task_A B1')])
+    eq('B2', saved('B2'), ['c' + GIT.indexOf('task_A B2')])
+  },
+  'a commit with no Brief line goes to the one brief owning its files and fails that brief': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
+    BRIEFLINE['task_A B2'] = ''
+    var r = await runOnce()
+    var o1 = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json'], o2 = FS[tf('task_A', 1) + '/waves/briefs/B2/output.json']
+    eq('B2 commits', o2.commits, ['c' + GIT.indexOf('task_A B2')])
+    eq('B2 stray', o2.stray, ['c' + GIT.indexOf('task_A B2')])
+    eq('B2 failed', o2.gatePassed, false)
+    eq('B2 problem', o2.problem.indexOf('has no Brief line') >= 0, true)
+    eq('B1 passed', o1.gatePassed, true)
+    eq('task not finished', r.finished, false)
+  },
+  'a commit with no Brief line and no single owner, or naming no brief of the wave, is logged and unassigned': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
+    BRIEFLINE['task_A B1'] = ''; FILES['task_A B1'] = ['f1', 'f2']; BRIEFLINE['task_A B2'] = 'B9'
+    await runOnce()
+    eq('log', LOG.filter(function (l) { return l.indexOf('belongs to no brief') >= 0 }).length, 2)
+    eq('B1 commits', FS[tf('task_A', 1) + '/waves/briefs/B1/output.json'].commits, [])
+    eq('B1 passed', FS[tf('task_A', 1) + '/waves/briefs/B1/output.json'].gatePassed, true)
+  },
+  'wave 0 passes when its tests build and fail': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    PLANS.task_A = [brief('B0', 0, ['t.go']), brief('B1', 1, ['f1'])]
+    WAVE0.task_A = { ok: true, problem: '', builds: true, ran: 2, passed: [] }
+    await runOnce()
+    eq('B0 passed', FS[tf('task_A', 1) + '/waves/briefs/B0/output.json'].gatePassed, true)
+    eq('wave 1 built', has('task_A B1'), true)
+  },
+  'wave 0 fails when its tests do not build, and the task stops before wave 1': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    PLANS.task_A = [brief('B0', 0, ['t.go']), brief('B1', 1, ['f1'])]
+    WAVE0.task_A = { ok: true, problem: '', builds: false, ran: 0, passed: [] }
+    await runOnce()
+    var o = FS[tf('task_A', 1) + '/waves/briefs/B0/output.json']
+    eq('failed', o.gatePassed, false)
+    eq('problem', o.problem, "wave 0's tests don't build")
+    eq('wave 1 not built', has('task_A B1'), false)
+  },
+  'wave 0 fails when one of its tests passes': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    PLANS.task_A = [brief('B0', 0, ['t.go']), brief('B1', 1, ['f1'])]
+    WAVE0.task_A = { ok: true, problem: '', builds: true, ran: 2, passed: ['TestX'] }
+    await runOnce()
+    var o = FS[tf('task_A', 1) + '/waves/briefs/B0/output.json']
+    eq('failed', o.gatePassed, false)
+    eq('problem', o.problem, "wave 0's test TestX passes")
+    eq('wave 1 not built', has('task_A B1'), false)
+  },
   'a contract pick contradicting an accepted record blocks the task': async function () {
     withDraft('task_B')
     CONTRACT['task_B draft contract'] = { ok: true, problem: '', noSymbols: false, plan: 'plan_task_B', decisions: ['dec_n'], contradicts: ['dec_x'] }
