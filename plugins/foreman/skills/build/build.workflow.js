@@ -52,6 +52,7 @@ const S = {
   gateCheckout: obj({ tools: { type: 'array', items: { type: 'object', properties: { name: STR, role: STR, command: STR }, required: ['name', 'role', 'command'] } } }, ['tools']),
   apiStep: obj({ passed: { type: 'boolean' }, failures: { type: 'array', items: { type: 'object', properties: { files: STRS, text: STR }, required: ['files', 'text'] } }, changed: { type: 'array', items: { type: 'object', properties: { name: STR, file: STR }, required: ['name', 'file'] } } }, ['passed', 'failures', 'changed']),
   gateStep: obj({ passed: { type: 'boolean' }, failures: { type: 'array', items: { type: 'object', properties: { files: STRS, text: STR }, required: ['files', 'text'] } } }, ['passed', 'failures']),
+  suite: obj({ passed: { type: 'boolean' }, failures: { type: 'array', items: { type: 'object', properties: { files: STRS, text: STR }, required: ['files', 'text'] } } }, ['passed', 'failures']),
   slow: obj({ summary: STR }, ['summary']),
   reviewBrief: obj({ brief: STR }, ['brief']),
   review: obj({ verdict: STR, findings: STRS }, ['verdict', 'findings']),
@@ -785,6 +786,24 @@ Return the briefs in order, each with its id, wave, title, full text, model, tes
     const picked = verdicts.find((x) => good(x.r) && (x.r.contradicts || []).length)
     if (picked) { pick = picked.r.contradicts; break }
     if (failed.length) { wavesOut.ok = false; wavesOut.problem = failed.map((x) => `brief ${x.b.id} failed${x.r ? ': ' + x.r.problem : ''}`).join('; '); break }
+    // the full fast test suite on the wave's final commit: between waves its failures are only logged; after the last wave it must pass
+    const lastWave = w === waveNums[waveNums.length - 1]
+    if (built.length || lastWave) {
+      const su = await step(`${id} wave ${w} suite`, 'Build',
+        `${H('waves')}\n\nRun ${I.product}'s full fast test suite in ${I.worktree} at its HEAD, the wave's final commit, as its development guide names it. Run no slow test. Return passed and failures, one per failure it reports, each with files (the repository-relative paths it names) and text (one or two lines). Change nothing.`, S.suite)
+      await record(`${TF}/waves/wave-${w}-suite`, { wave: w }, su || { ok: false, problem: 'suite step failed' }, 'Build')
+      if (good(su) && su.passed) log(`${id}: wave ${w}: full test suite passed`)
+      else {
+        const why = good(su) ? su.failures.map((f) => f.text).join('; ') : (su && su.problem) || 'suite step failed'
+        log(`${id}: wave ${w}: full test suite failed: ${why}`)
+        if (lastWave) {
+          const blocked = makeBlock(id, `${id}: the full test suite fails after its last wave: ${why}`, '', [], 'blocked')
+          await recordBlock(`${TF}/block`, blocked)
+          log(`${id}: blocked: ${blocked.reason}`)
+          return { id, stages, blocked }
+        }
+      }
+    }
   }
   if (pick) return blockOnPick(pick)
   if (!await done('waves', { briefs: briefs.map((b) => ({ id: b.id, wave: b.wave, title: b.title, brief: b.brief })) }, wavesOut)) return { id, stages }

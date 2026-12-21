@@ -475,6 +475,28 @@ var TESTS = {
     var out = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
     eq('choices', out && out.result && out.result.choices, ['used a map'])
   },
+  'a full test suite failure between waves is only logged': async function () {
+    SUITE['task_A wave 1 suite'] = { ok: true, problem: '', passed: false, failures: [{ files: ['f1'], text: 'TestY fails' }] }
+    var r = await runOnce()
+    eq('logged', LOG.filter(function (l) { return l.indexOf('task_A: wave 1: full test suite failed: TestY fails') >= 0 }).length, 1)
+    eq('B2 built', has('task_A B2'), true)
+    eq('finished', r.finished, true)
+  },
+  'the full test suite must pass after a task\'s last wave': async function () {
+    SUITE['task_A wave 2 suite'] = { ok: true, problem: '', passed: false, failures: [{ files: ['f2'], text: 'TestZ fails' }] }
+    var r = await runOnce()
+    var mine = r.blocked.filter(function (b) { return b.task === 'task_A' })
+    eq('one block', mine.length, 1)
+    eq('reason', mine[0].reason.indexOf('full test suite fails after its last wave') >= 0, true)
+    eq('no slow tests', has('task_A slow tests'), false)
+    eq('no review', has('task_A review'), false)
+    eq('block kind', FS[tf('task_A', 1) + '/block/output.json'].kind, 'blocked')
+  },
+  'a passing suite after the last wave lets the task go on': async function () {
+    await runOnce()
+    var i = function (c) { return CALLS.indexOf(c) }
+    eq('order', i('task_A wave 2 suite') >= 0 && i('task_A wave 2 suite') < i('task_A slow tests') && i('task_A slow tests') < i('task_A review'), true)
+  },
   'a block stops its dependents and nothing else': async function () {
     DEPS = { C: ['B'] }
     STATUS.task_B = 'proposed'
