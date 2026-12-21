@@ -42,8 +42,10 @@ function resume() {
     var pin = FS[TF + '/plan/input.json']
     var passed = Object.keys(FS).filter(function (k) { return k.indexOf(TF + '/waves/briefs/') === 0 && /output\.json$/.test(k) && FS[k].gatePassed })
       .map(function (k) { return k.split('/').slice(-2)[0] })
+    var implemented = Object.keys(FS).filter(function (k) { return k.indexOf(TF + '/waves/briefs/') === 0 && /output\.json$/.test(k) && FS[k].implemented && !FS[k].gatePassed })
+      .map(function (k) { return { id: k.split('/').slice(-2)[0], waveStart: FS[k].waveStart, result: FS[k].result } })
     return {
-      id: id, saved: saved, taskStart: hasPlan ? pin.setup.taskStart : '', trailer: hasPlan ? pin.trailer : '',
+      implemented: implemented, id: id, saved: saved, taskStart: hasPlan ? pin.setup.taskStart : '', trailer: hasPlan ? pin.trailer : '',
       contract: hasPlan ? (pin.setup.contract || '') : '',
       briefs: hasPlan ? FS[TF + '/plan/output.json'].briefs.map(function (b) { return { id: b.id, wave: b.wave, title: b.title, model: b.model, test: b.test, bounds: b.bounds, derived: b.derived } }) : [],
       block: blockOf(TF), passed: passed, reviewFindings: saved.indexOf('review') >= 0 ? FS[TF + '/review/output.json'].findings : [],

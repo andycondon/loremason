@@ -52,14 +52,15 @@ A step brief skips this: its planner checked. Which tasks get a change contract 
 - **Build against the change contract.** When the task has an accepted change contract (named in the brief, or found as above), build against it: its change table names each symbol you add, change or remove, and its examples show them at their paths.
 - **Prove each criterion where the change contract's tests per scenario say.**
 - **Stay in your bounds.** Touch only the symbols the brief names, each only by its operation. Add new unexported helpers only in the named helper files, and move only the named packages. Change other files only when they are the derived call sites and golden files the brief gives, or files its bounds list.
-- **Run only the brief's test command.** Run no slow test.
+- **Run only the brief's test command.** Run no slow test. In a run brief, that one test command replaces the repo's pre-commit test run; of the pre-commit checks, run only format and lint on your own files. A failure that names only files outside the brief's bounds isn't yours to fix: report it, and don't work around it.
 - **Contract wrong.** When the change contract doesn't fit the code, stop: don't work around it. Commit what passes and report what in the contract doesn't fit (in a run, in `contractWrong`).
-- **Wave 0.** When the brief is wave 0, commit tests that build and fail. Make none pass.
+- **Wave 0.** When the brief is wave 0, commit tests that build and fail, even though they fail (the pre-commit test run is waived for it). Make none pass.
 - **Commit as you go.**
   - Commit locally, after each coherent piece of work. This is your main safeguard against running out of turns.
   - Before committing, confirm `git branch --show-current` matches the branch the brief names. If not, stop and report. Never commit on main.
   - Run the repo's pre-commit checks (its CLAUDE.md lists them) first, and commit only what passes.
   - Stage files by name, not `git add -A`. Keep scratch work outside the repo (`$TMPDIR`).
+  - When the brief says other briefs share your worktree, commit with `git commit --only -- <your files>`, never a bare `git commit`: it would commit the files other briefs have staged. Retry when `.git/index.lock` is held.
   - When the brief gives a brief ID, end each commit message with the line `Brief: <id>`, before the trailer lines.
   - End each commit message with the trailer line the brief gives.
   - If the brief names no branch or gives no trailer, don't commit: say so in your report and leave the work uncommitted.

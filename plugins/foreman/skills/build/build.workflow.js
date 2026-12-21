@@ -59,7 +59,7 @@ const S = {
   precheck: obj({ passed: { type: 'boolean' }, report: STR }, ['passed', 'report']),
   resume: obj({
     writeTasks: { type: 'object', properties: { saved: { type: 'boolean' }, tasksSaved: { type: 'boolean' }, tasks: STRS, dependsOn: { type: 'object' }, blocked: { type: 'array', items: { type: 'object' } }, symbolsCommand: STR }, required: ['saved', 'tasksSaved', 'tasks', 'symbolsCommand'] },
-    tasks: { type: 'array', items: { type: 'object', properties: { id: STR, block: { type: 'object' }, saved: STRS, taskStart: STR, trailer: STR, contract: STR, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, model: STR, test: STR, bounds: BOUNDS, derived: { type: 'object', properties: { callSites: STRS, goldenFiles: STRS } } }, required: ['id', 'wave', 'title', 'model', 'test', 'bounds'] } }, passed: STRS, reviewFindings: STRS }, required: ['id', 'saved', 'taskStart', 'trailer', 'contract', 'briefs', 'passed', 'reviewFindings'] } },
+    tasks: { type: 'array', items: { type: 'object', properties: { id: STR, block: { type: 'object' }, saved: STRS, taskStart: STR, trailer: STR, contract: STR, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, model: STR, test: STR, bounds: BOUNDS, derived: { type: 'object', properties: { callSites: STRS, goldenFiles: STRS } } }, required: ['id', 'wave', 'title', 'model', 'test', 'bounds'] } }, passed: STRS, implemented: { type: 'array', items: { type: 'object', properties: { id: STR, waveStart: STR, result: { type: 'object' } }, required: ['id', 'waveStart', 'result'] } }, reviewFindings: STRS }, required: ['id', 'saved', 'taskStart', 'trailer', 'contract', 'briefs', 'passed', 'reviewFindings'] } },
   }, ['writeTasks', 'tasks']),
   contractBrief: obj({ brief: STR }, ['brief']),
   contractReview: obj({ verdict: STR, report: STR, block: STR, blockDetail: STR }, ['verdict', 'report', 'block', 'blockDetail']),
@@ -213,6 +213,7 @@ function resumeState() {
   - taskStart: plan/input.json .setup.taskStart, and trailer: plan/input.json .trailer, when plan counts, else '';
   - briefs: plan/output.json .briefs mapped to {id, wave, title, model, test, bounds, derived}, when plan counts, else [];
   - passed: the IDs of the folders under waves/briefs/ whose output.json has .gatePassed true;
+  - implemented: one {id, waveStart, result} for each folder under waves/briefs/ whose output.json has .implemented true and .gatePassed false: its ID, its .waveStart and its .result;
   - reviewFindings: review/output.json .findings when review counts, else [].
 A run folder with nothing saved gives writeTasks.saved and tasksSaved false and tasks [].`, S.resume)
 }
@@ -385,24 +386,32 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
     return unsettled(info.verdicts[info.verdicts.length - 1] || 'needs changes', report)
   }
 
-  // a brief is bounded by files alone when the task has no change contract or no toolset covers its files; a plan with a brief that has no test, or a symbol whose operation isn't one of four, isn't ok
+  const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
+  // a test command that selects the slow tag (a -tags or TAGS value naming it, alone or among several, quoted or not, or a test-slow target), as the message that says so; empty otherwise
+  const slowTag = (cmd) => {
+    const c = cmd || ''
+    const re = /(?:-{1,2}tags|\bTAGS)[=\s]+(?:"([^"]*)"|'([^']*)'|(\S+))/gi
+    let hit = /\btest-slow\b/.test(c)
+    for (let m = re.exec(c); m; m = re.exec(c)) if ((m[1] || m[2] || m[3] || '').split(/[\s,"']+/).includes('slow')) hit = true
+    return hit ? `the test command selects the slow tag: ${c}` : ''
+  }
+  // a brief is bounded by files alone when the task has no change contract or no toolset covers its files; a plan with a brief that has no test or whose test command selects the slow tag, or a symbol whose operation isn't one of four, isn't ok
   const normalise = (p, contract, uncovered) => {
     const briefs = p.briefs.map((b) => {
-      const bounds = { symbols: [], helperFiles: [], packages: [], files: [], ...(b.bounds || {}) }
+      const bounds = { ...EMPTY_BOUNDS, ...(b.bounds || {}) }
       if (!contract || uncovered.includes(b.id)) { bounds.symbols = []; bounds.helperFiles = []; bounds.packages = [] }
       return { ...b, bounds }
     })
     let problem = ''
     for (const b of briefs) {
       if (!problem && !(b.test || '').trim()) problem = `brief ${b.id}: no test command`
+      if (!problem && slowTag(b.test)) problem = `brief ${b.id}: ${slowTag(b.test)}`
       for (const y of b.bounds.symbols) {
         if (!problem && !OPS.includes(y.op)) problem = `brief ${b.id}: symbol ${y.name} has operation '${y.op}', not one of add, change body, change signature or remove`
       }
     }
     return problem ? { ...p, briefs, ok: false, problem } : { ...p, briefs }
   }
-  // a test command that selects the slow tag, as the message that says so; empty otherwise
-  const slowTag = (cmd) => /(^|\s)-{1,2}tags[=\s]+\S*\bslow\b|\btest-slow\b/.test(cmd || '') ? `the test command selects the slow tag: ${cmd}` : ''
   // the call sites and golden files a brief's removed or signature-changed symbols reach, derived from the symbol tables; the bounds stay as planned
   const derive = async (p, freshPath) => {
     const briefs = []
@@ -424,14 +433,15 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
   }
   // the files a brief may change: its bounds and what they reach
   const filesOf = (b) => [...b.bounds.files, ...b.bounds.helperFiles, ...((b.derived && b.derived.callSites) || []), ...((b.derived && b.derived.goldenFiles) || [])]
-  // a wave's commits by brief: a commit goes to the brief its Brief line names; one with no Brief line goes, marked stray, to the one brief whose files hold all its files; any other is left unassigned
+  // a wave's commits by brief: a commit goes to the brief its Brief line names, marked foreign when it touches a file outside that brief's files; one with no Brief line goes, marked stray, to the one brief whose files hold all its files; any other is left unassigned
   const assignCommits = (commits, waveBriefs) => {
     const byBrief = {}
     const unassigned = []
-    const put = (bid, hash, stray) => { (byBrief[bid] = byBrief[bid] || []).push({ hash, stray }) }
+    const put = (bid, hash, stray, foreign = []) => { (byBrief[bid] = byBrief[bid] || []).push({ hash, stray, foreign }) }
     for (const c of commits) {
       if (c.brief) {
-        if (waveBriefs.some((b) => b.id === c.brief)) put(c.brief, c.hash, false); else unassigned.push(c.hash)
+        const owner = waveBriefs.find((b) => b.id === c.brief)
+        if (owner) { const fs = filesOf(owner); put(c.brief, c.hash, false, c.files.filter((f) => !fs.includes(f))) } else unassigned.push(c.hash)
         continue
       }
       const owners = waveBriefs.filter((b) => { const fs = filesOf(b); return c.files.every((f) => fs.includes(f)) })
@@ -469,14 +479,16 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
   }
   // the implementer's prompt: the brief's text, then its bounds, its one test command, the contract-wrong exit and the commit line
   const implPrompt = (b) => {
-    const bd = b.bounds || { symbols: [], helperFiles: [], packages: [], files: [] }
+    const bd = b.bounds || EMPTY_BOUNDS
     const list = (a) => (a || []).join(', ') || 'none'
     const bounds = bd.symbols.length
       ? `Bounds: the symbols you may touch, each with its one operation:\n${bd.symbols.map((y) => `- ${y.name} (${y.op})`).join('\n')}\nFiles where you may add new unexported helpers: ${list(bd.helperFiles)}\nPackages you may move: ${list(bd.packages)}\nFiles you may change: ${list(bd.files)}`
       : `Bounds (files only): the files you may change: ${list(bd.files)}`
     const dv = b.derived ? [...(b.derived.callSites || []), ...(b.derived.goldenFiles || [])] : []
     const derived = dv.length ? `\nDerived from your bounds (call sites and golden files your changes reach; you may change them too): ${dv.join(', ')}` : ''
-    const tail = `${bounds}${derived}\nTest command (your one test command; run no other test and no slow test): ${b.test}\nContract wrong: if the change contract doesn't fit the code, stop. Don't work around it. Commit what passes and return contractWrong saying what in the change contract doesn't fit.\nCommits: end every commit message with the line Brief: ${b.id}, before the trailer lines.`
+    const commit = `\nCommit only your own files, with git commit --only -- <your files>, never a bare git commit: the briefs of your wave share this worktree and its index. Retry when the index is locked.`
+    const checks = `\nYour one test command replaces the repo's pre-commit test run; of the pre-commit checks run only format and lint on your own files. A failure that names only files outside your bounds is not yours to fix: report it, don't work around it.${b.wave === 0 ? ' This is wave 0: commit your tests even though they fail.' : ''}`
+    const tail = `${bounds}${derived}\nThese lines override the brief's own bounds, test and wave fields.\nTest command (your one test command; run no other test and no slow test): ${b.test}${checks}${commit}\nContract wrong: if the change contract doesn't fit the code, stop. Don't work around it. Commit what passes and return contractWrong saying what in the change contract doesn't fit.\nCommits: end every commit message with the line Brief: ${b.id}, before the trailer lines.`
     return (planSaved
       ? `${H('waves')}\n\nImplement step brief ${b.id} of task ${id}, in ${I.worktree}, on branch ${I.branch}. Commit locally as you go. Its text is the brief field of the entry whose id is ${b.id} in ${TF}/plan/output.json; read it with jq -r '.briefs[] | select(.id == "${b.id}") | .brief' ${TF}/plan/output.json and follow it as your whole brief.`
       : `${H('waves')}\n\nImplement this step brief of task ${id}, in ${I.worktree}, on branch ${I.branch}. Commit locally as you go.\n\n${b.brief}`) + `\n\n${tail}`
@@ -551,7 +563,7 @@ Return the briefs in order, each with its id, wave, title, full text, model, tes
   // waves
   const briefs = [...plan.briefs].sort((a, b) => a.wave - b.wave)
   const wavesOut = { ok: true, problem: '', briefs: [] }
-  // each brief's result is saved as it ends so a re-run can skip the briefs whose gate passed; a brief's gate is its implementer's ok report
+  // each implementer's result is saved as it returns, with the wave's start head, so a re-run rebuilds only the briefs with no result and reads the wave's commits again from that head; a brief's gate (saved after the wave's commits are read) is: the change contract fits, the commits are its own and carry its Brief line, wave 0's tests build and all fail, and the implementer's report is ok; a re-run skips the briefs whose gate passed
   if (skip('waves')) {
     stages.waves = true
     log(`${id}: waves saved; not run again`)
@@ -561,8 +573,10 @@ Return the briefs in order, each with its id, wave, title, full text, model, tes
   for (const w of waveNums) {
     const waveBriefs = briefs.filter((b) => b.wave === w)
     const built = waveBriefs.filter((b) => !(planSaved && s.passed.includes(b.id)))
+    const prior = (b) => planSaved ? (s.implemented || []).find((x) => x.id === b.id && x.waveStart) : undefined
     let start = null
-    if (built.length) {
+    if (built.length && built.some(prior)) start = { ok: true, problem: '', head: prior(built.find(prior)).waveStart }
+    else if (built.length) {
       start = await step(`${id} wave ${w} start`, 'Build', `${H('waves')}\n\nRun git rev-parse HEAD in ${I.worktree} and return it as head. Change nothing.`, obj({ head: STR }, ['head']))
       if (!good(start)) { wavesOut.ok = false; wavesOut.problem = `wave ${w}: start step failed${start && start.problem ? ': ' + start.problem : ''}`; break }
     }
@@ -572,9 +586,15 @@ Return the briefs in order, each with its id, wave, title, full text, model, tes
         wavesOut.briefs.push({ id: b.id, skipped: 'gate passed' })
         return { b, r: { ok: true, problem: '' }, skipped: true }
       }
+      const was = prior(b)
+      if (was) {
+        log(`${id}: brief ${b.id} implemented; not built again`)
+        return { b, r0: was.result }
+      }
       const model = w === 0 ? 'sonnet' : (b.model === 'haiku' || b.model === 'sonnet' ? b.model : 'sonnet')
       const r0 = await A(implPrompt(b),
         { label: `${id} ${b.id}`, phase: 'Build', model, agentType: 'foreman:implementer', schema: S.impl })
+      await record(`${TF}/waves/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, { ok: !!good(r0), problem: good(r0) ? '' : (r0 ? r0.problem : 'implementer failed'), gatePassed: false, implemented: !!good(r0), waveStart: start.head, result: r0 }, 'Build')
       return { b, r0 }
     }))
     // the wave's commits come from git, not from what the implementers reported
@@ -594,13 +614,12 @@ Return the briefs in order, each with its id, wave, title, full text, model, tes
       const { b, r0 } = x
       // a brief that says the change contract doesn't fit is not passed
       const cw = r0 && r0.ok && r0.contractWrong ? r0.contractWrong : ''
-      // a brief whose test command selects the slow tag fails its gate
-      const st = r0 && r0.ok ? slowTag(b.test) : ''
-      if (st) log(`${id}: brief ${b.id}: ${st}`)
       const mine = assigned.byBrief[b.id] || []
       const strays = mine.filter((c) => c.stray)
-      let problem = cw ? `contract wrong: ${cw}` : st ? st : ''
+      const foreign = mine.filter((c) => c.foreign && c.foreign.length)
+      let problem = cw ? `contract wrong: ${cw}` : ''
       if (!problem && r0 && r0.ok && strays.length) problem = strays.map((c) => `commit ${c.hash} has no Brief line`).join('; ')
+      if (!problem && r0 && r0.ok && foreign.length) problem = foreign.map((c) => `commit ${c.hash} touches files outside ${b.id}'s bounds: ${c.foreign.join(', ')}`).join('; ')
       // wave 0 passes only when its tests build and all fail
       let w0 = null
       if (!problem && r0 && r0.ok && w === 0) {
@@ -608,11 +627,12 @@ Return the briefs in order, each with its id, wave, title, full text, model, tes
           `${H('waves')}\n\nRun the brief's test command in ${I.worktree}: ${b.test}\nReturn builds (whether the tests build), ran (how many tests ran) and passed (the names of those that passed). Change nothing.`,
           obj({ builds: { type: 'boolean' }, ran: { type: 'number' }, passed: STRS }, ['builds', 'ran', 'passed']))
         if (!good(w0)) problem = `wave 0 check failed${w0 && w0.problem ? ': ' + w0.problem : ''}`
-        else if (!w0.builds || !(w0.ran > 0)) problem = "wave 0's tests don't build"
+        else if (!w0.builds) problem = "wave 0's tests don't build"
+        else if (!(w0.ran > 0)) problem = "wave 0's test command ran no tests"
         else if (w0.passed.length) problem = w0.passed.map((n) => `wave 0's test ${n} passes`).join('; ')
       }
       const r = problem ? { ...r0, ok: false, problem } : r0
-      await record(`${TF}/waves/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, { ok: !!good(r), problem: good(r) ? '' : (r ? r.problem : 'implementer failed'), gatePassed: !!good(r), commits: mine.map((c) => c.hash), stray: strays.map((c) => c.hash), ...(st ? { slowTag: st } : {}), result: r }, 'Build')
+      await record(`${TF}/waves/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, { ok: !!good(r), problem: good(r) ? '' : (r ? r.problem : 'implementer failed'), gatePassed: !!good(r), commits: mine.map((c) => c.hash), stray: strays.map((c) => c.hash), foreign: foreign.map((c) => c.hash), result: r }, 'Build')
       wavesOut.briefs.push({ id: b.id, result: r })
       verdicts.push({ b, r })
     }
