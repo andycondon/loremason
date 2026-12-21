@@ -43,6 +43,12 @@ const S = {
   slow: obj({ summary: STR }, ['summary']),
   reviewBrief: obj({ brief: STR }, ['brief']),
   review: obj({ verdict: STR, findings: STRS }, ['verdict', 'findings']),
+  contractState: obj({ state: STR, plan: STR, priorRounds: { type: 'number' } }, ['state', 'plan', 'priorRounds']),
+  contractDraft: obj({ noSymbols: { type: 'boolean' }, plan: STR }, ['noSymbols', 'plan']),
+  recheck: obj({ holds: { type: 'boolean' }, why: STR }, ['holds', 'why']),
+  precheck: obj({ passed: { type: 'boolean' }, report: STR }, ['passed', 'report']),
+  contractBrief: obj({ brief: STR }, ['brief']),
+  contractReview: obj({ verdict: STR, report: STR }, ['verdict', 'report']),
 }
 
 async function A(prompt, opts) {
@@ -130,6 +136,92 @@ async function buildTask(id, pos) {
     return good(out)
   }
   const H = (name) => HEAD(`${TF}/${name}`)
+
+  // contract: draft, review and accept (or re-check) the task's change contract
+  async function contract() {
+    const CF = `${TF}/contract`
+    const CH = HEAD(CF)
+    const st = await step(`${id} contract state`, 'Build',
+      `${CH}\n\nRead mason show ${id} (the plans in by derived_from, each with its status) and run mason gate ${id}. Return state:
+- none: no plan derived from the task is in force (there is none, or all are dropped);
+- proposed: a plan derived from the task is proposed;
+- recheck: gate exits 1 saying the accepted change contract's link needs a re-check because the task was revised;
+- ready: gate exits 0 and the task has an accepted change contract.
+Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, the number of this draft's review rounds already recorded, counted as the foreman:review-change-contract skill's section 3 counts them (round records on the plan's current revision, observed after its latest re-draft record), else 0.`, S.contractState)
+    if (!good(st)) { await record(CF, { task: id }, st || { ok: false, problem: 'state step failed' }, 'Build'); log(`${id}: contract state failed`); return false }
+    if (st.state === 'ready') return true
+    const info = { task: id, state: st.state, plan: st.plan, rounds: 0, verdicts: [] }
+    const finish = async (ok, extra) => {
+      const out = { ok, problem: ok ? '' : (extra || 'contract not accepted'), ...info }
+      await record(CF, { task: id, state: st.state }, out, 'Build')
+      if (!ok) log(`${id}: contract: ${out.problem}`)
+      return ok
+    }
+    const brief = (mode) => `${CH}\n\nDraft a change contract in mode ${mode}.\n- task: ${id}\n- workspace: ${I.workspace}\n- product: ${I.product}, its folder ${I.productFolder}\n- initiative slug: the initiative the task is part_of (read it with mason show ${id})\nReturn noSymbols true when your report is the ### No symbols one; plan is the plan's ID.`
+    let plan = st.plan
+    let prior = 0
+    if (st.state === 'none') {
+      const d = await A(brief('new'), { label: `${id} draft contract`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
+      if (!good(d)) return finish(false, 'drafter failed' + (d ? ': ' + d.problem : ''))
+      if (d.noSymbols) { info.noSymbols = true; return finish(true) }
+      plan = d.plan
+    } else if (st.state === 'recheck') {
+      const j = await A(`${CH}\n\nTask ${id} was revised since its accepted change contract ${st.plan} was linked. Read mason recheck ${st.plan} ${id}, the plan and the task, and judge whether the contract still holds for the revised task: its change table, examples and tests still cover every scenario and match the task's intent. Return holds and why (a sentence for the record).`,
+        { label: `${id} recheck judge`, phase: 'Build', model: 'opus', schema: S.recheck })
+      if (!good(j)) return finish(false, 'recheck judgement failed')
+      if (j.holds) {
+        const r = await step(`${id} recheck`, 'Build', `${CH}\n\nRun mason recheck ${st.plan} ${id} -m ${JSON.stringify(j.why)} and confirm mason gate ${id} now exits 0.`)
+        info.rechecked = true
+        return finish(!!good(r), good(r) ? '' : 'recheck not recorded')
+      }
+      const rv = await step(`${id} reopen contract`, 'Build', `${CH}\n\nRun mason revise ${st.plan}, then mason status proposed --by ${ACTOR} ${st.plan}.`)
+      if (!good(rv)) return finish(false, 'could not reopen the contract')
+      const d = await A(brief(`revise ${st.plan}`), { label: `${id} revise contract`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
+      if (!good(d)) return finish(false, 'drafter failed' + (d ? ': ' + d.problem : ''))
+      plan = d.plan || st.plan
+    } else {
+      prior = st.priorRounds || 0
+    }
+    info.plan = plan
+    if (prior >= 3) return finish(false, 'three review rounds already used')
+    let report = ''
+    for (let n = prior + 1; n <= 3; n++) {
+      info.rounds = n
+      const pc = await step(`${id} pre-round check ${n}`, 'Build',
+        `${CH}\n\nDo the pre-round check of the foreman:review-change-contract skill's section 6 for plan ${plan} (find its SKILL.md with: find ~/.claude/plugins ${I.productFolder}/plugins -path '*review-change-contract/SKILL.md'). Use a scratch clone of ${I.productFolder}; change nothing in the product folder. Return passed true when both checks pass (or when the check can't run and section 6 says to go on to the round). When it fails, passed is false and report is section 6's failure report, word for word. The report is empty when passed.`, S.precheck)
+      if (!good(pc)) return finish(false, 'pre-round check step failed')
+      let verdict
+      if (!pc.passed) { report = pc.report; verdict = 'needs changes' }
+      else {
+        const rb = await step(`${id} contract review brief ${n}`, 'Build',
+          `${CH}\n\nBuild the reviewer's brief for round ${n} of plan ${plan}, word for word as section 7 of the foreman:review-change-contract skill gives it (find its SKILL.md with: find ~/.claude/plugins ${I.productFolder}/plugins -path '*review-change-contract/SKILL.md'), filled in: the plan ${plan}, task ${id}, the task's accepted decisions (section 5), product ${I.product} at ${I.productFolder}, the round number${n > 1 ? ', and the previous round\'s report word for word with which of its fixes the drafter applied (previous report:\n' + report + ')' : ''}. Paste in the text of the foreman:testing-method skill's SKILL.md (find it the same way), word for word. Return the whole brief in brief.`, S.contractBrief)
+        if (!good(rb)) return finish(false, 'review brief step failed')
+        const rv = await A(rb.brief, { label: `${id} contract review ${n}`, phase: 'Build', model: 'opus', agentType: 'loremason:reviewer', schema: S.contractReview })
+        if (!good(rv)) return finish(false, 'reviewer failed')
+        report = rv.report
+        verdict = /Verdict:\s*ready/i.test(rv.report) && rv.verdict === 'ready' ? 'ready' : rv.verdict
+      }
+      info.verdicts.push(verdict)
+      const sv = await step(`${id} save contract round ${n}`, 'Build',
+        `${CH}\n\nRun mason show ${plan} and take its current (last) revision <rev>. Run mason new evidence --title "Change-contract review round ${n} of ${plan}@r<rev>" --about ${plan} and write this report into its body word for word, once. Then run mason sync and mason validate and fix what they report about the evidence record.\n\nReport:\n${report}`)
+      if (!good(sv)) return finish(false, 'round not saved')
+      if (verdict === 'ready') {
+        const acc = await step(`${id} accept contract`, 'Build',
+          `${CH}\n\nRun mason show ${plan}. Only if its status is proposed, run mason status accepted --by ${ACTOR} ${plan}, then confirm with mason show and mason gate ${id}. Return ok false if the plan isn't accepted.`)
+        return finish(!!good(acc), good(acc) ? '' : 'accept failed')
+      }
+      if (n < 3) {
+        const f = await A(`${CH}\n\nApply this review round's fixes.\n- task: ${id}\n- workspace: ${I.workspace}\n- mode: fix ${plan}\n- report, word for word:\n${report}\nReturn plan (its ID) and noSymbols false.`,
+          { label: `${id} fix contract ${n}`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
+        if (!good(f)) return finish(false, 'fix step failed')
+      }
+    }
+    return finish(false, 'not ready after three rounds; left unaccepted')
+  }
+
+  // contract stage comes before plan
+  if (!await contract()) { stages.contract = false; return { id, stages } }
+  stages.contract = true
 
   // plan
   const fresh = await step(`${id} plan setup`, 'Build',

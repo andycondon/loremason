@@ -1,6 +1,6 @@
 ---
 name: build
-description: "Start a build run from an accepted PRD that writes, accepts, plans and builds its tasks without stopping for the person, accepting as `run:<run id>`. Pass the PRD's ID and the product id."
+description: "Start a build run from an accepted PRD that writes and accepts its tasks, drafts, re-checks and accepts a change contract for each task that needs one, then plans and builds them without stopping for the person, accepting as `run:<run id>`. Pass the PRD's ID and the product id."
 argument-hint: "<prd ID> <product id>"
 ---
 
