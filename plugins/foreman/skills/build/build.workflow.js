@@ -49,6 +49,10 @@ const S = {
     contradicts: STRS,
   }, ['briefs', 'gaps']),
   impl: obj({ commits: STRS, departures: STRS, choices: STRS, decisions: STRS, contradicts: STRS, contractWrong: STR }, ['commits', 'departures', 'choices']),
+  gateCheckout: obj({ tools: { type: 'array', items: { type: 'object', properties: { name: STR, role: STR, command: STR }, required: ['name', 'role', 'command'] } } }, ['tools']),
+  apiStep: obj({ passed: { type: 'boolean' }, failures: { type: 'array', items: { type: 'object', properties: { files: STRS, text: STR }, required: ['files', 'text'] } }, changed: { type: 'array', items: { type: 'object', properties: { name: STR, file: STR }, required: ['name', 'file'] } } }, ['passed', 'failures', 'changed']),
+  gateStep: obj({ passed: { type: 'boolean' }, failures: { type: 'array', items: { type: 'object', properties: { files: STRS, text: STR }, required: ['files', 'text'] } } }, ['passed', 'failures']),
+  suite: obj({ passed: { type: 'boolean' }, failures: { type: 'array', items: { type: 'object', properties: { files: STRS, text: STR }, required: ['files', 'text'] } } }, ['passed', 'failures']),
   slow: obj({ summary: STR }, ['summary']),
   reviewBrief: obj({ brief: STR }, ['brief']),
   review: obj({ verdict: STR, findings: STRS }, ['verdict', 'findings']),
@@ -90,6 +94,9 @@ const verdictLine = (r) => { const m = r.match(/^Verdict:\s*(.+)$/gmi); return m
 
 // a task's stages run in this order
 const STAGES = ['contract', 'plan', 'waves', 'slow-tests', 'review', 'fix']
+
+// the gate's steps in the order it runs them, stopping at the first that fails; bounds is the workflow's own check, the others run the toolset's gate command of the same name
+const GATE_STEPS = ['format', 'bounds', 'build', 'check', 'api', 'test']
 
 // ---- write-tasks ----
 const WT = `${I.runFolder}/write-tasks`
@@ -433,21 +440,26 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
   }
   // the files a brief may change: its bounds and what they reach
   const filesOf = (b) => [...b.bounds.files, ...b.bounds.helperFiles, ...((b.derived && b.derived.callSites) || []), ...((b.derived && b.derived.goldenFiles) || [])]
-  // a wave's commits by brief: a commit goes to the brief its Brief line names, marked foreign when it touches a file outside that brief's files; one with no Brief line goes, marked stray, to the one brief whose files hold all its files; any other is left unassigned
+  // a wave's commits by brief: a commit goes to the brief its Brief line names, marked outside with the files it touches beyond that brief's files; one with no Brief line goes, marked stray, to the one brief whose files hold all its files; any other is left unassigned
   const assignCommits = (commits, waveBriefs) => {
     const byBrief = {}
     const unassigned = []
-    const put = (bid, hash, stray, foreign = []) => { (byBrief[bid] = byBrief[bid] || []).push({ hash, stray, foreign }) }
+    const put = (bid, hash, stray, outside = [], files = []) => { (byBrief[bid] = byBrief[bid] || []).push({ hash, stray, outside, files }) }
     for (const c of commits) {
       if (c.brief) {
         const owner = waveBriefs.find((b) => b.id === c.brief)
-        if (owner) { const fs = filesOf(owner); put(c.brief, c.hash, false, c.files.filter((f) => !fs.includes(f))) } else unassigned.push(c.hash)
+        if (owner) { const fs = filesOf(owner); put(c.brief, c.hash, false, c.files.filter((f) => !fs.includes(f)), c.files) } else unassigned.push(c.hash)
         continue
       }
       const owners = waveBriefs.filter((b) => { const fs = filesOf(b); return c.files.every((f) => fs.includes(f)) })
-      if (owners.length === 1) put(owners[0].id, c.hash, true); else unassigned.push(c.hash)
+      if (owners.length === 1) put(owners[0].id, c.hash, true, [], c.files); else unassigned.push(c.hash)
     }
     return { byBrief, unassigned }
+  }
+  // the files a commit touches outside its brief's files that another brief of the wave owns
+  const ownedByOther = (b, c, waveBriefs) => {
+    const theirs = waveBriefs.filter((o) => o.id !== b.id).flatMap(filesOf)
+    return (c.outside || []).filter((f) => theirs.includes(f))
   }
   // two briefs of a wave that would change the same file go to different waves: the later one moves to a new wave straight after, and is checked again there
   const splitWaves = (p) => {
@@ -492,6 +504,141 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
     return (planSaved
       ? `${H('waves')}\n\nImplement step brief ${b.id} of task ${id}, in ${I.worktree}, on branch ${I.branch}. Commit locally as you go. Its text is the brief field of the entry whose id is ${b.id} in ${TF}/plan/output.json; read it with jq -r '.briefs[] | select(.id == "${b.id}") | .brief' ${TF}/plan/output.json and follow it as your whole brief.`
       : `${H('waves')}\n\nImplement this step brief of task ${id}, in ${I.worktree}, on branch ${I.branch}. Commit locally as you go.\n\n${b.brief}`) + `\n\n${tail}`
+  }
+
+  // whether a bounds symbol names a symbol-table name: the bounds write <package>.<Name> (the package's last path element, then the symbol's name, as the change contract does), so it matches the table's name exactly or after the rest of the package path
+  const namedBy = (symbols, n) => symbols.some((y) => n === y.name || n.endsWith('/' + y.name))
+  // a file's folder, empty for a file at the repository's root
+  const dirOf = (f) => (f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : '')
+  // sorts a command step's failures for one brief: a failure naming no file, or any of the brief's own files (or a file in a folder holding one), is counted; one whose files are all other wave briefs' files is deferred (the brief is gated again on the wave's final commit); any other (it names files, none the brief's own, not all other briefs') is logged only, left to the wave's full test suite
+  // a file counts as the brief's own when it is one of its files, or another file (a package's test file, say) in a folder holding one of its files that no other wave brief owns
+  const sortFailures = (failures, own, others) => {
+    const sorted = { counted: [], deferred: [], logged: [] }
+    const dirs = new Set(own.map(dirOf))
+    const isOwn = (x) => own.includes(x) || (!others.includes(x) && dirs.has(dirOf(x)))
+    for (const f of failures) {
+      const files = f.files || []
+      if (!files.length || files.some(isOwn)) sorted.counted.push(f)
+      else if (files.every((x) => others.includes(x))) sorted.deferred.push(f)
+      else sorted.logged.push(f)
+    }
+    return sorted
+  }
+  // a brief's gate, on a throwaway checkout of its last commit (never the shared worktree, where other briefs may still be writing): the steps of GATE_STEPS in order, stopping at the first that fails, and the checkout removed when the gate ends
+  const runGate = async (b, w, commit, waveStart, mine, strays, foreign, waveBriefs, tag) => {
+    const dir = `${I.worktree}-gate-${id}-${b.id}`
+    const steps = []
+    let own = [...filesOf(b), ...mine.flatMap((c) => c.files || [])]
+    const others = waveBriefs.filter((o) => o.id !== b.id).flatMap(filesOf)
+    let deferredAny = false
+    let acceptedStrays = []
+    let fixerCommit = ''
+    let fixerKept = []
+    let fixerDropped = []
+    let early = ''
+    // the problem a command step's failures leave once the uncounted ones are logged and set aside; empty when none is counted
+    const judge = (name, failures) => {
+      const sorted = sortFailures(failures.length ? failures : [{ files: [], text: 'no failure reported' }], own, others)
+      for (const f of [...sorted.deferred, ...sorted.logged]) log(`${id}: brief ${b.id} ${tag} ${name}: not counted: ${f.text}`)
+      if (sorted.deferred.length) deferredAny = true
+      return sorted.counted.length ? `${name} failed: ${sorted.counted.map((f) => f.text).join('; ')}` : ''
+    }
+    const co = await step(`${id} ${b.id} ${tag} checkout`, 'Build',
+      `${H('waves')}\n\nRun these commands in order: git -C ${I.worktree} worktree remove --force ${dir} 2>/dev/null; git -C ${I.worktree} worktree prune; rm -rf ${dir} (they clear a checkout a stopped run left behind; they may print nothing), then git -C ${I.worktree} worktree add --detach ${dir} ${commit}\nThen run mason toolset ${I.product} ${filesOf(b).join(' ')} and return each entry of its tools list as {name, role, command} in tools (an empty list when its toolset is null). Change nothing else.`, S.gateCheckout)
+    if (!good(co)) return { ok: false, problem: `gate checkout failed${co && co.problem ? ': ' + co.problem : ''}`, steps, regate: false, acceptedStrays, fixerCommit, fixerKept, fixerDropped }
+    const tool = (name) => co.tools.find((t) => t.name === name && t.role === 'gate')
+    const result = (name, result, problem) => {
+      steps.push({ step: name, result, problem })
+      log(`${id}: brief ${b.id} ${tag} ${name}: ${result === 'passed' ? 'passed' : result === 'skipped' ? 'skipped: no toolset command' : 'failed: ' + problem}`)
+      return result !== 'failed'
+    }
+    const command = async (name, cmd) => {
+      const r = await step(`${id} ${b.id} ${tag} ${name}`, 'Build',
+        `${H('waves')}\n\nIn ${dir}, a throwaway checkout of commit ${commit} (never in ${I.worktree}, where other briefs may still be writing), run this command with sh -c: ${cmd}\nReturn passed (true when it exits 0) and failures, one per failure it reports, each with files (the repository-relative paths it names, empty when none) and text (one or two lines). Change nothing.`, S.gateStep)
+      if (!good(r)) return result(name, 'failed', `${name} failed${r && r.problem ? ': ' + r.problem : ''}`)
+      const problem = r.passed ? '' : judge(name, r.failures)
+      return result(name, problem ? 'failed' : 'passed', problem)
+    }
+    try {
+      // fixers run once, on the gate (never a regate), before the first gate step; only the changes to this brief's own files and the files generated from them (those no other wave brief owns) are committed and put on the run's branch
+      const fixers = (co.tools || []).filter((t) => t.role === 'fixer')
+      if (tag === 'gate' && fixers.length) {
+        const fx = await step(`${id} ${b.id} gate fixers`, 'Build',
+          `${H('waves')}\n\nIn ${dir}, a throwaway checkout of commit ${commit}, run each fixer below with sh -c, in order:\n${fixers.map((t) => `- ${t.name}: ${t.command}`).join('\n')}\nThen run git -C ${dir} status --porcelain and return changed: every path it lists. Change nothing else.`,
+          obj({ changed: STRS }, ['changed']))
+        if (!good(fx)) early = `fixers failed${fx && fx.problem ? ': ' + fx.problem : ''}`
+        else {
+          // kept: a file no other wave brief owns that is the brief's own, or generated from its files: in a folder holding one of them, or go.mod or go.sum (a changed import moves them); any other change is discarded and logged
+          const ownDirs = new Set(own.map(dirOf))
+          const generated = (f) => !others.includes(f) && (own.includes(f) || ownDirs.has(dirOf(f)) || f === 'go.mod' || f === 'go.sum')
+          fixerKept = fx.changed.filter(generated)
+          fixerDropped = fx.changed.filter((f) => !generated(f))
+          if (fx.changed.length) {
+            // safe on the shared worktree: gates run one at a time, after every implementer of the wave has returned, so nothing else is writing to it
+            const fc = await step(`${id} ${b.id} gate fixer commit`, 'Build',
+              `${H('waves')}\n\nIn ${dir}:\nDiscard these: ${fixerDropped.join(' ') || 'none'} (git -C ${dir} checkout -- <file> for a tracked file, rm for an untracked one).\nCommit these files: ${fixerKept.join(' ') || 'none'} with git -C ${dir} add -A -- <files> and git -C ${dir} commit, the message being the line 'Apply fixers', a blank line, the line 'Brief: ${b.id}', then the trailer lines (${trailer}; none when it is 'none').\nThen in ${I.worktree}, on ${I.branch}, run git cherry-pick <that commit>; if it fails because the pick is empty (another brief's fixers already made the same change), run git cherry-pick --skip and return hash ''; if it fails for any other reason, run git cherry-pick --abort and return ok false with the error. With nothing to commit, commit nothing and return hash ''.\nReturn hash, the commit's hash on ${I.branch}.`,
+              obj({ hash: STR }, ['hash']))
+            if (!good(fc)) early = `fixer commit failed${fc && fc.problem ? ': ' + fc.problem : ''}`
+            else fixerCommit = fc.hash
+          }
+          if (!early) {
+            log(`${id}: brief ${b.id} fixers: committed ${fixerKept.join(', ') || 'nothing'}; left out ${fixerDropped.join(', ') || 'nothing'}`)
+            own = [...own, ...fixerKept]
+          }
+        }
+      }
+      for (const name of early ? [] : GATE_STEPS) {
+        let ok
+        if (name === 'bounds') {
+          const other = foreign
+          const taken = new Set(other.flatMap((x) => x.files))
+          acceptedStrays = [...new Set(mine.flatMap((c) => c.outside || []).filter((f) => !taken.has(f)))].sort()
+          // the regate judges the same commits again: log their strays once
+          if (tag === 'gate') acceptedStrays.forEach((f) => log(`${id}: brief ${b.id} stray: ${f} is outside its bounds; accepted`))
+          const problem = strays.length ? strays.map((c) => `commit ${c.hash} has no Brief line`).join('; ')
+            : other.length ? other.map((x) => `commit ${x.c.hash} touches ${x.files.join(', ')}, owned by another brief of the wave`).join('; ') : ''
+          ok = result(name, problem ? 'failed' : 'passed', problem)
+        } else if (name === 'api' && tool('api')) {
+          const cmd = tool('api').command
+          const touched = [...new Set([...mine.flatMap((c) => c.files || []), ...fixerKept])]
+          const r = await step(`${id} ${b.id} ${tag} api`, 'Build',
+            `${H('waves')}\n\nThe api step compares exported symbols at the wave's start with those in the gate checkout. Run these in order, and never in ${I.worktree}:\n1. Run git -C ${I.worktree} worktree remove --force ${dir}-start 2>/dev/null; git -C ${I.worktree} worktree prune; rm -rf ${dir}-start (they clear one a stopped run left behind), then git -C ${I.worktree} worktree add --detach ${dir}-start ${waveStart}, run this command there with sh -c, saving its stdout to ${dir}-start.json, then run git -C ${I.worktree} worktree remove --force ${dir}-start: ${cmd}\n2. Run the same command in ${dir} with sh -c, saving its stdout to ${dir}.json.\n3. Run mason symbols diff ${dir}-start.json ${dir}.json\n4. Delete both json files.\nReturn passed (true when every command exited 0), failures (each with files and text, when a command failed) and changed: each exported (public) symbol the diff lists as added, removed, or changed with a different signature (not one whose source hash alone changed), with name as the diff gives it and file, the repository path of the file declaring it (for a removed one, in the start checkout).`, S.apiStep)
+          let problem = ''
+          if (!good(r)) problem = `api failed${r && r.problem ? ': ' + r.problem : ''}`
+          else if (!r.passed) problem = judge(name, r.failures)
+          else {
+            const unnamed = r.changed.filter((c) => touched.includes(c.file) && !namedBy(b.bounds.symbols, c.name))
+            if (unnamed.length) problem = `api failed: exported symbols the bounds don't name: ${unnamed.map((c) => `${c.name} (${c.file})`).join(', ')}`
+          }
+          ok = result(name, problem ? 'failed' : 'passed', problem)
+        } else if (name === 'test' && w === 0) {
+          // wave 0 passes only when its tests build and all fail
+          let problem = ''
+          const w0 = await step(`${id} ${b.id} wave 0 check`, 'Build',
+            `${H('waves')}\n\nRun the brief's test command in ${dir}: ${b.test}\nReturn builds (whether the tests build), ran (how many tests ran) and passed (the names of those that passed). Change nothing.`,
+            obj({ builds: { type: 'boolean' }, ran: { type: 'number' }, passed: STRS }, ['builds', 'ran', 'passed']))
+          if (!good(w0)) problem = `wave 0 check failed${w0 && w0.problem ? ': ' + w0.problem : ''}`
+          else if (!w0.builds) problem = "wave 0's tests don't build"
+          else if (!(w0.ran > 0)) problem = "wave 0's test command ran no tests"
+          else if (w0.passed.length) problem = w0.passed.map((n) => `wave 0's test ${n} passes`).join('; ')
+          ok = result(name, problem ? 'failed' : 'passed', problem)
+        } else {
+          const t = tool(name)
+          // the toolset's test command runs when there is one (the whole fast suite), the brief's own only without a toolset: a deliberate cost, one full run per brief and wave, left for the toolset task to scope to the brief's packages
+          const cmd = t ? t.command : name === 'test' ? b.test : ''
+          ok = cmd ? await command(name, cmd) : result(name, 'skipped', '')
+        }
+        if (!ok) break
+      }
+    } finally {
+      await step(`${id} ${b.id} ${tag} cleanup`, 'Build',
+        `${H('waves')}\n\nRun exactly this command: git -C ${I.worktree} worktree remove --force ${dir}\nChange nothing else.`)
+    }
+    const failed = steps.find((x) => x.result === 'failed')
+    const regate = tag === 'gate' && deferredAny
+    const fixed = { fixerCommit, fixerKept, fixerDropped }
+    if (early) return { ok: false, problem: early, steps, regate: false, acceptedStrays, ...fixed }
+    return failed ? { ok: false, problem: failed.problem, steps, regate, acceptedStrays, ...fixed } : { ok: true, problem: '', steps, regate, acceptedStrays, ...fixed }
   }
 
   // contract stage comes before plan
@@ -542,7 +689,7 @@ Return taskStart, trailer, contract.`, S.fresh)
 - commit trailer: ${trailer}
 - saved symbol table: ${WT}/symbols.json
 - fresh symbol table: ${freshPath} (absent when no code changed)
-Return the briefs in order, each with its id, wave, title, full text, model, test and bounds. A brief's test is its one fast test command: it runs no slow test. A brief's bounds are symbols (each with its name and one operation: add, change body, change signature or remove), helperFiles (the files where it may add new unexported helpers), packages (any package it moves) and files (the files it may change; for a symbol brief, the files holding its symbols). Don't list call sites or golden files in the bounds.`
+Return the briefs in order, each with its id, wave, title, full text, model, test and bounds. A brief's test is its one fast test command: it runs no slow test. A brief's bounds are symbols (each with its name, written <package>.<Name> (the package's last path element, then the symbol's name, as the change contract writes it), and one operation: add, change body, change signature or remove), helperFiles (the files where it may add new unexported helpers), packages (any package it moves) and files (the files it may change; for a symbol brief, the files holding its symbols). Don't list call sites or golden files in the bounds.`
     plan = await A(planPrompt,
       { label: `${id} plan`, phase: 'Build', agentType: 'foreman:planner', schema: S.plan })
     if (good(plan) && contractID) {
@@ -563,7 +710,7 @@ Return the briefs in order, each with its id, wave, title, full text, model, tes
   // waves
   const briefs = [...plan.briefs].sort((a, b) => a.wave - b.wave)
   const wavesOut = { ok: true, problem: '', briefs: [] }
-  // each implementer's result is saved as it returns, with the wave's start head, so a re-run rebuilds only the briefs with no result and reads the wave's commits again from that head; a brief's gate (saved after the wave's commits are read) is: the change contract fits, the commits are its own and carry its Brief line, wave 0's tests build and all fail, and the implementer's report is ok; a re-run skips the briefs whose gate passed
+  // each implementer's result is saved as it returns, with the wave's start head, so a re-run rebuilds only the briefs with no result and reads the wave's commits again from that head; a brief's gate (saved after the wave's commits are read) is: the change contract fits, then the steps of GATE_STEPS run on a throwaway checkout of the brief's last commit (the commits are its own and carry its Brief line, wave 0's tests build and all fail, and so on), and the implementer's report is ok; gates run one brief at a time, after all the wave's implementers have returned; a re-run skips the briefs that passed (a brief with failures deferred counts as passed only after its regate on the wave's final commit; until then its record says regatePending and a re-run gates it again)
   if (skip('waves')) {
     stages.waves = true
     log(`${id}: waves saved; not run again`)
@@ -609,6 +756,8 @@ Return the briefs in order, each with its id, wave, title, full text, model, tes
       assigned.unassigned.forEach((h) => log(`${id}: wave ${w}: commit ${h} belongs to no brief`))
     }
     const verdicts = []
+    // a brief's output record, from its verdict and, for a regate, what the regate changed
+    const briefOut = (x, extra) => ({ ok: !!good(x.r), problem: good(x.r) ? '' : (x.r ? x.r.problem : 'implementer failed'), gatePassed: !!good(x.r), gate: x.gate ? x.gate.steps : [], gateCommit: x.gateCommit, commits: x.mine.map((c) => c.hash), stray: x.strays.map((c) => c.hash), foreign: x.foreign.map((y) => y.c.hash), acceptedStrays: x.gate ? x.gate.acceptedStrays || [] : [], fixerCommit: x.gate ? x.gate.fixerCommit || '' : '', fixerKept: x.gate ? x.gate.fixerKept || [] : [], fixerDropped: x.gate ? x.gate.fixerDropped || [] : [], result: x.r, ...extra })
     for (const x of results) {
       if (x.skipped) { verdicts.push(x); continue }
       const { b, r0 } = x
@@ -616,30 +765,61 @@ Return the briefs in order, each with its id, wave, title, full text, model, tes
       const cw = r0 && r0.ok && r0.contractWrong ? r0.contractWrong : ''
       const mine = assigned.byBrief[b.id] || []
       const strays = mine.filter((c) => c.stray)
-      const foreign = mine.filter((c) => c.foreign && c.foreign.length)
+      const foreign = mine.map((c) => ({ c, files: ownedByOther(b, c, waveBriefs) })).filter((x) => x.files.length)
       let problem = cw ? `contract wrong: ${cw}` : ''
-      if (!problem && r0 && r0.ok && strays.length) problem = strays.map((c) => `commit ${c.hash} has no Brief line`).join('; ')
-      if (!problem && r0 && r0.ok && foreign.length) problem = foreign.map((c) => `commit ${c.hash} touches files outside ${b.id}'s bounds: ${c.foreign.join(', ')}`).join('; ')
-      // wave 0 passes only when its tests build and all fail
-      let w0 = null
-      if (!problem && r0 && r0.ok && w === 0) {
-        w0 = await step(`${id} ${b.id} wave 0 check`, 'Build',
-          `${H('waves')}\n\nRun the brief's test command in ${I.worktree}: ${b.test}\nReturn builds (whether the tests build), ran (how many tests ran) and passed (the names of those that passed). Change nothing.`,
-          obj({ builds: { type: 'boolean' }, ran: { type: 'number' }, passed: STRS }, ['builds', 'ran', 'passed']))
-        if (!good(w0)) problem = `wave 0 check failed${w0 && w0.problem ? ': ' + w0.problem : ''}`
-        else if (!w0.builds) problem = "wave 0's tests don't build"
-        else if (!(w0.ran > 0)) problem = "wave 0's test command ran no tests"
-        else if (w0.passed.length) problem = w0.passed.map((n) => `wave 0's test ${n} passes`).join('; ')
+      let gate = null
+      let gateCommit = ''
+      if (!problem && r0 && r0.ok) {
+        gateCommit = mine.length ? mine[mine.length - 1].hash : start.head
+        gate = await runGate(b, w, gateCommit, start.head, mine, strays, foreign, waveBriefs, 'gate')
+        if (!gate.ok) problem = gate.problem
       }
       const r = problem ? { ...r0, ok: false, problem } : r0
-      await record(`${TF}/waves/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, { ok: !!good(r), problem: good(r) ? '' : (r ? r.problem : 'implementer failed'), gatePassed: !!good(r), commits: mine.map((c) => c.hash), stray: strays.map((c) => c.hash), foreign: foreign.map((c) => c.hash), result: r }, 'Build')
+      const v = { b, r, mine, regate: !!(good(r) && gate && gate.ok && gate.regate), gate, gateCommit, strays, foreign }
+      // a brief owed a regate is not recorded as passed: a re-run reads it as implemented and gates it again
+      await record(`${TF}/waves/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, briefOut(v, v.regate ? { gatePassed: false, regatePending: true, implemented: true, waveStart: start.head } : {}), 'Build')
       wavesOut.briefs.push({ id: b.id, result: r })
-      verdicts.push({ b, r })
+      verdicts.push(v)
+    }
+    // a brief that had failures deferred is gated again on the wave's final commit, once every brief of the wave has written
+    const regates = verdicts.filter((x) => !x.skipped && good(x.r) && x.regate)
+    if (regates.length) {
+      const final = await step(`${id} wave ${w} final`, 'Build', `${H('waves')}\n\nRun git rev-parse HEAD in ${I.worktree} and return it as head. Change nothing.`, obj({ head: STR }, ['head']))
+      for (const x of regates) {
+        const rg = good(final) ? await runGate(x.b, w, final.head, start.head, x.mine, x.strays, x.foreign, waveBriefs, 'regate') : { ok: false, problem: `wave final step failed${final && final.problem ? ': ' + final.problem : ''}`, steps: [] }
+        if (rg.ok) {
+          await record(`${TF}/waves/briefs/${x.b.id}`, { id: x.b.id, wave: x.b.wave, title: x.b.title }, briefOut(x, { regate: rg.steps }), 'Build')
+          continue
+        }
+        const problem = `regate on the wave's final commit: ${rg.problem}`
+        x.r = { ...x.r, ok: false, problem }
+        const entry = wavesOut.briefs.find((e) => e.id === x.b.id)
+        if (entry) entry.result = x.r
+        await record(`${TF}/waves/briefs/${x.b.id}`, { id: x.b.id, wave: x.b.wave, title: x.b.title }, briefOut(x, { regate: rg.steps }), 'Build')
+      }
     }
     const failed = verdicts.filter((x) => !good(x.r))
     const picked = verdicts.find((x) => good(x.r) && (x.r.contradicts || []).length)
     if (picked) { pick = picked.r.contradicts; break }
     if (failed.length) { wavesOut.ok = false; wavesOut.problem = failed.map((x) => `brief ${x.b.id} failed${x.r ? ': ' + x.r.problem : ''}`).join('; '); break }
+    // the full fast test suite on the wave's final commit: between waves its failures are only logged; after the last wave it must pass
+    const lastWave = w === waveNums[waveNums.length - 1]
+    if (built.length || lastWave) {
+      const su = await step(`${id} wave ${w} suite`, 'Build',
+        `${H('waves')}\n\nRun ${I.product}'s full fast test suite in ${I.worktree} at its HEAD, the wave's final commit, as its development guide names it. Run no slow test. Return passed and failures, one per failure it reports, each with files (the repository-relative paths it names) and text (one or two lines). Change nothing.`, S.suite)
+      await record(`${TF}/waves/wave-${w}-suite`, { wave: w }, su || { ok: false, problem: 'suite step failed' }, 'Build')
+      if (good(su) && su.passed) log(`${id}: wave ${w}: full test suite passed`)
+      else {
+        const why = good(su) ? su.failures.map((f) => f.text).join('; ') : (su && su.problem) || 'suite step failed'
+        log(`${id}: wave ${w}: full test suite failed: ${why}`)
+        if (lastWave) {
+          const blocked = makeBlock(id, `${id}: the full test suite fails after its last wave: ${why}`, '', [], 'blocked')
+          await recordBlock(`${TF}/block`, blocked)
+          log(`${id}: blocked: ${blocked.reason}`)
+          return { id, stages, blocked }
+        }
+      }
+    }
   }
   if (pick) return blockOnPick(pick)
   if (!await done('waves', { briefs: briefs.map((b) => ({ id: b.id, wave: b.wave, title: b.title, brief: b.brief })) }, wavesOut)) return { id, stages }

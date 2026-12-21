@@ -6,9 +6,10 @@ var ARGS = { prd: 'prd_x', product: 'p', productFolder: '/p', workspace: '/ws', 
 var RF = ARGS.runFolder
 var STAGE_NAMES = ['contract', 'plan', 'waves', 'slow-tests', 'review', 'fix']
 var CHOICES = {}
-var FS, GIT, CALLS, FAIL, PLANS, REVIEWED, LOG, STATUS, NOPRODUCT, DEPS, REVIEWS, CONTRA, CONTRACT, PROMPTS, OPTS, CONTRACTOF, UNCOVERED, CWRONG, DERIVED, INFLIGHT, MAXINFLIGHT, BRIEFLINE, FILES, WAVE0, REPORTED
+var FS, GIT, CALLS, FAIL, PLANS, REVIEWED, LOG, STATUS, NOPRODUCT, DEPS, REVIEWS, CONTRA, CONTRACT, PROMPTS, OPTS, CONTRACTOF, UNCOVERED, CWRONG, DERIVED, INFLIGHT, MAXINFLIGHT, BRIEFLINE, FILES, WAVE0, REPORTED, CHECKOUTS, GATE, TOOLS, FIXED, SUITE, EMPTYPICK, HOOKS
+var DEFAULT_TOOLS = ['format', 'build', 'check', 'api', 'test'].map(function (n) { return { name: n, role: 'gate', command: 'run-' + n } })
 
-function reset() { FS = {}; GIT = ['base']; CALLS = []; FAIL = {}; PLANS = {}; REVIEWED = {}; LOG = []; STATUS = {}; NOPRODUCT = {}; DEPS = {}; REVIEWS = {}; CONTRA = {}; CONTRACT = {}; CHOICES = {}; PROMPTS = {}; OPTS = {}; CONTRACTOF = {}; UNCOVERED = {}; CWRONG = {}; DERIVED = {}; INFLIGHT = 0; MAXINFLIGHT = 0; BRIEFLINE = {}; FILES = {}; WAVE0 = {}; REPORTED = {} }
+function reset() { FS = {}; GIT = ['base']; CALLS = []; FAIL = {}; PLANS = {}; REVIEWED = {}; LOG = []; STATUS = {}; NOPRODUCT = {}; DEPS = {}; REVIEWS = {}; CONTRA = {}; CONTRACT = {}; CHOICES = {}; PROMPTS = {}; OPTS = {}; CONTRACTOF = {}; UNCOVERED = {}; CWRONG = {}; DERIVED = {}; INFLIGHT = 0; MAXINFLIGHT = 0; BRIEFLINE = {}; FILES = {}; WAVE0 = {}; REPORTED = {}; CHECKOUTS = []; GATE = {}; TOOLS = {}; FIXED = {}; SUITE = {}; EMPTYPICK = {}; HOOKS = {} }
 function head() { return 'c' + (GIT.length - 1) }
 function planOf(id) {
   return PLANS[id] || [{ id: 'B1', wave: 1, title: 't1', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f1'] } }, { id: 'B2', wave: 2, title: 't2', brief: 'do 2', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f2'] } }]
@@ -59,6 +60,7 @@ async function agent(prompt, opts) {
   CALLS.push(L)
   PROMPTS[L] = prompt
   OPTS[L] = opts
+  if (HOOKS[L]) HOOKS[L]()
   if (FAIL[L]) return { ok: false, problem: 'failed: ' + L }
   if (L.indexOf('record ') === 0) {
     var f = prompt.match(/Run mkdir -p (\S+)\./)[1]
@@ -86,6 +88,8 @@ async function agent(prompt, opts) {
   if (/ contract/.test(L)) return { ok: true, problem: '', state: 'none', plan: '', priorRounds: 0, lastReport: '', noSymbols: true }
   if (/ plan setup$/.test(L)) return { ok: true, problem: '', taskStart: head(), trailer: 'none', contract: CONTRACTOF[L.split(' ')[0]] || '' }
   if (/ wave \d+ start$/.test(L)) return { ok: true, problem: '', head: head() }
+  if (/ wave \d+ suite$/.test(L)) return SUITE[L] || { ok: true, problem: '', passed: true, failures: [] }
+  if (/ wave \d+ final$/.test(L)) return { ok: true, problem: '', head: head() }
   if (/ wave \d+ commits$/.test(L)) {
     var tid = L.split(' ')[0], from = parseInt(prompt.match(/ c(\d+)\.\.HEAD in/)[1])
     var cs = []
@@ -96,6 +100,16 @@ async function agent(prompt, opts) {
     }
     return { ok: true, problem: '', commits: cs }
   }
+  if (/ B\d (gate|regate) checkout$/.test(L)) { CHECKOUTS.push(prompt.match(/worktree add --detach (\S+) (\S+)/)[1]); return { ok: true, problem: '', tools: TOOLS[L.split(' ')[0]] || DEFAULT_TOOLS } }
+  if (/ B\d (gate|regate) cleanup$/.test(L)) { var gd = prompt.match(/worktree remove --force (\S+)/)[1]; CHECKOUTS = CHECKOUTS.filter(function (d) { return d !== gd }); return { ok: true, problem: '' } }
+  if (/ B\d gate fixers$/.test(L)) return { ok: true, problem: '', changed: FIXED[L] || [] }
+  if (/ B\d gate fixer commit$/.test(L)) {
+    var kept = prompt.match(/Commit these files: (.*)/)[1].trim().split(' ').filter(function (f) { return f && f !== 'none' })
+    if (!kept.length || EMPTYPICK[L]) return { ok: true, problem: '', hash: '' }
+    GIT.push(L); FILES[L] = kept
+    return { ok: true, problem: '', hash: head() }
+  }
+  if (/ B\d (gate|regate) \w+$/.test(L)) return GATE[L] || { ok: true, problem: '', passed: true, failures: [], changed: [] }
   if (/ wave 0 check$/.test(L)) return WAVE0[L.split(' ')[0]] || { ok: true, problem: '', builds: true, ran: 1, passed: [] }
   if (/ B\d derive$/.test(L)) { var dl = L.replace(/ derive$/, ''); return { ok: true, problem: '', callSites: DERIVED[dl] ? DERIVED[dl].callSites : [], goldenFiles: DERIVED[dl] ? DERIVED[dl].goldenFiles : [] } }
   if (/ coverage$/.test(L)) return { ok: true, problem: '', uncovered: UNCOVERED[L.split(' ')[0]] || [] }
