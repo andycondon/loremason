@@ -1,6 +1,6 @@
-// Package toolsettest is a stand-in toolset.Installer for tests, so no test
-// runs an install command, and the contract every Installer meets. Only tests
-// import it.
+// Package toolsettest is a stand-in Installer for tests, which records each
+// toolset it installs and fails on demand, so no test runs an install command.
+// It also holds the contract every Installer meets. Only tests import it.
 package toolsettest
 
 import (
@@ -14,15 +14,16 @@ import (
 	"github.com/andycondon/loremason/packs/foreman/toolset"
 )
 
-// Installer is a toolset.Installer that records what it installs and fails on
-// demand. Set Fail before the calls; read Installed after they return.
+// Installer installs from memory: it fails a toolset named in Fail and
+// records each other one in Installed.
 type Installer struct {
-	Fail      map[string]error // by toolset name, the error that install fails with
-	Installed []string         // the names installed, in the order asked
+	// Fail holds, by toolset name, the error that install gives.
+	Fail map[string]error
+	// Installed are the names of the toolsets installed, in call order.
+	Installed []string
 }
 
-// Install fails, naming the toolset, when Fail holds its name; otherwise it
-// records the name.
+// Install fails with the toolset's name and its Fail error, or records it.
 func (i *Installer) Install(_ context.Context, t toolset.Toolset) error {
 	if err, ok := i.Fail[t.Name]; ok {
 		return fmt.Errorf("%s: %w", t.Name, err)
@@ -31,8 +32,8 @@ func (i *Installer) Install(_ context.Context, t toolset.Toolset) error {
 	return nil
 }
 
-// InstallerContract checks what every toolset.Installer does: installs a
-// toolset it can, and fails with an error naming one it can't.
+// InstallerContract is the test every Installer meets: it installs the
+// toolset that works, and fails the one that fails with an error naming it.
 func InstallerContract(t *testing.T, in toolset.Installer, works, fails toolset.Toolset) {
 	t.Helper()
 	require.NoError(t, in.Install(context.Background(), works))
