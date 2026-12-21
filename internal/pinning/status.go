@@ -140,15 +140,18 @@ type Judge func(*Plan) (added diag.List, changed []string, err error)
 
 // SetStatus plans setting one status, to, on the records names give,
 // writing the trail beside it. covered is the types that have a status set
-// field (registry.StatusSetTypes), for the NotCovered reason. It checks each name in this order: a name that
-// carries a revision (task_x@r2) is NamesRevision, as Result.About refuses
-// one; a name Lookup can't find is NotFound; a
-// sub-record or a type with no status_set_field is NotCovered; a status in
-// force on a record that would take its status from another, or from its
-// type's StatusFrom.Otherwise, is TakesItsStatus (a requirement under a PRD
-// can only be rejected, deprecated or superseded on its own); a file in
-// broken is HasErrors; a record already in to whose trail in force names the same actor (none, when trail.Actor is empty) is Already; one in to whose trail names another actor is Changed, and its trail is rewritten with the given session and actor. Names that lead
-// to one node are taken once, at the first, and so is a name with no record.
+// field (registry.StatusSetTypes), for the NotCovered reason. It checks each
+// name in this order: a name that carries a revision (task_x@r2) is
+// NamesRevision, as Result.About refuses one; a name Lookup can't find is
+// NotFound; a sub-record or a type with no status_set_field is NotCovered; a
+// status in force on a record that would take its status from another, or
+// from its type's StatusFrom.Otherwise, is TakesItsStatus (a requirement
+// under a PRD can only be rejected, deprecated or superseded on its own); a
+// file in broken is HasErrors; a record already in to whose trail in force
+// names the same actor (none, when trail.Actor is empty) is Already; one in
+// to whose trail names another actor is Changed, and its trail is rewritten
+// with the given session and actor. Names that lead to one node are taken
+// once, at the first, and so is a name with no record.
 //
 // The rest are judged as one batch, in rounds. The plan sets them all, and
 // judge says what it adds. Then, in order:

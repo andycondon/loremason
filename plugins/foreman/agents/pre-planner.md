@@ -37,9 +37,9 @@ A JSON object:
   "problem": "",
   "initiative": "<the initiative's slug>",
   "outlines": [
-    {"title": "...", "requirements": ["<requirement ID>"], "dependsOn": ["<title of an earlier outline>"]}
+    {"title": "...", "delivers": "<a sentence: what the task delivers>", "requirements": ["<requirement ID>"], "dependsOn": ["<title of an earlier outline>"]}
   ]
 }
 ```
 
-`ok` is a boolean; `problem` is empty when `ok` is true; `outlines` are in build order, and each `dependsOn` names only earlier outlines' titles.
+`ok` is a boolean; `problem` is empty when `ok` is true; `delivers` says what the task delivers, for the task's Intent; `outlines` are in build order, and each `dependsOn` names only earlier outlines' titles.

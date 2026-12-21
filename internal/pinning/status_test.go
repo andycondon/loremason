@@ -311,6 +311,34 @@ func TestSetStatusAlreadyWritesNothing(t *testing.T) {
 	}
 }
 
+func TestSetStatusSetsAgainWhenTheActorDiffers(t *testing.T) {
+	w := testws.New(t, map[string]string{"task/task_aaaaa1.md": statusTask("task_aaaaa1", "accepted", "status_set: {status: accepted, session: s0, actor: run:r1}\n")})
+	setWith := func(trail Trail) *StatusPlan {
+		res := checked(t, w)
+		sp, err := SetStatus(res.Graph, []string{"task_aaaaa1"}, "accepted", trail, coretypes.Registry().StatusSetTypes(), res.Broken(), judgeFrom(t, w, res))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sp
+	}
+	same := setWith(Trail{"s2", "run:r1"})
+	wantResults(t, same, Already)
+	if !same.Empty() {
+		t.Error("same actor: plan not empty")
+	}
+	person := setWith(Trail{"s2", ""})
+	wantResults(t, person, Changed)
+	if err := Apply(w.Root, person.Plan); err != nil {
+		t.Fatal(err)
+	}
+	res := checked(t, w)
+	n, _ := res.Graph.Lookup("task_aaaaa1")
+	if s, _ := n.StatusSet(); s.Actor != "" || s.Session != "s2" {
+		t.Errorf("trail = %+v, want no actor in s2", s)
+	}
+	wantResults(t, setWith(Trail{"s2", ""}), Already)
+}
+
 func TestSetStatusHasErrors(t *testing.T) {
 	w := testws.New(t, map[string]string{"task/task_aaaaa1.md": strings.Replace(statusTask("task_aaaaa1", "proposed", ""), "created: 2026-11-22\n", "created: 2026-11-22\nbogus: [\n", 1)})
 	res := checked(t, w)

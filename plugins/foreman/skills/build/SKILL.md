@@ -15,4 +15,4 @@ The run's actor is `run:<run id>`. Every acceptance goes through `mason status a
    - The run id is `<prd ID>-<UTC time>`, the time from `date -u +%Y%m%dT%H%M%S`.
    - The run folder is `<workspace root>/.loremason/runs/<run id>/`; make it with `mkdir -p`.
    - The base commit is `git -C <product folder> rev-parse HEAD`.
-5. **Start the workflow script** `build.workflow.js`, in this skill's base directory, with the session's workflow tool. Its args are `{prd, product, productFolder, workspace, runID, runFolder, baseCommit}`. When it ends, give its result.
+5. **Start the workflow script** `build.workflow.js`, in this skill's base directory, with the session's workflow tool. Its args are `{prd, product, productFolder, workspace, runID, runFolder, baseCommit, pluginRoot}`, where `pluginRoot` is the foreman plugin's root, this skill's base directory two levels up (`../..`). When it ends, give its result.
