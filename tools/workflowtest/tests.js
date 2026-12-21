@@ -527,6 +527,42 @@ var TESTS = {
     eq('B1 commits', FS[tf('task_A', 1) + '/waves/briefs/B1/output.json'].commits, [])
     eq('B1 passed', FS[tf('task_A', 1) + '/waves/briefs/B1/output.json'].gatePassed, true)
   },
+  'the gate runs its steps in order and stops at the first that fails': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    GATE['task_A B1 gate format'] = { ok: true, problem: '', passed: false, failures: [{ files: ['f1'], text: 'f1 is not formatted' }] }
+    await runOnce()
+    var o = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
+    eq('gatePassed', o.gatePassed, false)
+    eq('problem', o.problem.indexOf('f1 is not formatted') >= 0, true)
+    eq('format logged', LOG.filter(function (l) { return l.indexOf('task_A: brief B1 gate format: failed') === 0 }).length, 1)
+    ;['build', 'check', 'api', 'test'].forEach(function (n) { eq('no ' + n, has('task_A B1 gate ' + n), false) })
+    eq('no build log', LOG.filter(function (l) { return l.indexOf('gate build') >= 0 }).length, 0)
+  },
+  'a brief that passes every step passes its gate, the steps run in order': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    await runOnce()
+    var o = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
+    eq('calls', CALLS.filter(function (c) { return /^task_A B1 gate (format|build|check|api|test)$/.test(c) }).map(function (c) { return c.split(' ')[3] }), ['format', 'build', 'check', 'api', 'test'])
+    eq('log', LOG.filter(function (l) { return l.indexOf('task_A: brief B1 gate ') === 0 }).map(function (l) { return l.split(' ')[4].replace(':', '') }), ['format', 'bounds', 'build', 'check', 'api', 'test'])
+    eq('gatePassed', o.gatePassed, true)
+    eq('steps', o.gate.map(function (x) { return x.step + ':' + x.result }), ['format:passed', 'bounds:passed', 'build:passed', 'check:passed', 'api:passed', 'test:passed'])
+  },
+  'the gate runs on a throwaway checkout of the brief\'s last commit and removes it': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
+    await runOnce()
+    eq('commit', PROMPTS['task_A B1 gate checkout'].indexOf('--detach /ws/.worktrees/R-gate-task_A-B1 c1') >= 0, true)
+    eq('dir', PROMPTS['task_A B1 gate build'].indexOf('In /ws/.worktrees/R-gate-task_A-B1') >= 0, true)
+    eq('cleanup after test', CALLS.indexOf('task_A B1 gate cleanup') > CALLS.indexOf('task_A B1 gate test'), true)
+    eq('checkouts', CHECKOUTS, [])
+  },
+  'a step with no toolset command is skipped, and the test step falls back to the brief\'s test command': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    TOOLS.task_A = []
+    await runOnce()
+    eq('passed', FS[tf('task_A', 1) + '/waves/briefs/B1/output.json'].gatePassed, true)
+    eq('skipped', LOG.indexOf('task_A: brief B1 gate format: skipped: no toolset command') >= 0, true)
+    eq('test command', PROMPTS['task_A B1 gate test'].indexOf('sh -c: t') >= 0, true)
+  },
   'wave 0 passes when its tests build and fail': async function () {
     CONTRACTOF.task_A = 'plan_a'
     PLANS.task_A = [brief('B0', 0, ['t.go']), brief('B1', 1, ['f1'])]
@@ -534,6 +570,7 @@ var TESTS = {
     await runOnce()
     eq('B0 passed', FS[tf('task_A', 1) + '/waves/briefs/B0/output.json'].gatePassed, true)
     eq('wave 1 built', has('task_A B1'), true)
+    eq('wave 0 check runs on the checkout', PROMPTS['task_A B0 wave 0 check'].indexOf('/ws/.worktrees/R-gate-task_A-B0') >= 0, true)
   },
   'wave 0 fails when its tests do not build, and the task stops before wave 1': async function () {
     CONTRACTOF.task_A = 'plan_a'

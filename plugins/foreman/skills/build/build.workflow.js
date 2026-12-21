@@ -49,6 +49,8 @@ const S = {
     contradicts: STRS,
   }, ['briefs', 'gaps']),
   impl: obj({ commits: STRS, departures: STRS, choices: STRS, decisions: STRS, contradicts: STRS, contractWrong: STR }, ['commits', 'departures', 'choices']),
+  gateCheckout: obj({ tools: { type: 'array', items: { type: 'object', properties: { name: STR, role: STR, command: STR }, required: ['name', 'role', 'command'] } } }, ['tools']),
+  gateStep: obj({ passed: { type: 'boolean' }, failures: { type: 'array', items: { type: 'object', properties: { files: STRS, text: STR }, required: ['files', 'text'] } } }, ['passed', 'failures']),
   slow: obj({ summary: STR }, ['summary']),
   reviewBrief: obj({ brief: STR }, ['brief']),
   review: obj({ verdict: STR, findings: STRS }, ['verdict', 'findings']),
@@ -90,6 +92,9 @@ const verdictLine = (r) => { const m = r.match(/^Verdict:\s*(.+)$/gmi); return m
 
 // a task's stages run in this order
 const STAGES = ['contract', 'plan', 'waves', 'slow-tests', 'review', 'fix']
+
+// the gate's steps in the order it runs them, stopping at the first that fails; bounds is the workflow's own check, the others run the toolset's gate command of the same name
+const GATE_STEPS = ['format', 'bounds', 'build', 'check', 'api', 'test']
 
 // ---- write-tasks ----
 const WT = `${I.runFolder}/write-tasks`
@@ -494,6 +499,61 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
       : `${H('waves')}\n\nImplement this step brief of task ${id}, in ${I.worktree}, on branch ${I.branch}. Commit locally as you go.\n\n${b.brief}`) + `\n\n${tail}`
   }
 
+  // a brief's gate, on a throwaway checkout of its last commit (never the shared worktree, where other briefs may still be writing): the steps of GATE_STEPS in order, stopping at the first that fails, and the checkout removed when the gate ends
+  const runGate = async (b, w, commit, waveStart, mine, waveBriefs, tag) => {
+    const dir = `${I.worktree}-gate-${id}-${b.id}`
+    const steps = []
+    const co = await step(`${id} ${b.id} ${tag} checkout`, 'Build',
+      `${H('waves')}\n\nRun exactly this command: git -C ${I.worktree} worktree add --detach ${dir} ${commit}\nThen run mason toolset ${I.product} ${filesOf(b).join(' ')} and return each entry of its tools list as {name, role, command} in tools (an empty list when its toolset is null). Change nothing else.`, S.gateCheckout)
+    if (!good(co)) return { ok: false, problem: `gate checkout failed${co && co.problem ? ': ' + co.problem : ''}`, steps }
+    const tool = (name) => co.tools.find((t) => t.name === name && t.role === 'gate')
+    const result = (name, result, problem) => {
+      steps.push({ step: name, result, problem })
+      log(`${id}: brief ${b.id} ${tag} ${name}: ${result === 'passed' ? 'passed' : result === 'skipped' ? 'skipped: no toolset command' : 'failed: ' + problem}`)
+      return result !== 'failed'
+    }
+    const command = async (name, cmd) => {
+      const r = await step(`${id} ${b.id} ${tag} ${name}`, 'Build',
+        `${H('waves')}\n\nIn ${dir}, a throwaway checkout of commit ${commit} (never in ${I.worktree}, where other briefs may still be writing), run this command with sh -c: ${cmd}\nReturn passed (true when it exits 0) and failures, one per failure it reports, each with files (the repository-relative paths it names, empty when none) and text (one or two lines). Change nothing.`, S.gateStep)
+      if (!good(r)) return result(name, 'failed', `${name} failed${r && r.problem ? ': ' + r.problem : ''}`)
+      if (!r.passed) return result(name, 'failed', `${name} failed: ${r.failures.map((f) => f.text).join('; ')}`)
+      return result(name, 'passed', '')
+    }
+    try {
+      for (const name of GATE_STEPS) {
+        let ok
+        if (name === 'bounds') {
+          const strays = mine.filter((c) => c.stray)
+          const foreign = mine.filter((c) => c.foreign && c.foreign.length)
+          const problem = strays.length ? strays.map((c) => `commit ${c.hash} has no Brief line`).join('; ')
+            : foreign.length ? foreign.map((c) => `commit ${c.hash} touches files outside ${b.id}'s bounds: ${c.foreign.join(', ')}`).join('; ') : ''
+          ok = result(name, problem ? 'failed' : 'passed', problem)
+        } else if (name === 'test' && w === 0) {
+          // wave 0 passes only when its tests build and all fail
+          let problem = ''
+          const w0 = await step(`${id} ${b.id} wave 0 check`, 'Build',
+            `${H('waves')}\n\nRun the brief's test command in ${dir}: ${b.test}\nReturn builds (whether the tests build), ran (how many tests ran) and passed (the names of those that passed). Change nothing.`,
+            obj({ builds: { type: 'boolean' }, ran: { type: 'number' }, passed: STRS }, ['builds', 'ran', 'passed']))
+          if (!good(w0)) problem = `wave 0 check failed${w0 && w0.problem ? ': ' + w0.problem : ''}`
+          else if (!w0.builds) problem = "wave 0's tests don't build"
+          else if (!(w0.ran > 0)) problem = "wave 0's test command ran no tests"
+          else if (w0.passed.length) problem = w0.passed.map((n) => `wave 0's test ${n} passes`).join('; ')
+          ok = result(name, problem ? 'failed' : 'passed', problem)
+        } else {
+          const t = tool(name)
+          const cmd = t ? t.command : name === 'test' ? b.test : ''
+          ok = cmd ? await command(name, cmd) : result(name, 'skipped', '')
+        }
+        if (!ok) break
+      }
+    } finally {
+      await step(`${id} ${b.id} ${tag} cleanup`, 'Build',
+        `${H('waves')}\n\nRun exactly this command: git -C ${I.worktree} worktree remove --force ${dir}\nChange nothing else.`)
+    }
+    const failed = steps.find((x) => x.result === 'failed')
+    return failed ? { ok: false, problem: failed.problem, steps } : { ok: true, problem: '', steps }
+  }
+
   // contract stage comes before plan
   if (skip('contract')) {
     stages.contract = true
@@ -563,7 +623,7 @@ Return the briefs in order, each with its id, wave, title, full text, model, tes
   // waves
   const briefs = [...plan.briefs].sort((a, b) => a.wave - b.wave)
   const wavesOut = { ok: true, problem: '', briefs: [] }
-  // each implementer's result is saved as it returns, with the wave's start head, so a re-run rebuilds only the briefs with no result and reads the wave's commits again from that head; a brief's gate (saved after the wave's commits are read) is: the change contract fits, the commits are its own and carry its Brief line, wave 0's tests build and all fail, and the implementer's report is ok; a re-run skips the briefs whose gate passed
+  // each implementer's result is saved as it returns, with the wave's start head, so a re-run rebuilds only the briefs with no result and reads the wave's commits again from that head; a brief's gate (saved after the wave's commits are read) is: the change contract fits, then the steps of GATE_STEPS run on a throwaway checkout of the brief's last commit (the commits are its own and carry its Brief line, wave 0's tests build and all fail, and so on), and the implementer's report is ok; gates run one brief at a time, after all the wave's implementers have returned; a re-run skips the briefs whose gate passed
   if (skip('waves')) {
     stages.waves = true
     log(`${id}: waves saved; not run again`)
@@ -618,21 +678,15 @@ Return the briefs in order, each with its id, wave, title, full text, model, tes
       const strays = mine.filter((c) => c.stray)
       const foreign = mine.filter((c) => c.foreign && c.foreign.length)
       let problem = cw ? `contract wrong: ${cw}` : ''
-      if (!problem && r0 && r0.ok && strays.length) problem = strays.map((c) => `commit ${c.hash} has no Brief line`).join('; ')
-      if (!problem && r0 && r0.ok && foreign.length) problem = foreign.map((c) => `commit ${c.hash} touches files outside ${b.id}'s bounds: ${c.foreign.join(', ')}`).join('; ')
-      // wave 0 passes only when its tests build and all fail
-      let w0 = null
-      if (!problem && r0 && r0.ok && w === 0) {
-        w0 = await step(`${id} ${b.id} wave 0 check`, 'Build',
-          `${H('waves')}\n\nRun the brief's test command in ${I.worktree}: ${b.test}\nReturn builds (whether the tests build), ran (how many tests ran) and passed (the names of those that passed). Change nothing.`,
-          obj({ builds: { type: 'boolean' }, ran: { type: 'number' }, passed: STRS }, ['builds', 'ran', 'passed']))
-        if (!good(w0)) problem = `wave 0 check failed${w0 && w0.problem ? ': ' + w0.problem : ''}`
-        else if (!w0.builds) problem = "wave 0's tests don't build"
-        else if (!(w0.ran > 0)) problem = "wave 0's test command ran no tests"
-        else if (w0.passed.length) problem = w0.passed.map((n) => `wave 0's test ${n} passes`).join('; ')
+      let gate = null
+      let gateCommit = ''
+      if (!problem && r0 && r0.ok) {
+        gateCommit = mine.length ? mine[mine.length - 1].hash : start.head
+        gate = await runGate(b, w, gateCommit, start.head, mine, waveBriefs, 'gate')
+        if (!gate.ok) problem = gate.problem
       }
       const r = problem ? { ...r0, ok: false, problem } : r0
-      await record(`${TF}/waves/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, { ok: !!good(r), problem: good(r) ? '' : (r ? r.problem : 'implementer failed'), gatePassed: !!good(r), commits: mine.map((c) => c.hash), stray: strays.map((c) => c.hash), foreign: foreign.map((c) => c.hash), result: r }, 'Build')
+      await record(`${TF}/waves/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, { ok: !!good(r), problem: good(r) ? '' : (r ? r.problem : 'implementer failed'), gatePassed: !!good(r), gate: gate ? gate.steps : [], gateCommit, commits: mine.map((c) => c.hash), stray: strays.map((c) => c.hash), foreign: foreign.map((c) => c.hash), result: r }, 'Build')
       wavesOut.briefs.push({ id: b.id, result: r })
       verdicts.push({ b, r })
     }
