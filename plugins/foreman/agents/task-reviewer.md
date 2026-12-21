@@ -33,9 +33,18 @@ Then check:
 7. Trim deliberately against the stated goals.
 8. Notes hold only the current position. Out lists what was set aside, one line each, naming the record that holds the reason. Flag options or reasons found inside the task body.
 
+## In a run
+
+When the brief says it is a run, also check:
+
+- (a) Each scenario rests on an accepted requirement the task implements (`mason show` each), and the task covers every part of each requirement it claims.
+- (b) The task goes into nothing the PRD lists as out of scope or doesn't mention.
+
+A failure of (a) is block `trace`; a failure of (b) is block `scope`. Give a one-sentence detail naming the scenario or requirement. Such a task is blocked at once and no fix round runs.
+
 ## Report
 
-Give one finding per problem: the section, what is wrong, the quoted text, and a suggested fix. Then give a verdict: `ready`, or `needs changes`.
+Give one finding per problem: the section, what is wrong, the quoted text, and a suggested fix. Then give a verdict: `ready`, or `needs changes`. In a run, also give `block` (`trace`, `scope`, or empty when neither fails) and `blockDetail` (the one sentence, or empty).
 
 ## Rules
 

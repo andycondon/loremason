@@ -5,9 +5,10 @@
 var ARGS = { prd: 'prd_x', product: 'p', productFolder: '/p', workspace: '/ws', runID: 'R', runFolder: '/ws/.loremason/runs/R', baseCommit: 'c0', worktree: '/ws/.worktrees/R', branch: 'R', pluginRoot: '/pl' }
 var RF = ARGS.runFolder
 var STAGE_NAMES = ['contract', 'plan', 'waves', 'slow-tests', 'review', 'fix']
-var FS, GIT, CALLS, FAIL, PLANS, REVIEWED, LOG
+var CHOICES = {}
+var FS, GIT, CALLS, FAIL, PLANS, REVIEWED, LOG, STATUS, NOPRODUCT, DEPS, REVIEWS, CONTRA, CONTRACT
 
-function reset() { FS = {}; GIT = ['base']; CALLS = []; FAIL = {}; PLANS = {}; REVIEWED = {}; LOG = [] }
+function reset() { FS = {}; GIT = ['base']; CALLS = []; FAIL = {}; PLANS = {}; REVIEWED = {}; LOG = []; STATUS = {}; NOPRODUCT = {}; DEPS = {}; REVIEWS = {}; CONTRA = {}; CONTRACT = {}; CHOICES = {} }
 function head() { return 'c' + (GIT.length - 1) }
 function log(s) { LOG.push(s) }
 function tf(id, pos) { return RF + '/tasks/' + String(pos).padStart(2, '0') + '-' + id }
@@ -24,10 +25,15 @@ function savedStages(TF) {
   return saved
 }
 
+function blockOf(TF) {
+  var b = FS[TF + '/block/output.json']
+  return b && b.blocked && b.kind === 'blocked' ? { reason: b.reason, lastVerdict: b.lastVerdict, openFindings: b.openFindings } : undefined
+}
+
 function resume() {
   var WT = RF + '/write-tasks'
   var o = FS[WT + '/output.json'], t = FS[WT + '/tasks.json']
-  var w = { saved: !!(o && o.ok && t), tasksSaved: !!t, tasks: t ? t.tasks : [], symbolsCommand: o && o.ok ? o.symbolsCommand || '' : '' }
+  var w = { saved: !!(o && o.ok && t), tasksSaved: !!t, tasks: t ? t.tasks : [], symbolsCommand: o && o.ok ? o.symbolsCommand || '' : '', dependsOn: t && t.dependsOn || {}, blocked: t && t.blocked || [] }
   var tasks = (t ? t.tasks : []).map(function (id, i) {
     var TF = tf(id, i + 1), saved = savedStages(TF), hasPlan = saved.indexOf('plan') >= 0
     var pin = FS[TF + '/plan/input.json']
@@ -36,7 +42,7 @@ function resume() {
     return {
       id: id, saved: saved, taskStart: hasPlan ? pin.setup.taskStart : '', trailer: hasPlan ? pin.trailer : '',
       briefs: hasPlan ? FS[TF + '/plan/output.json'].briefs.map(function (b) { return { id: b.id, wave: b.wave, title: b.title } }) : [],
-      passed: passed, reviewFindings: saved.indexOf('review') >= 0 ? FS[TF + '/review/output.json'].findings : [],
+      block: blockOf(TF), passed: passed, reviewFindings: saved.indexOf('review') >= 0 ? FS[TF + '/review/output.json'].findings : [],
     }
   })
   return { ok: true, problem: '', writeTasks: w, tasks: tasks }
@@ -53,24 +59,34 @@ async function agent(prompt, opts) {
     return { ok: true, problem: '' }
   }
   if (L === 'resume state') return resume()
-  if (L === 'pre-planner') return { ok: true, problem: '', initiative: 'x', outlines: ['A', 'B', 'C'].map(function (t) { return { title: t, delivers: t, requirements: [] } }) }
-  if (L.indexOf('draft ') === 0) return { ok: true, problem: '', task: 'task_' + L.slice(6) }
-  if (L.indexOf('review task_') === 0) return { ok: true, problem: '', verdict: 'ready', findings: [] }
+  if (L === 'pre-planner') return { ok: true, problem: '', initiative: 'x', outlines: ['A', 'B', 'C'].map(function (t) { return { title: t, delivers: t, requirements: [], dependsOn: (DEPS[t] || []) } }) }
+  if (L.indexOf('draft ') === 0) return { ok: true, problem: '', task: 'task_' + L.slice(6), decisions: [], contradicts: CONTRA[L.slice(6)] || [] }
+  if (L.indexOf('revise task_') === 0) return { ok: true, problem: '', task: L.slice(7), decisions: [], contradicts: CONTRA[L.slice(13)] || [] }
+  if (L.indexOf('review task_') === 0) {
+    var m = L.match(/^review (task_\w+) \((\d+)\)$/)
+    var rr = (REVIEWS[m[1]] || [])[parseInt(m[2]) - 1] || {}
+    return { ok: true, problem: '', verdict: rr.verdict || 'ready', findings: rr.findings || [], block: rr.block || '', blockDetail: rr.blockDetail || '' }
+  }
   if (L.indexOf('accept ') === 0) return { ok: true, problem: '', accepted: true }
   if (L === 'save tasks') { FS[RF + '/write-tasks/tasks.json'] = JSON.parse(prompt.match(/holding exactly (\{.*\})\./)[1]); return { ok: true, problem: '' } }
   if (L === 'save symbols') return { ok: true, problem: '', tasks: [], symbolsCommand: '' }
+  if (/ task check$/.test(L)) { var cid = L.split(' ')[0]; return { ok: true, problem: '', status: STATUS[cid] || 'accepted', namesProduct: !NOPRODUCT[cid] } }
+  if (CONTRACT[L]) return CONTRACT[L]
+  if (/ pre-round check \d$/.test(L)) return { ok: true, problem: '', passed: true, report: '' }
+  if (/ contract review brief \d$/.test(L)) return { ok: true, problem: '', brief: 'brief' }
+  if (/ contract review \d$/.test(L)) return { ok: true, problem: '', verdict: 'needs changes', report: 'Verdict: needs changes', block: '', blockDetail: '' }
   if (/ contract/.test(L)) return { ok: true, problem: '', state: 'none', plan: '', priorRounds: 0, lastReport: '', noSymbols: true }
   if (/ plan setup$/.test(L)) return { ok: true, problem: '', taskStart: head(), trailer: 'none' }
-  if (/ plan$/.test(L)) { var id = L.split(' ')[0]; return { ok: true, problem: '', gaps: [], briefs: PLANS[id] || [{ id: 'B1', wave: 1, title: 't1', brief: 'do 1' }, { id: 'B2', wave: 2, title: 't2', brief: 'do 2' }] } }
-  if (/ B\d$/.test(L)) { GIT.push(L); return { ok: true, problem: '', commits: [head()], departures: [] } }
+  if (/ plan$/.test(L)) { var id = L.split(' ')[0]; return { ok: true, problem: '', gaps: [], contradicts: CONTRA['plan ' + id] || [], decisions: [], briefs: PLANS[id] || [{ id: 'B1', wave: 1, title: 't1', brief: 'do 1' }, { id: 'B2', wave: 2, title: 't2', brief: 'do 2' }] } }
+  if (/ B\d$/.test(L)) { GIT.push(L); return { ok: true, problem: '', commits: [head()], departures: [], choices: CHOICES[L] || [], contradicts: CONTRA[L] || [], decisions: [] } }
   if (/ slow tests$/.test(L)) return { ok: true, problem: '', summary: 'pass' }
   if (/ review brief$/.test(L)) return { ok: true, problem: '', brief: 'REVIEW RANGE ' + prompt.match(/, (\S*)\.\.HEAD in/)[1] + '..HEAD' }
   if (/ review$/.test(L)) {
     var from = prompt.match(/REVIEW RANGE (\S*)\.\.HEAD/)[1]
     REVIEWED[L] = GIT.slice(parseInt(from.slice(1)) + 1)
-    return { ok: true, problem: '', verdict: 'ok', findings: [] }
+    return { ok: true, problem: '', verdict: 'ok', findings: CHOICES[L + ' findings'] || [] }
   }
-  if (/ fix$/.test(L)) { GIT.push(L); return { ok: true, problem: '', commits: [], departures: [] } }
+  if (/ fix$/.test(L)) { GIT.push(L); return { ok: true, problem: '', commits: [], departures: [], choices: CHOICES[L] || [], contradicts: CONTRA[L] || [] } }
   if (L === 'save finished') { FS.finished = true; return { ok: true, problem: '' } }
   return { ok: true, problem: '' }
 }

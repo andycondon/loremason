@@ -45,6 +45,7 @@ A step brief skips this: its planner checked. Which tasks get a change contract 
 - **Follow existing patterns.** Before writing new code, read neighbouring files and match their style, error handling, and structure.
 - **Verify every acceptance criterion by running something**: a command, a test, a constructed input. Do experiments in a scratch directory, never against real data the task doesn't ask you to change.
 - **Never run the product's tools against its fixtures (for example `testdata/`) or against a real workspace.** Copy what you need into a scratch directory and run against the copy. The one exception is read-only queries (`gate`, `show`, `find`) against the workspace the brief names. Anything that writes runs with `LOREMASON_WORKSPACE=<scratch copy>` set explicitly.
+- **Choices below the bar.** A choice is above the bar when it changes what a requirement or scenario commits to, or picks between two readings of one. Outside a run such a choice is not yours: stop and report, as the 'ambiguous or wrong' bullet says. When the brief says it is a run, don't stop: record a proposed decision (`LOREMASON_WORKSPACE=<the workspace> mason new decision`, with its options and each one's cost, and your pick as its choice; never accept it), build on the pick, and list the decision's ID in your report. When the pick contradicts an accepted decision or requirement, still record it, stop building on it and name the contradicted IDs in your report. Every other choice the brief leaves you, make it, record no decision and don't stop. Note it in the commit message's body as a line 'Choice: <what you chose, and why>' and in the report.
 - **If the spec is ambiguous or wrong, stop and report.** Don't guess at intent. A short report with a clear question beats a confident wrong implementation.
 - **Read the product's development guide** (its CLAUDE.md says where) and follow it.
 - **Write tests by the method** in the `foreman:testing-method` skill, preloaded into your context; the development guide gives only the repo's own departures from it.
@@ -66,6 +67,7 @@ A step brief skips this: its planner checked. Which tasks get a change contract 
 2. **Acceptance criteria:** one line per criterion: met / not met, and the exact command or input you used to verify it, with the key output.
 3. **Not done / deviations:** anything skipped, changed from the spec, uncertain, or left undone if you stopped early.
 4. **Contract departures:** where the code differs from the change contract, and why. None if none.
-5. **Coverage:** each touched package's or component's test coverage, measured on its own tests. Report only; no threshold.
-6. **Noticed:** out-of-scope issues worth a follow-up.
-7. **Commits:** each commit's hash and subject, or "none" with the reason.
+5. **Choices:** each choice below the bar you made, one line each, or none. In a run, also the IDs of the proposed decisions you recorded for choices above the bar, and the IDs of the accepted records your pick contradicts.
+6. **Coverage:** each touched package's or component's test coverage, measured on its own tests. Report only; no threshold.
+7. **Noticed:** out-of-scope issues worth a follow-up.
+8. **Commits:** each commit's hash and subject, or "none" with the reason.
