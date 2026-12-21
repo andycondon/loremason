@@ -64,6 +64,26 @@ func TestUseToolsAddsTheConfigsOwnFixers(t *testing.T) {
 	require.Equal(t, toolset.Command("make lint-fix"), added.Command)
 }
 
+func TestToolsEndsWithTheMeasure(t *testing.T) {
+	names := func(u toolset.Use) []string {
+		var out []string
+		for _, tl := range u.Tools() {
+			out = append(out, tl.Name)
+		}
+		return out
+	}
+	p := productOf(t, []workspace.ToolsetUse{{Toolset: "alpha", Paths: []string{"."}, Measure: "go test -run Mutate ./..."}}, kit(t, "alpha"))
+	got := names(p.Uses[0])
+	require.Equal(t, "measure", got[len(got)-1])
+	last := p.Uses[0].Tools()[len(got)-1]
+	require.Equal(t, toolset.RoleMeasure, last.Role)
+	require.Equal(t, toolset.FromConfig, last.From)
+	require.Equal(t, toolset.Command("go test -run Mutate ./..."), last.Command)
+
+	p = productOf(t, []workspace.ToolsetUse{{Toolset: "alpha", Paths: []string{"."}}}, kit(t, "alpha"))
+	require.NotContains(t, names(p.Uses[0]), "measure")
+}
+
 func TestForProductRefusesAnUnknownToolsetAndAnUnknownOverride(t *testing.T) {
 	c := catalogue(t, kit(t, "alpha"))
 	tests := []struct {
@@ -77,6 +97,8 @@ func TestForProductRefusesAnUnknownToolsetAndAnUnknownOverride(t *testing.T) {
 			"toolsets.iot[0].commands.deploy: alpha has no tool named deploy; its tools are format, build, check, api, test, tidy, symbols, lookup"},
 		{"config fixer named like a tool", []workspace.ToolsetUse{{Toolset: "alpha", Fixers: []workspace.FixerUse{{Name: "format", Run: "x"}}}},
 			"toolsets.iot[0].fixers[0]: alpha already has a tool named format; to replace it, give its command under commands"},
+		{"config fixer named measure beside a measure", []workspace.ToolsetUse{{Toolset: "alpha", Measure: "m", Fixers: []workspace.FixerUse{{Name: "measure", Run: "x"}}}},
+			"toolsets.iot[0].fixers[0]: the entry lists a measure, which is a tool named measure; give the fixer another name"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

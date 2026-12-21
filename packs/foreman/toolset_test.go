@@ -11,16 +11,18 @@ const kitConfig = "products:\n  iot: ../iot\ntoolsets:\n  iot:\n    - toolset: k
 func TestToolsetGolden(t *testing.T) {
 	cases := []struct {
 		name  string
+		cfg   string
 		files []string
 	}{
-		{"covered", []string{"server/a.k", "docs/x.md"}},
-		{"none", []string{"docs/x.md"}},
+		{"covered", kitConfig, []string{"server/a.k", "docs/x.md"}},
+		{"none", kitConfig, []string{"docs/x.md"}},
+		{"measure", kitConfig + "      measure: kit-measure ./...\n", []string{"server/a.k"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			s := newStub(t, nil)
 			s.catalogue = kitCatalogue(t)
-			s.config(t, kitConfig)
+			s.config(t, c.cfg)
 			code, out, errOut := s.run(append([]string{"toolset", "iot"}, c.files...)...)
 			if code != 0 || errOut != "" {
 				t.Fatalf("exit %d, stderr %q", code, errOut)
