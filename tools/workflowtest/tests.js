@@ -145,7 +145,27 @@ var TESTS = {
     eq('finished', r.finished, false)
     var out = FS[tf('task_A', 1) + '/waves/briefs/B2/output.json']
     eq('gate', out.gatePassed, false)
-    eq('problem', out.problem.indexOf("touches files outside B2's bounds: f1") >= 0, true)
+    eq('problem', out.problem.indexOf('touches f1, owned by another brief of the wave') >= 0, true)
+    eq('failed at bounds', has('task_A B2 gate build'), false)
+  },
+  'a change outside the bounds that no other brief owns is accepted and logged': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
+    FILES['task_A B1'] = ['f1', 'h1']
+    var r = await runOnce()
+    var out = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
+    eq('gate', out.gatePassed, true)
+    eq('accepted', out.acceptedStrays, ['h1'])
+    eq('log', LOG.filter(function (l) { return l === 'task_A: brief B1 stray: h1 is outside its bounds; accepted' }).length, 1)
+    eq('finished', r.finished, true)
+  },
+  'an accepted stray that changes an exported symbol fails at the api step': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    FILES['task_A B1'] = ['f1', 'h1']
+    GATE['task_A B1 gate api'] = { ok: true, problem: '', passed: true, failures: [], changed: [{ name: 'example.com/p.Pub', file: 'h1' }] }
+    await runOnce()
+    var out = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
+    eq('gate', out.gatePassed, false)
+    eq('problem', out.problem.indexOf('example.com/p.Pub (h1)') >= 0, true)
   },
   'a wave 0 that builds but runs no tests fails with its own message': async function () {
     CONTRACTOF.task_A = 'plan_a'

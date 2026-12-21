@@ -439,11 +439,11 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
   }
   // the files a brief may change: its bounds and what they reach
   const filesOf = (b) => [...b.bounds.files, ...b.bounds.helperFiles, ...((b.derived && b.derived.callSites) || []), ...((b.derived && b.derived.goldenFiles) || [])]
-  // a wave's commits by brief: a commit goes to the brief its Brief line names, marked foreign when it touches a file outside that brief's files; one with no Brief line goes, marked stray, to the one brief whose files hold all its files; any other is left unassigned
+  // a wave's commits by brief: a commit goes to the brief its Brief line names, marked outside with the files it touches beyond that brief's files; one with no Brief line goes, marked stray, to the one brief whose files hold all its files; any other is left unassigned
   const assignCommits = (commits, waveBriefs) => {
     const byBrief = {}
     const unassigned = []
-    const put = (bid, hash, stray, foreign = [], files = []) => { (byBrief[bid] = byBrief[bid] || []).push({ hash, stray, foreign, files }) }
+    const put = (bid, hash, stray, outside = [], files = []) => { (byBrief[bid] = byBrief[bid] || []).push({ hash, stray, outside, files }) }
     for (const c of commits) {
       if (c.brief) {
         const owner = waveBriefs.find((b) => b.id === c.brief)
@@ -454,6 +454,11 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
       if (owners.length === 1) put(owners[0].id, c.hash, true, [], c.files); else unassigned.push(c.hash)
     }
     return { byBrief, unassigned }
+  }
+  // the files a commit touches outside its brief's files that another brief of the wave owns
+  const ownedByOther = (b, c, waveBriefs) => {
+    const theirs = waveBriefs.filter((o) => o.id !== b.id).flatMap(filesOf)
+    return (c.outside || []).filter((f) => theirs.includes(f))
   }
   // two briefs of a wave that would change the same file go to different waves: the later one moves to a new wave straight after, and is checked again there
   const splitWaves = (p) => {
@@ -520,6 +525,7 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
     const own = [...filesOf(b), ...mine.flatMap((c) => c.files || [])]
     const others = waveBriefs.filter((o) => o.id !== b.id).flatMap(filesOf)
     let deferredAny = false
+    let acceptedStrays = []
     // the problem a command step's failures leave once the uncounted ones are logged and set aside; empty when none is counted
     const judge = (name, failures) => {
       const sorted = sortFailures(failures.length ? failures : [{ files: [], text: 'no failure reported' }], own, others)
@@ -529,7 +535,7 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
     }
     const co = await step(`${id} ${b.id} ${tag} checkout`, 'Build',
       `${H('waves')}\n\nRun exactly this command: git -C ${I.worktree} worktree add --detach ${dir} ${commit}\nThen run mason toolset ${I.product} ${filesOf(b).join(' ')} and return each entry of its tools list as {name, role, command} in tools (an empty list when its toolset is null). Change nothing else.`, S.gateCheckout)
-    if (!good(co)) return { ok: false, problem: `gate checkout failed${co && co.problem ? ': ' + co.problem : ''}`, steps, regate: false }
+    if (!good(co)) return { ok: false, problem: `gate checkout failed${co && co.problem ? ': ' + co.problem : ''}`, steps, regate: false, acceptedStrays }
     const tool = (name) => co.tools.find((t) => t.name === name && t.role === 'gate')
     const result = (name, result, problem) => {
       steps.push({ step: name, result, problem })
@@ -548,9 +554,12 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
         let ok
         if (name === 'bounds') {
           const strays = mine.filter((c) => c.stray)
-          const foreign = mine.filter((c) => c.foreign && c.foreign.length)
+          const other = mine.map((c) => ({ c, files: ownedByOther(b, c, waveBriefs) })).filter((x) => x.files.length)
+          const taken = new Set(other.flatMap((x) => x.files))
+          acceptedStrays = [...new Set(mine.flatMap((c) => c.outside || []).filter((f) => !taken.has(f)))].sort()
+          acceptedStrays.forEach((f) => log(`${id}: brief ${b.id} stray: ${f} is outside its bounds; accepted`))
           const problem = strays.length ? strays.map((c) => `commit ${c.hash} has no Brief line`).join('; ')
-            : foreign.length ? foreign.map((c) => `commit ${c.hash} touches files outside ${b.id}'s bounds: ${c.foreign.join(', ')}`).join('; ') : ''
+            : other.length ? other.map((x) => `commit ${x.c.hash} touches ${x.files.join(', ')}, owned by another brief of the wave`).join('; ') : ''
           ok = result(name, problem ? 'failed' : 'passed', problem)
         } else if (name === 'api' && tool('api')) {
           const cmd = tool('api').command
@@ -589,7 +598,7 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
     }
     const failed = steps.find((x) => x.result === 'failed')
     const regate = tag === 'gate' && deferredAny
-    return failed ? { ok: false, problem: failed.problem, steps, regate } : { ok: true, problem: '', steps, regate }
+    return failed ? { ok: false, problem: failed.problem, steps, regate, acceptedStrays } : { ok: true, problem: '', steps, regate, acceptedStrays }
   }
 
   // contract stage comes before plan
@@ -714,7 +723,7 @@ Return the briefs in order, each with its id, wave, title, full text, model, tes
       const cw = r0 && r0.ok && r0.contractWrong ? r0.contractWrong : ''
       const mine = assigned.byBrief[b.id] || []
       const strays = mine.filter((c) => c.stray)
-      const foreign = mine.filter((c) => c.foreign && c.foreign.length)
+      const foreign = mine.filter((c) => ownedByOther(b, c, waveBriefs).length)
       let problem = cw ? `contract wrong: ${cw}` : ''
       let gate = null
       let gateCommit = ''
@@ -724,7 +733,7 @@ Return the briefs in order, each with its id, wave, title, full text, model, tes
         if (!gate.ok) problem = gate.problem
       }
       const r = problem ? { ...r0, ok: false, problem } : r0
-      await record(`${TF}/waves/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, { ok: !!good(r), problem: good(r) ? '' : (r ? r.problem : 'implementer failed'), gatePassed: !!good(r), gate: gate ? gate.steps : [], gateCommit, commits: mine.map((c) => c.hash), stray: strays.map((c) => c.hash), foreign: foreign.map((c) => c.hash), result: r }, 'Build')
+      await record(`${TF}/waves/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, { ok: !!good(r), problem: good(r) ? '' : (r ? r.problem : 'implementer failed'), gatePassed: !!good(r), gate: gate ? gate.steps : [], gateCommit, commits: mine.map((c) => c.hash), stray: strays.map((c) => c.hash), foreign: foreign.map((c) => c.hash), acceptedStrays: gate ? gate.acceptedStrays || [] : [], result: r }, 'Build')
       wavesOut.briefs.push({ id: b.id, result: r })
       verdicts.push({ b, r, mine, regate: !!(gate && gate.ok && gate.regate), gate, gateCommit, strays, foreign })
     }
