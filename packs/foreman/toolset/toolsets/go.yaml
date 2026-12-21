@@ -1,0 +1,16 @@
+name: go
+files: ["*.go", "go.mod", "go.sum"]
+install: go install github.com/andycondon/loremason/cmd/foreman@latest && go install golang.org/x/tools/gopls@latest
+gate:
+  format: 'out="$(gofmt -l .)"; [ -z "$out" ] || { echo "gofmt -l lists files that need gofmt:"; echo "$out"; exit 1; }'
+  build: go build ./...
+  check: go vet ./...
+  api: foreman go-symbols ./...
+  test: go test ./...
+fixers:
+  - name: gofmt
+    run: gofmt -w .
+  - name: tidy
+    run: go mod tidy
+symbols: foreman go-symbols ./...
+lookup: foreman lookup --allow go_search,go_symbol_references,go_package_api,go_diagnostics -- gopls mcp

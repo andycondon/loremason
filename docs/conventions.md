@@ -253,4 +253,6 @@ toolsets:
 
 `mason toolset <product> <file>...` prints the toolset that covers the files, and each of its tools, as JSON; it refuses files that two listed toolsets cover. `mason install-toolsets` installs each toolset a product lists, and exits 1 naming each one it couldn't install. Before it installs anything it refuses a config the build would refuse, such as a command overriding a tool the toolset lacks, and names every such fault and every toolset foreman doesn't ship.
 
+foreman ships one toolset, `go`. Its symbol producer is `foreman go-symbols ./...`, which writes the symbol table of the Go packages to stdout; its code lookup server is `gopls mcp` behind `foreman lookup`, which offers only `go_search`, `go_symbol_references`, `go_package_api` and `go_diagnostics`. Its gate runs `gofmt -l`, `go build`, `go vet`, the symbol producer and `go test`, and its fixers are `gofmt -w .` and `go mod tidy`.
+
 An older `mason` rejects a config with the `review`, `products` or `toolsets` key, because it reads the config strictly and refuses a key it doesn't know. Install the new `mason` before setting any of them.

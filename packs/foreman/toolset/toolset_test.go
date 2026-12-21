@@ -106,3 +106,43 @@ func TestFromFSParsesEachFileAndNamesABadOne(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, strings.HasPrefix(err.Error(), "toolsets/bad.yaml: "), err.Error())
 }
+
+func TestShippedHasTheGoToolset(t *testing.T) {
+	c, err := toolset.Shipped()
+	require.NoError(t, err)
+	assert.Contains(t, c.Names(), "go")
+	ts, ok := c.Lookup("go")
+	require.True(t, ok)
+
+	symbols, ok := ts.Tool("symbols")
+	require.True(t, ok)
+	assert.Equal(t, toolset.Command("foreman go-symbols ./..."), symbols.Command)
+	lookup, ok := ts.Tool("lookup")
+	require.True(t, ok)
+	assert.Equal(t, toolset.Command("foreman lookup --allow go_search,go_symbol_references,go_package_api,go_diagnostics -- gopls mcp"), lookup.Command)
+}
+
+func TestShippedGoGivesEachGateStepAndItsFixers(t *testing.T) {
+	c, err := toolset.Shipped()
+	require.NoError(t, err)
+	ts, ok := c.Lookup("go")
+	require.True(t, ok)
+
+	var names []string
+	for _, tl := range ts.Tools {
+		names = append(names, tl.Name)
+		assert.NotContains(t, string(tl.Command), "staticcheck", tl.Name)
+	}
+	assert.Equal(t, []string{"format", "build", "check", "api", "test", "gofmt", "tidy", "symbols", "lookup"}, names)
+	assert.Equal(t, toolset.GateSteps, names[:5])
+	for _, tl := range ts.Tools[:5] {
+		assert.Equal(t, toolset.RoleGate, tl.Role, tl.Name)
+		assert.NotEmpty(t, strings.TrimSpace(string(tl.Command)), tl.Name)
+	}
+	for name, cmd := range map[string]string{"gofmt": "gofmt -w .", "tidy": "go mod tidy"} {
+		tl, ok := ts.Tool(name)
+		require.True(t, ok, name)
+		assert.Equal(t, toolset.RoleFixer, tl.Role, name)
+		assert.Equal(t, toolset.Command(cmd), tl.Command, name)
+	}
+}
