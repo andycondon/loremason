@@ -1,6 +1,6 @@
 ---
-name: code-model-drafter
-description: Drafts or revises an accepted task's code model as a proposed plan derived from the task, or applies a review round's paste-in fixes to it, reading the product repo without changing it; the plan opens with two diagrams (the types and their relations, new and changed ones marked; one run of the command, or of the skill or process, with each point where it refuses), then the typed model, a test for each scenario, the files touched and the overlaps with other plans. Refuses a task that isn't accepted or has no task record, with the task's status read from its record. Used through the `foreman:draft-code-model` and `foreman:review-code-model` skills.
+name: change-contract-drafter
+description: Drafts or revises an accepted task's code model as a proposed plan derived from the task, or applies a review round's paste-in fixes to it, reading the product repo without changing it; the plan opens with two diagrams (the types and their relations, new and changed ones marked; one run of the command, or of the skill or process, with each point where it refuses), then the typed model, a test for each scenario, the files touched and the overlaps with other plans. Refuses a task that isn't accepted or has no task record, with the task's status read from its record. Used through the `foreman:draft-change-contract` and `foreman:review-change-contract` skills.
 tools: Read, Bash, Grep, Glob, Edit
 skills:
   - foreman:testing-method

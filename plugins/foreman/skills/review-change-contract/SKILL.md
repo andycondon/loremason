@@ -1,12 +1,12 @@
 ---
-name: review-code-model
-description: "Review a proposed code model against foreman's code-model checklist, which includes each scenario's layer and types duplicated from another plugin or core, through the `loremason:reviewer` agent, in at most three rounds. Use after a code model is drafted; `foreman:draft-code-model` starts it itself. Pass the plan's ID, and the product id and folder when known."
+name: review-change-contract
+description: "Review a proposed code model against foreman's code-model checklist, which includes each scenario's layer and types duplicated from another plugin or core, through the `loremason:reviewer` agent, in at most three rounds. Use after a code model is drafted; `foreman:draft-change-contract` starts it itself. Pass the plan's ID, and the product id and folder when known."
 argument-hint: "<plan ID> [<product id> <product folder>]"
 ---
 
 # Review a code model
 
-This is foreman's code-model lens on the core's `loremason:reviewer` agent: the reviewer reviews any work against its intent, and this skill adds the checks for a code model. It runs in the main session, because it starts two agents in turn: the core's `loremason:reviewer`, which reads and never writes, and `foreman:code-model-drafter`, which applies each round's fixes. An agent can't start agents, so the loop lives here.
+This is foreman's code-model lens on the core's `loremason:reviewer` agent: the reviewer reviews any work against its intent, and this skill adds the checks for a code model. It runs in the main session, because it starts two agents in turn: the core's `loremason:reviewer`, which reads and never writes, and `foreman:change-contract-drafter`, which applies each round's fixes. An agent can't start agents, so the loop lives here.
 
 A round is one reviewer run. The plan's record is changed only by the drafter between rounds, and the product repo is never changed: the reviewer reproduces its claims in a clone in a scratch directory. The skill writes one evidence record per round and nothing else. It never accepts the plan; only the person does.
 
@@ -31,7 +31,7 @@ The task is the plan's `derived_from` target; read it with `mason show <task>`, 
 
 The plan's current revision is the last `rev` under `revisions` in its file. From `mason show <plan>`, take its links in by `about` from evidence, and read each one's `observed_at` from its file's header.
 
-- **Re-draft records** are titled `Code-model re-draft of <plan>@r<rev>, <n>` (written by `foreman:draft-code-model`). The latest is the one on the current revision with the latest `observed_at`.
+- **Re-draft records** are titled `Code-model re-draft of <plan>@r<rev>, <n>` (written by `foreman:draft-change-contract`). The latest is the one on the current revision with the latest `observed_at`.
 - **Round records** are titled `Code-model review round <n> of <plan>@r<rev>`. This skill is the one home of that title's form: write it exactly, and change it only with the count that reads it.
 - **This draft's rounds** are the round records naming the current revision, observed after the latest re-draft record, or all of them when there is none. **Earlier drafts' rounds** are the other round records about the plan.
 
@@ -41,7 +41,7 @@ Hold the count as this draft's rounds. **Three or more:** say "<plan> has had th
 
 ## 4. Find the product repo
 
-When $ARGUMENTS gives a product id and its folder, use them. Otherwise find the product from the task by the same rules as `foreman:draft-code-model`'s step 3, given here as it gives them:
+When $ARGUMENTS gives a product id and its folder, use them. Otherwise find the product from the task by the same rules as `foreman:draft-change-contract`'s step 3, given here as it gives them:
 
 The workspace's products are under `products` in `.loremason/config.yaml`, each id with its checkout's folder. A relative folder is read from the workspace's main checkout (the parent of the folder `git rev-parse --path-format=absolute --git-common-dir` prints), or from the workspace root when git can't give it; an absolute one is used as written.
 
@@ -91,7 +91,7 @@ Note the plan file's checksum (`shasum -a 256 <plan file>`). Then start the `lor
    - **The repo couldn't be reached:** hand over after this one round. The drafter applies none of its fixes and no next round runs, since another round could reproduce no more; its findings are listed as open for the person.
    - **Round 3, not ready:** hand over. The drafter applies none of round 3's fixes; they are listed as open for the person to apply.
    - **Round 1 or 2, not ready:** apply the fixes, below, then run the next round (step 6).
-4. **Apply the fixes** (rounds 1 and 2 only, with the repo reached). Start the `foreman:code-model-drafter` agent on Opus with the mode `fix <plan>`, the task's ID, the workspace's root, and the round's report word for word. It applies each paste-in fix to the plan in place, except a fix marked `Contradicts <decision ID>` and a finding with no fix, and reports which it applied and which it left. Then run `mason sync` and read the plan's last `rev` again. If it differs from the revision the round reviewed, stop: say the plan was revised during the review, so its rounds no longer count against one revision, and hand over.
+4. **Apply the fixes** (rounds 1 and 2 only, with the repo reached). Start the `foreman:change-contract-drafter` agent on Opus with the mode `fix <plan>`, the task's ID, the workspace's root, and the round's report word for word. It applies each paste-in fix to the plan in place, except a fix marked `Contradicts <decision ID>` and a finding with no fix, and reports which it applied and which it left. Then run `mason sync` and read the plan's last `rev` again. If it differs from the revision the round reviewed, stop: say the plan was revised during the review, so its rounds no longer count against one revision, and hand over.
 
 ## 8. Hand over
 

@@ -1,6 +1,6 @@
 ---
-name: draft-code-model
-description: "Draft or revise an accepted task's code model as a proposed plan (diagrams, typed model, a test per scenario), through the `foreman:code-model-drafter` agent, then review it. Writes no code. Use when an accepted task adds or changes types or interfaces worth seeing before the code. Pass the task's ID, and the product id if the task names none."
+name: draft-change-contract
+description: "Draft or revise an accepted task's code model as a proposed plan (diagrams, typed model, a test per scenario), through the `foreman:change-contract-drafter` agent, then review it. Writes no code. Use when an accepted task adds or changes types or interfaces worth seeing before the code. Pass the task's ID, and the product id if the task names none."
 argument-hint: "<task ID or issue address> [<product id>]"
 ---
 
@@ -10,7 +10,7 @@ A code model is a task's shape in code, agreed before any code is written: the t
 
 **When a code model is worth writing:** when a task adds or changes types or interfaces worth seeing before the code. A task that changes only text, or code inside the types it already has, is built from the task alone. This skill holds that judgement; a build that asks whether a task needs a code model asks this skill's rule.
 
-This skill runs in the main session, so it can refuse and ask before the drafter starts. The `foreman:code-model-drafter` agent does the heavy reading of the product repo. Drafting writes one plan with status `proposed`, or revises the task's proposed one, and changes nothing in the product repo. Only the person accepts the plan.
+This skill runs in the main session, so it can refuse and ask before the drafter starts. The `foreman:change-contract-drafter` agent does the heavy reading of the product repo. Drafting writes one plan with status `proposed`, or revises the task's proposed one, and changes nothing in the product repo. Only the person accepts the plan.
 
 ## 1. Check the task
 
@@ -46,7 +46,7 @@ Note what `git -C <folder> status --porcelain` and `git -C <folder> rev-parse HE
 
 ## 4. Run the drafter
 
-Start the `foreman:code-model-drafter` agent on Opus. Its brief carries:
+Start the `foreman:change-contract-drafter` agent on Opus. Its brief carries:
 - the task's record ID, as `mason gate` or its message gave it, and the workspace's root;
 - the mode from step 2;
 - the product id and its folder;
@@ -55,13 +55,13 @@ Start the `foreman:code-model-drafter` agent on Opus. Its brief carries:
 
 ## 5. After the drafter
 
-- **A re-draft:** when the mode was `revise <plan>` and the drafter revised it, run `mason sync`, then read the plan's current revision, the last `rev` under `revisions` in its file. From `mason show <plan>`, count its links in by `about` from evidence titled `Code-model re-draft of <plan>@r<rev>, <n>`. Write `mason new evidence --title "Code-model re-draft of <plan>@r<rev>, <count + 1>" --about <plan>`, and write its body once: that the plan was re-drafted by `foreman:draft-code-model`, and what the drafter said changed. A review of the code model counts its rounds on the plan's current revision since the latest re-draft record, so this starts the count again. This skill is the one home of that title's form: write it exactly, and change it only with the review that reads it.
+- **A re-draft:** when the mode was `revise <plan>` and the drafter revised it, run `mason sync`, then read the plan's current revision, the last `rev` under `revisions` in its file. From `mason show <plan>`, count its links in by `about` from evidence titled `Code-model re-draft of <plan>@r<rev>, <n>`. Write `mason new evidence --title "Code-model re-draft of <plan>@r<rev>, <count + 1>" --about <plan>`, and write its body once: that the plan was re-drafted by `foreman:draft-change-contract`, and what the drafter said changed. A review of the code model counts its rounds on the plan's current revision since the latest re-draft record, so this starts the count again. This skill is the one home of that title's form: write it exactly, and change it only with the review that reads it.
 - Run `mason sync` and `mason validate`, and fix what they report about the plan and the evidence record.
 - Run the two `git` commands from step 3 again, leaving out the workspace's own folders as step 3 says. If either output changed, tell the person what changed in the product repo: drafting must change nothing there.
 
 ## 6. Review the code model
 
-Once the plan is written or revised, and before anything is handed over, run the `foreman:review-code-model` skill on the plan, passing the product id and its folder from step 3. It reviews the model in up to three rounds, the drafter applying fixes between them, and ends with a hand-over. Run it too when the drafter left the plan unchanged: it refuses a fourth round on its own.
+Once the plan is written or revised, and before anything is handed over, run the `foreman:review-change-contract` skill on the plan, passing the product id and its folder from step 3. It reviews the model in up to three rounds, the drafter applying fixes between them, and ends with a hand-over. Run it too when the drafter left the plan unchanged: it refuses a fourth round on its own.
 
 ## 7. Report
 
