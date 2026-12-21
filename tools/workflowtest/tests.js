@@ -14,7 +14,7 @@ var TESTS = {
     var r = await runOnce()
     eq('finished', r.finished, true)
     eq('git', GIT.filter(function (c) { return / B\d$/.test(c) }), ['task_A B1', 'task_A B2', 'task_B B1', 'task_B B2', 'task_C B1', 'task_C B2'])
-    eq('review covers only its task', REVIEWED['task_B review'], ['task_B B1', 'task_B B2'])
+    eq('review covers only its task', REVIEWED['task_B review 1'], ['task_B B1', 'task_B B2'])
   },
   'a contract task brief prompt lists each symbol with its operation, its helper file and its package': async function () {
     CONTRACTOF.task_A = 'plan_a'
@@ -372,31 +372,31 @@ var TESTS = {
     eq('finished task not built again', has('task_A plan'), false)
     eq('brief whose gate passed not built again', has('task_B B1'), false)
     eq('brief implemented not built again', has('task_B B2'), false)
-    eq('review covers only task_B', REVIEWED['task_B review'], ['task_B B1', 'task_B B2'])
+    eq('review covers only task_B', REVIEWED['task_B review 1'], ['task_B B1', 'task_B B2'])
   },
   'a failed review stops the run, and the re-run reviews only that task': async function () {
-    FAIL['task_A review'] = true
+    FAIL['task_A review 1'] = true
     await runOnce()
     eq('run 1 git', GIT, A1)
-    delete FAIL['task_A review']
+    delete FAIL['task_A review 1']
     await runOnce()
-    eq('review covers only task_A', REVIEWED['task_A review'], ['task_A B1', 'task_A B2'])
+    eq('review covers only task_A', REVIEWED['task_A review 1'], ['task_A B1', 'task_A B2'])
     eq('plan reused', has('task_A plan'), false)
     eq('waves not run again', has('task_A B1'), false)
   },
   'a task resumes at its first stage with no saved output': async function () {
-    FAIL['task_A review'] = true
+    FAIL['task_A review 1'] = true
     await runOnce()
-    delete FAIL['task_A review']
+    delete FAIL['task_A review 1']
     delete FS[tf('task_A', 1) + '/plan/output.json']
     await runOnce()
     eq('plan made again', has('task_A plan'), true)
   },
   'a new plan rebuilds its briefs even when ids match the old plan': async function () {
-    FAIL['task_A review'] = true
+    FAIL['task_A review 1'] = true
     await runOnce()
-    delete FAIL['task_A review']
-    ;['plan', 'waves', 'slow-tests'].forEach(function (n) { delete FS[tf('task_A', 1) + '/' + n + '/output.json'] })
+    delete FAIL['task_A review 1']
+    ;['plan', 'waves'].forEach(function (n) { delete FS[tf('task_A', 1) + '/' + n + '/output.json'] })
     PLANS.task_A = [{ id: 'B1', wave: 1, title: 'new', brief: 'new 1', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f1'] } }]
     await runOnce()
     eq('new brief built', has('task_A B1'), true)
@@ -492,8 +492,8 @@ var TESTS = {
     eq('no second brief', has('task_B B2'), false)
   },
   'a pick in the fix contradicting an accepted record blocks the task': async function () {
-    CHOICES['task_B review findings'] = ['f']
-    CONTRA['task_B fix'] = ['dec_x']
+    CHOICES['task_B review 1 findings'] = ['f']
+    CONTRA['task_B fix 1 F1'] = ['dec_x']
     var r = await runOnce()
     eq('reason', r.blocked.length === 1 && r.blocked[0].reason === "task_B: the run's pick contradicts dec_x", true)
   },
@@ -549,14 +549,14 @@ var TESTS = {
     var mine = r.blocked.filter(function (b) { return b.task === 'task_A' })
     eq('one block', mine.length, 1)
     eq('reason', mine[0].reason.indexOf('full test suite fails after its last wave') >= 0, true)
-    eq('no slow tests', has('task_A slow tests'), false)
-    eq('no review', has('task_A review'), false)
+    eq('no slow tests', has('task_A slow tests 1'), false)
+    eq('no review', has('task_A review 1'), false)
     eq('block kind', FS[tf('task_A', 1) + '/block/output.json'].kind, 'blocked')
   },
   'a passing suite after the last wave lets the task go on': async function () {
     await runOnce()
     var i = function (c) { return CALLS.indexOf(c) }
-    eq('order', i('task_A wave 2 suite') >= 0 && i('task_A wave 2 suite') < i('task_A slow tests') && i('task_A slow tests') < i('task_A review'), true)
+    eq('order', i('task_A wave 2 suite') >= 0 && i('task_A wave 2 suite') < i('task_A slow tests 1') && i('task_A slow tests 1') < i('task_A review 1'), true)
   },
   'a block stops its dependents and nothing else': async function () {
     DEPS = { C: ['B'] }

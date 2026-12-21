@@ -3,7 +3,7 @@ export const meta = {
   description: 'Build a product from an accepted PRD: write and accept its tasks, then plan, build, test, review and fix each task in build order',
   phases: [
     { title: 'Write tasks', detail: 'split the PRD into tasks in build order, draft, review and accept them, save the symbol table' },
-    { title: 'Build', detail: 'per task: plan, waves, slow tests, review, fix' },
+    { title: 'Build', detail: 'per task: plan, waves, then up to three rounds of slow tests, review and fix briefs' },
   ],
 }
 
@@ -61,11 +61,11 @@ const S = {
   apiStep: obj({ passed: { type: 'boolean' }, failures: { type: 'array', items: { type: 'object', properties: { files: STRS, text: STR }, required: ['files', 'text'] } }, changed: { type: 'array', items: { type: 'object', properties: { name: STR, file: STR }, required: ['name', 'file'] } } }, ['passed', 'failures', 'changed']),
   gateStep: obj({ passed: { type: 'boolean' }, failures: { type: 'array', items: { type: 'object', properties: { files: STRS, text: STR }, required: ['files', 'text'] } } }, ['passed', 'failures']),
   suite: obj({ passed: { type: 'boolean' }, failures: { type: 'array', items: { type: 'object', properties: { files: STRS, text: STR }, required: ['files', 'text'] } } }, ['passed', 'failures']),
-  slow: obj({ summary: STR }, ['summary']),
+  slow: obj({ summary: STR, passed: { type: 'boolean' }, stopped: { type: 'boolean' } }, ['summary', 'passed', 'stopped']),
   measure: obj({ contract: STR, folders: STRS, command: STR }, ['contract', 'folders', 'command']),
   measureRun: obj({ summary: STR, stopped: { type: 'boolean' } }, ['summary', 'stopped']),
   reviewBrief: obj({ brief: STR }, ['brief']),
-  review: obj({ verdict: STR, findings: STRS }, ['verdict', 'findings']),
+  review: obj({ verdict: STR, findings: STRS, deferred: STRS }, ['verdict', 'findings', 'deferred']),
   contractState: obj({ state: STR, plan: STR, priorRounds: { type: 'number' }, lastReport: STR }, ['state', 'plan', 'priorRounds', 'lastReport']),
   contractDraft: obj({ noSymbols: { type: 'boolean' }, plan: STR, decisions: STRS, contradicts: STRS }, ['noSymbols', 'plan', 'decisions', 'contradicts']),
   taskCheck: obj({ status: STR, namesProduct: { type: 'boolean' } }, ['status', 'namesProduct']),
@@ -73,7 +73,7 @@ const S = {
   precheck: obj({ passed: { type: 'boolean' }, report: STR }, ['passed', 'report']),
   resume: obj({
     writeTasks: { type: 'object', properties: { saved: { type: 'boolean' }, tasksSaved: { type: 'boolean' }, tasks: STRS, dependsOn: { type: 'object' }, blocked: { type: 'array', items: { type: 'object' } }, symbolsCommand: STR }, required: ['saved', 'tasksSaved', 'tasks', 'symbolsCommand'] },
-    tasks: { type: 'array', items: { type: 'object', properties: { id: STR, block: { type: 'object' }, saved: STRS, taskStart: STR, trailer: STR, contract: STR, measure: { type: ['object', 'null'] }, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, model: STR, test: STR, bounds: BOUNDS, derived: { type: 'object', properties: { callSites: STRS, goldenFiles: STRS } } }, required: ['id', 'wave', 'title', 'model', 'test', 'bounds'] } }, passed: STRS, implemented: { type: 'array', items: { type: 'object', properties: { id: STR, waveStart: STR, result: { type: 'object' } }, required: ['id', 'waveStart', 'result'] } }, failed: { type: 'array', items: { type: 'object', properties: { id: STR, waveStart: STR, restarts: { type: 'number' }, recuts: { type: 'number' }, problem: STR, gate: { type: 'array', items: { type: 'object' } }, commits: STRS, result: { type: ['object', 'null'] } }, required: ['id', 'waveStart', 'restarts', 'problem', 'gate', 'commits'] } }, contractWrong: { type: 'number' }, contractActions: STRS, reviewFindings: STRS }, required: ['id', 'saved', 'taskStart', 'trailer', 'contract', 'briefs', 'passed', 'reviewFindings'] } },
+    tasks: { type: 'array', items: { type: 'object', properties: { id: STR, block: { type: 'object' }, saved: STRS, taskStart: STR, trailer: STR, contract: STR, measure: { type: ['object', 'null'] }, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, model: STR, test: STR, bounds: BOUNDS, derived: { type: 'object', properties: { callSites: STRS, goldenFiles: STRS } } }, required: ['id', 'wave', 'title', 'model', 'test', 'bounds'] } }, passed: STRS, implemented: { type: 'array', items: { type: 'object', properties: { id: STR, waveStart: STR, result: { type: 'object' } }, required: ['id', 'waveStart', 'result'] } }, failed: { type: 'array', items: { type: 'object', properties: { id: STR, waveStart: STR, restarts: { type: 'number' }, recuts: { type: 'number' }, problem: STR, gate: { type: 'array', items: { type: 'object' } }, commits: STRS, result: { type: ['object', 'null'] } }, required: ['id', 'waveStart', 'restarts', 'problem', 'gate', 'commits'] } }, contractWrong: { type: 'number' }, contractActions: STRS, rounds: { type: 'array', items: { type: 'object', properties: { n: { type: 'number' }, saved: STRS, slow: { type: ['object', 'null'] }, review: { type: ['object', 'null'] }, fixPlan: { type: 'array', items: { type: 'object' } }, fixWaves: { type: 'object', properties: { passed: STRS, implemented: { type: 'array', items: { type: 'object' } }, failed: { type: 'array', items: { type: 'object' } } }, required: ['passed', 'implemented', 'failed'] } }, required: ['n', 'saved', 'fixWaves'] } } }, required: ['id', 'saved', 'taskStart', 'trailer', 'contract', 'briefs', 'passed', 'rounds'] } },
   }, ['writeTasks', 'tasks']),
   contractBrief: obj({ brief: STR }, ['brief']),
   contractReview: obj({ verdict: STR, report: STR, block: STR, blockDetail: STR }, ['verdict', 'report', 'block', 'blockDetail']),
@@ -106,7 +106,10 @@ const recordBlock = (folder, b) => record(folder, { task: b.task }, { ok: true, 
 const verdictLine = (r) => { const m = r.match(/^Verdict:\s*(.+)$/gmi); return m ? m[m.length - 1].replace(/^Verdict:\s*/i, '').trim().toLowerCase() : '' }
 
 // a task's stages run in this order
-const STAGES = ['contract', 'measure', 'plan', 'waves', 'slow-tests', 'review', 'fix']
+const STAGES = ['contract', 'measure', 'plan', 'waves', 'rounds']
+
+// a task gets at most this many rounds of slow tests, review and fix briefs
+const ROUNDS = 3
 
 // the wall-clock limit of the slow measurement and of the slow test step
 const SLOW_LIMIT = '60m'
@@ -240,15 +243,16 @@ function resumeState() {
   - implemented: one {id, waveStart, result} for each direct subfolder of waves/briefs/ whose output.json has .implemented true and .gatePassed false: its ID, its .waveStart and its .result;
   - failed: one {id, waveStart, restarts, recuts, problem, gate, commits, result} for each direct subfolder of waves/briefs/ whose output.json has .gatePassed false and .implemented not true: its ID, its .waveStart (empty when absent), its .restarts (0 when absent), its .recuts (0 when absent), its .problem, its .gate (a list, [] when absent), its .commits (a list, [] when absent) and its .result (null when absent);
   - contractWrong: contract-wrong/output.json .count (0 when absent), and contractActions: its .actions (a list, [] when absent);
-  - reviewFindings: review/output.json .findings when review counts, else [].
+  - rounds: one entry per folder round-<n> in the task's folder, in order of n, each {n, saved, slow, review, fixPlan, fixWaves}: saved is the names, in the order slow-tests, review, fix-plan, fix-waves, of the round's stages whose round-<n>/<stage>/output.json exists with .ok true; slow and review are the output.json of round-<n>/slow-tests and round-<n>/review when saved, else null; fixPlan is round-<n>/fix-plan/output.json .briefs when fix-plan is saved, else []; fixWaves is {passed, implemented, failed} read from the direct subfolders of round-<n>/fix-waves/briefs/ exactly as passed, implemented and failed are read from waves/briefs/ above. A task with no round folder has rounds [].
+  - The stage 'rounds' counts as saved only when rounds/output.json (in the task's folder) exists with .ok true.
 A run folder with nothing saved gives writeTasks.saved and tasksSaved false and tasks [].`, S.resume)
 }
 
 // ---- per task ----
 async function buildTask(id, pos, s) {
-  if (s.saved.includes('fix') && s.saved.length === STAGES.length) {
+  if (s.saved.includes('rounds') && s.saved.length === STAGES.length) {
     log(`${id}: finished; not built again`)
-    return { id, stages: { fix: true }, skipped: 'finished' }
+    return { id, stages: { rounds: true }, skipped: 'finished' }
   }
   // the task check: before any stage, refuse a task that isn't accepted and block one that names no product
   {
@@ -1026,6 +1030,9 @@ Return summary (a short result) and stopped (true when its error says it stopped
     }
   }
 
+  // the text that says how a plan's briefs are returned and bounded
+  const BRIEF_RULES = `Return the briefs in order, each with its id, wave, title, full text, model, test and bounds. A brief's test is its one fast test command: it runs no slow test. A brief's bounds are symbols (each with its name, written <package>.<Name> (the package's last path element, then the symbol's name, as the change contract writes it), and one operation: add, change body, change signature or remove), helperFiles (the files where it may add new unexported helpers), packages (any package it moves) and files (the files it may change; for a symbol brief, the files holding its symbols). Don't list call sites or golden files in the bounds.`
+
   // plan
   let taskStart = ''
   let trailer = ''
@@ -1067,7 +1074,7 @@ Return taskStart, trailer, contract.`, S.fresh)
 - saved symbol table: ${WT}/symbols.json
 - fresh symbol table: ${freshPath} (absent when no code changed)
 ${measureLine}
-Run no slow test and no slow measurement yourself. Return the briefs in order, each with its id, wave, title, full text, model, test and bounds. A brief's test is its one fast test command: it runs no slow test. A brief's bounds are symbols (each with its name, written <package>.<Name> (the package's last path element, then the symbol's name, as the change contract writes it), and one operation: add, change body, change signature or remove), helperFiles (the files where it may add new unexported helpers), packages (any package it moves) and files (the files it may change; for a symbol brief, the files holding its symbols). Don't list call sites or golden files in the bounds.`
+Run no slow test and no slow measurement yourself. ${BRIEF_RULES}`
     plan = await A(planPrompt,
       { label: `${id} plan`, phase: 'Build', agentType: 'foreman:planner', schema: S.plan })
     if (good(plan) && contractID) {
@@ -1097,45 +1104,119 @@ Run no slow test and no slow measurement yourself. Return the briefs in order, e
     if (!await done('waves', { briefs: briefs.map((b) => ({ id: b.id, wave: b.wave, title: b.title, brief: b.brief })) }, wr.wavesOut)) return { id, stages }
   }
 
-  // slow tests
-  if (!skip('slow-tests')) {
-    const slow = await step(`${id} slow tests`, 'Build',
-      `${H('slow-tests')}\n\nRun ${I.product}'s slow tests in ${I.worktree}, as its development guide names them. Put a short result in summary; ok is false when they fail.`, S.slow)
-    await done('slow-tests', { worktree: I.worktree }, slow)
-  } else {
-    stages['slow-tests'] = true
-    log(`${id}: slow tests saved; not run again`)
+  // rounds: up to ROUNDS rounds of a slow step, a review and planned fix briefs; a task with nothing left to fix is finished
+  if (skip('rounds')) {
+    stages.rounds = true
+    log(`${id}: rounds saved; not run again`)
+    return { id, stages }
   }
+  for (let n = 1; n <= ROUNDS; n++) {
+    const RD = `${TF}/round-${n}`
+    const RS = (s.rounds || []).find((r) => r.n === n) || { n, saved: [], slow: null, review: null, fixPlan: [], fixWaves: { passed: [], implemented: [], failed: [] } }
+    const had = (name) => RS.saved.includes(name)
+    const save = async (name, input, out) => {
+      await record(`${RD}/${name}`, input, out || { ok: false, problem: `${name} agent failed` }, 'Build')
+      if (!good(out)) log(`${id}: round ${n}: ${name} failed${out ? ': ' + out.problem : ''}`)
+      return good(out)
+    }
 
-  // review
-  let rv = null
-  if (skip('review')) {
-    rv = { ok: true, problem: '', findings: s.reviewFindings }
-    stages.review = true
-    log(`${id}: review saved; not run again`)
-  } else {
-  const rb = await step(`${id} review brief`, 'Build',
-    `${H('review')}\n\nBuild the brief for a reviewer of task ${id}'s change, which is the commits task ${id} made on the run's branch, ${taskStart}..HEAD in ${I.worktree}; it doesn't cover earlier tasks' commits. Read ${SKILL('review-change')}. Write the brief as its step 2 says, with:
+    // the slow step: the product's slow tests under mason time-limit, run once for the round
+    let slow = null
+    if (had('slow-tests')) {
+      slow = RS.slow
+      log(`${id}: round ${n}: slow tests saved; not run again`)
+    } else {
+      slow = await step(`${id} slow tests ${n}`, 'Build',
+        `${HEAD(`${RD}/slow-tests`)}\n\nRun ${I.product}'s slow tests in ${I.worktree}. Find the slow test command in ${I.product}'s development guide. Then run it in ${I.worktree} as:\nmason time-limit ${SLOW_LIMIT} '<that command>'\nStart it in the background and wait for it to exit (a foreground shell call is cut off well before the limit). Return summary (a short result), passed (true when time-limit exited 0) and stopped (true when its error says it stopped at the time limit). When the guide names no slow test command, run nothing and return passed true, stopped false and a summary that says there is none. Change nothing else.`, S.slow)
+      if (!await save('slow-tests', { worktree: I.worktree, limit: SLOW_LIMIT }, slow)) return { id, stages }
+    }
+
+    // the review: findings to fix, and the low-severity ones left for the next build
+    let rv = null
+    if (had('review')) {
+      rv = RS.review
+      log(`${id}: round ${n}: review saved; not run again`)
+    } else {
+      const rb = await step(`${id} review brief ${n}`, 'Build',
+        `${HEAD(`${RD}/review`)}\n\nBuild the brief for a reviewer of task ${id}'s change, which is the commits task ${id} made on the run's branch, ${taskStart}..HEAD in ${I.worktree}; it doesn't cover earlier tasks' commits. Read ${SKILL('review-change')}. Write the brief as its step 2 says, with:
 - Intent: the task's Intent and Acceptance criteria from mason show ${id};
 - What to read: the change ${taskStart}..HEAD in ${I.worktree}, and its development guide;
 - the checklist, word for word from that step;
-- the text of the foreman:testing-method skill (${SKILL('testing-method')}), pasted in word for word.
+- the text of the foreman:testing-method skill (${SKILL('testing-method')}), pasted in word for word;
+- the slow step's result for this round: ${slow.summary} (${slow.passed ? 'passed' : slow.stopped ? 'stopped at the time limit' : 'failed'});
+- this definition: a finding that changes no behaviour, test, type or interface (wording, naming, comment style) is low severity; the reviewer returns it in deferred, not in findings.
 Return the whole brief in brief.`, S.reviewBrief)
-  if (!taskStart) rv = { ok: false, problem: 'no task start to review from' }
-  else if (good(rb)) {
-    rv = await A(rb.brief, { label: `${id} review`, phase: 'Build', agentType: 'loremason:reviewer', schema: S.review })
-  } else rv = { ok: false, problem: 'review brief failed' }
-  await done('review', { change: taskStart + '..HEAD', brief: good(rb) ? rb.brief : null }, rv)
-  }
+      let r
+      if (!taskStart) r = { ok: false, problem: 'no task start to review from' }
+      else if (good(rb)) r = await A(rb.brief, { label: `${id} review ${n}`, phase: 'Build', agentType: 'loremason:reviewer', schema: S.review })
+      else r = { ok: false, problem: 'review brief failed' }
+      const toFix = good(r) ? [...r.findings, ...(slow.passed ? [] : [`slow tests ${slow.stopped ? 'stopped at the time limit' : 'failed'}: ${slow.summary}`])] : []
+      rv = good(r) ? { ok: true, problem: '', verdict: r.verdict, findings: toFix, deferred: r.deferred } : r
+      if (!await save('review', { change: taskStart + '..HEAD', brief: good(rb) ? rb.brief : null }, rv)) return { id, stages }
+    }
 
-  // fix
-  let fx = good(rv) ? { ok: true, skipped: 'nothing to fix' } : { ok: false, problem: 'no review to fix from' }
-  if (good(rv) && rv.findings.length > 0) {
-    fx = await A(`${H('fix')}\n\nApply these review findings to task ${id}'s change in ${I.worktree}, on branch ${I.branch}, with one commit:\n${rv.findings.join('\n')}`,
-      { label: `${id} fix`, phase: 'Build', agentType: 'foreman:implementer', schema: S.impl })
+    if (rv.findings.length === 0) {
+      await done('rounds', { rounds: n }, { ok: true, problem: '', rounds: n })
+      return { id, stages }
+    }
+    if (n === ROUNDS) {
+      const blocked = makeBlock(id, `${id}: findings still open after three review and fix rounds`, rv.verdict, rv.findings, 'blocked')
+      await recordBlock(`${TF}/block`, blocked)
+      log(`${id}: blocked: ${blocked.reason}`)
+      return { id, stages, blocked }
+    }
+
+    // the fix plan: the findings cut into fix briefs by the planner's rules
+    let fixBriefs = []
+    if (had('fix-plan')) {
+      fixBriefs = RS.fixPlan
+      log(`${id}: round ${n}: fix plan saved; reused, not planned again`)
+    } else {
+      const fixFresh = `${RD}/fix-plan/fresh-symbols.json`
+      const fresh = await step(`${id} fix plan setup ${n}`, 'Build',
+        `${HEAD(`${RD}/fix-plan`)}\n\nRun git diff --name-only ${I.baseCommit}..HEAD in ${I.worktree}. Keep the files a toolset covers (mason toolset ${I.product} <files>). For each package folder holding such files, run this symbols command with ./<dir> in place of ./... and merge the outputs into ${fixFresh} (make the folder first): ${symbolsCommand || '(none: skip this step)'}
+If nothing changed, or the command is none, write no file. Change nothing else.`)
+      let fp
+      let prompt = null
+      let uncovered = []
+      if (good(fresh)) {
+        prompt = `${HEAD(`${RD}/fix-plan`)}\n\nCut the open review findings of task ${id}'s change into fix briefs, by the same rules and schema as a plan.
+- task: ${id}
+- workspace: ${I.workspace}
+- branch: ${I.branch}
+- commit trailer: ${trailer}
+- saved symbol table: ${WT}/symbols.json
+- fresh symbol table: ${fixFresh} (absent when no code changed)
+- findings:
+${rv.findings.map((f) => `  - ${f}`).join('\n')}
+Run no slow test and no slow measurement yourself. Give the fix briefs ids F1, F2, ... in order and waves from 1; there is no wave 0. A fix brief's test is its one fast test command: it runs no slow test. ${BRIEF_RULES}`
+        fp = await A(prompt, { label: `${id} fix plan ${n}`, phase: 'Build', agentType: 'foreman:planner', schema: S.plan })
+        if (good(fp) && contractID) {
+          const cov = await step(`${id} fix coverage ${n}`, 'Build',
+            `${HEAD(`${RD}/fix-plan`)}\n\nFor each brief below, run mason toolset ${I.product} <its files> and return in uncovered the IDs of the briefs for which no toolset covers the files (the output's toolset is null, or the command fails).\n${fp.briefs.map((b) => `- ${b.id}: ${((b.bounds && b.bounds.files) || []).join(' ')}`).join('\n')}`, S.coverage)
+          uncovered = good(cov) ? cov.uncovered : fp.briefs.map((b) => b.id)
+          if (!good(cov)) log(`${id}: round ${n}: fix coverage step failed; every fix brief is bounded by files alone`)
+        }
+        fp = normalise(fp, contractID, uncovered)
+        if (good(fp)) fp = await derive(fp, fixFresh)
+        if (good(fp)) {
+          const zero = fp.briefs.find((b) => b.wave === 0)
+          if (zero) fp = { ...fp, ok: false, problem: `fix brief ${zero.id}: wave 0; fix briefs start at wave 1` }
+        }
+        if (good(fp)) fp = splitWaves(fp)
+        if (good(fp)) fp = { ...fp, briefs: fp.briefs.map((b, k) => ({ ...b, id: `F${k + 1}`, inline: true })) }
+      } else fp = { ok: false, problem: 'fix plan setup failed' }
+      if (!await save('fix-plan', { findings: rv.findings, brief: prompt }, fp)) return { id, stages }
+      if ((fp.contradicts || []).length) return blockOnPick(fp.contradicts)
+      fixBriefs = fp.briefs
+    }
+
+    // the fix waves: the fix briefs through the gate, as the build's waves
+    const wr = await runWaves(fixBriefs, `${RD}/fix-waves`, `fix ${n} `, RS.fixWaves)
+    if (wr.blocked) return { id, stages, blocked: wr.blocked }
+    if (wr.pick) return blockOnPick(wr.pick)
+    if (!await save('fix-waves', { briefs: fixBriefs.map((b) => ({ id: b.id, wave: b.wave, title: b.title })) }, wr.wavesOut)) return { id, stages }
   }
-  await done('fix', { findings: good(rv) ? rv.findings : [] }, fx)
-  if (good(fx) && (fx.contradicts || []).length) return blockOnPick(fx.contradicts)
   return { id, stages }
 }
 
@@ -1178,7 +1259,7 @@ for (let i = 0; i < accepted.length; i++) {
     results.push({ id, stages: {}, blocked })
     continue
   }
-  const s = saved.tasks.find((t) => t.id === id) || { id, saved: [], taskStart: '', trailer: '', briefs: [], passed: [], reviewFindings: [] }
+  const s = saved.tasks.find((t) => t.id === id) || { id, saved: [], taskStart: '', trailer: '', briefs: [], passed: [], rounds: [] }
   // a block an earlier session saved stands until a person deletes its block file
   if (s.block) {
     const blocked = makeBlock(id, s.block.reason, s.block.lastVerdict || '', s.block.openFindings || [], 'blocked')
@@ -1192,9 +1273,9 @@ for (let i = 0; i < accepted.length; i++) {
   results.push(r)
   if (r.blocked) { blockedBy[id] = r.blocked.reason; blocks.push(r.blocked); continue }
   // stop at the first task that doesn't finish, so no later task commits ahead of it and a re-run resumes there
-  if (!(r.stages && r.stages.fix === true)) break
+  if (!(r.stages && r.stages.rounds === true)) break
 }
-const finished = writeTasksOK && results.length === accepted.length && results.every((r) => r.blocked || (r.stages && r.stages.fix === true))
+const finished = writeTasksOK && results.length === accepted.length && results.every((r) => r.blocked || (r.stages && r.stages.rounds === true))
 if (finished) {
   await step('save finished', 'Build',
     `${HEAD(I.runFolder)}\n\nWrite ${I.runFolder}/finished.json holding exactly ${JSON.stringify({ finished: true, tasks: accepted, blocked: blocks })}. Write the text as given; change nothing else.`)
