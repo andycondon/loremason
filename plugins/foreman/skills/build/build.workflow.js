@@ -29,7 +29,7 @@ const STRS = { type: 'array', items: STR }
 const TURN_CAPS = { 'foreman:implementer': { maxTurns: 40, warnAt: 30 }, 'foreman:planner': { maxTurns: 40, warnAt: 30 }, 'foreman:pre-planner': { maxTurns: 30, warnAt: 22 }, 'foreman:task-drafter': { maxTurns: 30, warnAt: 22 }, 'foreman:task-reviewer': { maxTurns: 30, warnAt: 22 }, 'foreman:change-contract-drafter': { maxTurns: 50, warnAt: 38 } }
 // the model each agent's definition names, for the run log's cost when a call names none
 const AGENT_MODELS = { 'foreman:pre-planner': 'opus', 'foreman:task-drafter': 'sonnet', 'foreman:task-reviewer': 'opus', 'foreman:planner': 'opus', 'foreman:implementer': 'sonnet', 'foreman:change-contract-drafter': 'opus' }
-// the run log: one line for each brief, planning agent, write-tasks stage and task; saved to the run folder's run-log.jsonl before the run returns
+// the run log: one line for each brief, planning agent, contract drafter, write-tasks stage and task, each added as it happens and appended to the run folder's run-log.jsonl at the next flush
 const RUN_LOG = []
 const logLine = (line) => RUN_LOG.push({ run: I.runID, ...line })
 let AGENT_CALLS = 0
@@ -111,24 +111,32 @@ function record(stageFolder, input, output, phase) {
 
 const good = (r) => r && r.ok
 
-// The run log is appended to run-log.jsonl as the run goes: flushLog saves the lines made since the last flush, so a host stop loses at most the work since the last flush. A re-run adds its own lines after the earlier ones.
+// The run log is appended to run-log.jsonl as the run goes: flushLog appends the lines made since the last flush, so a host stop loses at most the work since the last flush. A re-run adds its own lines after the earlier ones. Only readLog reads the file back, once, for the end-of-run list.
 let LOG_SAVED = 0
-let FILE_LINES = []
-let FLUSHING = Promise.resolve([])
-async function flushNow(force) {
+let FLUSHING = Promise.resolve()
+async function flushNow() {
   const pending = RUN_LOG.slice(LOG_SAVED)
-  if (!pending.length && !force) return FILE_LINES
+  if (!pending.length) return
   const r = await step('save run log', 'Build',
-    `${HEAD(I.runFolder)}\n\nAppend each line below, exactly as given, as one line to ${I.runFolder}/run-log.jsonl. Create the file when it is absent; keep the lines it already has unchanged. There may be no lines below: then append nothing. Change nothing else. Then read every line of ${I.runFolder}/run-log.jsonl back with jq -c . and return them parsed, in file order, in lines.\n\nLines:\n${pending.map((l) => JSON.stringify(l)).join('\n')}`,
-    obj({ lines: { type: 'array', items: { type: 'object' } } }, ['lines']))
-  if (good(r) && Array.isArray(r.lines)) { LOG_SAVED += pending.length; FILE_LINES = r.lines; return FILE_LINES }
+    `${HEAD(I.runFolder)}\n\nAppend each line below, exactly as given, as one line to ${I.runFolder}/run-log.jsonl. Create the file when it is absent; keep the lines it already has unchanged. Change nothing else.\n\nLines:\n${pending.map((l) => JSON.stringify(l)).join('\n')}`)
+  if (good(r)) { LOG_SAVED += pending.length; return }
   log('save run log: could not save the log; the unsaved lines are kept and tried again')
-  return FILE_LINES
 }
-// flushLog saves the unsaved lines; force reads the file back even when there are none. It returns every line the file holds (all passes); the lines it could not save are added after them.
-function flushLog(force) {
-  FLUSHING = FLUSHING.then(() => flushNow(force))
-  return FLUSHING.then((f) => [...f, ...RUN_LOG.slice(LOG_SAVED)])
+// flushLog appends the unsaved lines; flushes run one at a time, in order.
+function flushLog() {
+  FLUSHING = FLUSHING.then(() => flushNow())
+  return FLUSHING
+}
+// readLog flushes, then reads the whole file back (all passes); the lines it could not save are added after them. When the read fails it falls back to this pass's lines.
+async function readLog() {
+  await flushLog()
+  const r = await step('read run log', 'Build',
+    `${HEAD(I.runFolder)}\n\nRead every line of ${I.runFolder}/run-log.jsonl with jq -c . and return them parsed, in file order, in lines; return no lines when the file is absent. Change nothing.`,
+    obj({ lines: { type: 'array', items: { type: 'object' } } }, ['lines']))
+  const unsaved = RUN_LOG.slice(LOG_SAVED)
+  if (good(r) && Array.isArray(r.lines)) return [...r.lines, ...unsaved]
+  log('read run log failed: the end-of-run list is made from this pass\'s lines only')
+  return [...RUN_LOG]
 }
 
 // the last line for each key (kind, task, round, id, what): a line a later pass wrote again replaces the earlier one
@@ -246,7 +254,7 @@ const scorecardLine = (lines, extra) => {
 }
 // saveEndOfRun writes the list to the run folder's end-of-run.md, from the whole run log as the file holds it and the blocks found so far, and adds the scorecard's line to the efficiency notes the run names; it returns the text. known: IDs of tasks and contracts the saved state names.
 async function saveEndOfRun(blocks, known) {
-  const lines = await flushLog(true)
+  const lines = await readLog()
   const groups = decisionIdsByTask(lines)
   const contradicted = contradictedIds(lines)
   let decisions = [], reqs = []

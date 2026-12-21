@@ -104,8 +104,9 @@ async function agent(prompt, opts) {
   if (L === 'save run log') {
     var lines = prompt.split('Lines:\n')[1].split('\n').filter(function (x) { return x })
     FS[RF + '/run-log.jsonl'] = (FS[RF + '/run-log.jsonl'] || []).concat(lines.map(function (x) { return JSON.parse(x) }))
-    return { ok: true, problem: '', lines: FS[RF + '/run-log.jsonl'] }
+    return { ok: true, problem: '' }
   }
+  if (L === 'read run log') return { ok: true, problem: '', lines: (FS[RF + '/run-log.jsonl'] || []).slice() }
   if (L === 'add scorecard to efficiency notes') {
     var ep = prompt.match(/one new line to (\S+)\./)[1]
     FS[ep] = (FS[ep] || []).concat([prompt.split('Line:\n')[1]])

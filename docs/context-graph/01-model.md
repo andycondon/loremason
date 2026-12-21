@@ -236,6 +236,7 @@ Edges not drawn:
 | `part_of` | chain → initiative | The initiative whose design the chain belongs to. |
 | `supersedes` | decision → decision | Replaces the older decision. |
 | `amends` | decision → decision | Changes part of the older decision; the older one stays accepted. |
+| `bears_on` | decision → requirement | A requirement the decision affects. Doesn't propagate. |
 | `revision_of` | revision → previous revision | `X@rN` is a revision of `X@r(N-1)`; both are versions of record X. Implied by the ID (section 6), so not stored. |
 
 ### 3.3 The bridge

@@ -1451,8 +1451,26 @@ var TESTS = {
     eq('more lines', after.length > n, true)
     eq('finished task not logged again', runLog('task').filter(function (x) { return x.task === 'task_A' }).length, 1)
   },
+  'a flush only appends; the log is read back once, for the end-of-run list': async function () {
+    await runOnce()
+    eq('flushes ask for no read-back', PROMPTS['save run log'].indexOf('jq') < 0, true)
+    eq('read once', CALLS.filter(function (c) { return c === 'read run log' }).length, 1)
+    eq('list made from the file', md().indexOf('## Scorecard') >= 0, true)
+  },
 }
 
+function md() { return FS[RF + '/end-of-run.md'] || '' }
+function part(name) { var s = md().split('## ' + name + '\n\n')[1]; return s ? s.split('\n## ')[0].trim() : '' }
+// runs main with an agent that never returns at label: the host stopped the run there
+async function stoppedAt(label) {
+  var hit
+  var reached = new Promise(function (res) { hit = res })
+  var ag = function (p, o) { if (o.label === label) { hit(); return new Promise(function () {}) } return agent(p, o) }
+  CALLS = []; REVIEWED = {}
+  main(ARGS, ag, log)
+  await reached
+  for (var i = 0; i < 50; i++) await null
+}
 function withDraft(id) {
   CONTRACT[id + ' contract state'] = { ok: true, problem: '', state: 'none', plan: '', priorRounds: 0, lastReport: '' }
   CONTRACT[id + ' draft contract'] = { ok: true, problem: '', noSymbols: false, plan: 'plan_' + id, decisions: [], contradicts: [] }
