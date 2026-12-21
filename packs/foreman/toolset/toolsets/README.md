@@ -28,3 +28,5 @@ lookup: example-lookup
 - `fixers`: commands that fix what the gate found, each with its own `name` and the command to `run`. A name can't repeat another tool's.
 - `symbols`: the command that produces the product's symbols.
 - `lookup`: the command that starts the code lookup server.
+
+A tool named `measure`, with the measure role, comes from the product's config rather than the toolset file, and `mason toolset` lists it last.
