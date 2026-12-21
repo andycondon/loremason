@@ -1046,6 +1046,29 @@ var TESTS = {
     eq('problem', o.problem, "wave 0's test TestX passes")
     eq('wave 1 not built', has('task_A B1'), false)
   },
+  'a listed measurement runs on the contract\'s packages before the plan and the planner reads it': async function () {
+    MEASURE.task_A = { ok: true, problem: '', contract: 'plan_a', folders: ['a', 'b'], command: 'mutate ./...' }
+    await runOnce()
+    eq('time limit', PROMPTS['task_A measure run'].indexOf('mason time-limit 60m') >= 0, true)
+    eq('command per folder', PROMPTS['task_A measure run'].indexOf('mutate ./a; mutate ./b') >= 0, true)
+    eq('no ./...', PROMPTS['task_A measure run'].indexOf('./...') < 0, true)
+    eq('before plan', CALLS.indexOf('task_A measure run') >= 0 && CALLS.indexOf('task_A measure run') < CALLS.indexOf('task_A plan'), true)
+    eq('planner reads it', PROMPTS['task_A plan'].indexOf('- slow measurement: ' + tf('task_A', 1) + '/measure/results.txt') >= 0, true)
+  },
+  'no measure tool, no measurement': async function () {
+    MEASURE.task_A = { ok: true, problem: '', contract: 'plan_a', folders: ['a'], command: '' }
+    await runOnce()
+    eq('not run', has('task_A measure run'), false)
+    eq('ran', FS[tf('task_A', 1) + '/measure/output.json'].ran, false)
+    eq('planner prompt', PROMPTS['task_A plan'].indexOf('- slow measurement: none') >= 0, true)
+  },
+  'a task with no change contract gets no measurement': async function () {
+    MEASURE.task_A = { ok: true, problem: '', contract: '', folders: [], command: 'mutate ./...' }
+    await runOnce()
+    eq('not run', has('task_A measure run'), false)
+    eq('ran', FS[tf('task_A', 1) + '/measure/output.json'].ran, false)
+    eq('planner prompt', PROMPTS['task_A plan'].indexOf('slow measurement: none') >= 0, true)
+  },
   'a contract pick contradicting an accepted record blocks the task': async function () {
     withDraft('task_B')
     CONTRACT['task_B draft contract'] = { ok: true, problem: '', noSymbols: false, plan: 'plan_task_B', decisions: ['dec_n'], contradicts: ['dec_x'] }

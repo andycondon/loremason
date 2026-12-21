@@ -62,6 +62,8 @@ const S = {
   gateStep: obj({ passed: { type: 'boolean' }, failures: { type: 'array', items: { type: 'object', properties: { files: STRS, text: STR }, required: ['files', 'text'] } } }, ['passed', 'failures']),
   suite: obj({ passed: { type: 'boolean' }, failures: { type: 'array', items: { type: 'object', properties: { files: STRS, text: STR }, required: ['files', 'text'] } } }, ['passed', 'failures']),
   slow: obj({ summary: STR }, ['summary']),
+  measure: obj({ contract: STR, folders: STRS, command: STR }, ['contract', 'folders', 'command']),
+  measureRun: obj({ summary: STR, stopped: { type: 'boolean' } }, ['summary', 'stopped']),
   reviewBrief: obj({ brief: STR }, ['brief']),
   review: obj({ verdict: STR, findings: STRS }, ['verdict', 'findings']),
   contractState: obj({ state: STR, plan: STR, priorRounds: { type: 'number' }, lastReport: STR }, ['state', 'plan', 'priorRounds', 'lastReport']),
@@ -71,7 +73,7 @@ const S = {
   precheck: obj({ passed: { type: 'boolean' }, report: STR }, ['passed', 'report']),
   resume: obj({
     writeTasks: { type: 'object', properties: { saved: { type: 'boolean' }, tasksSaved: { type: 'boolean' }, tasks: STRS, dependsOn: { type: 'object' }, blocked: { type: 'array', items: { type: 'object' } }, symbolsCommand: STR }, required: ['saved', 'tasksSaved', 'tasks', 'symbolsCommand'] },
-    tasks: { type: 'array', items: { type: 'object', properties: { id: STR, block: { type: 'object' }, saved: STRS, taskStart: STR, trailer: STR, contract: STR, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, model: STR, test: STR, bounds: BOUNDS, derived: { type: 'object', properties: { callSites: STRS, goldenFiles: STRS } } }, required: ['id', 'wave', 'title', 'model', 'test', 'bounds'] } }, passed: STRS, implemented: { type: 'array', items: { type: 'object', properties: { id: STR, waveStart: STR, result: { type: 'object' } }, required: ['id', 'waveStart', 'result'] } }, failed: { type: 'array', items: { type: 'object', properties: { id: STR, waveStart: STR, restarts: { type: 'number' }, recuts: { type: 'number' }, problem: STR, gate: { type: 'array', items: { type: 'object' } }, commits: STRS, result: { type: ['object', 'null'] } }, required: ['id', 'waveStart', 'restarts', 'problem', 'gate', 'commits'] } }, contractWrong: { type: 'number' }, contractActions: STRS, reviewFindings: STRS }, required: ['id', 'saved', 'taskStart', 'trailer', 'contract', 'briefs', 'passed', 'reviewFindings'] } },
+    tasks: { type: 'array', items: { type: 'object', properties: { id: STR, block: { type: 'object' }, saved: STRS, taskStart: STR, trailer: STR, contract: STR, measure: { type: ['object', 'null'] }, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, model: STR, test: STR, bounds: BOUNDS, derived: { type: 'object', properties: { callSites: STRS, goldenFiles: STRS } } }, required: ['id', 'wave', 'title', 'model', 'test', 'bounds'] } }, passed: STRS, implemented: { type: 'array', items: { type: 'object', properties: { id: STR, waveStart: STR, result: { type: 'object' } }, required: ['id', 'waveStart', 'result'] } }, failed: { type: 'array', items: { type: 'object', properties: { id: STR, waveStart: STR, restarts: { type: 'number' }, recuts: { type: 'number' }, problem: STR, gate: { type: 'array', items: { type: 'object' } }, commits: STRS, result: { type: ['object', 'null'] } }, required: ['id', 'waveStart', 'restarts', 'problem', 'gate', 'commits'] } }, contractWrong: { type: 'number' }, contractActions: STRS, reviewFindings: STRS }, required: ['id', 'saved', 'taskStart', 'trailer', 'contract', 'briefs', 'passed', 'reviewFindings'] } },
   }, ['writeTasks', 'tasks']),
   contractBrief: obj({ brief: STR }, ['brief']),
   contractReview: obj({ verdict: STR, report: STR, block: STR, blockDetail: STR }, ['verdict', 'report', 'block', 'blockDetail']),
@@ -80,6 +82,9 @@ const S = {
 async function A(prompt, opts) {
   try { return await agent(prompt, opts) } catch (e) { log(`${opts && opts.label}: agent failed: ${e.message}`); return null }
 }
+
+// quote a string for sh
+const shq = (x) => "'" + String(x).split("'").join("'\\''") + "'"
 
 // A run step: a plain agent that runs commands.
 function step(label, phase, prompt, schema) {
@@ -101,7 +106,10 @@ const recordBlock = (folder, b) => record(folder, { task: b.task }, { ok: true, 
 const verdictLine = (r) => { const m = r.match(/^Verdict:\s*(.+)$/gmi); return m ? m[m.length - 1].replace(/^Verdict:\s*/i, '').trim().toLowerCase() : '' }
 
 // a task's stages run in this order
-const STAGES = ['contract', 'plan', 'waves', 'slow-tests', 'review', 'fix']
+const STAGES = ['contract', 'measure', 'plan', 'waves', 'slow-tests', 'review', 'fix']
+
+// the wall-clock limit of the slow measurement and of the slow test step
+const SLOW_LIMIT = '60m'
 
 // the gate's steps in the order it runs them, stopping at the first that fails; bounds is the workflow's own check, the others run the toolset's gate command of the same name
 const GATE_STEPS = ['format', 'bounds', 'build', 'check', 'api', 'test']
@@ -226,6 +234,7 @@ function resumeState() {
   - block: when block/output.json exists with .blocked true and .kind 'blocked', the object {reason, lastVerdict, openFindings} from it, else omit it;
   - saved: the names, in the order ${STAGES.join(', ')}, of the stages whose <stage>/output.json exists with .ok true, except that plan counts only when plan/input.json also has a non-empty .setup.taskStart;
   - taskStart: plan/input.json .setup.taskStart, and trailer: plan/input.json .trailer, when plan counts, else '';
+  - measure: measure/output.json when measure counts, else null;
   - briefs: plan/output.json .briefs mapped to {id, wave, title, model, test, bounds, derived}, when plan counts, else [];
   - passed: the IDs of the direct subfolders of waves/briefs/ (not folders deeper down) whose output.json has .gatePassed true;
   - implemented: one {id, waveStart, result} for each direct subfolder of waves/briefs/ whose output.json has .implemented true and .gatePassed false: its ID, its .waveStart and its .result;
@@ -988,6 +997,35 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
     stages.contract = true
   }
 
+  // measure: the product's slow measurement on the packages the change contract touches, before the plan
+  let measured = null
+  if (skip('measure')) {
+    stages.measure = true
+    measured = s.measure || { ran: false }
+    log(`${id}: measure saved; not run again`)
+  } else {
+    const ms = await step(`${id} measure setup`, 'Build',
+      `${H('measure')}\n\nDo these in order and change nothing.
+1. contract: run mason show ${id}; the ID of the plan with status accepted among its links in by derived_from, or empty, and then return at once with folders [] and command ''.
+2. folders: from that change contract (mason show <contract>), the repository-relative folder of each \`### <path>\` heading under its \`## Examples\`, plus, for each \`## Change table\` row whose package no such heading holds, the folder of the file declaring that symbol in ${I.worktree}, found with the toolset's lookup tool or grep; each once.
+3. command: run mason toolset ${I.product} <one file in each of those folders> and return the command of the tool whose role is measure, or '' when there is none or the toolset is null.
+Return contract, folders, command.`, S.measure)
+    const why = !good(ms) ? 'the measure setup step failed' : !ms.contract ? 'the task has no accepted change contract' : !ms.command ? 'the product lists no slow measurement for these packages' : !ms.folders.length ? 'the change contract names no package folder' : ''
+    if (why) {
+      measured = { ok: true, problem: '', ran: false, reason: why }
+      await done('measure', { task: id }, measured)
+    } else {
+      const cmd = ms.folders.map((f) => ms.command.split('./...').join('./' + f)).join('; ')
+      const results = `${TF}/measure/results.txt`
+      const run = await step(`${id} measure run`, 'Build',
+        `${H('measure')}\n\nRun the slow measurement. Make the folder ${TF}/measure first. Then, in ${I.worktree}, run this command in the background, writing its stdout and stderr to ${results}, and wait for it to exit (a foreground shell call is cut off well before the limit):
+mason time-limit ${SLOW_LIMIT} ${shq(cmd)}
+Return summary (a short result) and stopped (true when its error says it stopped at the time limit). Change nothing else.`, S.measureRun)
+      measured = { ok: true, problem: '', ran: true, command: cmd, results, summary: good(run) ? run.summary : '', stopped: good(run) ? !!run.stopped : false, failed: !good(run) }
+      await done('measure', { task: id, folders: ms.folders, command: ms.command }, measured)
+    }
+  }
+
   // plan
   let taskStart = ''
   let trailer = ''
@@ -1015,6 +1053,9 @@ Return taskStart, trailer, contract.`, S.fresh)
   trailer = good(fresh) ? fresh.trailer : ''
   contractID = good(fresh) ? fresh.contract || '' : ''
   const freshPath = `${TF}/plan/fresh-symbols.json`
+  const measureLine = measured && measured.ran
+    ? `- slow measurement: ${measured.results} (${measured.command})${measured.stopped ? '; it was stopped at its time limit, so plan without it' : measured.failed ? '; it failed, so plan without it' : ''}`
+    : '- slow measurement: none'
   let planPrompt = null
   let uncovered = []
   if (good(fresh)) {
@@ -1025,7 +1066,8 @@ Return taskStart, trailer, contract.`, S.fresh)
 - commit trailer: ${trailer}
 - saved symbol table: ${WT}/symbols.json
 - fresh symbol table: ${freshPath} (absent when no code changed)
-Return the briefs in order, each with its id, wave, title, full text, model, test and bounds. A brief's test is its one fast test command: it runs no slow test. A brief's bounds are symbols (each with its name, written <package>.<Name> (the package's last path element, then the symbol's name, as the change contract writes it), and one operation: add, change body, change signature or remove), helperFiles (the files where it may add new unexported helpers), packages (any package it moves) and files (the files it may change; for a symbol brief, the files holding its symbols). Don't list call sites or golden files in the bounds.`
+${measureLine}
+Run no slow test and no slow measurement yourself. Return the briefs in order, each with its id, wave, title, full text, model, test and bounds. A brief's test is its one fast test command: it runs no slow test. A brief's bounds are symbols (each with its name, written <package>.<Name> (the package's last path element, then the symbol's name, as the change contract writes it), and one operation: add, change body, change signature or remove), helperFiles (the files where it may add new unexported helpers), packages (any package it moves) and files (the files it may change; for a symbol brief, the files holding its symbols). Don't list call sites or golden files in the bounds.`
     plan = await A(planPrompt,
       { label: `${id} plan`, phase: 'Build', agentType: 'foreman:planner', schema: S.plan })
     if (good(plan) && contractID) {

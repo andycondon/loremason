@@ -4,12 +4,12 @@
 // do, so a test proves the workflow's own rules, not the agents.
 var ARGS = { prd: 'prd_x', product: 'p', productFolder: '/p', workspace: '/ws', runID: 'R', runFolder: '/ws/.loremason/runs/R', baseCommit: 'c0', worktree: '/ws/.worktrees/R', branch: 'R', pluginRoot: '/pl' }
 var RF = ARGS.runFolder
-var STAGE_NAMES = ['contract', 'plan', 'waves', 'slow-tests', 'review', 'fix']
+var STAGE_NAMES = ['contract', 'measure', 'plan', 'waves', 'slow-tests', 'review', 'fix']
 var CHOICES = {}
-var FS, GIT, CALLS, FAIL, PLANS, REVIEWED, LOG, STATUS, NOPRODUCT, DEPS, REVIEWS, CONTRA, CONTRACT, PROMPTS, OPTS, CONTRACTOF, UNCOVERED, CWRONG, DERIVED, INFLIGHT, MAXINFLIGHT, BRIEFLINE, FILES, WAVE0, REPORTED, CHECKOUTS, GATE, TOOLS, FIXED, SUITE, EMPTYPICK, HOOKS, CUT, RECUT, MISFIT
+var FS, GIT, CALLS, FAIL, PLANS, REVIEWED, LOG, STATUS, NOPRODUCT, DEPS, REVIEWS, CONTRA, CONTRACT, PROMPTS, OPTS, CONTRACTOF, UNCOVERED, CWRONG, DERIVED, INFLIGHT, MAXINFLIGHT, BRIEFLINE, FILES, WAVE0, REPORTED, CHECKOUTS, GATE, TOOLS, FIXED, SUITE, EMPTYPICK, HOOKS, CUT, RECUT, MISFIT, MEASURE, MEASURERUN
 var DEFAULT_TOOLS = ['format', 'build', 'check', 'api', 'test'].map(function (n) { return { name: n, role: 'gate', command: 'run-' + n } })
 
-function reset() { FS = {}; GIT = ['base']; CALLS = []; FAIL = {}; PLANS = {}; REVIEWED = {}; LOG = []; STATUS = {}; NOPRODUCT = {}; DEPS = {}; REVIEWS = {}; CONTRA = {}; CONTRACT = {}; CHOICES = {}; PROMPTS = {}; OPTS = {}; CONTRACTOF = {}; UNCOVERED = {}; CWRONG = {}; DERIVED = {}; INFLIGHT = 0; MAXINFLIGHT = 0; BRIEFLINE = {}; FILES = {}; WAVE0 = {}; REPORTED = {}; CHECKOUTS = []; GATE = {}; TOOLS = {}; FIXED = {}; SUITE = {}; EMPTYPICK = {}; HOOKS = {}; CUT = {}; RECUT = {}; MISFIT = {} }
+function reset() { FS = {}; GIT = ['base']; CALLS = []; FAIL = {}; PLANS = {}; REVIEWED = {}; LOG = []; STATUS = {}; NOPRODUCT = {}; DEPS = {}; REVIEWS = {}; CONTRA = {}; CONTRACT = {}; CHOICES = {}; PROMPTS = {}; OPTS = {}; CONTRACTOF = {}; UNCOVERED = {}; CWRONG = {}; DERIVED = {}; INFLIGHT = 0; MAXINFLIGHT = 0; BRIEFLINE = {}; FILES = {}; WAVE0 = {}; REPORTED = {}; CHECKOUTS = []; GATE = {}; TOOLS = {}; FIXED = {}; SUITE = {}; EMPTYPICK = {}; HOOKS = {}; CUT = {}; RECUT = {}; MISFIT = {}; MEASURE = {}; MEASURERUN = {} }
 function head() { return 'c' + (GIT.length - 1) }
 function planOf(id) {
   return PLANS[id] || [{ id: 'B1', wave: 1, title: 't1', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f1'] } }, { id: 'B2', wave: 2, title: 't2', brief: 'do 2', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f2'] } }]
@@ -50,6 +50,7 @@ function resume() {
       .map(function (k) { var o = FS[k]; return { id: k.split('/').slice(-2)[0], waveStart: o.waveStart || '', restarts: o.restarts || 0, recuts: o.recuts || 0, problem: o.problem || '', gate: o.gate || [], commits: o.commits || [], result: o.result === undefined ? null : o.result } })
     return {
       implemented: implemented, failed: failed, id: id, saved: saved, taskStart: hasPlan ? pin.setup.taskStart : '', trailer: hasPlan ? pin.trailer : '',
+      measure: saved.indexOf('measure') >= 0 ? FS[TF + '/measure/output.json'] : null,
       contract: hasPlan ? (pin.setup.contract || '') : '',
       briefs: hasPlan ? FS[TF + '/plan/output.json'].briefs.map(function (b) { return { id: b.id, wave: b.wave, title: b.title, model: b.model, test: b.test, bounds: b.bounds, derived: b.derived } }) : [],
       contractWrong: (FS[TF + '/contract-wrong/output.json'] || {}).count || 0, contractActions: (FS[TF + '/contract-wrong/output.json'] || {}).actions || [],
@@ -117,6 +118,8 @@ async function agent(prompt, opts) {
   if (/ wave 0 check$/.test(L)) return WAVE0[L.split(' ')[0]] || { ok: true, problem: '', builds: true, ran: 1, passed: [] }
   if (/ B\d derive$/.test(L)) { var dl = L.replace(/ derive$/, ''); return { ok: true, problem: '', callSites: DERIVED[dl] ? DERIVED[dl].callSites : [], goldenFiles: DERIVED[dl] ? DERIVED[dl].goldenFiles : [] } }
   if (/ coverage$/.test(L)) return { ok: true, problem: '', uncovered: UNCOVERED[L.split(' ')[0]] || [] }
+  if (/ measure setup$/.test(L)) return MEASURE[L.split(' ')[0]] || { ok: true, problem: '', contract: '', folders: [], command: '' }
+  if (/ measure run$/.test(L)) return MEASURERUN[L] || { ok: true, problem: '', summary: 'measured', stopped: false }
   if (/ plan$/.test(L)) { var id = L.split(' ')[0]; return { ok: true, problem: '', gaps: [], contradicts: CONTRA['plan ' + id] || [], decisions: [], briefs: planOf(id) } }
   if (/ B\d misfit recut$/.test(L)) return MISFIT[L] || { ok: true, problem: '', action: 'recut', reason: 'fake re-cut', brief: Object.assign({}, planOf(L.split(' ')[0]).filter(function (b) { return b.id === L.split(' ')[1] })[0], { brief: 'redo' }) }
   if (/ B\d recut$/.test(L)) return RECUT[L] || { ok: true, problem: '', cut: false, reason: 'fake: no re-cut' }
