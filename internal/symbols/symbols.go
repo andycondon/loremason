@@ -1,5 +1,5 @@
-// Package symbols holds the shared symbol table format, its check (Parse) and
-// the diff of two tables (Compare, DiffFiles).
+// Package symbols holds the shared symbol table format, its writer (Table.Write),
+// its check (Parse) and the diff of two tables (Compare, DiffFiles).
 //
 // A table is one JSON object. It has three top-level fields: format, language and symbols. Each
 // symbol has five fields: name, kind, signature, source_hash and callers.
@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/andycondon/loremason/internal/diag"
 	"github.com/andycondon/loremason/internal/record"
@@ -116,6 +117,45 @@ func Parse(path string, data []byte) (*Table, diag.List) {
 		return nil, ds
 	}
 	return &table, nil
+}
+
+// Write writes the table in the one form the format takes, the symbols in
+// t.Symbols' order. A producer builds a Table and calls Write, and never
+// writes the JSON itself. Characters are written as themselves, so the text
+// passes Parse's reader. It returns the first write error.
+func (t *Table) Write(w io.Writer) error {
+	var b strings.Builder
+	b.WriteString("{\n  \"format\": " + quote(Format) + ",\n")
+	b.WriteString("  \"language\": " + quote(t.Language) + ",\n")
+	if len(t.Symbols) == 0 {
+		b.WriteString("  \"symbols\": []\n}\n")
+	} else {
+		b.WriteString("  \"symbols\": [\n")
+		lines := make([]string, len(t.Symbols))
+		for i, s := range t.Symbols {
+			callers := make([]string, len(s.Callers))
+			for j, c := range s.Callers {
+				callers[j] = quote(c)
+			}
+			lines[i] = "    {\"name\": " + quote(s.Name) + ", \"kind\": " + quote(s.Kind) +
+				", \"signature\": " + quote(s.Signature) + ", \"source_hash\": " + quote(s.SourceHash) +
+				", \"callers\": [" + strings.Join(callers, ", ") + "]}"
+		}
+		b.WriteString(strings.Join(lines, ",\n"))
+		b.WriteString("\n  ]\n}\n")
+	}
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
+// quote writes s as a JSON string, leaving <, & and / and characters outside
+// the Basic Multilingual Plane as themselves.
+func quote(s string) string {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(s) // a string always encodes
+	return strings.TrimSuffix(buf.String(), "\n")
 }
 
 // notATable words the one diagnostic for a JSON object the YAML reader
