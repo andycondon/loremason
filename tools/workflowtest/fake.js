@@ -32,7 +32,7 @@ function savedStages(TF) {
 
 function blockOf(TF) {
   var b = FS[TF + '/block/output.json']
-  return b && b.blocked && b.kind === 'blocked' ? { reason: b.reason, lastVerdict: b.lastVerdict, openFindings: b.openFindings } : undefined
+  return b && b.blocked && b.kind === 'blocked' ? { reason: b.reason, lastVerdict: b.lastVerdict, openFindings: b.openFindings, class: b.class } : undefined
 }
 
 function waveState(base) {
@@ -105,6 +105,11 @@ async function agent(prompt, opts) {
     var lines = prompt.split('Lines:\n')[1].split('\n').filter(function (x) { return x })
     FS[RF + '/run-log.jsonl'] = (FS[RF + '/run-log.jsonl'] || []).concat(lines.map(function (x) { return JSON.parse(x) }))
     return { ok: true, problem: '', lines: FS[RF + '/run-log.jsonl'] }
+  }
+  if (L === 'add scorecard to efficiency notes') {
+    var ep = prompt.match(/one new line to (\S+)\./)[1]
+    FS[ep] = (FS[ep] || []).concat([prompt.split('Line:\n')[1]])
+    return { ok: true, problem: '' }
   }
   if (L === 'save end-of-run list') { FS[RF + '/end-of-run.md'] = prompt.slice(prompt.indexOf('\nText:\n') + 7); return { ok: true, problem: '' } }
   if (L === 'save tasks') { FS[RF + '/write-tasks/tasks.json'] = JSON.parse(prompt.match(/holding exactly (\{.*\})\./)[1]); return { ok: true, problem: '' } }
