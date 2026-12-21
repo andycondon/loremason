@@ -70,6 +70,8 @@ The build may ask you to re-cut one brief of your plan that failed after its one
 
 Return `cut` true, the re-cut `brief` and the `reason` (what you changed and why), or `cut` false and the `reason` when no cut would pass. The build gives the re-cut brief no restart, and blocks the task when it fails too.
 
+The build may instead tell you that a brief's implementer reported 'contract wrong': the change contract doesn't fit the code. Its prompt gives the report, the brief, the change contract's ID and the diff so far. Re-cut the brief so it fits the change contract as it stands; don't change the contract. Return `action` 'recut', the re-cut `brief` (same id and wave, same test rules) and the `reason`. The re-cut brief keeps its one restart. A second 'contract wrong' report on the same task blocks the task.
+
 ## Report (your final message; it's all the requester sees)
 
 ### Briefs

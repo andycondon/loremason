@@ -6,10 +6,10 @@ var ARGS = { prd: 'prd_x', product: 'p', productFolder: '/p', workspace: '/ws', 
 var RF = ARGS.runFolder
 var STAGE_NAMES = ['contract', 'plan', 'waves', 'slow-tests', 'review', 'fix']
 var CHOICES = {}
-var FS, GIT, CALLS, FAIL, PLANS, REVIEWED, LOG, STATUS, NOPRODUCT, DEPS, REVIEWS, CONTRA, CONTRACT, PROMPTS, OPTS, CONTRACTOF, UNCOVERED, CWRONG, DERIVED, INFLIGHT, MAXINFLIGHT, BRIEFLINE, FILES, WAVE0, REPORTED, CHECKOUTS, GATE, TOOLS, FIXED, SUITE, EMPTYPICK, HOOKS, CUT, RECUT
+var FS, GIT, CALLS, FAIL, PLANS, REVIEWED, LOG, STATUS, NOPRODUCT, DEPS, REVIEWS, CONTRA, CONTRACT, PROMPTS, OPTS, CONTRACTOF, UNCOVERED, CWRONG, DERIVED, INFLIGHT, MAXINFLIGHT, BRIEFLINE, FILES, WAVE0, REPORTED, CHECKOUTS, GATE, TOOLS, FIXED, SUITE, EMPTYPICK, HOOKS, CUT, RECUT, MISFIT
 var DEFAULT_TOOLS = ['format', 'build', 'check', 'api', 'test'].map(function (n) { return { name: n, role: 'gate', command: 'run-' + n } })
 
-function reset() { FS = {}; GIT = ['base']; CALLS = []; FAIL = {}; PLANS = {}; REVIEWED = {}; LOG = []; STATUS = {}; NOPRODUCT = {}; DEPS = {}; REVIEWS = {}; CONTRA = {}; CONTRACT = {}; CHOICES = {}; PROMPTS = {}; OPTS = {}; CONTRACTOF = {}; UNCOVERED = {}; CWRONG = {}; DERIVED = {}; INFLIGHT = 0; MAXINFLIGHT = 0; BRIEFLINE = {}; FILES = {}; WAVE0 = {}; REPORTED = {}; CHECKOUTS = []; GATE = {}; TOOLS = {}; FIXED = {}; SUITE = {}; EMPTYPICK = {}; HOOKS = {}; CUT = {}; RECUT = {} }
+function reset() { FS = {}; GIT = ['base']; CALLS = []; FAIL = {}; PLANS = {}; REVIEWED = {}; LOG = []; STATUS = {}; NOPRODUCT = {}; DEPS = {}; REVIEWS = {}; CONTRA = {}; CONTRACT = {}; CHOICES = {}; PROMPTS = {}; OPTS = {}; CONTRACTOF = {}; UNCOVERED = {}; CWRONG = {}; DERIVED = {}; INFLIGHT = 0; MAXINFLIGHT = 0; BRIEFLINE = {}; FILES = {}; WAVE0 = {}; REPORTED = {}; CHECKOUTS = []; GATE = {}; TOOLS = {}; FIXED = {}; SUITE = {}; EMPTYPICK = {}; HOOKS = {}; CUT = {}; RECUT = {}; MISFIT = {} }
 function head() { return 'c' + (GIT.length - 1) }
 function planOf(id) {
   return PLANS[id] || [{ id: 'B1', wave: 1, title: 't1', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f1'] } }, { id: 'B2', wave: 2, title: 't2', brief: 'do 2', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f2'] } }]
@@ -52,6 +52,7 @@ function resume() {
       implemented: implemented, failed: failed, id: id, saved: saved, taskStart: hasPlan ? pin.setup.taskStart : '', trailer: hasPlan ? pin.trailer : '',
       contract: hasPlan ? (pin.setup.contract || '') : '',
       briefs: hasPlan ? FS[TF + '/plan/output.json'].briefs.map(function (b) { return { id: b.id, wave: b.wave, title: b.title, model: b.model, test: b.test, bounds: b.bounds, derived: b.derived } }) : [],
+      contractWrong: (FS[TF + '/contract-wrong/output.json'] || {}).count || 0, contractActions: (FS[TF + '/contract-wrong/output.json'] || {}).actions || [],
       block: blockOf(TF), passed: passed, reviewFindings: saved.indexOf('review') >= 0 ? FS[TF + '/review/output.json'].findings : [],
     }
   })
@@ -117,6 +118,7 @@ async function agent(prompt, opts) {
   if (/ B\d derive$/.test(L)) { var dl = L.replace(/ derive$/, ''); return { ok: true, problem: '', callSites: DERIVED[dl] ? DERIVED[dl].callSites : [], goldenFiles: DERIVED[dl] ? DERIVED[dl].goldenFiles : [] } }
   if (/ coverage$/.test(L)) return { ok: true, problem: '', uncovered: UNCOVERED[L.split(' ')[0]] || [] }
   if (/ plan$/.test(L)) { var id = L.split(' ')[0]; return { ok: true, problem: '', gaps: [], contradicts: CONTRA['plan ' + id] || [], decisions: [], briefs: planOf(id) } }
+  if (/ B\d misfit recut$/.test(L)) return MISFIT[L] || { ok: true, problem: '', action: 'recut', reason: 'fake re-cut', brief: Object.assign({}, planOf(L.split(' ')[0]).filter(function (b) { return b.id === L.split(' ')[1] })[0], { brief: 'redo' }) }
   if (/ B\d recut$/.test(L)) return RECUT[L] || { ok: true, problem: '', cut: false, reason: 'fake: no re-cut' }
   if (/ B\d recut implement$/.test(L)) { GIT.push(L); return { ok: true, problem: '', commits: REPORTED[L] || [head()], departures: [], choices: [], contradicts: [], decisions: [], contractWrong: CWRONG[L] || '' } }
   if (/ B\d restart$/.test(L)) {

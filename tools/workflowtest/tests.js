@@ -62,11 +62,13 @@ var TESTS = {
   },
   'a brief returning contractWrong is not passed and the run stops unfinished': async function () {
     CWRONG['task_A B1'] = 'the signature differs'
+    MISFIT['task_A B1 misfit recut'] = { ok: true, problem: '', action: 'revise', reason: 'no cut' }
     var r = await runOnce()
     eq('finished', r.finished, false)
     var out = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
     eq('gate', out.gatePassed, false)
-    eq('problem', out.problem, 'contract wrong: the signature differs')
+    eq('problem', out.problem, 'contract wrong: the planner did not re-cut the brief: no cut')
+    eq('no restart', has('task_A B1 restart'), false)
     eq('later brief not built', has('task_A B2'), false)
   },
   'a brief that removes or changes a signature gets its derived call sites and golden files, and its bounds stay as planned': async function () {
@@ -788,6 +790,55 @@ var TESTS = {
     eq('saved failure', PROMPTS['task_A B1 restart'].indexOf('TestOne fails') >= 0, true)
     eq('finished', r.finished, true)
     eq('restarts', FS[tf('task_A', 1) + '/waves/briefs/B1/output.json'].restarts, 1)
+  },
+  'a contract wrong report goes to the planner and keeps the restart': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    CWRONG['task_A B1'] = 'the signature differs'
+    GATE['task_A B1 gate test'] = [
+      { ok: true, problem: '', passed: false, failures: [{ files: ['f1'], text: 'TestOne fails' }] },
+      { ok: true, problem: '', passed: true, failures: [], changed: [] }
+    ]
+    var r = await runOnce()
+    eq('planner before restart', CALLS.indexOf('task_A B1 misfit recut') >= 0 && CALLS.indexOf('task_A B1 misfit recut') < CALLS.indexOf('task_A B1 restart'), true)
+    eq('re-cut built', has('task_A B1 recut implement'), true)
+    eq('restart ran', has('task_A B1 restart'), true)
+    eq('log', LOG.filter(function (l) { return l === 'task_A: brief B1 contract wrong: the planner re-cut the brief' }).length, 1)
+    eq('planner agent', OPTS['task_A B1 misfit recut'].agentType, 'foreman:planner')
+    eq('count', FS[tf('task_A', 1) + '/contract-wrong/output.json'].count, 1)
+    eq('actions', FS[tf('task_A', 1) + '/contract-wrong/output.json'].actions, ['recut'])
+    eq('no block', r.blocked, [])
+    eq('B1 passed', FS[tf('task_A', 1) + '/waves/briefs/B1/output.json'].gatePassed, true)
+  },
+  'a second contract wrong report on a task blocks it as contract broken': async function () {
+    DEPS = { B: ['A'] }
+    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 2, ['f2'])]
+    CWRONG['task_A B1'] = 'first misfit'
+    CWRONG['task_A B2'] = 'second misfit'
+    var r = await runOnce()
+    var a = r.blocked.find(function (b) { return b.task === 'task_A' })
+    eq('task_A blocked', !!a, true)
+    eq('reason', a && a.reason, "task_A: contract broken: a second 'contract wrong' report, from brief B2: second misfit")
+    eq('kind', a && a.kind, 'blocked')
+    eq('task_B dependent', r.blocked.some(function (b) { return b.task === 'task_B' }), true)
+    eq('task_C built', has('task_C B1'), true)
+    eq('B2 not re-cut', has('task_A B2 misfit recut'), false)
+  },
+  'a re-run keeps the task\'s contract wrong count': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    CWRONG['task_A B1'] = 'the signature differs'
+    MISFIT['task_A B1 misfit recut'] = { ok: true, problem: '', action: 'revise', reason: 'no cut' }
+    await runOnce()
+    var cf = tf('task_A', 1) + '/contract-wrong/output.json'
+    eq('count saved', FS[cf].count, 1)
+    // the planner is asked again on a re-run, without counting again
+    delete MISFIT['task_A B1 misfit recut']
+    delete FS[tf('task_A', 1) + '/block/output.json']
+    var r = await runOnce()
+    eq('first attempt not rebuilt', has('task_A B1'), false)
+    eq('planner asked again', has('task_A B1 misfit recut'), true)
+    eq('count still 1', FS[cf].count, 1)
+    eq('re-cut built', has('task_A B1 recut implement'), true)
+    eq('not blocked', r.blocked, [])
   },
   'a commit with no Brief line goes to the one brief owning its files and fails that brief': async function () {
     PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]

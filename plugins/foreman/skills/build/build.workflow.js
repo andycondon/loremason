@@ -52,6 +52,8 @@ const S = {
   }, ['briefs', 'gaps']),
   // the planner's one re-cut of a brief that failed after its restart: cut says whether it made a brief that should pass
   recut: obj({ cut: { type: 'boolean' }, reason: STR, brief: BRIEF }, ['cut', 'reason']),
+  // the planner's answer to a 'contract wrong' report: the action it takes (this build asks only for 'recut'), why, and the re-cut brief
+  misfit: obj({ action: STR, reason: STR, brief: BRIEF }, ['action', 'reason']),
   impl: obj({ commits: STRS, departures: STRS, choices: STRS, decisions: STRS, contradicts: STRS, contractWrong: STR }, ['commits', 'departures', 'choices']),
   gateCheckout: obj({ tools: { type: 'array', items: { type: 'object', properties: { name: STR, role: STR, command: STR }, required: ['name', 'role', 'command'] } } }, ['tools']),
   apiStep: obj({ passed: { type: 'boolean' }, failures: { type: 'array', items: { type: 'object', properties: { files: STRS, text: STR }, required: ['files', 'text'] } }, changed: { type: 'array', items: { type: 'object', properties: { name: STR, file: STR }, required: ['name', 'file'] } } }, ['passed', 'failures', 'changed']),
@@ -67,7 +69,7 @@ const S = {
   precheck: obj({ passed: { type: 'boolean' }, report: STR }, ['passed', 'report']),
   resume: obj({
     writeTasks: { type: 'object', properties: { saved: { type: 'boolean' }, tasksSaved: { type: 'boolean' }, tasks: STRS, dependsOn: { type: 'object' }, blocked: { type: 'array', items: { type: 'object' } }, symbolsCommand: STR }, required: ['saved', 'tasksSaved', 'tasks', 'symbolsCommand'] },
-    tasks: { type: 'array', items: { type: 'object', properties: { id: STR, block: { type: 'object' }, saved: STRS, taskStart: STR, trailer: STR, contract: STR, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, model: STR, test: STR, bounds: BOUNDS, derived: { type: 'object', properties: { callSites: STRS, goldenFiles: STRS } } }, required: ['id', 'wave', 'title', 'model', 'test', 'bounds'] } }, passed: STRS, implemented: { type: 'array', items: { type: 'object', properties: { id: STR, waveStart: STR, result: { type: 'object' } }, required: ['id', 'waveStart', 'result'] } }, failed: { type: 'array', items: { type: 'object', properties: { id: STR, waveStart: STR, restarts: { type: 'number' }, recuts: { type: 'number' }, problem: STR, gate: { type: 'array', items: { type: 'object' } }, commits: STRS, result: { type: ['object', 'null'] } }, required: ['id', 'waveStart', 'restarts', 'problem', 'gate', 'commits'] } }, reviewFindings: STRS }, required: ['id', 'saved', 'taskStart', 'trailer', 'contract', 'briefs', 'passed', 'reviewFindings'] } },
+    tasks: { type: 'array', items: { type: 'object', properties: { id: STR, block: { type: 'object' }, saved: STRS, taskStart: STR, trailer: STR, contract: STR, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, model: STR, test: STR, bounds: BOUNDS, derived: { type: 'object', properties: { callSites: STRS, goldenFiles: STRS } } }, required: ['id', 'wave', 'title', 'model', 'test', 'bounds'] } }, passed: STRS, implemented: { type: 'array', items: { type: 'object', properties: { id: STR, waveStart: STR, result: { type: 'object' } }, required: ['id', 'waveStart', 'result'] } }, failed: { type: 'array', items: { type: 'object', properties: { id: STR, waveStart: STR, restarts: { type: 'number' }, recuts: { type: 'number' }, problem: STR, gate: { type: 'array', items: { type: 'object' } }, commits: STRS, result: { type: ['object', 'null'] } }, required: ['id', 'waveStart', 'restarts', 'problem', 'gate', 'commits'] } }, contractWrong: { type: 'number' }, contractActions: STRS, reviewFindings: STRS }, required: ['id', 'saved', 'taskStart', 'trailer', 'contract', 'briefs', 'passed', 'reviewFindings'] } },
   }, ['writeTasks', 'tasks']),
   contractBrief: obj({ brief: STR }, ['brief']),
   contractReview: obj({ verdict: STR, report: STR, block: STR, blockDetail: STR }, ['verdict', 'report', 'block', 'blockDetail']),
@@ -226,6 +228,7 @@ function resumeState() {
   - passed: the IDs of the direct subfolders of waves/briefs/ (not folders deeper down) whose output.json has .gatePassed true;
   - implemented: one {id, waveStart, result} for each direct subfolder of waves/briefs/ whose output.json has .implemented true and .gatePassed false: its ID, its .waveStart and its .result;
   - failed: one {id, waveStart, restarts, recuts, problem, gate, commits, result} for each direct subfolder of waves/briefs/ whose output.json has .gatePassed false and .implemented not true: its ID, its .waveStart (empty when absent), its .restarts (0 when absent), its .recuts (0 when absent), its .problem, its .gate (a list, [] when absent), its .commits (a list, [] when absent) and its .result (null when absent);
+  - contractWrong: contract-wrong/output.json .count (0 when absent), and contractActions: its .actions (a list, [] when absent);
   - reviewFindings: review/output.json .findings when review counts, else [].
 A run folder with nothing saved gives writeTasks.saved and tasksSaved false and tasks [].`, S.resume)
 }
@@ -549,6 +552,13 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
     const bd = b.bounds || EMPTY_BOUNDS
     return `${H('waves')}\n\nBrief ${b.id} of task ${id} failed after its one restart. ${text}\nIts test command: ${b.test}\nIts bounds: ${JSON.stringify(bd)}\nWhat failed: ${v.r.problem}\nThe gate's output:\n${gateText(v)}\nThe old diff: git -C ${I.worktree} diff ${waveStartHead}..HEAD -- ${filesOf(b).join(' ')}\nIts last report:\n${JSON.stringify(v.r)}\n\nRe-cut it once. Return cut true with a brief that passes (the same id ${b.id} and wave ${b.wave}; one fast test command, no slow tag; files that no other brief of the wave owns) and the reason, or cut false and the reason when no cut would pass.`
   }
+  // a brief whose implementer reported 'contract wrong': the planner gets the report, the brief, the change contract's ID and the old diff
+  const misfitPrompt = (b, v, waveStartHead) => {
+    const text = b.inline ? `Its text:\n${b.brief}` : `Its text is the brief field of the entry whose id is ${b.id} in ${TF}/plan/output.json; read it with jq -r '.briefs[] | select(.id == "${b.id}") | .brief' ${TF}/plan/output.json.`
+    const bd = b.bounds || EMPTY_BOUNDS
+    const report = (v.r && v.r.contractWrong) || (v.r && v.r.problem) || ''
+    return `${H('waves')}\n\nThe implementer of brief ${b.id} of task ${id} reported that the change contract doesn't fit the code. ${text}\nIts test command: ${b.test}\nIts bounds: ${JSON.stringify(bd)}\nThe change contract: ${contractID || 'none'}\nThe report: ${report}\nThe old diff: git -C ${I.worktree} diff ${waveStartHead}..HEAD -- ${filesOf(b).join(' ')}\n\nRe-cut the brief so it fits the change contract as it stands. Return action 'recut' with a brief (the same id ${b.id} and wave ${b.wave}; one fast test command, no slow tag; files that no other brief of the wave owns) and the reason.`
+  }
   // a failed brief's one restart: its prompt, then what failed, the gate's output, its commits and the diff to read, and its report
   const restartPrompt = (b, v, waveStartHead) => {
     const hashes = v.mine.map((c) => c.hash).join(', ') || 'none'
@@ -772,13 +782,19 @@ Return the briefs in order, each with its id, wave, title, full text, model, tes
     log(`${id}: blocked: ${blocked.reason}`)
     return { id, stages, blocked }
   }
+  // the task's count of 'contract wrong' reports, saved before the planner is called
+  let cwCount = s.contractWrong || 0
+  let cwActions = [...(s.contractActions || [])]
+  const saveCw = () => record(`${TF}/contract-wrong`, { task: id }, { ok: true, problem: '', count: cwCount, reports: cwCount, actions: cwActions }, 'Build')
   for (const w of waveNums) {
     const waveBriefs = briefs.filter((b) => b.wave === w)
     const built = waveBriefs.filter((b) => !(planSaved && s.passed.includes(b.id)))
     const prior = (b) => planSaved ? (s.implemented || []).find((x) => x.id === b.id && x.waveStart) : undefined
     // a saved failed brief (not a contract-wrong one, which a re-run builds again) is restarted, or failed for good when it has used its restart
     const failedOf = (b) => planSaved ? (s.failed || []).find((x) => x.id === b.id && x.waveStart && !/^contract wrong:/.test(x.problem)) : undefined
-    const startOf = (b) => prior(b) || failedOf(b)
+    // a saved 'contract wrong' failure, counted once with no re-cut made yet: the planner is asked again without counting again
+    const cwOf = (b) => planSaved && s.contractWrong === 1 && !(s.contractActions || []).includes('recut') ? (s.failed || []).find((x) => x.id === b.id && x.waveStart && /^contract wrong/.test(x.problem)) : undefined
+    const startOf = (b) => prior(b) || failedOf(b) || cwOf(b)
     const modelOf = (b) => w === 0 ? 'sonnet' : (b.model === 'haiku' || b.model === 'sonnet' ? b.model : 'sonnet')
     let start = null
     if (built.length && built.some(startOf)) start = { ok: true, problem: '', head: startOf(built.find(startOf)).waveStart }
@@ -797,6 +813,8 @@ Return the briefs in order, each with its id, wave, title, full text, model, tes
         log(`${id}: brief ${b.id} implemented; not built again`)
         return { b, r0: was.result }
       }
+      const cws = cwOf(b)
+      if (cws) return { b, cwSaved: cws }
       const fe = failedOf(b)
       if (fe && fe.restarts >= 1) {
         log(`${id}: brief ${b.id} failed after its restart; not restarted again`)
@@ -823,18 +841,15 @@ Return the briefs in order, each with its id, wave, title, full text, model, tes
     const verdicts = []
     // a brief's output record, from its verdict and, for a regate, what the regate changed
     const briefOut = (x, extra) => ({ waveStart: x.waveStart, restarts: x.restarts, recuts: x.recuts || 0, ok: !!good(x.r), problem: good(x.r) ? '' : (x.r ? x.r.problem : 'implementer failed'), gatePassed: !!good(x.r), gate: x.gate ? x.gate.steps : [], gateCommit: x.gateCommit, commits: x.mine.map((c) => c.hash), stray: x.strays.map((c) => c.hash), foreign: x.foreign.map((y) => y.c.hash), acceptedStrays: x.gate ? x.gate.acceptedStrays || [] : [], fixerCommit: x.gate ? x.gate.fixerCommit || '' : '', fixerKept: x.gate ? x.gate.fixerKept || [] : [], fixerDropped: x.gate ? x.gate.fixerDropped || [] : [], result: x.r, ...extra })
-    // a brief that failed after its restart gets one re-cut by the planner, built by a new implementer; returns the new verdict and the planner's reason, or no verdict with the reason when no cut was made
-    const recutAndBuild = async (b, v, w, start, waveBriefs, built) => {
-      const rc = await A(recutPrompt(b, v, start.head), { label: `${id} ${b.id} recut`, phase: 'Build', agentType: 'foreman:planner', schema: S.recut })
-      if (!good(rc)) return { why: `the planner failed${rc && rc.problem ? ': ' + rc.problem : ''}` }
-      if (!rc.cut) return { why: rc.reason || 'the planner made no cut' }
-      const nb = rc.brief
-      if (!nb || !nb.test || !String(nb.test).trim()) return { why: `${rc.reason}; the re-cut brief has no test command` }
+    // a re-cut brief from the planner, checked: its test is one non-empty fast command; returns the brief to build, or why not
+    const checkCut = (b, nb, reason) => {
+      if (!nb || !nb.test || !String(nb.test).trim()) return { why: `${reason}; the re-cut brief has no test command` }
       const slow = slowTag(nb.test)
-      if (slow) return { why: `${rc.reason}; the re-cut brief's test: ${slow}` }
-      const b2 = { ...b, ...nb, id: b.id, wave: b.wave, model: nb.model || b.model, derived: b.derived, inline: true }
-      await record(`${TF}/waves/briefs/${b.id}/recut`, { id: b.id, wave: b.wave, title: b.title }, { ok: true, problem: '', ...rc }, 'Build')
-      log(`${id}: brief ${b.id} re-cut by the planner: ${rc.reason}`)
+      if (slow) return { why: `${reason}; the re-cut brief's test: ${slow}` }
+      return { b2: { ...b, ...nb, id: b.id, wave: b.wave, model: nb.model || b.model, derived: b.derived, inline: true } }
+    }
+    // builds a re-cut brief inline with a new implementer, judges it and records it; restarts and recuts are what the brief keeps
+    const buildCut = async (b, b2, v, w, start, waveBriefs, built, restarts, recuts) => {
       const r2 = await A(implPrompt(b2), { label: `${id} ${b.id} recut implement`, phase: 'Build', model: w === 0 ? 'sonnet' : (b2.model === 'haiku' || b2.model === 'sonnet' ? b2.model : 'sonnet'), agentType: 'foreman:implementer', schema: S.impl })
       const cs3 = await step(`${id} ${b.id} recut wave ${w} commits`, 'Build',
         `${H('waves')}\n\nList the commits of wave ${w}: run git log --reverse --name-only --format='%x01%H%x02%B%x03' ${start.head}..HEAD in ${I.worktree}. For each commit return its hash, its brief (the value of the last line of its message that reads Brief: <id>, or an empty string when it has none) and the files it touches. Change nothing.`,
@@ -846,10 +861,59 @@ Return the briefs in order, each with its id, wave, title, full text, model, tes
         const p3 = partsOf(b2, mine3, waveBriefs)
         v3 = await judgeBrief(b2, r2, mine3, w, start, waveBriefs, p3.strays, p3.foreign)
       }
-      v3.restarts = 1
-      v3.recuts = 1
+      v3.restarts = restarts
+      v3.recuts = recuts
       await record(`${TF}/waves/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, briefOut(v3, v3.regate ? { gatePassed: false, regatePending: true, implemented: true } : {}), 'Build')
-      return { v: v3, why: rc.reason }
+      return v3
+    }
+    // a brief that failed after its restart gets one re-cut by the planner, built by a new implementer; returns the new verdict and the planner's reason, or no verdict with the reason when no cut was made
+    const recutAndBuild = async (b, v, w, start, waveBriefs, built) => {
+      const rc = await A(recutPrompt(b, v, start.head), { label: `${id} ${b.id} recut`, phase: 'Build', agentType: 'foreman:planner', schema: S.recut })
+      if (!good(rc)) return { why: `the planner failed${rc && rc.problem ? ': ' + rc.problem : ''}` }
+      if (!rc.cut) return { why: rc.reason || 'the planner made no cut' }
+      const ck = checkCut(b, rc.brief, rc.reason)
+      if (!ck.b2) return { why: ck.why }
+      await record(`${TF}/waves/briefs/${b.id}/recut`, { id: b.id, wave: b.wave, title: b.title }, { ok: true, problem: '', ...rc }, 'Build')
+      log(`${id}: brief ${b.id} re-cut by the planner: ${rc.reason}`)
+      return { v: await buildCut(b, ck.b2, v, w, start, waveBriefs, built, 1, 1), why: rc.reason }
+    }
+    // a second 'contract wrong' report stops the task
+    const blockContractBroken = async (b, v) => {
+      const report = (v.r && v.r.contractWrong) || (v.r && v.r.problem) || ''
+      const blocked = makeBlock(id, `${id}: contract broken: a second 'contract wrong' report, from brief ${b.id}: ${report}`, '', [], 'blocked')
+      await recordBlock(`${TF}/block`, blocked)
+      log(`${id}: blocked: ${blocked.reason}`)
+      return { id, stages, blocked }
+    }
+    // a brief whose implementer reported 'contract wrong' goes to the planner, not to its restart; again is true for a saved report that was counted but not yet answered. Returns the new verdict, or the task's block.
+    const misfitRecut = async (b, v, w, start, waveBriefs, built, again) => {
+      if (!again) {
+        if (cwCount >= 1) return { blocked: await blockContractBroken(b, v) }
+        cwCount = 1
+        await saveCw()
+      }
+      const rc = await A(misfitPrompt(b, v, start.head), { label: `${id} ${b.id} misfit recut`, phase: 'Build', agentType: 'foreman:planner', schema: S.misfit })
+      let why = ''
+      let b2
+      if (!good(rc)) why = `the planner failed${rc && rc.problem ? ': ' + rc.problem : ''}`
+      else if (rc.action !== 'recut' || !rc.brief) why = rc.reason || 'the planner made no cut'
+      else {
+        const ck = checkCut(b, rc.brief, rc.reason)
+        if (ck.b2) b2 = ck.b2
+        else why = ck.why
+      }
+      if (!b2) {
+        const v2 = { ...v, r: { ...v.r, ok: false, problem: `contract wrong: the planner did not re-cut the brief: ${why}` }, misfitDeclined: true }
+        await record(`${TF}/waves/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, briefOut(v2), 'Build')
+        return { v: v2 }
+      }
+      await record(`${TF}/waves/briefs/${b.id}/misfit-recut`, { id: b.id, wave: b.wave, title: b.title }, { ok: true, problem: '', ...rc }, 'Build')
+      log(`${id}: brief ${b.id} contract wrong: the planner re-cut the brief`)
+      cwActions = [...cwActions, 'recut']
+      await saveCw()
+      const v3 = await buildCut(b, b2, v, w, start, waveBriefs, built, v.restarts, v.recuts || 0)
+      if (!good(v3.r) && v3.contractWrong) return { blocked: await blockContractBroken(b, v3) }
+      return { v: v3 }
     }
     for (const x of results) {
       if (x.skipped) { verdicts.push(x); continue }
@@ -864,14 +928,25 @@ Return the briefs in order, each with its id, wave, title, full text, model, tes
           return blockUnbuildable(b, v, 'its one re-cut also failed')
         }
       }
+      else if (x.cwSaved) v = { b, r: { ...(x.cwSaved.result || {}), ok: false, problem: x.cwSaved.problem }, mine, regate: false, gate: { steps: x.cwSaved.gate || [] }, gateCommit: '', strays, foreign, restarts: x.cwSaved.restarts, recuts: x.cwSaved.recuts || 0, waveStart: start.head, contractWrong: true }
       else if (x.saved) v = { b, r: { ...(x.saved.result || {}), ok: false, problem: x.saved.problem }, mine, regate: false, gate: { steps: x.saved.gate || [] }, gateCommit: '', strays, foreign, restarts: 0, waveStart: start.head, contractWrong: false }
       else {
         v = await judgeBrief(b, r0, mine, w, start, waveBriefs, strays, foreign)
         // a brief owed a regate is not recorded as passed: a re-run reads it as implemented and gates it again
         await record(`${TF}/waves/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, briefOut(v, v.regate ? { gatePassed: false, regatePending: true, implemented: true } : {}), 'Build')
       }
+      // a brief whose implementer reported 'contract wrong' goes to the planner without using its restart
+      const misfit = async (again) => {
+        const m = await misfitRecut(b, v, w, start, waveBriefs, built, again)
+        if (m.blocked) return m.blocked
+        v = m.v
+      }
+      if (!good(v.r) && v.contractWrong) {
+        const blocked = await misfit(!!x.cwSaved)
+        if (blocked) return blocked
+      }
       // a brief that failed, other than by a wrong change contract, gets one restart: a new implementer in a fresh context, given the failure, the gate's output and the old diff
-      if (!good(v.r) && !v.contractWrong && v.restarts === 0) {
+      if (!good(v.r) && !v.contractWrong && !v.misfitDeclined && v.restarts === 0) {
         log(`${id}: brief ${b.id} restart: ${v.r.problem}`)
         const r1 = await A(restartPrompt(b, v, start.head),
           { label: `${id} ${b.id} restart`, phase: 'Build', model: modelOf(b), agentType: 'foreman:implementer', schema: S.impl })
@@ -890,8 +965,13 @@ Return the briefs in order, each with its id, wave, title, full text, model, tes
         v = v2
         await record(`${TF}/waves/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, briefOut(v, v.regate ? { gatePassed: false, regatePending: true, implemented: true } : {}), 'Build')
       }
+      // the restart's own report may say 'contract wrong'
+      if (!good(v.r) && v.contractWrong && !v.misfitDeclined) {
+        const blocked = await misfit(false)
+        if (blocked) return blocked
+      }
       // a brief that failed after its restart goes to the planner once; when no cut passes, the task blocks as unbuildable
-      if (!good(v.r) && !v.contractWrong && v.restarts >= 1) {
+      if (!good(v.r) && !v.contractWrong && !v.misfitDeclined && v.restarts >= 1) {
         const rc = await recutAndBuild(b, v, w, start, waveBriefs, built)
         if (!rc.v) return blockUnbuildable(b, v, rc.why)
         v = rc.v
