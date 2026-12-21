@@ -567,6 +567,7 @@ types:
     revisable: true
     revisions_inline: false
     meaning: [title, body]
+    status_set_field: status_set
     edges:
       part_of: {to: [initiative], propagates: false}
       generated_by: {to: [activity], propagates: false}

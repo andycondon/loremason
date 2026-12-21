@@ -33,7 +33,7 @@ Once sealed, a change of substance (a claim, a criterion, wording that changes m
 
 - **Breaking:** what was built on it needs a re-check. Removing or narrowing something is breaking. When unsure, choose breaking.
 - **Non-breaking:** links to it are re-pinned quietly by `mason sync`. Adding something is usually non-breaking.
-- Status changes, new support links and formatting are not substance and need no revision. Set the status of a task, decision, idea, PRD, requirement or initiative with `mason status <status> <id>...`; edit other such changes in place. Formatting means whitespace and line wrapping only. Markdown markup and typo fixes in meaning fields need a revision.
+- Status changes, new support links and formatting are not substance and need no revision. Set the status of a task, decision, idea, plan, PRD, requirement or initiative with `mason status <status> <id>...`, and a task's progress with `mason progress <progress> <id>...` (it needs no revision either); edit other such changes in place. Formatting means whitespace and line wrapping only. Markdown markup and typo fixes in meaning fields need a revision.
 - If `validate` says a sealed record changed without a revision, undo the edit, run `mason revise`, then make the edit again.
 
 ## Syncing
@@ -96,7 +96,7 @@ Each requirement under a PRD in force needs a task that implements it, and each 
 
 ### The building stage
 
-A task is built only once it is accepted: `accepted` is the go-ahead, and a task still `proposed` waits. `mason gate <task>` says whether a task may be built, and why not when it may not. Its `progress` is `done` only once its acceptance criteria are verified and its work is merged. A promoted task has no `progress`: it counts as done once its issue is closed. Once every stage is met, `mason where` may still list a closed promoted task as "rests on", with a remark about its issue (such as how old the copy it read is): the initiative rests on that issue staying closed.
+A task is built only once it is accepted: `accepted` is the go-ahead, and a task still `proposed` waits. `mason gate <task>` says whether a task may be built, and why not when it may not. Its `progress` is `done` only once its acceptance criteria are verified and its work is merged; set it with `mason progress done <task>`, not by hand. A promoted task has no `progress`: it counts as done once its issue is closed. Once every stage is met, `mason where` may still list a closed promoted task as "rests on", with a remark about its issue (such as how old the copy it read is): the initiative rests on that issue staying closed.
 
 ### Milestones
 
