@@ -38,8 +38,8 @@ const logLine = (line, labels) => {
   RUN_LOG.push(l)
   if (labels) LABELS.set(l, labels)
 }
-// this pass's start, in the label of the step that reads the pass's usage, so the host's folder for the pass is the one whose journal names that label
-const PASS = new Date().toISOString()
+// this pass's start (UTC, ISO 8601), in the label of the step that reads the pass's usage, so the host's folder for the pass is the one whose journal names that label. The skill passes it in: a workflow script can't read the clock.
+const PASS = String(I.passStartedAt || '')
 let USAGE_READS = 0
 let AGENT_CALLS = 0
 // a brief's bounds: symbols each with one operation, files for new unexported helpers, packages moved, and the files it may change
@@ -112,10 +112,13 @@ function step(label, phase, prompt, schema) {
   return A(prompt, { label, phase, schema: schema || S.step, model: 'sonnet', effort: 'low' })
 }
 
-// record writes a stage's input.json and output.json; stage agents can't write, so a run step does.
+// exactly tells a run step to run one command the workflow wrote, so it makes up no commands of its own (a made-up command can stop a run on a permission prompt)
+const exactly = (command) => `Run this one command with Bash, exactly as written, changing nothing in it, and run no other command. Return ok true when it exits 0; otherwise return ok false with its output in problem.\n\n${command}`
+// record writes a stage's input.json and output.json; stage agents can't write, so a run step does, with one command: jq checks and pretty-prints each JSON as it writes it.
 function record(stageFolder, input, output, phase) {
+  const put = (name, v) => `printf '%s' ${shq(JSON.stringify(v === undefined ? null : v))} | jq . > ${shq(stageFolder + '/' + name)}`
   return step('record ' + stageFolder.split('/').slice(-2).join('/'), phase,
-    `${HEAD(stageFolder)}\n\nRun mkdir -p ${stageFolder}. Then write ${stageFolder}/input.json and ${stageFolder}/output.json, each holding exactly the JSON below, pretty-printed (two-space indent). Write the text as given; change nothing else. Then check each file with jq -S . against the JSON given, and return ok false, naming the file, when they differ.\n\ninput.json:\n${JSON.stringify(input === undefined ? null : input)}\n\noutput.json:\n${JSON.stringify(output === undefined ? null : output)}`)
+    `${HEAD(stageFolder)}\n\n${exactly(`mkdir -p ${shq(stageFolder)} && ${put('input.json', input)} && ${put('output.json', output)}`)}`)
 }
 
 const good = (r) => r && r.ok
@@ -127,7 +130,7 @@ async function flushNow() {
   const pending = RUN_LOG.slice(LOG_SAVED)
   if (!pending.length) return
   const r = await step('save run log', 'Build',
-    `${HEAD(I.runFolder)}\n\nAppend each line below, exactly as given, as one line to ${I.runFolder}/run-log.jsonl. Create the file when it is absent; keep the lines it already has unchanged. Change nothing else.\n\nLines:\n${pending.map((l) => JSON.stringify(l)).join('\n')}`)
+    `${HEAD(I.runFolder)}\n\n${exactly(`printf '%s\\n' ${pending.map((l) => shq(JSON.stringify(l))).join(' ')} >> ${shq(I.runFolder + '/run-log.jsonl')}`)}`)
   if (good(r)) { LOG_SAVED += pending.length; return }
   log('save run log: could not save the log; the unsaved lines are kept and tried again')
 }
@@ -284,7 +287,7 @@ function endOfRunList(lines, blocks, extra) {
 // the scorecard as one line for the pipeline efficiency notes
 const scorecardLine = (lines, extra, blocks) => {
   const sc = scorecard(lines, extra, blocks)
-  return `${new Date().toISOString().slice(0, 10)} ${I.runID} briefs ${sc.briefs}; first try ${sc.firstTryShare}; rounds ${sc.roundsPerTask.map((t) => `${t.task} ${t.rounds}`).join(', ') || 'none'}; blocked ${sc.blockedByReason.map((b) => `${b.reason} ${b.count}`).join(', ') || 'none'}; decisions ${sc.decisionsRecorded}; unclear ${sc.requirementsUnclear}; turns per brief ${turnsText(sc.turnsPerBrief)}; planner share ${shareText(sc.plannerShare)}`
+  return `${PASS.slice(0, 10)} ${I.runID} briefs ${sc.briefs}; first try ${sc.firstTryShare}; rounds ${sc.roundsPerTask.map((t) => `${t.task} ${t.rounds}`).join(', ') || 'none'}; blocked ${sc.blockedByReason.map((b) => `${b.reason} ${b.count}`).join(', ') || 'none'}; decisions ${sc.decisionsRecorded}; unclear ${sc.requirementsUnclear}; turns per brief ${turnsText(sc.turnsPerBrief)}; planner share ${shareText(sc.plannerShare)}`
 }
 // saveEndOfRun writes the list to the run folder's end-of-run.md, from the whole run log as the file holds it and the blocks found so far, and, when the run finished, adds the scorecard's line to the efficiency notes the run names unless they already hold a line for this run; it returns the text. known: IDs of tasks and contracts the saved state names.
 // readUsage reads this pass's turns and tokens from the host's transcripts with run-usage.sh and puts them on each brief and planner line made this pass: a line already saved is logged again with them, and the later line replaces it. It adds one usage line for the pass. Usage that can't be read is not available; the run goes on.
@@ -1474,8 +1477,11 @@ Return the whole brief in brief.`, S.reviewBrief)
       if (!taskStart) r = { ok: false, problem: 'no task start to review from' }
       else if (good(rb)) r = await A(rb.brief, { label: `${id} review ${n}`, phase: 'Build', agentType: 'loremason:reviewer', schema: S.review })
       else r = { ok: false, problem: 'review brief failed' }
-      const toFix = good(r) ? [...r.findings, ...(slow.passed ? [] : [`slow tests ${slow.stopped ? 'stopped at the time limit' : 'failed'}: ${slow.summary}`])] : []
-      rv = good(r) ? { ok: true, problem: '', verdict: r.verdict, findings: toFix, deferred: r.deferred } : r
+      // a reviewer that returned a verdict and findings reviewed the change, even when it set ok false: that is its verdict, not a failed stage, and its findings go to the fix rounds
+      const reviewed = !!(r && !r.agentFailed && typeof r.verdict === 'string' && Array.isArray(r.findings))
+      const found = reviewed ? (r.findings.length || r.ok ? r.findings : [r.problem || r.verdict]) : []
+      const toFix = reviewed ? [...found, ...(slow.passed ? [] : [`slow tests ${slow.stopped ? 'stopped at the time limit' : 'failed'}: ${slow.summary}`])] : []
+      rv = reviewed ? { ok: true, problem: '', verdict: r.verdict, findings: toFix, deferred: r.deferred || [] } : r
       if (!await save('review', { change: taskStart + '..HEAD', brief: good(rb) ? rb.brief : null }, rv)) return { id, stages }
     }
 

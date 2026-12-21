@@ -2,7 +2,7 @@
 // path to parsed JSON, the branch's history is a list, and each agent is a stub
 // chosen by label. It mirrors what the workflow's prompts ask the run steps to
 // do, so a test proves the workflow's own rules, not the agents.
-var ARGS = { prd: 'prd_x', product: 'p', productFolder: '/p', workspace: '/ws', runID: 'R', runFolder: '/ws/.loremason/runs/R', baseCommit: 'c0', worktree: '/ws/.worktrees/R', branch: 'R', pluginRoot: '/pl' }
+var ARGS = { prd: 'prd_x', product: 'p', productFolder: '/p', workspace: '/ws', runID: 'R', runFolder: '/ws/.loremason/runs/R', baseCommit: 'c0', worktree: '/ws/.worktrees/R', branch: 'R', pluginRoot: '/pl', passStartedAt: '2026-01-02T03:04:05Z' }
 var RF = ARGS.runFolder
 var STAGE_NAMES = ['contract', 'measure', 'plan', 'waves', 'rounds']
 var ACTOR_FAKE = 'run:R'
@@ -16,6 +16,8 @@ function planOf(id) {
   return PLANS[id] || [{ id: 'B1', wave: 1, title: 't1', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f1'] } }, { id: 'B2', wave: 2, title: 't2', brief: 'do 2', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f2'] } }]
 }
 function log(s) { LOG.push(s) }
+// quotedArgs returns the single-quoted words of a shell command, unquoted, in order
+function quotedArgs(cmd) { return (cmd.match(/'(?:[^']|'\\'')*'/g) || []).map(function (q) { return q.slice(1, -1).split("'\\''").join("'") }) }
 function tf(id, pos) { return RF + '/tasks/' + String(pos).padStart(2, '0') + '-' + id }
 function work() { return CALLS.filter(function (c) { return c.indexOf('record ') !== 0 && c !== 'resume state' }) }
 
@@ -91,9 +93,11 @@ async function agent(prompt, opts) {
   if (HOOKS[L]) HOOKS[L]()
   if (FAIL[L]) return { ok: false, problem: 'failed: ' + L }
   if (L.indexOf('record ') === 0) {
-    var f = prompt.match(/Run mkdir -p (\S+)\./)[1]
-    FS[f + '/input.json'] = JSON.parse(prompt.match(/input\.json:\n(.*)\n\noutput\.json:/)[1])
-    FS[f + '/output.json'] = JSON.parse(prompt.match(/output\.json:\n(.*)$/)[1])
+    // the one command the step is told to run: mkdir -p 'D' && printf '%s' 'IN' | jq . > 'D/input.json' && printf '%s' 'OUT' | jq . > 'D/output.json'
+    var cmd = prompt.slice(prompt.indexOf('mkdir -p '))
+    var q = quotedArgs(cmd)
+    FS[q[0] + '/input.json'] = JSON.parse(q[2])
+    FS[q[0] + '/output.json'] = JSON.parse(q[5])
     return { ok: true, problem: '' }
   }
   if (L === 'resume state') return resume(prompt)
@@ -122,7 +126,8 @@ async function agent(prompt, opts) {
     return { ok: true, problem: '', usage: { found: true, agents: labels.length, notAvailable: labels.length - okl.length, total: { input: 10 * okl.length, cacheCreation: 0, cacheRead: 5 * okl.length, output: out }, labels: labels } }
   }
   if (L === 'save run log') {
-    var lines = prompt.split('Lines:\n')[1].split('\n').filter(function (x) { return x })
+    // printf '%s\n' 'LINE' ... >> 'FILE': the quoted args after the format, less the file
+    var lines = quotedArgs(prompt.slice(prompt.indexOf("printf '%s\\n' "))).slice(1, -1)
     FS[RF + '/run-log.jsonl'] = (FS[RF + '/run-log.jsonl'] || []).concat(lines.map(function (x) { return JSON.parse(x) }))
     return { ok: true, problem: '' }
   }
@@ -201,6 +206,7 @@ async function agent(prompt, opts) {
   if (/ review \d+$/.test(L)) {
     var from = prompt.match(/REVIEW RANGE (\S*)\.\.HEAD/)[1]
     REVIEWED[L] = GIT.slice(parseInt(from.slice(1)) + 1)
+    if (CHOICES[L + ' result']) return CHOICES[L + ' result']
     return { ok: true, problem: '', verdict: 'ok', findings: CHOICES[L + ' findings'] || [], deferred: CHOICES[L + ' deferred'] || [] }
   }
   if (/ fix plan setup \d+$/.test(L)) return { ok: true, problem: '' }
