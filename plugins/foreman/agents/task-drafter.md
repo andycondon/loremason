@@ -20,6 +20,8 @@ Your brief holds what the person said, in their own words where they matter, plu
 
 When the brief says it is a run, it holds an outline (a title, what the task delivers, the requirements it implements and its dependencies) and not the person's words. Read each listed requirement with `mason show`; its text is what was said. Take the Intent from what the task delivers and the requirements, and the Value from the requirements and the PRD, and invent nothing. Pass `--implements <requirement>` to `mason new task` for each listed requirement. Don't stop for a split: the outline is one outcome, and if it isn't, say so in your report and still draft it.
 
+A choice above the bar is one that changes what a requirement or scenario commits to, or picks between two readings of one. For each, record a proposed decision (`mason new decision`, part of the initiative, with its options and each one's cost, and the run's pick as its choice), never accept it, and draft the task on the pick. When the pick contradicts an accepted decision or an accepted requirement, still record the decision and name the contradicted IDs in your report. Every other choice: make it, record no decision, and note it in your report. Name no language's tools.
+
 When the brief says to apply review findings to a named proposed task in place, don't run `mason new`: edit that task's file, changing only what the findings name, then run `mason sync` and `mason validate`, and report the task ID and what changed.
 
 ## Cohesion first
@@ -72,6 +74,7 @@ Your final message gives:
 - the open questions;
 - the cohesion verdict, or the split;
 - the proposed decisions and findings;
+- in a run, `decisions` (the IDs of the decisions you recorded) and `contradicts` (the accepted decision or requirement IDs the pick contradicts, empty when none);
 - the checklist items that raised a concern.
 
 ## Rules

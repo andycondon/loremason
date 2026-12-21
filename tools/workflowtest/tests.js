@@ -102,6 +102,39 @@ var TESTS = {
     eq('no task_C plan', has('task_C plan'), false)
     eq('task_A built', has('task_A B1'), true)
   },
+  'a task with a scenario on no accepted requirement is blocked': async function () {
+    REVIEWS.task_B = [{ verdict: 'needs changes', findings: ['f'], block: 'trace', blockDetail: 'scenario 2' }]
+    var r = await runOnce()
+    eq('reason', r.blocked.length === 1 && r.blocked[0].task === 'task_B' && /task_B doesn't trace to an accepted requirement: scenario 2/.test(r.blocked[0].reason), true)
+    eq('no revise', has('revise task_B'), false)
+    eq('not saved', FS[RF + '/write-tasks/tasks.json'].tasks, ['task_A', 'task_C'])
+    eq('built', has('task_A B1') && has('task_C B1') && !has('task_B plan'), true)
+  },
+  'work past the PRD\'s scope is blocked': async function () {
+    REVIEWS.task_B = [{ verdict: 'needs changes', findings: ['f'], block: 'scope', blockDetail: 'adds a cache' }]
+    var r = await runOnce()
+    eq('reason', r.blocked.length === 1 && /task_B goes past the PRD's scope: adds a cache/.test(r.blocked[0].reason), true)
+    eq('no revise', has('revise task_B'), false)
+    eq('task_A built', has('task_A B1'), true)
+  },
+  'a task still failing review after the third round is blocked with its last verdict and open findings': async function () {
+    REVIEWS.task_B = [1, 2, 3].map(function (n) { return { verdict: 'needs changes', findings: ['f' + n] } })
+    var r = await runOnce()
+    eq('blocked', r.blocked.length === 1 && r.blocked[0].task === 'task_B' && /review didn't settle it after the third round/.test(r.blocked[0].reason), true)
+    eq('verdict', r.blocked[0].lastVerdict, 'needs changes')
+    eq('findings', r.blocked[0].openFindings, ['f3'])
+    eq('two revisions', CALLS.filter(function (c) { return c === 'revise task_B' }).length, 2)
+    eq('task_A built', has('task_A B1'), true)
+  },
+  'a pick contradicting an accepted record blocks the task and its dependents': async function () {
+    CONTRA.B = ['dec_x']
+    DEPS = { C: ['B'] }
+    var r = await runOnce()
+    eq('blocked', r.blocked.map(function (b) { return b.task }), ['task_B', 'task_C'])
+    eq('reason names the record', /dec_x/.test(r.blocked[0].reason), true)
+    eq('no task_B or task_C plan', has('task_B plan') || has('task_C plan'), false)
+    eq('task_A built', has('task_A B1'), true)
+  },
 }
 
 async function runAll() {

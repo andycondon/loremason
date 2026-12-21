@@ -32,8 +32,8 @@ const S = {
     initiative: STR,
     outlines: { type: 'array', items: { type: 'object', properties: { title: STR, delivers: STR, requirements: STRS, dependsOn: STRS }, required: ['title', 'delivers', 'requirements'] } },
   }, ['initiative', 'outlines']),
-  draft: obj({ task: STR }, ['task']),
-  taskReview: obj({ verdict: STR, findings: STRS }, ['verdict', 'findings']),
+  draft: obj({ task: STR, decisions: STRS, contradicts: STRS }, ['task', 'decisions', 'contradicts']),
+  taskReview: obj({ verdict: STR, findings: STRS, block: STR, blockDetail: STR }, ['verdict', 'findings', 'block', 'blockDetail']),
   accept: obj({ accepted: { type: 'boolean' } }, ['accepted']),
   finish: obj({ tasks: STRS, symbolsCommand: STR }, ['tasks', 'symbolsCommand']),
   fresh: obj({ taskStart: STR, trailer: STR }, ['taskStart', 'trailer']),
@@ -51,7 +51,7 @@ const S = {
   recheck: obj({ holds: { type: 'boolean' }, why: STR }, ['holds', 'why']),
   precheck: obj({ passed: { type: 'boolean' }, report: STR }, ['passed', 'report']),
   resume: obj({
-    writeTasks: { type: 'object', properties: { saved: { type: 'boolean' }, tasksSaved: { type: 'boolean' }, tasks: STRS, dependsOn: { type: 'object' }, symbolsCommand: STR }, required: ['saved', 'tasksSaved', 'tasks', 'symbolsCommand'] },
+    writeTasks: { type: 'object', properties: { saved: { type: 'boolean' }, tasksSaved: { type: 'boolean' }, tasks: STRS, dependsOn: { type: 'object' }, blocked: { type: 'array', items: { type: 'object' } }, symbolsCommand: STR }, required: ['saved', 'tasksSaved', 'tasks', 'symbolsCommand'] },
     tasks: { type: 'array', items: { type: 'object', properties: { id: STR, saved: STRS, taskStart: STR, trailer: STR, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR }, required: ['id', 'wave', 'title'] } }, passed: STRS, reviewFindings: STRS }, required: ['id', 'saved', 'taskStart', 'trailer', 'briefs', 'passed', 'reviewFindings'] } },
   }, ['writeTasks', 'tasks']),
   contractBrief: obj({ brief: STR }, ['brief']),
@@ -85,6 +85,8 @@ let symbolsCommand = ''
 let writeTasksOK = false
 // task ID -> the IDs of the tasks it depends on
 let dependsOn = {}
+// tasks the write-tasks stage blocked: {task, reason, lastVerdict, openFindings}
+let writeBlocked = []
 
 async function writeTasks() {
   const pre = await A(`${HEAD(WT)}\n\nSplit the PRD into task outlines in build order.`,
@@ -94,7 +96,11 @@ async function writeTasks() {
     log('write-tasks: no outlines' + (pre ? ': ' + pre.problem : ''))
     return
   }
-  const stage = { outlines: pre.outlines, tasks: [] }
+  const stage = { outlines: pre.outlines, tasks: [], blocked: [] }
+  const blockTask = (task, reason, lastVerdict, openFindings) => {
+    stage.blocked.push({ task, reason, lastVerdict, openFindings })
+    log(`write-tasks: ${task} blocked: ${reason}`)
+  }
   for (const o of pre.outlines) {
     const entry = { title: o.title, task: null, reviews: [], accepted: false }
     stage.tasks.push(entry)
@@ -103,22 +109,38 @@ async function writeTasks() {
       { label: 'draft ' + o.title, phase: 'Write tasks', agentType: 'foreman:task-drafter', schema: S.draft })
     if (!good(d) || !d.task) { log(`write-tasks: no draft for "${o.title}"`); continue }
     entry.task = d.task
+    if ((d.contradicts || []).length) { blockTask(entry.task, `${entry.task}: the run's pick contradicts ${d.contradicts.join(', ')}`, '', []); continue }
     let ready = false
+    let blockedNow = false
     let findings = []
     for (let n = 1; n <= 3; n++) {
       if (n > 1) {
         const f = await A(`${HEAD(WT)}\n\nTask ${entry.task} is proposed. Run mode: apply findings to proposed task ${entry.task} in place, changing only what they name:\n${findings.join('\n')}`,
           { label: `revise ${entry.task}`, phase: 'Write tasks', agentType: 'foreman:task-drafter', schema: S.draft })
         if (!good(f)) { log(`write-tasks: ${entry.task} not revised`); break }
+        if ((f.contradicts || []).length) { blockTask(entry.task, `${entry.task}: the run's pick contradicts ${f.contradicts.join(', ')}`, '', []); blockedNow = true; break }
       }
-      const r = await A(`${HEAD(WT)}\n\nReview task ${entry.task}.`,
+      const r = await A(`${HEAD(WT)}\n\nReview task ${entry.task}. This is a run from PRD ${I.prd}: also do your In a run checks.`,
         { label: `review ${entry.task} (${n})`, phase: 'Write tasks', agentType: 'foreman:task-reviewer', schema: S.taskReview })
       if (!good(r)) { log(`write-tasks: review of ${entry.task} failed`); break }
       entry.reviews.push({ verdict: r.verdict, findings: r.findings })
+      if (r.block === 'trace' || r.block === 'scope') {
+        const why = r.block === 'trace' ? `${entry.task} doesn't trace to an accepted requirement: ${r.blockDetail}` : `${entry.task} goes past the PRD's scope: ${r.blockDetail}`
+        blockTask(entry.task, why, r.verdict, r.findings)
+        blockedNow = true
+        break
+      }
       if (r.verdict === 'ready') { ready = true; break }
       findings = r.findings
     }
-    if (!ready) { log(`write-tasks: ${entry.task} not ready after review; left unaccepted`); continue }
+    if (blockedNow) continue
+    if (!ready) {
+      if (entry.reviews.length === 3) {
+        const last = entry.reviews[2]
+        blockTask(entry.task, `${entry.task}: review didn't settle it after the third round`, last.verdict, last.findings)
+      } else log(`write-tasks: ${entry.task} not ready after review; left unaccepted`)
+      continue
+    }
     const acc = await step('accept ' + entry.task, 'Write tasks',
       `${HEAD(WT)}\n\nRun mason show ${entry.task}. Only if its status is proposed, run mason status accepted --by ${ACTOR} ${entry.task}, then confirm with mason show. Return accepted true when the task is accepted by this run.`, S.accept)
     if (good(acc) && acc.accepted) { entry.accepted = true; accepted.push(entry.task) }
@@ -131,8 +153,9 @@ async function writeTasks() {
     if (tid) dependsOn[tid] = (o.dependsOn || []).map((t) => byTitle[t]).filter(Boolean)
   }
   const st = await step('save tasks', 'Write tasks',
-    `${HEAD(WT)}\n\nWrite ${WT}/tasks.json holding exactly ${JSON.stringify({ tasks: accepted, dependsOn })}. Write the text as given; change nothing else.`)
+    `${HEAD(WT)}\n\nWrite ${WT}/tasks.json holding exactly ${JSON.stringify({ tasks: accepted, dependsOn, blocked: stage.blocked })}. Write the text as given; change nothing else.`)
   stage.tasksSaved = !!good(st)
+  writeBlocked = stage.blocked
   if (!good(st)) {
     stage.ok = false
     stage.problem = st ? st.problem : 'save tasks step failed'
@@ -164,7 +187,7 @@ Return tasks (the task IDs: ${JSON.stringify(accepted)}) and symbolsCommand (the
 function resumeState() {
   return step('resume state', 'Write tasks',
     `${HEAD(I.runFolder)}\n\nRead what the run folder holds, using jq, and change nothing.
-- writeTasks.dependsOn is tasks.json's .dependsOn, or {} when absent.
+- writeTasks.dependsOn is tasks.json's .dependsOn, or {} when absent; writeTasks.blocked is its .blocked, or [] when absent.
 - writeTasks.tasksSaved is true when ${WT}/tasks.json exists, and tasks is then its .tasks (else []). writeTasks.saved is true only when tasksSaved and ${WT}/output.json exists with .ok true; symbolsCommand is then output.json's .symbolsCommand (empty when absent), else ''.
 - For each task ID at 1-based position p in those tasks, its folder is ${I.runFolder}/tasks/<p as two digits>-<ID>. Return one entry per task:
   - saved: the names, in the order ${STAGES.join(', ')}, of the stages whose <stage>/output.json exists with .ok true, except that plan counts only when plan/input.json also has a non-empty .setup.taskStart;
@@ -431,12 +454,14 @@ if (!good(saved)) {
 if (saved.writeTasks.saved) {
   accepted.push(...saved.writeTasks.tasks)
   dependsOn = saved.writeTasks.dependsOn || {}
+  writeBlocked = saved.writeTasks.blocked || []
   symbolsCommand = saved.writeTasks.symbolsCommand || ''
   writeTasksOK = true
   log('write-tasks: output saved; not run again')
 } else if (saved.writeTasks.tasksSaved) {
   accepted.push(...saved.writeTasks.tasks)
   dependsOn = saved.writeTasks.dependsOn || {}
+  writeBlocked = saved.writeTasks.blocked || []
   log('write-tasks: tasks saved; saving the symbol table again')
   await saveSymbols({ tasks: accepted })
 } else await writeTasks()
@@ -447,6 +472,7 @@ if (!writeTasksOK) {
 const results = []
 const blockedBy = {}
 const blocks = []
+for (const b of writeBlocked) { blockedBy[b.task] = b.reason; blocks.push(b) }
 for (let i = 0; i < accepted.length; i++) {
   const id = accepted[i]
   const dep = (dependsOn[id] || []).find((d) => blockedBy[d])
