@@ -1,0 +1,227 @@
+// Package toolset holds what foreman knows of toolsets: the tools a build runs
+// for one language, as data foreman ships. It resolves a product's listed
+// toolsets and installs them through a port. It imports no adapter.
+package toolset
+
+import (
+	"bytes"
+	"embed"
+	"fmt"
+	"io"
+	"io/fs"
+	"path"
+	"sort"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// Command is a shell command line. The gate and fixers run it with sh -c in
+// the product's checkout; setup runs a toolset's install command in the
+// workspace root.
+type Command string
+
+// Role says what a tool is for.
+type Role string
+
+const (
+	// RoleGate is a command of the gate.
+	RoleGate Role = "gate"
+	// RoleFixer is a command that fixes what the gate found.
+	RoleFixer Role = "fixer"
+	// RoleSymbols is the symbol producer.
+	RoleSymbols Role = "symbols"
+	// RoleLookup is the code lookup server.
+	RoleLookup Role = "lookup"
+)
+
+// Source says where a tool's command came from.
+type Source string
+
+const (
+	// FromToolset is a command a toolset gives.
+	FromToolset Source = "toolset"
+	// FromConfig is a command a product's config overrides.
+	FromConfig Source = "config"
+)
+
+// GateSteps are the gate's steps, in the order the gate runs them.
+var GateSteps = []string{"format", "build", "check", "api", "test"}
+
+// Tool is one command a build runs. A gate command is named by its step, the
+// symbol producer `symbols`, the lookup server `lookup`, and a fixer by its
+// own name; a config override names a tool by this name.
+type Tool struct {
+	Name    string
+	Role    Role
+	Command Command
+	From    Source
+}
+
+// Toolset is the tools a build runs for one language.
+type Toolset struct {
+	// Name identifies the toolset.
+	Name string
+	// Files are base-name patterns, as path.Match takes them, that the
+	// toolset covers.
+	Files []string
+	// Install is rerun on every setup, so it is safe to rerun.
+	Install Command
+	// Tools are the gate commands in GateSteps order, the fixers as listed,
+	// then symbols, then lookup, each FromToolset.
+	Tools []Tool
+}
+
+// Tool returns the tool with the given name.
+func (t Toolset) Tool(name string) (Tool, bool) {
+	for _, tl := range t.Tools {
+		if tl.Name == name {
+			return tl, true
+		}
+	}
+	return Tool{}, false
+}
+
+type wire struct {
+	Name    string            `yaml:"name"`
+	Files   []string          `yaml:"files"`
+	Install string            `yaml:"install"`
+	Gate    map[string]string `yaml:"gate"`
+	Fixers  []struct {
+		Name string `yaml:"name"`
+		Run  string `yaml:"run"`
+	} `yaml:"fixers"`
+	Symbols string `yaml:"symbols"`
+	Lookup  string `yaml:"lookup"`
+}
+
+func blank(s string) bool { return strings.TrimSpace(s) == "" }
+
+// Parse reads a toolset file, refusing what is missing, unknown or repeated.
+func Parse(data []byte) (Toolset, error) {
+	var w wire
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&w); err != nil && err != io.EOF {
+		return Toolset{}, err
+	}
+	if blank(w.Name) {
+		return Toolset{}, fmt.Errorf("`name` is missing")
+	}
+	if len(w.Files) == 0 {
+		return Toolset{}, fmt.Errorf("`files` is missing")
+	}
+	for i, p := range w.Files {
+		if _, err := path.Match(p, ""); err != nil {
+			return Toolset{}, fmt.Errorf("files[%d]: %s isn't a pattern path.Match takes", i, p)
+		}
+	}
+	if blank(w.Install) {
+		return Toolset{}, fmt.Errorf("`install` is missing")
+	}
+	for k := range w.Gate {
+		if !isStep(k) {
+			return Toolset{}, fmt.Errorf("gate.%s isn't a gate step; the steps are %s", k, strings.Join(GateSteps, ", "))
+		}
+	}
+	ts := Toolset{Name: w.Name, Files: w.Files, Install: Command(w.Install)}
+	seen := map[string]bool{}
+	add := func(name string, role Role, cmd string) {
+		seen[name] = true
+		ts.Tools = append(ts.Tools, Tool{Name: name, Role: role, Command: Command(cmd), From: FromToolset})
+	}
+	for _, step := range GateSteps {
+		if blank(w.Gate[step]) {
+			return Toolset{}, fmt.Errorf("gate.%s is missing", step)
+		}
+		add(step, RoleGate, w.Gate[step])
+	}
+	if blank(w.Symbols) {
+		return Toolset{}, fmt.Errorf("`symbols` is missing")
+	}
+	if blank(w.Lookup) {
+		return Toolset{}, fmt.Errorf("`lookup` is missing")
+	}
+	seen["symbols"], seen["lookup"] = true, true
+	for i, f := range w.Fixers {
+		if blank(f.Name) {
+			return Toolset{}, fmt.Errorf("fixers[%d]: `name` is missing", i)
+		}
+		if blank(f.Run) {
+			return Toolset{}, fmt.Errorf("fixers[%d]: `run` is missing", i)
+		}
+		if seen[f.Name] {
+			return Toolset{}, fmt.Errorf("fixers[%d]: %s already has a tool named %s", i, w.Name, f.Name)
+		}
+		add(f.Name, RoleFixer, f.Run)
+	}
+	add("symbols", RoleSymbols, w.Symbols)
+	add("lookup", RoleLookup, w.Lookup)
+	return ts, nil
+}
+
+func isStep(k string) bool {
+	for _, s := range GateSteps {
+		if s == k {
+			return true
+		}
+	}
+	return false
+}
+
+// Catalogue is a set of toolsets by name.
+type Catalogue struct {
+	byName map[string]Toolset
+}
+
+// NewCatalogue holds the toolsets, refusing two with one name.
+func NewCatalogue(ts ...Toolset) (Catalogue, error) {
+	c := Catalogue{byName: map[string]Toolset{}}
+	for _, t := range ts {
+		if _, ok := c.byName[t.Name]; ok {
+			return Catalogue{}, fmt.Errorf("two toolsets are named %s", t.Name)
+		}
+		c.byName[t.Name] = t
+	}
+	return c, nil
+}
+
+// Lookup returns the toolset with the given name.
+func (c Catalogue) Lookup(name string) (Toolset, bool) {
+	t, ok := c.byName[name]
+	return t, ok
+}
+
+// Names lists the toolset names, sorted.
+func (c Catalogue) Names() []string {
+	names := make([]string, 0, len(c.byName))
+	for n := range c.byName {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	return names
+}
+
+//go:embed toolsets
+var shipped embed.FS
+
+// Shipped is the catalogue of toolsets foreman ships, compiled into mason.
+func Shipped() (Catalogue, error) {
+	files, err := fs.Glob(shipped, "toolsets/*.yaml")
+	if err != nil {
+		return Catalogue{}, err
+	}
+	var all []Toolset
+	for _, f := range files {
+		data, err := shipped.ReadFile(f)
+		if err != nil {
+			return Catalogue{}, err
+		}
+		t, err := Parse(data)
+		if err != nil {
+			return Catalogue{}, fmt.Errorf("%s: %w", f, err)
+		}
+		all = append(all, t)
+	}
+	return NewCatalogue(all...)
+}
