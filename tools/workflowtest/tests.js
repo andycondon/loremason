@@ -6,6 +6,7 @@ function eq(name, got, want) {
 }
 function has(c) { return CALLS.indexOf(c) >= 0 }
 function brief(id, wave, files) { return { id: id, wave: wave, title: 't', brief: 'do ' + id, model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: files } } }
+var FIX = DEFAULT_TOOLS.concat([{ name: 'tidy', role: 'fixer', command: 'run-tidy' }])
 var A1 = ['base', 'task_A B1', 'task_A B2']
 
 var TESTS = {
@@ -166,6 +167,59 @@ var TESTS = {
     var out = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
     eq('gate', out.gatePassed, false)
     eq('problem', out.problem.indexOf('example.com/p.Pub (h1)') >= 0, true)
+  },
+  'fixers run on the gate checkout before the first gate step': async function () {
+    TOOLS.task_A = FIX
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    FIXED['task_A B1 gate fixers'] = ['f1']
+    await runOnce()
+    var i = function (c) { return CALLS.indexOf(c) }
+    eq('order', i('task_A B1 gate checkout') < i('task_A B1 gate fixers') && i('task_A B1 gate fixers') < i('task_A B1 gate fixer commit') && i('task_A B1 gate fixer commit') < i('task_A B1 gate format'), true)
+    var p = PROMPTS['task_A B1 gate fixers']
+    eq('fixer command', p.indexOf('run-tidy') >= 0, true)
+    eq('checkout', p.indexOf('/ws/.worktrees/R-gate-task_A-B1') >= 0, true)
+    eq('gate', FS[tf('task_A', 1) + '/waves/briefs/B1/output.json'].gatePassed, true)
+  },
+  'only the brief\'s own and generated files are committed from a fixer': async function () {
+    TOOLS.task_A = FIX
+    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
+    FIXED['task_A B1 gate fixers'] = ['f1', 'f1.gen', 'f2']
+    await runOnce()
+    var p = PROMPTS['task_A B1 gate fixer commit']
+    eq('commit', p.indexOf('Commit these files: f1 f1.gen') >= 0, true)
+    eq('discard', p.indexOf('Discard these: f2') >= 0, true)
+    eq('brief line', p.indexOf('Brief: B1') >= 0, true)
+    var out = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
+    eq('kept', out.fixerKept, ['f1', 'f1.gen'])
+    eq('dropped', out.fixerDropped, ['f2'])
+  },
+  'a fixer\'s change is not a stray': async function () {
+    TOOLS.task_A = FIX
+    PLANS.task_A = [brief('B1', 1, ['p/a'])]
+    FIXED['task_A B1 gate fixers'] = ['p/b']
+    await runOnce()
+    var out = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
+    eq('gate', out.gatePassed, true)
+    eq('strays', out.acceptedStrays, [])
+    eq('no stray log', LOG.filter(function (l) { return l.indexOf('stray') >= 0 }).length, 0)
+  },
+  'a fixer\'s change to an exported symbol the bounds don\'t name fails the gate': async function () {
+    TOOLS.task_A = FIX
+    PLANS.task_A = [brief('B1', 1, ['p/a'])]
+    FIXED['task_A B1 gate fixers'] = ['p/b']
+    GATE['task_A B1 gate api'] = { ok: true, problem: '', passed: true, failures: [], changed: [{ name: 'example.com/p.Baz', file: 'p/b' }] }
+    await runOnce()
+    var out = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
+    eq('gate', out.gatePassed, false)
+    eq('problem', out.problem.indexOf('example.com/p.Baz (p/b)') >= 0, true)
+  },
+  'a regate runs no fixers': async function () {
+    TOOLS.task_A = FIX
+    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
+    GATE['task_A B1 gate test'] = { ok: true, problem: '', passed: false, failures: [{ files: ['f2'], text: 'TestTwo fails' }] }
+    await runOnce()
+    eq('regate checkout', has('task_A B1 regate checkout'), true)
+    eq('regate fixers', has('task_A B1 regate fixers'), false)
   },
   'a wave 0 that builds but runs no tests fails with its own message': async function () {
     CONTRACTOF.task_A = 'plan_a'
