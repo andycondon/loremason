@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func newWorkspace(t *testing.T, config string) string {
@@ -498,6 +501,50 @@ func TestAProductFolderWithSpacesAroundItIsRefused(t *testing.T) {
 	_, err := Find(root, "")
 	if err == nil || !strings.Contains(err.Error(), "products.iot has spaces around it; remove them") {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestLoadReadsEachProductsToolsets(t *testing.T) {
+	root := newWorkspace(t, "version: 1\nproducts:\n  iot: ../iot\ntoolsets:\n  iot:\n    - toolset: go\n      paths: [server, cmd/tool]\n      commands:\n        test: make test\n      fixers:\n        - {name: tidy, run: make tidy}\n")
+	w, err := Find(root, "")
+	require.NoError(t, err)
+	assert.Equal(t, []ToolsetUse{{
+		Toolset:  "go",
+		Paths:    []string{"server", "cmd/tool"},
+		Commands: map[string]string{"test": "make test"},
+		Fixers:   []FixerUse{{Name: "tidy", Run: "make tidy"}},
+	}}, w.Config.Toolsets["iot"])
+
+	t.Run("dot covers the whole checkout", func(t *testing.T) {
+		_, err := Find(newWorkspace(t, "version: 1\nproducts:\n  iot: ../iot\ntoolsets:\n  iot:\n    - {toolset: go, paths: ['.']}\n"), "")
+		require.NoError(t, err)
+	})
+
+	head := "version: 1\nproducts:\n  iot: ../iot\ntoolsets:\n  iot:\n"
+	for name, c := range map[string]struct{ config, key string }{
+		"product not under products": {"version: 1\nproducts:\n  iot: ../iot\ntoolsets:\n  web:\n    - {toolset: go, paths: ['.']}\n", "toolsets.web"},
+		"empty toolset":              {head + "    - {toolset: '', paths: ['.']}\n", "toolsets.iot[0].toolset"},
+		"toolset listed twice":       {head + "    - {toolset: go, paths: ['.']}\n    - {toolset: go, paths: [a]}\n", "toolsets.iot[1]"},
+		"no paths":                   {head + "    - {toolset: go}\n", "toolsets.iot[0].paths"},
+		"empty path":                 {head + "    - {toolset: go, paths: ['']}\n", "toolsets.iot[0].paths[0]"},
+		"spaces around path":         {head + "    - {toolset: go, paths: [' server']}\n", "toolsets.iot[0].paths[0]"},
+		"tilde path":                 {head + "    - {toolset: go, paths: ['~/x']}\n", "toolsets.iot[0].paths[0]"},
+		"absolute path":              {head + "    - {toolset: go, paths: ['/abs']}\n", "toolsets.iot[0].paths[0]"},
+		"leaves the checkout":        {head + "    - {toolset: go, paths: ['../x']}\n", "toolsets.iot[0].paths[0]"},
+		"dotdot inside":              {head + "    - {toolset: go, paths: ['a/../b']}\n", "toolsets.iot[0].paths[0]"},
+		"trailing slash":             {head + "    - {toolset: go, paths: ['server/']}\n", "toolsets.iot[0].paths[0]"},
+		"leading dot slash":          {head + "    - {toolset: go, paths: ['./server']}\n", "toolsets.iot[0].paths[0]"},
+		"empty command":              {head + "    - {toolset: go, paths: ['.'], commands: {test: ' '}}\n", "toolsets.iot[0].commands.test"},
+		"fixer with empty name":      {head + "    - {toolset: go, paths: ['.'], fixers: [{name: '', run: x}]}\n", "toolsets.iot[0].fixers[0]"},
+		"fixer with empty run":       {head + "    - {toolset: go, paths: ['.'], fixers: [{name: a, run: ''}]}\n", "toolsets.iot[0].fixers[0]"},
+		"two fixers with one name":   {head + "    - {toolset: go, paths: ['.'], fixers: [{name: a, run: x}, {name: a, run: y}]}\n", "toolsets.iot[0].fixers[1]"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Find(newWorkspace(t, c.config), "")
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "config.yaml")
+			assert.Contains(t, err.Error(), c.key)
+		})
 	}
 }
 

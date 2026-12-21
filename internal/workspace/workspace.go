@@ -11,6 +11,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -51,7 +52,22 @@ type Config struct {
 	Review  string        `yaml:"review,omitempty"` // the command a person runs from the workspace root, with a record ID as its argument, to review that record
 	Issues  IssuesConfig  `yaml:"issues,omitempty"` // how promoted tasks' issues are fetched; see IssuesConfig
 
-	Products map[string]string `yaml:"products,omitempty"` // each product's checkout folder, by product id; relative folders are from the workspace's main checkout
+	Products map[string]string       `yaml:"products,omitempty"` // each product's checkout folder, by product id; relative folders are from the workspace's main checkout
+	Toolsets map[string][]ToolsetUse `yaml:"toolsets,omitempty"` // by product id, the toolsets that product's build uses; see ToolsetUse
+}
+
+// ToolsetUse is one toolset a product's build uses.
+type ToolsetUse struct {
+	Toolset  string            `yaml:"toolset"`            // the toolset's name, as foreman ships it
+	Paths    []string          `yaml:"paths"`              // the folders or files it covers inside the product's checkout, slash-separated; . is the whole checkout
+	Commands map[string]string `yaml:"commands,omitempty"` // by tool name, the command this product runs instead of the toolset's
+	Fixers   []FixerUse        `yaml:"fixers,omitempty"`   // fixers this product runs besides the toolset's
+}
+
+// FixerUse is a fixer a product runs besides its toolset's.
+type FixerUse struct {
+	Name string `yaml:"name"` // the fixer's name
+	Run  string `yaml:"run"`  // the command that runs it
 }
 
 // Product is where a product's checkout is, as the config says.
@@ -95,6 +111,90 @@ func checkProducts(products map[string]string) error {
 		case strings.HasPrefix(folder, "~"):
 			return fmt.Errorf("products.%s starts with ~; write an absolute folder, or one relative to the workspace's main checkout", id)
 		}
+	}
+	return nil
+}
+
+// checkToolsets returns an error for the first fault, by product id and then
+// entry, in the toolsets setting: a product not under products, an entry with
+// no toolset, a toolset listed twice for one product, missing paths, a path
+// that isn't a clean relative path inside the checkout, an empty command or a
+// bad fixer. Commands are checked in sorted name order so the same fault is
+// named on every run.
+func checkToolsets(toolsets map[string][]ToolsetUse, products map[string]string) error {
+	ids := make([]string, 0, len(toolsets))
+	for id := range toolsets {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		if _, ok := products[id]; !ok {
+			return fmt.Errorf("toolsets.%s: %s isn't under products; add its checkout folder there first", id, id)
+		}
+		seen := map[string]bool{}
+		for i, use := range toolsets[id] {
+			if use.Toolset == "" {
+				return fmt.Errorf("toolsets.%s[%d].toolset is empty; name a toolset foreman ships", id, i)
+			}
+			if seen[use.Toolset] {
+				return fmt.Errorf("toolsets.%s[%d]: %s is listed twice for %s; list it once, with every path it covers", id, i, use.Toolset, id)
+			}
+			seen[use.Toolset] = true
+			if len(use.Paths) == 0 {
+				return fmt.Errorf("toolsets.%s[%d].paths is empty; give the folders or files it covers, or . for the whole checkout", id, i)
+			}
+			for j, p := range use.Paths {
+				if err := checkToolsetPath(fmt.Sprintf("toolsets.%s[%d].paths[%d]", id, i, j), p); err != nil {
+					return err
+				}
+			}
+			names := make([]string, 0, len(use.Commands))
+			for name := range use.Commands {
+				names = append(names, name)
+			}
+			sort.Strings(names)
+			for _, name := range names {
+				if strings.TrimSpace(use.Commands[name]) == "" {
+					return fmt.Errorf("toolsets.%s[%d].commands.%s is empty; give the command, or remove the key", id, i, name)
+				}
+			}
+			fixers := map[string]bool{}
+			for j, f := range use.Fixers {
+				switch {
+				case f.Name == "":
+					return fmt.Errorf("toolsets.%s[%d].fixers[%d].name is empty; name the fixer", id, i, j)
+				case f.Run == "":
+					return fmt.Errorf("toolsets.%s[%d].fixers[%d].run is empty; give the fixer's command", id, i, j)
+				case fixers[f.Name]:
+					return fmt.Errorf("toolsets.%s[%d].fixers[%d]: a fixer named %s is listed already; give each fixer its own name", id, i, j, f.Name)
+				}
+				fixers[f.Name] = true
+			}
+		}
+	}
+	return nil
+}
+
+// checkToolsetPath returns an error naming key when p isn't a clean,
+// slash-separated path inside a product's checkout.
+func checkToolsetPath(key, p string) error {
+	switch {
+	case p == "":
+		return fmt.Errorf("%s is empty; give a folder or file inside the product's checkout", key)
+	case strings.TrimSpace(p) != p:
+		return fmt.Errorf("%s has spaces around it; remove them", key)
+	case strings.HasPrefix(p, "~"):
+		return fmt.Errorf("%s starts with ~; write a path inside the product's checkout, such as server", key)
+	case strings.HasPrefix(p, "/") || filepath.IsAbs(p):
+		return fmt.Errorf("%s: %s is absolute; write a path inside the product's checkout, such as server", key, p)
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg == ".." {
+			return fmt.Errorf("%s: %s leaves the product's checkout", key, p)
+		}
+	}
+	if path.Clean(p) != p {
+		return fmt.Errorf("%s: %s isn't in clean form; write %s", key, p, path.Clean(p))
 	}
 	return nil
 }
@@ -418,6 +518,9 @@ func open(root string) (*Workspace, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if err := checkProducts(w.Config.Products); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if err := checkToolsets(w.Config.Toolsets, w.Config.Products); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return w, nil
