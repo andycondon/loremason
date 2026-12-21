@@ -337,10 +337,10 @@ async function saveEndOfRun(blocks, known, finished) {
   }
   const text = endOfRunList(lines, blocks, { decisions, acceptances, unclear: unclear(decisions, reqs) })
   await step('save end-of-run list', 'Build',
-    `${HEAD(I.runFolder)}\n\nWrite ${I.runFolder}/end-of-run.md holding exactly the text after the line 'Text:'. Change nothing else.\n\nText:\n${text}`)
+    `${HEAD(I.runFolder)}\n\n${exactly(`printf '%s' ${shq(text)} > ${shq(I.runFolder + '/end-of-run.md')}`)}`)
   if (I.efficiencyNotes && finished) {
     await step('add scorecard to efficiency notes', 'Build',
-      `${HEAD(I.runFolder)}\n\nWhen ${I.efficiencyNotes} already has a line holding ' ${I.runID} ', change nothing. Otherwise append the line after 'Line:' as one new line to ${I.efficiencyNotes}. Create the file when it is absent; keep every line it already has unchanged. Change nothing else.\n\nLine:\n${scorecardLine(lines, { decisions: decisions.length, unclear: unclear(decisions, reqs).length }, blocks)}`)
+      `${HEAD(I.runFolder)}\n\n${exactly(`grep -qF ${shq(' ' + I.runID + ' ')} ${shq(I.efficiencyNotes)} 2>/dev/null || printf '%s\\n' ${shq(scorecardLine(lines, { decisions: decisions.length, unclear: unclear(decisions, reqs).length }, blocks))} >> ${shq(I.efficiencyNotes)}`)}`)
   }
   return text
 }
@@ -464,7 +464,7 @@ async function writeTasks() {
   for (const e of stage.tasks) byTitle[e.title] = e.task || e.title
   for (const o of pre.outlines) dependsOn[byTitle[o.title]] = (o.dependsOn || []).map((t) => byTitle[t] || t)
   const st = await wtStep('save tasks', 'Write tasks',
-    `${HEAD(WT)}\n\nWrite ${WT}/tasks.json holding exactly ${JSON.stringify({ tasks: accepted, dependsOn, blocked: stage.blocked, decisions: wtDecisions(stage) })}. Write the text as given; change nothing else.`)
+    `${HEAD(WT)}\n\n${exactly(`printf '%s' ${shq(JSON.stringify({ tasks: accepted, dependsOn, blocked: stage.blocked, decisions: wtDecisions(stage) }))} | jq . > ${shq(WT + '/tasks.json')}`)}`)
   stage.tasksSaved = !!good(st)
   writeBlocked = stage.blocked
   if (!good(st)) {
@@ -1632,7 +1632,7 @@ for (let i = 0; i < accepted.length; i++) {
 const finished = writeTasksOK && results.length === accepted.length && results.every((r) => r.blocked || (r.stages && r.stages.rounds === true))
 if (finished) {
   await step('save finished', 'Build',
-    `${HEAD(I.runFolder)}\n\nWrite ${I.runFolder}/finished.json holding exactly ${JSON.stringify({ finished: true, tasks: accepted, blocked: blocks })}. Write the text as given; change nothing else.`)
+    `${HEAD(I.runFolder)}\n\n${exactly(`printf '%s' ${shq(JSON.stringify({ finished: true, tasks: accepted, blocked: blocks }))} | jq . > ${shq(I.runFolder + '/finished.json')}`)}`)
 }
 const endOfRun = await saveEndOfRun(blocks, [...accepted, ...saved.tasks.map((t) => t.contract).filter(Boolean)], finished)
 return { runID: I.runID, finished, tasks: results, blocked: blocks, turnCaps: TURN_CAPS, endOfRun }

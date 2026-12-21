@@ -133,13 +133,14 @@ async function agent(prompt, opts) {
   }
   if (L === 'read run log') return { ok: true, problem: '', lines: (FS[RF + '/run-log.jsonl'] || []).slice() }
   if (L === 'add scorecard to efficiency notes') {
-    var ep = prompt.match(/one new line to (\S+)\./)[1]
-    var runID = prompt.match(/already has a line holding ' (\S+) '/)[1]
-    if (!(FS[ep] || []).some(function (l) { return l.indexOf(' ' + runID + ' ') >= 0 })) FS[ep] = (FS[ep] || []).concat([prompt.split('Line:\n')[1]])
+    // grep -qF ' RUN ' 'NOTES' 2>/dev/null || printf '%s\n' 'LINE' >> 'NOTES'
+    var eq3 = quotedArgs(prompt.slice(prompt.indexOf('grep -qF ')))
+    var runID = eq3[0].trim(), ep = eq3[1]
+    if (!(FS[ep] || []).some(function (l) { return l.indexOf(' ' + runID + ' ') >= 0 })) FS[ep] = (FS[ep] || []).concat([eq3[3]])
     return { ok: true, problem: '' }
   }
-  if (L === 'save end-of-run list') { FS[RF + '/end-of-run.md'] = prompt.slice(prompt.indexOf('\nText:\n') + 7); return { ok: true, problem: '' } }
-  if (L === 'save tasks') { FS[RF + '/write-tasks/tasks.json'] = JSON.parse(prompt.match(/holding exactly (\{.*\})\./)[1]); return { ok: true, problem: '' } }
+  if (L === 'save end-of-run list') { FS[RF + '/end-of-run.md'] = quotedArgs(prompt.slice(prompt.indexOf("printf '%s' ")))[1]; return { ok: true, problem: '' } }
+  if (L === 'save tasks') { FS[RF + '/write-tasks/tasks.json'] = JSON.parse(quotedArgs(prompt.slice(prompt.indexOf("printf '%s' ")))[1]); return { ok: true, problem: '' } }
   if (L === 'save symbols') return { ok: true, problem: '', tasks: [], symbolsCommand: '' }
   if (L === 'read decisions') {
     var dl = prompt.split('Decision IDs by task:\n')[1].split('\n\nContradicted:\n')[0].split('\n').filter(function (x) { return x })
