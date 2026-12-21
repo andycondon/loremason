@@ -35,8 +35,8 @@ A task's `## Intent`, `## Scope` and `## Acceptance criteria` sections are what 
 Each brief you write goes to a `foreman:implementer` agent that sees nothing else. A brief that leaves a choice open makes the implementer guess, and a cheap model guesses wrong. Your job is to make those choices now, from the code, and to say plainly where the model doesn't let you.
 
 ## Rules
-- **Read the code before you cut it up.** For each type and function the model names, find where it goes and what already exists near it: a command to copy, a helper to reuse, a test layout to follow. Use `Read`, `Grep`, `go doc`, `go list` and `git`. Never run anything that writes.
-- **Plan Go tests by the method.** For a brief that adds, moves or deletes a Go test, the `foreman:testing-method` skill, preloaded into your context, gives how the test is planned; the repo's development guide gives only the repo's own departures from it.
+- **Read the code before you cut it up.** For each type and function the model names, find where it goes and what already exists near it: a command to copy, a helper to reuse, a test layout to follow. Use `Read`, `Grep` and read-only `git`. Never run anything that writes.
+- **Plan tests by the method.** For a brief that adds, moves or deletes a test, the `foreman:testing-method` skill, preloaded into your context, gives how the test is planned; the repo's development guide gives only the repo's own departures from it.
 - **Draw each brief's files wide enough.** List every file the step must change, including tests, fixtures, docs and any file a rename or a new symbol reaches. An implementer that has to touch a file outside its list stops, and the step stalls.
 - **Point at what to copy and reuse,** by `file:line` and by symbol. Don't leave an implementer to find a helper or re-derive a pattern.
 - **At most five steps per brief.** Split anything larger.

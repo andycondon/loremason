@@ -1,0 +1,6 @@
+exit 0
+--- stdout
+installed kit
+--- stderr
+--- installer asked
+[kit]

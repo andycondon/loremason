@@ -1,0 +1,198 @@
+package toolset_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/andycondon/loremason/internal/workspace"
+	"github.com/andycondon/loremason/packs/foreman/toolset"
+)
+
+func catalogue(t *testing.T, ts ...toolset.Toolset) toolset.Catalogue {
+	t.Helper()
+	c, err := toolset.NewCatalogue(ts...)
+	require.NoError(t, err)
+	return c
+}
+
+func productOf(t *testing.T, listed []workspace.ToolsetUse, ts ...toolset.Toolset) toolset.Product {
+	t.Helper()
+	p, err := toolset.ForProduct("iot", listed, catalogue(t, ts...))
+	require.NoError(t, err)
+	return p
+}
+
+func TestCoversNeedsAPathAndAFilePattern(t *testing.T) {
+	ts := kit(t, "alpha", "*.al")
+	tests := []struct {
+		name  string
+		paths []string
+		file  string
+		want  bool
+	}{
+		{"under a folder and matching", []string{"server"}, "server/a/x.al", true},
+		{"under a folder, wrong pattern", []string{"server"}, "server/x.md", false},
+		{"right pattern, outside the folder", []string{"server"}, "client/x.al", false},
+		{"a folder is not a name prefix", []string{"server"}, "server2/x.al", false},
+		{"dot covers everything", []string{"."}, "deep/er/x.al", true},
+		{"the exact file path", []string{"server/x.al"}, "server/x.al", true},
+		{"exact path, wrong pattern", []string{"server/x.md"}, "server/x.md", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.want, toolset.Use{Toolset: ts, Paths: tc.paths}.Covers(tc.file))
+		})
+	}
+}
+
+func TestUseToolsAddsTheConfigsOwnFixers(t *testing.T) {
+	p := productOf(t, []workspace.ToolsetUse{{
+		Toolset: "alpha", Paths: []string{"."},
+		Fixers: []workspace.FixerUse{{Name: "lint-fix", Run: "make lint-fix"}},
+	}}, kit(t, "alpha"))
+	var names []string
+	for _, tl := range p.Uses[0].Tools() {
+		names = append(names, tl.Name)
+	}
+	require.Equal(t, []string{"format", "build", "check", "api", "test", "tidy", "lint-fix", "symbols", "lookup"}, names)
+	added := p.Uses[0].Tools()[6]
+	require.Equal(t, toolset.RoleFixer, added.Role)
+	require.Equal(t, toolset.FromConfig, added.From)
+	require.Equal(t, toolset.Command("make lint-fix"), added.Command)
+}
+
+func TestForProductRefusesAnUnknownToolsetAndAnUnknownOverride(t *testing.T) {
+	c := catalogue(t, kit(t, "alpha"))
+	tests := []struct {
+		name   string
+		listed []workspace.ToolsetUse
+		want   string
+	}{
+		{"unknown toolset", []workspace.ToolsetUse{{Toolset: "alpha", Paths: []string{"a"}}, {Toolset: "zeta", Paths: []string{"b"}}},
+			"toolsets.iot[1]: foreman ships no toolset named zeta; it ships: alpha"},
+		{"unknown override", []workspace.ToolsetUse{{Toolset: "alpha", Commands: map[string]string{"deploy": "x"}}},
+			"toolsets.iot[0].commands.deploy: alpha has no tool named deploy; its tools are format, build, check, api, test, tidy, symbols, lookup"},
+		{"config fixer named like a tool", []workspace.ToolsetUse{{Toolset: "alpha", Fixers: []workspace.FixerUse{{Name: "format", Run: "x"}}}},
+			"toolsets.iot[0].fixers[0]: alpha already has a tool named format; to replace it, give its command under commands"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := toolset.ForProduct("iot", tc.listed, c)
+			require.EqualError(t, err, tc.want)
+		})
+	}
+	t.Run("unknown toolset is typed", func(t *testing.T) {
+		_, err := toolset.ForProduct("iot", tests[0].listed, c)
+		var u *toolset.UnknownError
+		require.True(t, errors.As(err, &u))
+		require.Equal(t, "zeta", u.Toolset)
+	})
+	t.Run("none shipped", func(t *testing.T) {
+		_, err := toolset.ForProduct("iot", []workspace.ToolsetUse{{Toolset: "alpha"}}, catalogue(t))
+		require.ErrorContains(t, err, "it ships none yet")
+	})
+	t.Run("none listed", func(t *testing.T) {
+		p, err := toolset.ForProduct("iot", nil, c)
+		require.NoError(t, err)
+		require.Equal(t, "iot", p.ID)
+		require.Empty(t, p.Uses)
+	})
+}
+
+func TestResolveReportsEveryFaultWhateverTheOrder(t *testing.T) {
+	c := catalogue(t, kit(t, "alpha"))
+	unknown := workspace.ToolsetUse{Toolset: "nope", Paths: []string{"a"}}
+	bad := workspace.ToolsetUse{Toolset: "alpha", Paths: []string{"b"}, Commands: map[string]string{"deploy": "x"}}
+	for _, listed := range [][]workspace.ToolsetUse{{unknown, bad}, {bad, unknown}} {
+		p, faults := toolset.Resolve("iot", listed, c)
+		require.Len(t, faults, 2)
+		require.Len(t, p.Unknown, 1)
+		require.Equal(t, "nope", p.Unknown[0].Toolset)
+		require.Empty(t, p.Uses)
+	}
+}
+
+func twoToolsets(t *testing.T, over map[string]string) toolset.Product {
+	t.Helper()
+	return productOf(t, []workspace.ToolsetUse{
+		{Toolset: "alpha", Paths: []string{"a"}, Commands: over},
+		{Toolset: "beta", Paths: []string{"b"}},
+	}, kit(t, "alpha", "*.al"), kit(t, "beta", "*.be"))
+}
+
+func TestPickTakesTheToolsetWhosePathsTheFilesAreUnder(t *testing.T) {
+	use, ok, err := twoToolsets(t, nil).Pick([]string{"b/x.be", "b/y.be"})
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, "beta", use.Toolset.Name)
+	for _, tl := range use.Tools() {
+		require.True(t, strings.HasPrefix(string(tl.Command), "beta-"), tl.Command)
+		require.False(t, strings.HasPrefix(string(tl.Command), "alpha-"), tl.Command)
+	}
+}
+
+func TestPickGivesEveryToolOfTheCoveringToolset(t *testing.T) {
+	use, ok, err := twoToolsets(t, nil).Pick([]string{"a/x.al"})
+	require.NoError(t, err)
+	require.True(t, ok)
+	tools := use.Tools()
+	var names []string
+	for _, tl := range tools {
+		names = append(names, tl.Name)
+	}
+	require.Equal(t, []string{"format", "build", "check", "api", "test", "tidy", "symbols", "lookup"}, names)
+	for _, tl := range tools {
+		require.Equal(t, toolset.Command("alpha-"+tl.Name), tl.Command)
+		require.Equal(t, toolset.FromToolset, tl.From)
+	}
+}
+
+func TestPickTakesTheToolsetCoveringAChangeContractsFiles(t *testing.T) {
+	p := twoToolsets(t, nil)
+	use, ok, err := p.Pick([]string{"a/x.al", "a/testdata/x.golden", "a/docs/x.md"})
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, "alpha", use.Toolset.Name)
+
+	_, ok, err = p.Pick([]string{"a/testdata/x.golden", "a/docs/x.md"})
+	require.NoError(t, err)
+	require.False(t, ok)
+}
+
+func TestPickTakesTheConfigsCommandForAnOverriddenTool(t *testing.T) {
+	use, ok, err := twoToolsets(t, map[string]string{"test": "make test"}).Pick([]string{"a/x.al"})
+	require.NoError(t, err)
+	require.True(t, ok)
+	for _, tl := range use.Tools() {
+		if tl.Name == "test" {
+			require.Equal(t, toolset.Command("make test"), tl.Command)
+			require.Equal(t, toolset.FromConfig, tl.From)
+			continue
+		}
+		require.Equal(t, toolset.Command("alpha-"+tl.Name), tl.Command)
+		require.Equal(t, toolset.FromToolset, tl.From)
+	}
+}
+
+func TestPickRefusesTwoCoveringToolsetsAndAPathOutsideTheCheckout(t *testing.T) {
+	p := twoToolsets(t, nil)
+	_, _, err := p.Pick([]string{"a/x.al", "b/y.be", "b/z.be"})
+	var o *toolset.OverlapError
+	require.True(t, errors.As(err, &o))
+	require.Equal(t, map[string][]string{"alpha": {"a/x.al"}, "beta": {"b/y.be", "b/z.be"}}, o.Covering)
+	require.EqualError(t, err, "2 toolsets cover these files: alpha covers a/x.al; beta covers b/y.be, b/z.be; give a brief one toolset's files")
+
+	for file, want := range map[string]string{
+		"/tmp/x":    "file: /tmp/x is absolute; write a path inside the product's checkout, such as server",
+		"../x":      "file: ../x leaves the product's checkout",
+		"a/../../x": "file: a/../../x leaves the product's checkout",
+		"./a/x":     "file: ./a/x isn't in clean form; write a/x",
+		"":          "file is empty; give a folder or file inside the product's checkout",
+	} {
+		_, _, err := p.Pick([]string{"a/x.al", file})
+		require.EqualError(t, err, want)
+	}
+}

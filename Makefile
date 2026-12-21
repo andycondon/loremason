@@ -38,11 +38,14 @@ bench:
 # the fast tests (the slow suite is make test-slow), then claude plugin
 # validate on the marketplace and on each plugin it lists. It also fails when
 # a *_slow_test.go file or a .go file in internal/slowtest lacks the slow
-# build tag, or a tagged _test.go file isn't named *_slow_test.go (tools/slowtag.sh).
+# build tag, or a tagged _test.go file isn't named *_slow_test.go
+# (tools/slowtag.sh). It also fails when one of foreman's skills or agents,
+# outside the testing method, names a language's tools (tools/nolanguage.sh).
 check:
 	@out="$$(gofmt -l .)" || exit 1; \
 	if [ -n "$$out" ]; then echo "gofmt -l . lists files that need gofmt:"; echo "$$out"; exit 1; fi
 	tools/slowtag.sh
+	tools/nolanguage.sh
 	go vet ./...
 	go vet -tags slow ./...
 	go tool -modfile=tools/go.mod golangci-lint run
