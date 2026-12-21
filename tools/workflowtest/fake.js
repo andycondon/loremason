@@ -6,9 +6,9 @@ var ARGS = { prd: 'prd_x', product: 'p', productFolder: '/p', workspace: '/ws', 
 var RF = ARGS.runFolder
 var STAGE_NAMES = ['contract', 'plan', 'waves', 'slow-tests', 'review', 'fix']
 var CHOICES = {}
-var FS, GIT, CALLS, FAIL, PLANS, REVIEWED, LOG, STATUS, NOPRODUCT, DEPS, REVIEWS, CONTRA, CONTRACT, PROMPTS, OPTS, CONTRACTOF, UNCOVERED, CWRONG
+var FS, GIT, CALLS, FAIL, PLANS, REVIEWED, LOG, STATUS, NOPRODUCT, DEPS, REVIEWS, CONTRA, CONTRACT, PROMPTS, OPTS, CONTRACTOF, UNCOVERED, CWRONG, DERIVED
 
-function reset() { FS = {}; GIT = ['base']; CALLS = []; FAIL = {}; PLANS = {}; REVIEWED = {}; LOG = []; STATUS = {}; NOPRODUCT = {}; DEPS = {}; REVIEWS = {}; CONTRA = {}; CONTRACT = {}; CHOICES = {}; PROMPTS = {}; OPTS = {}; CONTRACTOF = {}; UNCOVERED = {}; CWRONG = {} }
+function reset() { FS = {}; GIT = ['base']; CALLS = []; FAIL = {}; PLANS = {}; REVIEWED = {}; LOG = []; STATUS = {}; NOPRODUCT = {}; DEPS = {}; REVIEWS = {}; CONTRA = {}; CONTRACT = {}; CHOICES = {}; PROMPTS = {}; OPTS = {}; CONTRACTOF = {}; UNCOVERED = {}; CWRONG = {}; DERIVED = {} }
 function head() { return 'c' + (GIT.length - 1) }
 function log(s) { LOG.push(s) }
 function tf(id, pos) { return RF + '/tasks/' + String(pos).padStart(2, '0') + '-' + id }
@@ -42,7 +42,7 @@ function resume() {
     return {
       id: id, saved: saved, taskStart: hasPlan ? pin.setup.taskStart : '', trailer: hasPlan ? pin.trailer : '',
       contract: hasPlan ? (pin.setup.contract || '') : '',
-      briefs: hasPlan ? FS[TF + '/plan/output.json'].briefs.map(function (b) { return { id: b.id, wave: b.wave, title: b.title, model: b.model, test: b.test, bounds: b.bounds } }) : [],
+      briefs: hasPlan ? FS[TF + '/plan/output.json'].briefs.map(function (b) { return { id: b.id, wave: b.wave, title: b.title, model: b.model, test: b.test, bounds: b.bounds, derived: b.derived } }) : [],
       block: blockOf(TF), passed: passed, reviewFindings: saved.indexOf('review') >= 0 ? FS[TF + '/review/output.json'].findings : [],
     }
   })
@@ -80,6 +80,7 @@ async function agent(prompt, opts) {
   if (/ contract review \d$/.test(L)) return { ok: true, problem: '', verdict: 'needs changes', report: 'Verdict: needs changes', block: '', blockDetail: '' }
   if (/ contract/.test(L)) return { ok: true, problem: '', state: 'none', plan: '', priorRounds: 0, lastReport: '', noSymbols: true }
   if (/ plan setup$/.test(L)) return { ok: true, problem: '', taskStart: head(), trailer: 'none', contract: CONTRACTOF[L.split(' ')[0]] || '' }
+  if (/ B\d derive$/.test(L)) { var dl = L.replace(/ derive$/, ''); return { ok: true, problem: '', callSites: DERIVED[dl] ? DERIVED[dl].callSites : [], goldenFiles: DERIVED[dl] ? DERIVED[dl].goldenFiles : [] } }
   if (/ coverage$/.test(L)) return { ok: true, problem: '', uncovered: UNCOVERED[L.split(' ')[0]] || [] }
   if (/ plan$/.test(L)) { var id = L.split(' ')[0]; return { ok: true, problem: '', gaps: [], contradicts: CONTRA['plan ' + id] || [], decisions: [], briefs: PLANS[id] || [{ id: 'B1', wave: 1, title: 't1', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f1'] } }, { id: 'B2', wave: 2, title: 't2', brief: 'do 2', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f2'] } }] } }
   if (/ B\d$/.test(L)) { GIT.push(L); return { ok: true, problem: '', commits: [head()], departures: [], choices: CHOICES[L] || [], contradicts: CONTRA[L] || [], decisions: [], contractWrong: CWRONG[L] || '' } }

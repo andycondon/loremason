@@ -41,6 +41,7 @@ const S = {
   finish: obj({ tasks: STRS, symbolsCommand: STR }, ['tasks', 'symbolsCommand']),
   fresh: obj({ taskStart: STR, trailer: STR, contract: STR }, ['taskStart', 'trailer', 'contract']),
   coverage: obj({ uncovered: STRS }, ['uncovered']),
+  derive: obj({ callSites: STRS, goldenFiles: STRS }, ['callSites', 'goldenFiles']),
   plan: obj({
     briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, brief: STR, model: STR, test: STR, bounds: BOUNDS }, required: ['id', 'wave', 'title', 'brief', 'test', 'bounds'] } },
     gaps: STRS,
@@ -58,7 +59,7 @@ const S = {
   precheck: obj({ passed: { type: 'boolean' }, report: STR }, ['passed', 'report']),
   resume: obj({
     writeTasks: { type: 'object', properties: { saved: { type: 'boolean' }, tasksSaved: { type: 'boolean' }, tasks: STRS, dependsOn: { type: 'object' }, blocked: { type: 'array', items: { type: 'object' } }, symbolsCommand: STR }, required: ['saved', 'tasksSaved', 'tasks', 'symbolsCommand'] },
-    tasks: { type: 'array', items: { type: 'object', properties: { id: STR, block: { type: 'object' }, saved: STRS, taskStart: STR, trailer: STR, contract: STR, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, model: STR, test: STR, bounds: BOUNDS }, required: ['id', 'wave', 'title', 'model', 'test', 'bounds'] } }, passed: STRS, reviewFindings: STRS }, required: ['id', 'saved', 'taskStart', 'trailer', 'contract', 'briefs', 'passed', 'reviewFindings'] } },
+    tasks: { type: 'array', items: { type: 'object', properties: { id: STR, block: { type: 'object' }, saved: STRS, taskStart: STR, trailer: STR, contract: STR, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, model: STR, test: STR, bounds: BOUNDS, derived: { type: 'object', properties: { callSites: STRS, goldenFiles: STRS } } }, required: ['id', 'wave', 'title', 'model', 'test', 'bounds'] } }, passed: STRS, reviewFindings: STRS }, required: ['id', 'saved', 'taskStart', 'trailer', 'contract', 'briefs', 'passed', 'reviewFindings'] } },
   }, ['writeTasks', 'tasks']),
   contractBrief: obj({ brief: STR }, ['brief']),
   contractReview: obj({ verdict: STR, report: STR, block: STR, blockDetail: STR }, ['verdict', 'report', 'block', 'blockDetail']),
@@ -210,7 +211,7 @@ function resumeState() {
   - block: when block/output.json exists with .blocked true and .kind 'blocked', the object {reason, lastVerdict, openFindings} from it, else omit it;
   - saved: the names, in the order ${STAGES.join(', ')}, of the stages whose <stage>/output.json exists with .ok true, except that plan counts only when plan/input.json also has a non-empty .setup.taskStart;
   - taskStart: plan/input.json .setup.taskStart, and trailer: plan/input.json .trailer, when plan counts, else '';
-  - briefs: plan/output.json .briefs mapped to {id, wave, title}, when plan counts, else [];
+  - briefs: plan/output.json .briefs mapped to {id, wave, title, model, test, bounds, derived}, when plan counts, else [];
   - passed: the IDs of the folders under waves/briefs/ whose output.json has .gatePassed true;
   - reviewFindings: review/output.json .findings when review counts, else [].
 A run folder with nothing saved gives writeTasks.saved and tasksSaved false and tasks [].`, S.resume)
@@ -400,6 +401,21 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
     }
     return problem ? { ...p, briefs, ok: false, problem } : { ...p, briefs }
   }
+  // a test command that selects the slow tag, as the message that says so; empty otherwise
+  const slowTag = (cmd) => /(^|\s)-{1,2}tags[=\s]+\S*\bslow\b|\btest-slow\b/.test(cmd || '') ? `the test command selects the slow tag: ${cmd}` : ''
+  // the call sites and golden files a brief's removed or signature-changed symbols reach, derived from the symbol tables; the bounds stay as planned
+  const derive = async (p, freshPath) => {
+    const briefs = []
+    for (const b of p.briefs) {
+      const ys = b.bounds.symbols.filter((y) => y.op === 'remove' || y.op === 'change signature')
+      if (!ys.length) { briefs.push({ ...b, derived: { callSites: [], goldenFiles: [] } }); continue }
+      const d = await step(`${id} ${b.id} derive`, 'Build',
+        `${H('plan')}\n\nFor brief ${b.id}, derive what its changes reach. Change nothing.\nSymbols removed or with a changed signature:\n${ys.map((y) => `- ${y.name} (${y.op})`).join('\n')}\nTake each symbol's callers (the table's callers list) from the fresh symbol table ${freshPath} when it holds the symbol, else from ${WT}/symbols.json. Return in callSites the repository paths of the files declaring those callers (found with the toolset's lookup tool or grep in ${I.worktree}), and in goldenFiles the golden files the tests of those call sites' packages compare output against.`, S.derive)
+      if (!good(d)) return { ...p, ok: false, problem: `brief ${b.id}: derive step failed${d && d.problem ? ': ' + d.problem : ''}` }
+      briefs.push({ ...b, derived: { callSites: d.callSites, goldenFiles: d.goldenFiles } })
+    }
+    return { ...p, briefs }
+  }
   // the implementer's prompt: the brief's text, then its bounds, its one test command, the contract-wrong exit and the commit line
   const implPrompt = (b) => {
     const bd = b.bounds || { symbols: [], helperFiles: [], packages: [], files: [] }
@@ -407,7 +423,9 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
     const bounds = bd.symbols.length
       ? `Bounds: the symbols you may touch, each with its one operation:\n${bd.symbols.map((y) => `- ${y.name} (${y.op})`).join('\n')}\nFiles where you may add new unexported helpers: ${list(bd.helperFiles)}\nPackages you may move: ${list(bd.packages)}\nFiles you may change: ${list(bd.files)}`
       : `Bounds (files only): the files you may change: ${list(bd.files)}`
-    const tail = `${bounds}\nTest command (your one test command; run no other test and no slow test): ${b.test}\nContract wrong: if the change contract doesn't fit the code, stop. Don't work around it. Commit what passes and return contractWrong saying what in the change contract doesn't fit.\nCommits: end every commit message with the line Brief: ${b.id}, before the trailer lines.`
+    const dv = b.derived ? [...(b.derived.callSites || []), ...(b.derived.goldenFiles || [])] : []
+    const derived = dv.length ? `\nDerived from your bounds (call sites and golden files your changes reach; you may change them too): ${dv.join(', ')}` : ''
+    const tail = `${bounds}${derived}\nTest command (your one test command; run no other test and no slow test): ${b.test}\nContract wrong: if the change contract doesn't fit the code, stop. Don't work around it. Commit what passes and return contractWrong saying what in the change contract doesn't fit.\nCommits: end every commit message with the line Brief: ${b.id}, before the trailer lines.`
     return (planSaved
       ? `${H('waves')}\n\nImplement step brief ${b.id} of task ${id}, in ${I.worktree}, on branch ${I.branch}. Commit locally as you go. Its text is the brief field of the entry whose id is ${b.id} in ${TF}/plan/output.json; read it with jq -r '.briefs[] | select(.id == "${b.id}") | .brief' ${TF}/plan/output.json and follow it as your whole brief.`
       : `${H('waves')}\n\nImplement this step brief of task ${id}, in ${I.worktree}, on branch ${I.branch}. Commit locally as you go.\n\n${b.brief}`) + `\n\n${tail}`
@@ -471,6 +489,7 @@ Return the briefs in order, each with its id, wave, title, full text, model, tes
       if (!good(cov)) log(`${id}: coverage step failed; every brief is bounded by files alone`)
     }
     plan = normalise(plan, contractID, uncovered)
+    if (good(plan)) plan = await derive(plan, freshPath)
   } else plan = { ok: false, problem: 'plan setup failed' }
   if (!await done('plan', { task: id, branch: I.branch, trailer: good(fresh) ? trailer : null, savedTable: `${WT}/symbols.json`, freshTable: freshPath, setup: fresh, brief: planPrompt }, plan)) return { id, stages }
   if ((plan.contradicts || []).length) return blockOnPick(plan.contradicts)
@@ -494,8 +513,11 @@ Return the briefs in order, each with its id, wave, title, full text, model, tes
       { label: `${id} ${b.id}`, phase: 'Build', agentType: 'foreman:implementer', schema: S.impl })
     // a brief that says the change contract doesn't fit is not passed
     const cw = r0 && r0.ok && r0.contractWrong ? r0.contractWrong : ''
-    const r = cw ? { ...r0, ok: false, problem: `contract wrong: ${cw}` } : r0
-    await record(`${TF}/waves/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, { ok: !!good(r), problem: good(r) ? '' : (r ? r.problem : 'implementer failed'), gatePassed: !!good(r), result: r }, 'Build')
+    // a brief whose test command selects the slow tag fails its gate
+    const st = r0 && r0.ok ? slowTag(b.test) : ''
+    if (st) log(`${id}: brief ${b.id}: ${st}`)
+    const r = cw ? { ...r0, ok: false, problem: `contract wrong: ${cw}` } : st ? { ...r0, ok: false, problem: st } : r0
+    await record(`${TF}/waves/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, { ok: !!good(r), problem: good(r) ? '' : (r ? r.problem : 'implementer failed'), gatePassed: !!good(r), ...(st ? { slowTag: st } : {}), result: r }, 'Build')
     wavesOut.briefs.push({ id: b.id, result: r })
     if (good(r) && (r.contradicts || []).length) return blockOnPick(r.contradicts)
     if (!good(r)) { wavesOut.ok = false; wavesOut.problem = `brief ${b.id} failed${r ? ': ' + r.problem : ''}`; break }

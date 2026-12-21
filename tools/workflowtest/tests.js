@@ -67,6 +67,51 @@ var TESTS = {
     eq('problem', out.problem, 'contract wrong: the signature differs')
     eq('later brief not built', has('task_A B2'), false)
   },
+  'a brief that removes or changes a signature gets its derived call sites and golden files, and its bounds stay as planned': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    var bounds = { symbols: [{ name: 'Foo', op: 'remove' }, { name: 'Bar', op: 'change signature' }], helperFiles: [], packages: [], files: ['x/a.go'] }
+    PLANS.task_A = [
+      { id: 'B1', wave: 1, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: bounds },
+      { id: 'B2', wave: 2, title: 't', brief: 'do 2', model: 'sonnet', test: 't', bounds: { symbols: [{ name: 'Baz', op: 'add' }], helperFiles: [], packages: [], files: ['x/b.go'] } },
+    ]
+    DERIVED['task_A B1'] = { callSites: ['c.go'], goldenFiles: ['testdata/c.golden'] }
+    await runOnce()
+    var p = PROMPTS['task_A B1']
+    eq('derive prompt names symbols', PROMPTS['task_A B1 derive'].indexOf('- Foo (remove)\n- Bar (change signature)') >= 0, true)
+    eq('call site', p.indexOf('Derived from your bounds (call sites and golden files your changes reach; you may change them too): c.go, testdata/c.golden') >= 0, true)
+    eq('bounds unchanged', FS[tf('task_A', 1) + '/plan/output.json'].briefs[0].bounds, bounds)
+    eq('add only: no derive call', has('task_A B2 derive'), false)
+    eq('add only: no derived line', PROMPTS['task_A B2'].indexOf('Derived from your bounds') < 0, true)
+  },
+  'a failed derive step fails the plan stage': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    PLANS.task_A = [{ id: 'B1', wave: 1, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [{ name: 'Foo', op: 'remove' }], helperFiles: [], packages: [], files: ['f1'] } }]
+    FAIL['task_A B1 derive'] = true
+    var r = await runOnce()
+    eq('finished', r.finished, false)
+    eq('no brief built', has('task_A B1'), false)
+  },
+  'a brief whose test command selects the slow tag fails its gate': async function () {
+    var cmds = ['make test-slow', 'go test -tags slow ./x']
+    for (var i = 0; i < cmds.length; i++) {
+      reset()
+      PLANS.task_A = [{ id: 'B1', wave: 1, title: 't', brief: 'do 1', model: 'sonnet', test: cmds[i], bounds: { symbols: [], helperFiles: [], packages: [], files: ['f1'] } }]
+      var r = await runOnce()
+      var out = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
+      eq(cmds[i] + ' finished', r.finished, false)
+      eq(cmds[i] + ' gate', out.gatePassed, false)
+      eq(cmds[i] + ' slowTag', out.slowTag, 'the test command selects the slow tag: ' + cmds[i])
+      eq(cmds[i] + ' problem', out.problem, out.slowTag)
+      eq(cmds[i] + ' log', LOG.indexOf('task_A: brief B1: ' + out.slowTag) >= 0, true)
+    }
+  },
+  'a brief with make test passes its gate': async function () {
+    PLANS.task_A = [{ id: 'B1', wave: 1, title: 't', brief: 'do 1', model: 'sonnet', test: 'make test', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f1'] } }]
+    await runOnce()
+    var out = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
+    eq('gate', out.gatePassed, true)
+    eq('no slowTag', out.slowTag, undefined)
+  },
   'a failed brief stops the run before later tasks, and the re-run resumes on it': async function () {
     FAIL['task_B B2'] = true
     var r = await runOnce()
