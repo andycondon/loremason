@@ -14,6 +14,59 @@ var TESTS = {
     eq('git', GIT.filter(function (c) { return / B\d$/.test(c) }), ['task_A B1', 'task_A B2', 'task_B B1', 'task_B B2', 'task_C B1', 'task_C B2'])
     eq('review covers only its task', REVIEWED['task_B review'], ['task_B B1', 'task_B B2'])
   },
+  'a contract task brief prompt lists each symbol with its operation, its helper file and its package': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    PLANS.task_A = [{ id: 'B1', wave: 1, title: 't', brief: 'do 1', model: 'sonnet', test: 'go test ./x', bounds: { symbols: [{ name: 'Foo', op: 'add' }, { name: 'Bar', op: 'change signature' }], helperFiles: ['x/h.go'], packages: ['x/pkg'], files: ['x/a.go'] } }]
+    await runOnce()
+    var p = PROMPTS['task_A B1']
+    eq('symbols', has('task_A coverage') && p.indexOf('- Foo (add)\n- Bar (change signature)') >= 0, true)
+    eq('helper', p.indexOf('Files where you may add new unexported helpers: x/h.go') >= 0, true)
+    eq('package', p.indexOf('Packages you may move: x/pkg') >= 0, true)
+    eq('files', p.indexOf('Files you may change: x/a.go') >= 0, true)
+  },
+  'a symbol with an operation outside the four fails the plan': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    PLANS.task_A = [{ id: 'B1', wave: 1, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [{ name: 'Foo', op: 'edit' }], helperFiles: [], packages: [], files: ['f1'] } }]
+    var r = await runOnce()
+    eq('finished', r.finished, false)
+    eq('no brief built', has('task_A B1'), false)
+    eq('saved plan problem', FS[tf('task_A', 1) + '/plan/output.json'].problem, "brief B1: symbol Foo has operation 'edit', not one of add, change body, change signature or remove")
+  },
+  'a task with no change contract is bounded by files alone even when the planner gave symbols': async function () {
+    PLANS.task_A = [{ id: 'B1', wave: 1, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [{ name: 'Foo', op: 'add' }], helperFiles: ['h.go'], packages: ['pk'], files: ['f1'] } }]
+    await runOnce()
+    eq('no coverage step', has('task_A coverage'), false)
+    eq('files only', PROMPTS['task_A B1'].indexOf('Bounds (files only): the files you may change: f1') >= 0, true)
+    eq('no symbols', PROMPTS['task_A B1'].indexOf('Foo') < 0, true)
+    eq('saved bounds', FS[tf('task_A', 1) + '/plan/output.json'].briefs[0].bounds, { symbols: [], helperFiles: [], packages: [], files: ['f1'] })
+  },
+  'a brief no toolset covers is bounded by files alone': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    UNCOVERED.task_A = ['B2']
+    var withSym = function (f) { return { symbols: [{ name: 'Foo', op: 'add' }], helperFiles: [], packages: [], files: [f] } }
+    PLANS.task_A = [{ id: 'B1', wave: 1, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: withSym('f1') }, { id: 'B2', wave: 2, title: 't', brief: 'do 2', model: 'sonnet', test: 't', bounds: withSym('f2') }]
+    await runOnce()
+    eq('B1 keeps symbols', PROMPTS['task_A B1'].indexOf('- Foo (add)') >= 0, true)
+    eq('B2 files only', PROMPTS['task_A B2'].indexOf('Bounds (files only): the files you may change: f2') >= 0, true)
+  },
+  'every implementer prompt holds one test command, the contract-wrong exit and the brief line': async function () {
+    await runOnce()
+    ;['task_A B1', 'task_A B2'].forEach(function (L) {
+      var p = PROMPTS[L]
+      eq(L + ' one test line', p.split('\n').filter(function (l) { return l.indexOf('Test command') === 0 }).length, 1)
+      eq(L + ' contract wrong', p.indexOf("Contract wrong: if the change contract doesn't fit the code, stop. Don't work around it. Commit what passes and return contractWrong saying what in the change contract doesn't fit.") >= 0, true)
+      eq(L + ' brief line', p.indexOf('end every commit message with the line Brief: ' + L.split(' ')[1] + ', before the trailer lines.') >= 0, true)
+    })
+  },
+  'a brief returning contractWrong is not passed and the run stops unfinished': async function () {
+    CWRONG['task_A B1'] = 'the signature differs'
+    var r = await runOnce()
+    eq('finished', r.finished, false)
+    var out = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
+    eq('gate', out.gatePassed, false)
+    eq('problem', out.problem, 'contract wrong: the signature differs')
+    eq('later brief not built', has('task_A B2'), false)
+  },
   'a failed brief stops the run before later tasks, and the re-run resumes on it': async function () {
     FAIL['task_B B2'] = true
     var r = await runOnce()
@@ -50,7 +103,7 @@ var TESTS = {
     await runOnce()
     delete FAIL['task_A review']
     ;['plan', 'waves', 'slow-tests'].forEach(function (n) { delete FS[tf('task_A', 1) + '/' + n + '/output.json'] })
-    PLANS.task_A = [{ id: 'B1', wave: 1, title: 'new', brief: 'new 1' }]
+    PLANS.task_A = [{ id: 'B1', wave: 1, title: 'new', brief: 'new 1', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f1'] } }]
     await runOnce()
     eq('new brief built', has('task_A B1'), true)
   },

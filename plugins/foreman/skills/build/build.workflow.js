@@ -25,6 +25,9 @@ const OK = { ok: { type: 'boolean' }, problem: { type: 'string' } }
 const obj = (props, required) => ({ type: 'object', properties: { ...OK, ...props }, required: ['ok', 'problem', ...(required || [])] })
 const STR = { type: 'string' }
 const STRS = { type: 'array', items: STR }
+// a brief's bounds: symbols each with one operation, files for new unexported helpers, packages moved, and the files it may change
+const BOUNDS = { type: 'object', properties: { symbols: { type: 'array', items: { type: 'object', properties: { name: STR, op: STR }, required: ['name', 'op'] } }, helperFiles: STRS, packages: STRS, files: STRS }, required: ['symbols', 'helperFiles', 'packages', 'files'] }
+const OPS = ['add', 'change body', 'change signature', 'remove']
 
 const S = {
   step: obj({}),
@@ -36,14 +39,15 @@ const S = {
   taskReview: obj({ verdict: STR, findings: STRS, block: STR, blockDetail: STR }, ['verdict', 'findings', 'block', 'blockDetail']),
   accept: obj({ accepted: { type: 'boolean' } }, ['accepted']),
   finish: obj({ tasks: STRS, symbolsCommand: STR }, ['tasks', 'symbolsCommand']),
-  fresh: obj({ taskStart: STR, trailer: STR }, ['taskStart', 'trailer']),
+  fresh: obj({ taskStart: STR, trailer: STR, contract: STR }, ['taskStart', 'trailer', 'contract']),
+  coverage: obj({ uncovered: STRS }, ['uncovered']),
   plan: obj({
-    briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, brief: STR }, required: ['id', 'wave', 'title', 'brief'] } },
+    briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, brief: STR, model: STR, test: STR, bounds: BOUNDS }, required: ['id', 'wave', 'title', 'brief', 'test', 'bounds'] } },
     gaps: STRS,
     decisions: STRS,
     contradicts: STRS,
   }, ['briefs', 'gaps']),
-  impl: obj({ commits: STRS, departures: STRS, choices: STRS, decisions: STRS, contradicts: STRS }, ['commits', 'departures', 'choices']),
+  impl: obj({ commits: STRS, departures: STRS, choices: STRS, decisions: STRS, contradicts: STRS, contractWrong: STR }, ['commits', 'departures', 'choices']),
   slow: obj({ summary: STR }, ['summary']),
   reviewBrief: obj({ brief: STR }, ['brief']),
   review: obj({ verdict: STR, findings: STRS }, ['verdict', 'findings']),
@@ -54,7 +58,7 @@ const S = {
   precheck: obj({ passed: { type: 'boolean' }, report: STR }, ['passed', 'report']),
   resume: obj({
     writeTasks: { type: 'object', properties: { saved: { type: 'boolean' }, tasksSaved: { type: 'boolean' }, tasks: STRS, dependsOn: { type: 'object' }, blocked: { type: 'array', items: { type: 'object' } }, symbolsCommand: STR }, required: ['saved', 'tasksSaved', 'tasks', 'symbolsCommand'] },
-    tasks: { type: 'array', items: { type: 'object', properties: { id: STR, block: { type: 'object' }, saved: STRS, taskStart: STR, trailer: STR, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR }, required: ['id', 'wave', 'title'] } }, passed: STRS, reviewFindings: STRS }, required: ['id', 'saved', 'taskStart', 'trailer', 'briefs', 'passed', 'reviewFindings'] } },
+    tasks: { type: 'array', items: { type: 'object', properties: { id: STR, block: { type: 'object' }, saved: STRS, taskStart: STR, trailer: STR, contract: STR, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, model: STR, test: STR, bounds: BOUNDS }, required: ['id', 'wave', 'title', 'model', 'test', 'bounds'] } }, passed: STRS, reviewFindings: STRS }, required: ['id', 'saved', 'taskStart', 'trailer', 'contract', 'briefs', 'passed', 'reviewFindings'] } },
   }, ['writeTasks', 'tasks']),
   contractBrief: obj({ brief: STR }, ['brief']),
   contractReview: obj({ verdict: STR, report: STR, block: STR, blockDetail: STR }, ['verdict', 'report', 'block', 'blockDetail']),
@@ -380,6 +384,35 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
     return unsettled(info.verdicts[info.verdicts.length - 1] || 'needs changes', report)
   }
 
+  // a brief is bounded by files alone when the task has no change contract or no toolset covers its files; a plan with a brief that has no test, or a symbol whose operation isn't one of four, isn't ok
+  const normalise = (p, contract, uncovered) => {
+    const briefs = p.briefs.map((b) => {
+      const bounds = { symbols: [], helperFiles: [], packages: [], files: [], ...(b.bounds || {}) }
+      if (!contract || uncovered.includes(b.id)) { bounds.symbols = []; bounds.helperFiles = []; bounds.packages = [] }
+      return { ...b, bounds }
+    })
+    let problem = ''
+    for (const b of briefs) {
+      if (!problem && !(b.test || '').trim()) problem = `brief ${b.id}: no test command`
+      for (const y of b.bounds.symbols) {
+        if (!problem && !OPS.includes(y.op)) problem = `brief ${b.id}: symbol ${y.name} has operation '${y.op}', not one of add, change body, change signature or remove`
+      }
+    }
+    return problem ? { ...p, briefs, ok: false, problem } : { ...p, briefs }
+  }
+  // the implementer's prompt: the brief's text, then its bounds, its one test command, the contract-wrong exit and the commit line
+  const implPrompt = (b) => {
+    const bd = b.bounds || { symbols: [], helperFiles: [], packages: [], files: [] }
+    const list = (a) => (a || []).join(', ') || 'none'
+    const bounds = bd.symbols.length
+      ? `Bounds: the symbols you may touch, each with its one operation:\n${bd.symbols.map((y) => `- ${y.name} (${y.op})`).join('\n')}\nFiles where you may add new unexported helpers: ${list(bd.helperFiles)}\nPackages you may move: ${list(bd.packages)}\nFiles you may change: ${list(bd.files)}`
+      : `Bounds (files only): the files you may change: ${list(bd.files)}`
+    const tail = `${bounds}\nTest command (your one test command; run no other test and no slow test): ${b.test}\nContract wrong: if the change contract doesn't fit the code, stop. Don't work around it. Commit what passes and return contractWrong saying what in the change contract doesn't fit.\nCommits: end every commit message with the line Brief: ${b.id}, before the trailer lines.`
+    return (planSaved
+      ? `${H('waves')}\n\nImplement step brief ${b.id} of task ${id}, in ${I.worktree}, on branch ${I.branch}. Commit locally as you go. Its text is the brief field of the entry whose id is ${b.id} in ${TF}/plan/output.json; read it with jq -r '.briefs[] | select(.id == "${b.id}") | .brief' ${TF}/plan/output.json and follow it as your whole brief.`
+      : `${H('waves')}\n\nImplement this step brief of task ${id}, in ${I.worktree}, on branch ${I.branch}. Commit locally as you go.\n\n${b.brief}`) + `\n\n${tail}`
+  }
+
   // contract stage comes before plan
   if (skip('contract')) {
     stages.contract = true
@@ -396,10 +429,12 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
   let trailer = ''
   let plan = null
   let planSaved = false
+  let contractID = ''
   if (skip('plan')) {
     plan = { ok: true, problem: '', briefs: s.briefs }
     taskStart = s.taskStart
     trailer = s.trailer
+    contractID = s.contract || ''
     planSaved = true
     stages.plan = true
     log(`${id}: plan saved; reused, not planned again`)
@@ -410,11 +445,14 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
 2. trailer: the commit trailer lines ${I.product}'s development guide asks commits to end with, or the word none.
 3. Fresh table: run git diff --name-only ${I.baseCommit}..HEAD in ${I.worktree}. Keep the files a toolset covers (mason toolset ${I.product} <files>). For each package folder holding such files, run this symbols command with ./<dir> in place of ./... and merge the outputs into ${TF}/plan/fresh-symbols.json (make the folder first): ${symbolsCommand || '(none: skip this step)'}
    If nothing changed, or the command is none, write no file.
-Return taskStart, trailer.`, S.fresh)
+4. contract: run mason show ${id}; the ID of the plan with status accepted among its links in by derived_from, or empty.
+Return taskStart, trailer, contract.`, S.fresh)
   taskStart = good(fresh) ? fresh.taskStart : ''
   trailer = good(fresh) ? fresh.trailer : ''
+  contractID = good(fresh) ? fresh.contract || '' : ''
   const freshPath = `${TF}/plan/fresh-symbols.json`
   let planPrompt = null
+  let uncovered = []
   if (good(fresh)) {
     planPrompt = `${H('plan')}\n\nPlan task ${id}.
 - task: ${id}
@@ -423,9 +461,16 @@ Return taskStart, trailer.`, S.fresh)
 - commit trailer: ${trailer}
 - saved symbol table: ${WT}/symbols.json
 - fresh symbol table: ${freshPath} (absent when no code changed)
-Return the briefs in order, each with its id, wave, title and full text.`
+Return the briefs in order, each with its id, wave, title, full text, model, test and bounds. A brief's test is its one fast test command: it runs no slow test. A brief's bounds are symbols (each with its name and one operation: add, change body, change signature or remove), helperFiles (the files where it may add new unexported helpers), packages (any package it moves) and files (the files it may change; for a symbol brief, the files holding its symbols). Don't list call sites or golden files in the bounds.`
     plan = await A(planPrompt,
       { label: `${id} plan`, phase: 'Build', agentType: 'foreman:planner', schema: S.plan })
+    if (good(plan) && contractID) {
+      const cov = await step(`${id} coverage`, 'Build',
+        `${H('plan')}\n\nFor each brief below, run mason toolset ${I.product} <its files> and return in uncovered the IDs of the briefs for which no toolset covers the files (the output's toolset is null, or the command fails).\n${plan.briefs.map((b) => `- ${b.id}: ${((b.bounds && b.bounds.files) || []).join(' ')}`).join('\n')}`, S.coverage)
+      uncovered = good(cov) ? cov.uncovered : plan.briefs.map((b) => b.id)
+      if (!good(cov)) log(`${id}: coverage step failed; every brief is bounded by files alone`)
+    }
+    plan = normalise(plan, contractID, uncovered)
   } else plan = { ok: false, problem: 'plan setup failed' }
   if (!await done('plan', { task: id, branch: I.branch, trailer: good(fresh) ? trailer : null, savedTable: `${WT}/symbols.json`, freshTable: freshPath, setup: fresh, brief: planPrompt }, plan)) return { id, stages }
   if ((plan.contradicts || []).length) return blockOnPick(plan.contradicts)
@@ -445,11 +490,11 @@ Return the briefs in order, each with its id, wave, title and full text.`
       wavesOut.briefs.push({ id: b.id, skipped: 'gate passed' })
       continue
     }
-    const prompt = planSaved
-      ? `${H('waves')}\n\nImplement step brief ${b.id} of task ${id}, in ${I.worktree}, on branch ${I.branch}. Commit locally as you go. Its text is the brief field of the entry whose id is ${b.id} in ${TF}/plan/output.json; read it with jq -r '.briefs[] | select(.id == "${b.id}") | .brief' ${TF}/plan/output.json and follow it as your whole brief.`
-      : `${H('waves')}\n\nImplement this step brief of task ${id}, in ${I.worktree}, on branch ${I.branch}. Commit locally as you go.\n\n${b.brief}`
-    const r = await A(prompt,
+    const r0 = await A(implPrompt(b),
       { label: `${id} ${b.id}`, phase: 'Build', agentType: 'foreman:implementer', schema: S.impl })
+    // a brief that says the change contract doesn't fit is not passed
+    const cw = r0 && r0.ok && r0.contractWrong ? r0.contractWrong : ''
+    const r = cw ? { ...r0, ok: false, problem: `contract wrong: ${cw}` } : r0
     await record(`${TF}/waves/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, { ok: !!good(r), problem: good(r) ? '' : (r ? r.problem : 'implementer failed'), gatePassed: !!good(r), result: r }, 'Build')
     wavesOut.briefs.push({ id: b.id, result: r })
     if (good(r) && (r.contradicts || []).length) return blockOnPick(r.contradicts)
