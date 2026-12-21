@@ -1,6 +1,7 @@
 package symbols
 
 import (
+	"bytes"
 	"cmp"
 	"slices"
 
@@ -67,15 +68,29 @@ func (c Change) SignatureChanged() bool { return c.Old.Signature != c.New.Signat
 func (c Change) SourceChanged() bool { return c.Old.SourceHash != c.New.SourceHash }
 
 // DiffFiles checks the old and new tables with Parse and returns what changed
-// from old to new. When either isn't well formed it returns the zero Diff and
-// both lists of diagnostics, old's first, each naming its own file. This is
-// the one home of the rule that a table that isn't well formed can't be
-// diffed.
-func DiffFiles(oldPath string, old []byte, newPath string, new []byte) (Diff, diag.List) {
+// from old to new. When either isn't well formed it returns the zero Diff,
+// both lists of diagnostics, old's first, each naming its own file, and the
+// paths of the tables that failed. The same bytes at the same path are checked
+// once. This is the one home of the rule that a table that isn't well formed
+// can't be diffed.
+func DiffFiles(oldPath string, old []byte, newPath string, new []byte) (Diff, diag.List, []string) {
 	oldTable, ods := Parse(oldPath, old)
-	newTable, nds := Parse(newPath, new)
-	if len(ods) > 0 || len(nds) > 0 {
-		return Diff{}, append(ods, nds...)
+	var newTable *Table
+	var nds diag.List
+	if oldPath == newPath && bytes.Equal(old, new) {
+		newTable = oldTable
+	} else {
+		newTable, nds = Parse(newPath, new)
 	}
-	return oldTable.Compare(newTable), nil
+	var failed []string
+	if len(ods) > 0 {
+		failed = append(failed, oldPath)
+	}
+	if len(nds) > 0 {
+		failed = append(failed, newPath)
+	}
+	if len(failed) > 0 {
+		return Diff{}, append(ods, nds...), failed
+	}
+	return oldTable.Compare(newTable), nil, nil
 }

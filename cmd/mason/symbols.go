@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"strconv"
+	"strings"
 
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/symbols"
@@ -15,7 +17,7 @@ import (
 var symbolsCmd = &cli.Command{
 	Name:     "symbols",
 	Summary:  "check that a symbol table is well formed, or diff two",
-	Args:     []string{"check or diff", "table"},
+	Args:     []string{"check or diff"},
 	Variadic: true,
 	Setup:    func(*flag.FlagSet) cli.Action { return runSymbols },
 	Detail: "A symbol table is a JSON object, written as UTF-8 text with characters as themselves: " +
@@ -34,6 +36,7 @@ var symbolsCmd = &cli.Command{
 		"  }\n\n" +
 		"`check <table>` says whether the table is well formed. " +
 		"`diff <old> <new>` lists the symbols added, removed and changed (signature or source hash). " +
+		"A signature that spans lines is printed in quotes, as one line. " +
 		"It exits 0 whether or not the tables differ, and 1 when a table isn't well formed or can't be read.",
 }
 
@@ -93,18 +96,13 @@ func diffSymbols(env *cli.Env, oldPath, newPath string) error {
 	if err != nil {
 		return err
 	}
-	d, ds := symbols.DiffFiles(oldPath, oldData, newPath, newData)
+	d, ds, failed := symbols.DiffFiles(oldPath, oldData, newPath, newData)
 	if len(ds) > 0 {
 		for _, x := range ds {
 			fmt.Fprintln(env.Stdout, x)
 		}
-		for _, p := range []string{oldPath, newPath} {
-			for _, x := range ds {
-				if x.Path == p {
-					fmt.Fprintf(env.Stdout, "can't diff: %s isn't well formed\n", p)
-					break
-				}
-			}
+		for _, p := range failed {
+			fmt.Fprintf(env.Stdout, "can't diff: %s isn't well formed\n", p)
 		}
 		return cli.ErrFailed
 	}
@@ -114,7 +112,7 @@ func diffSymbols(env *cli.Env, oldPath, newPath string) error {
 	}
 	w := env.Stdout
 	for _, s := range d.Added {
-		fmt.Fprintf(w, "added    %s  %s\n", s.Name, s.Signature)
+		fmt.Fprintf(w, "added    %s  %s\n", s.Name, oneLine(s.Signature))
 	}
 	for _, s := range d.Removed {
 		fmt.Fprintf(w, "removed  %s\n", s.Name)
@@ -129,9 +127,17 @@ func diffSymbols(env *cli.Env, oldPath, newPath string) error {
 		}
 		fmt.Fprintf(w, "changed  %s  %s\n", c.New.Name, what)
 		if c.SignatureChanged() {
-			fmt.Fprintf(w, "  - %s\n", c.Old.Signature)
-			fmt.Fprintf(w, "  + %s\n", c.New.Signature)
+			fmt.Fprintf(w, "  - %s\n", oneLine(c.Old.Signature))
+			fmt.Fprintf(w, "  + %s\n", oneLine(c.New.Signature))
 		}
 	}
 	return nil
+}
+
+// oneLine quotes a signature that spans lines, so each entry stays on one line.
+func oneLine(sig string) string {
+	if strings.Contains(sig, "\n") {
+		return strconv.Quote(sig)
+	}
+	return sig
 }

@@ -8,15 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const symF = `{"name": "example.com/p.F", "kind": "func", "signature": "func F(x int) error", "source_hash": "sha256:aa11", "callers": ["example.com/p.G"]}`
-const symG = `{"name": "example.com/p.G", "kind": "func", "signature": "func G()", "source_hash": "sha256:bb22", "callers": []}`
-
-// table lays out one symbol per line: the first symbol is on line 5.
-func table(symbols ...string) string {
-	return "{\n  \"format\": \"loremason-symbols/1\",\n  \"language\": \"go\",\n  \"symbols\": [\n    " +
-		strings.Join(symbols, ",\n    ") + "\n  ]\n}\n"
-}
-
 func TestParseReadsAWellFormedTable(t *testing.T) {
 	tbl, ds := Parse("t.json", []byte(table(symF, symG)))
 	require.Empty(t, ds)
@@ -76,6 +67,28 @@ func TestParseRefusesWhatIsNotASymbolTable(t *testing.T) {
 	}
 }
 
+func TestParseExplainsAnObjectTheReaderRefuses(t *testing.T) {
+	cases := map[string]string{
+		"astral escape": strings.Replace(table(symF), `"go"`, `"\ud83d\ude00"`, 1),
+		"slash escape":  strings.Replace(table(symF), `"go"`, `"a\/b"`, 1),
+	}
+	for name, text := range cases {
+		t.Run(name, func(t *testing.T) {
+			tbl, ds := Parse("t.json", []byte(text))
+			assert.Nil(t, tbl)
+			require.Len(t, ds, 1)
+			assert.Contains(t, ds[0].Msg, "isn't a symbol table: the reader refused it")
+			assert.Contains(t, ds[0].Msg, "mason symbols --help")
+		})
+	}
+}
+
+func TestParseCallsAListNotAJSONObject(t *testing.T) {
+	_, ds := Parse("t.json", []byte(`[1,2]`))
+	require.Len(t, ds, 1)
+	assert.Equal(t, "isn't a symbol table: it isn't a JSON object", ds[0].Msg)
+}
+
 func TestParseTakesATableForAnyLanguage(t *testing.T) {
 	c := table(
 		`{"name": "MAX", "kind": "macro", "signature": "#define MAX(a, b)", "source_hash": "h1", "callers": []}`,
@@ -93,6 +106,21 @@ func TestParseReportsEachOtherProblem(t *testing.T) {
 		"no language": {
 			strings.Replace(table(symF), "  \"language\": \"go\",\n", "", 1),
 			"the table has no language"},
+		"empty language": {
+			strings.Replace(table(symF), `"language": "go"`, `"language": ""`, 1),
+			"the table has no language"},
+		"language not text": {
+			strings.Replace(table(symF), `"language": "go"`, `"language": 3`, 1),
+			"language must be text"},
+		"no symbols field": {
+			`{"format": "loremason-symbols/1", "language": "go"}`,
+			"the table has no symbols list"},
+		"misspelled top-level field": {
+			strings.Replace(table(symF), `"language"`, `"langauge"`, 1),
+			"did you mean `language`?"},
+		"source_hash not text": {
+			table(strings.Replace(symF, `"sha256:aa11"`, `7`, 1)),
+			"has a source_hash that isn't text"},
 		"symbols not a list": {
 			`{"format": "loremason-symbols/1", "language": "go", "symbols": 3}`,
 			"symbols must be a list"},

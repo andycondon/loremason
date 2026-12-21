@@ -92,25 +92,36 @@ func TestDiffFilesRefusesATableThatIsNotWellFormed(t *testing.T) {
 	good := []byte(table(symF))
 	bad := []byte(table(symF, noKind))
 
-	d, ds := DiffFiles("old.json", good, "new.json", bad)
+	d, ds, failed := DiffFiles("old.json", good, "new.json", bad)
 	assert.Equal(t, Diff{}, d)
 	require.NotEmpty(t, ds)
 	for _, x := range ds {
 		assert.Equal(t, "new.json", x.Pos.Path)
 	}
+	assert.Equal(t, []string{"new.json"}, failed)
 
-	d, ds = DiffFiles("old.json", bad, "new.json", good)
+	d, ds, failed = DiffFiles("old.json", bad, "new.json", good)
 	assert.Equal(t, Diff{}, d)
 	require.NotEmpty(t, ds)
 	for _, x := range ds {
 		assert.Equal(t, "old.json", x.Pos.Path)
 	}
+	assert.Equal(t, []string{"old.json"}, failed)
+
+	// The same bad table twice is reported once.
+	_, ds, failed = DiffFiles("bad.json", bad, "bad.json", bad)
+	assert.Equal(t, []string{"bad.json"}, failed)
+	once, _ := Parse("bad.json", bad)
+	_, onceDs := Parse("bad.json", bad)
+	assert.Nil(t, once)
+	assert.Equal(t, onceDs, ds)
 }
 
 func TestDiffFilesDiffsTwoWellFormedTables(t *testing.T) {
-	d, ds := DiffFiles("old.json", []byte(table(symF)), "new.json", []byte(table(symF, symG)))
+	d, ds, failed := DiffFiles("old.json", []byte(table(symF)), "new.json", []byte(table(symF, symG)))
 
 	assert.Empty(t, ds)
+	assert.Empty(t, failed)
 	require.Len(t, d.Added, 1)
 	assert.Equal(t, "example.com/p.G", d.Added[0].Name)
 }

@@ -3,6 +3,12 @@ exit 0
 --- stdout
 added    example.com/p.New  func New() *T
 removed  example.com/p.Gone
+changed  example.com/p.Both  signature and source
+  - func Both()
+  + func Both(a int)
+changed  example.com/p.Multi  signature
+  - type Multi struct{}
+  + "type Multi struct {\n\tA int\n}"
 changed  example.com/p.Sig  signature
   - func Sig(a int)
   + func Sig(a int, b string)
@@ -14,6 +20,12 @@ exit 0
 no differences
 --- stderr
 $ mason symbols diff old.json bad.json
+exit 1
+--- stdout
+bad.json:5: error: symbol "example.com/p.Run" has no source_hash
+can't diff: bad.json isn't well formed
+--- stderr
+$ mason symbols diff bad.json bad.json
 exit 1
 --- stdout
 bad.json:5: error: symbol "example.com/p.Run" has no source_hash

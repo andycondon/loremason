@@ -9,6 +9,7 @@
 package symbols
 
 import (
+	"encoding/json"
 	"fmt"
 
 	"github.com/andycondon/loremason/internal/diag"
@@ -41,18 +42,24 @@ type Table struct {
 var (
 	tableFields  = []string{"format", "language", "symbols"}
 	symbolFields = []string{"name", "kind", "signature", "source_hash", "callers"}
-	textFields   = []string{"name", "kind", "signature", "source_hash"}
 )
 
 // Parse checks that data is a well formed symbol table. It returns a nil
 // Table whenever the list isn't empty. path names the file in diagnostics.
+//
+// Text that isn't a table at all (not a mapping, or without the format field)
+// comes back as exactly one diagnostic beginning "isn't a symbol table:", so
+// a caller can tell it from a table with problems. The text goes through the
+// YAML reader the records use, so its limits apply: no `\/` escape and no
+// `\u` escape of a character outside the Basic Multilingual Plane. A table
+// written as YAML is accepted too.
 func Parse(path string, data []byte) (*Table, diag.List) {
 	var ds diag.List
 	at := func(line int) diag.Pos { return diag.Pos{Path: path, Line: line} }
 
 	m, plain, errs := record.ParseDocument(data)
 	if plain == nil && len(errs) > 0 {
-		ds.Errorf(at(errs[0].Line), "isn't a symbol table: it isn't a JSON object (%s)", errs[0].Msg)
+		ds.Errorf(at(errs[0].Line), "%s", notATable(data, errs[0]))
 		return nil, ds
 	}
 
@@ -105,6 +112,22 @@ func Parse(path string, data []byte) (*Table, diag.List) {
 	return &table, nil
 }
 
+// notATable words the one diagnostic for text the reader gave no mapping for.
+// It tells text that isn't a JSON object apart from a JSON object the reader
+// refused, which holds a forbidden escape.
+func notATable(data []byte, e *record.Error) string {
+	var v any
+	if json.Unmarshal(data, &v) == nil {
+		if _, isObject := v.(map[string]any); isObject {
+			return "isn't a symbol table: the reader refused it (" + e.Msg + "); write characters as themselves, " +
+				"with no `\\/` escape and no `\\u` escape of a character outside the Basic Multilingual Plane; " +
+				"see `mason symbols --help`"
+		}
+		return "isn't a symbol table: it isn't a JSON object"
+	}
+	return "isn't a symbol table: it isn't a JSON object (" + e.Msg + ")"
+}
+
 // parseSymbols checks each symbol in the list and returns those it could read.
 func parseSymbols(m record.Map, list record.Value, at func(int) diag.Pos, ds *diag.List) []Symbol {
 	var out []Symbol
@@ -117,33 +140,28 @@ func parseSymbols(m record.Map, list record.Value, at func(int) diag.Pos, ds *di
 			continue
 		}
 		var sym Symbol
-		text := map[string]string{}
-		for _, f := range textFields {
-			if s, ok := em.Get(f); ok {
-				if t, isText := s.Text(); isText {
-					text[f] = t
-				}
-			}
-		}
-		name := text["name"]
+		name, _ := textOf(em, "name")
 		label := p.String()
 		if name != "" {
 			label = fmt.Sprintf("symbol %q", name)
 		}
-		for _, f := range textFields {
+		field := func(f string) string {
 			v, present := em.Get(f)
-			switch {
-			case !present:
+			if !present {
 				ds.Errorf(at(m.LineOf(p.Field(f))), "%s has no %s", label, f)
-			default:
-				if _, isText := v.Text(); !isText {
-					ds.Errorf(at(m.LineOf(p.Field(f))), "%s has a %s that isn't text", label, f)
-				} else if text[f] == "" {
-					ds.Errorf(at(m.LineOf(p.Field(f))), "%s has no %s", label, f)
-				}
+				return ""
 			}
+			s, isText := v.Text()
+			switch {
+			case !isText:
+				ds.Errorf(at(m.LineOf(p.Field(f))), "%s has a %s that isn't text", label, f)
+			case s == "":
+				ds.Errorf(at(m.LineOf(p.Field(f))), "%s has no %s", label, f)
+			}
+			return s
 		}
-		sym.Name, sym.Kind, sym.Signature, sym.SourceHash = name, text["kind"], text["signature"], text["source_hash"]
+		sym.Name = field("name")
+		sym.Kind, sym.Signature, sym.SourceHash = field("kind"), field("signature"), field("source_hash")
 
 		cv, present := em.Get("callers")
 		switch {
@@ -153,11 +171,11 @@ func parseSymbols(m record.Map, list record.Value, at func(int) diag.Pos, ds *di
 			ds.Errorf(at(cv.Line()), "%s has callers that aren't a list", label)
 		default:
 			for j, c := range cv.Items() {
-				if s, isText := c.Text(); !isText || s == "" {
+				s, isText := c.Text()
+				if !isText || s == "" {
 					ds.Errorf(at(c.Line()), "%s has a caller that isn't a name: callers[%d]", label, j)
 					continue
 				}
-				s, _ := c.Text()
 				sym.Callers = append(sym.Callers, s)
 			}
 		}
@@ -179,6 +197,15 @@ func parseSymbols(m record.Map, list record.Value, at func(int) diag.Pos, ds *di
 		out = append(out, sym)
 	}
 	return out
+}
+
+// textOf returns the text of field f of m, and whether it is text.
+func textOf(m record.Map, f string) (string, bool) {
+	v, ok := m.Get(f)
+	if !ok {
+		return "", false
+	}
+	return v.Text()
 }
 
 func contains(list []string, s string) bool {

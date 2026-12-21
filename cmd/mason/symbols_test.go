@@ -1,68 +1,15 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 // This test proves the symbols command is wired: its actions, its arguments
 // and its exit codes. The rules for a well formed table and for a diff are
 // tested in internal/symbols.
-
-const (
-	wellFormedTable = `{
-  "format": "loremason-symbols/1",
-  "language": "go",
-  "symbols": [
-    {"name": "example.com/p.Run", "kind": "func", "signature": "func Run() error", "source_hash": "aa11", "callers": []}
-  ]
-}
-`
-	missingHashTable = `{
-  "format": "loremason-symbols/1",
-  "language": "go",
-  "symbols": [
-    {"name": "example.com/p.Run", "kind": "func", "signature": "func Run() error", "callers": []}
-  ]
-}
-`
-	notATable = `{"hello": "world"}
-`
-	oldTable = `{
-  "format": "loremason-symbols/1",
-  "language": "go",
-  "symbols": [
-    {"name": "example.com/p.Gone", "kind": "func", "signature": "func Gone()", "source_hash": "g1", "callers": []},
-    {"name": "example.com/p.Sig", "kind": "func", "signature": "func Sig(a int)", "source_hash": "s1", "callers": []},
-    {"name": "example.com/p.Src", "kind": "func", "signature": "func Src()", "source_hash": "r1", "callers": []},
-    {"name": "example.com/p.Same", "kind": "func", "signature": "func Same()", "source_hash": "m1", "callers": []}
-  ]
-}
-`
-	newTable = `{
-  "format": "loremason-symbols/1",
-  "language": "go",
-  "symbols": [
-    {"name": "example.com/p.New", "kind": "func", "signature": "func New() *T", "source_hash": "n1", "callers": []},
-    {"name": "example.com/p.Sig", "kind": "func", "signature": "func Sig(a int, b string)", "source_hash": "s1", "callers": []},
-    {"name": "example.com/p.Src", "kind": "func", "signature": "func Src()", "source_hash": "r2", "callers": []},
-    {"name": "example.com/p.Same", "kind": "func", "signature": "func Same()", "source_hash": "m1", "callers": []}
-  ]
-}
-`
-)
-
-// writeTables writes each file, named relative to dir.
-func writeTables(t *testing.T, dir string, files map[string]string) {
-	t.Helper()
-	for name, text := range files {
-		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644))
-	}
-}
 
 func TestSymbolsWiring(t *testing.T) {
 	dir := t.TempDir()

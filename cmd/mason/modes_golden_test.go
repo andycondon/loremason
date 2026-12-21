@@ -10,7 +10,7 @@ import (
 
 // TestModesGolden pins, word for word, the output modes that no other
 // golden-file test covers: find, show and where with --links, show with
-// --review, sync with --dry-run, and init, status, gate and reopened, and symbols
+// --review, sync with --dry-run, and init, status, gate, reopened, and symbols
 // check and diff. Run with -update to rewrite testdata/modes.
 func TestModesGolden(t *testing.T) {
 	cases := []struct {
@@ -92,6 +92,7 @@ func TestModesGolden(t *testing.T) {
 			goldenRun(t, sb, "symbols", "diff", "old.json", "new.json")
 			goldenRun(t, sb, "symbols", "diff", "old.json", "old.json")
 			goldenRun(t, sb, "symbols", "diff", "old.json", "bad.json")
+			goldenRun(t, sb, "symbols", "diff", "bad.json", "bad.json")
 			return &testws.Workspace{Root: dir}
 		}},
 	}
