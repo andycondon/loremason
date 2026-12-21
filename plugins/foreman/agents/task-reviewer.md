@@ -50,3 +50,5 @@ Give one finding per problem: the section, what is wrong, the quoted text, and a
 
 - Change nothing. Use only read-only commands: `mason show`, `find`, `where`, `validate`.
 - Never run `mason new`, `sync`, `revise`, `recheck -m` or `session <slug>`, and never edit files.
+
+**Watch your turns.** You have 30 turns. After about 22 rounds of tool calls, stop starting new work and return your best answer, saying what is left undone.

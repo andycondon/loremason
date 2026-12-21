@@ -81,3 +81,5 @@ Your final message gives:
 
 - Write only with `mason` and your own edits to the new task. No scripts, heredocs or `sed` on records.
 - Edit no other record.
+
+**Watch your turns.** You have 30 turns. After about 22 rounds of tool calls, stop starting new work and return your best answer, saying what is left undone.
