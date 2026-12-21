@@ -9,6 +9,9 @@ function brief(id, wave, files) { return { id: id, wave: wave, title: 't', brief
 var FIX = DEFAULT_TOOLS.concat([{ name: 'tidy', role: 'fixer', command: 'run-tidy' }])
 var A1 = ['base', 'task_A B1', 'task_A B2']
 
+function runLog(kind) { return (FS[RF + '/run-log.jsonl'] || []).filter(function (l) { return l.kind === kind }) }
+function wellFormed(l) { return typeof l.ended === 'string' && l.ended !== '' && !!l.cost && typeof l.cost.model === 'string' && l.cost.agents >= 1 }
+
 var TESTS = {
   'a complete run builds every task in build order and finishes': async function () {
     var r = await runOnce()
@@ -1216,8 +1219,329 @@ var TESTS = {
     eq('open findings', b.openFindings, ['open-3'])
     eq('blocked with dependent', r.blocked.map(function (x) { return x.task }), ['task_B', 'task_C'])
   },
+  'a complete run logs a line for each brief, planning agent, write-tasks stage and task': async function () {
+    await runOnce()
+    var all = FS[RF + '/run-log.jsonl']
+    eq('briefs', runLog('brief').map(function (l) { return l.task + ' ' + l.id }), ['task_A B1', 'task_A B2', 'task_B B1', 'task_B B2', 'task_C B1', 'task_C B2'])
+    eq('planners', runLog('planner').map(function (l) { return l.task }), ['task_A', 'task_B', 'task_C'])
+    eq('write-tasks', runLog('write-tasks').length, 1)
+    eq('tasks', runLog('task').map(function (l) { return l.task }), ['task_A', 'task_B', 'task_C'])
+    eq('every line well formed', all.filter(function (l) { return !wellFormed(l) || l.run !== 'R' }).length, 0)
+    eq('task ended', runLog('task').map(function (l) { return l.ended }), ['finished', 'finished', 'finished'])
+  },
+  'a brief that hits its turn cap and restarts has a line saying what it did': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    CUT['task_A B1'] = 1
+    await runOnce()
+    var l = runLog('brief').filter(function (x) { return x.task === 'task_A' }).pop()
+    eq('bounds', l.bounds.files, ['f1'])
+    eq('commits', l.commits.length > 0, true)
+    eq('gate steps', Array.isArray(l.gate) && l.gate.length > 0, true)
+    eq('model', l.cost.model, 'sonnet')
+    eq('noReport', l.noReport, true)
+    eq('restarts', l.restarts, 1)
+    eq('agents', l.cost.agents, 2)
+    eq('ended', l.ended, 'gate passed')
+  },
+  'a brief whose implementer and restart end without a report still has a line': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    CUT['task_A B1'] = 0
+    CUT['task_A B1 restart'] = 0
+    await runOnce()
+    var l = runLog('brief').filter(function (x) { return x.task === 'task_A' })[0]
+    eq('has a line', !!l, true)
+    eq('ended says no report', /no report/.test(l.ended), true)
+    eq('noReport', l.noReport, true)
+  },
+  'a planner line lists the briefs it wrote and its model': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 2, ['f2'])]
+    await runOnce()
+    var l = runLog('planner').filter(function (x) { return x.task === 'task_A' })[0]
+    eq('briefs', l.briefs, ['B1', 'B2'])
+    eq('model', l.cost.model, 'opus')
+    eq('agents', l.cost.agents, 1)
+  },
+  'a task line records its review rounds and its deferred findings': async function () {
+    CHOICES['task_A review 1 findings'] = ['f-one']
+    CHOICES['task_A review 2 deferred'] = ['f-later']
+    await runOnce()
+    var l = runLog('task').filter(function (x) { return x.task === 'task_A' })[0]
+    eq('rounds', l.rounds.length, 2)
+    eq('open findings', l.openFindings, ['f-later'])
+    eq('blocked', l.blocked, false)
+  },
+  'a blocked task line says why': async function () {
+    ;[1, 2, 3].forEach(function (n) { CHOICES['task_B review ' + n + ' findings'] = ['open-' + n] })
+    await runOnce()
+    var l = runLog('task').filter(function (x) { return x.task === 'task_B' })[0]
+    eq('blocked', l.blocked, true)
+    eq('reason', l.reason, 'task_B: findings still open after three review and fix rounds')
+    eq('rounds', l.rounds.length, 3)
+    eq('open', l.openFindings, ['open-3'])
+  },
+  'a run that ended opens its list with the scorecard': async function () {
+    ;[1, 2, 3].forEach(function (n) { CHOICES['task_B review ' + n + ' findings'] = ['open-' + n] })
+    var r = await runOnce()
+    var md = FS[RF + '/end-of-run.md']
+    eq('returned', r.endOfRun, md)
+    eq('title', md.indexOf('# End of run R\n') === 0, true)
+    eq('first section', md.match(/^## .*$/m)[0], '## Scorecard')
+    eq('first try', md.indexOf('- Passed the gate on the first try: 8 of 8') >= 0, true)
+    eq('rounds', md.indexOf('- Review and fix rounds per task: task_A 1, task_B 3, task_C 1') >= 0, true)
+    eq('by reason', md.indexOf('- Blocked tasks by reason: findings still open 1\n') >= 0, true)
+  },
+  'a brief whose gate accepted 3 strays has its plan marked off': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    FILES['task_A B1'] = ['f1', 'h1', 'h2', 'h3']
+    await runOnce()
+    var md = FS[RF + '/end-of-run.md']
+    eq('listed', md.split('## Briefs whose plan was off')[1].indexOf('task_A brief B1: accepted strays h1, h2, h3') >= 0, true)
+  },
+  'a brief whose gate accepted 2 strays is not marked': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    FILES['task_A B1'] = ['f1', 'h1', 'h2']
+    await runOnce()
+    eq('none', FS[RF + '/end-of-run.md'].split('## Briefs whose plan was off\n\n')[1], 'None.\n')
+  },
+  'a blocked task is listed with its reason, last verdict and open findings': async function () {
+    CHOICES['task_B review 1 findings'] = ['open-1']
+    CHOICES['task_B review 2 findings'] = ['open-2']
+    CHOICES['task_B review 3 findings'] = ['open-a', 'open-b']
+    await runOnce()
+    var part = FS[RF + '/end-of-run.md'].split('## Blocked tasks\n\n')[1].split('\n## ')[0]
+    eq('task', part.indexOf('- task_B: task_B: findings still open after three review and fix rounds (last review verdict: ok)') >= 0, true)
+    eq('findings', part.indexOf('  - open-a\n  - open-b') >= 0, true)
+  },
+  'a deferred finding is listed under left for the next build': async function () {
+    CHOICES['task_A review 1 deferred'] = ['f-wording']
+    await runOnce()
+    var part = FS[RF + '/end-of-run.md'].split('## Left for the next build\n\n')[1].split('\n## ')[0]
+    eq('listed', part.indexOf('task_A (round 1): f-wording') >= 0, true)
+  },
+  'a run with nothing to report still gives a list': async function () {
+    await runOnce()
+    var md = FS[RF + '/end-of-run.md']
+    eq('first section', md.match(/^## .*$/m)[0], '## Scorecard')
+    ;['Decisions by task', 'Blocked tasks', 'Left for the next build', 'Requirements marked unclear', 'Briefs whose plan was off'].forEach(function (n) {
+      eq(n, md.split('## ' + n + '\n\n')[1].split('\n')[0], 'None.')
+    })
+  },
+  'decisions are grouped under the task that raised them, with their options, still proposed': async function () {
+    DECS['task_A plan'] = ['dec_1']
+    DECS['task_B plan'] = ['dec_2']
+    DECISIONS.dec_1 = { title: 'first pick', options: ['option a: costs x', 'option b: costs y'] }
+    DECISIONS.dec_2 = { title: 'second pick', options: ['option c: costs z'] }
+    await runOnce()
+    var sec = FS[RF + '/end-of-run.md'].split('## Decisions by task\n\n')[1].split('\n## ')[0]
+    eq('grouped', sec, '### task_A\n- dec_1: first pick (proposed)\n  - option a: costs x\n  - option b: costs y\n### task_B\n- dec_2: second pick (proposed)\n  - option c: costs z\n')
+  },
+  'only the acceptances the run alone made are listed': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    SETBY.task_B = 'person'
+    await runOnce()
+    var sec = FS[RF + '/end-of-run.md'].split('## Accepted only by the run\n\n')[1].split('\n## ')[0]
+    eq('listed', sec.split('\n').filter(function (x) { return x }).map(function (x) { return x.split(' ')[1] }), ['task_A', 'task_C', 'plan_a'])
+  },
+  'a requirement with three decisions against it is marked unclear': async function () {
+    DECS['task_A plan'] = ['dec_1', 'dec_2', 'dec_3']
+    ;['dec_1', 'dec_2', 'dec_3'].forEach(function (d) { DECISIONS[d] = { against: ['req_1'] } })
+    await runOnce()
+    var md = FS[RF + '/end-of-run.md']
+    eq('marked', md.split('## Requirements marked unclear\n\n')[1].split('\n')[0], '- req_1: 3 decisions against it')
+    eq('scorecard decisions', md.indexOf('- Decisions recorded: 3') >= 0, true)
+    eq('scorecard unclear', md.indexOf('- Requirements marked unclear: 1') >= 0, true)
+  },
+  'a requirement with two decisions against it is not marked': async function () {
+    DECS['task_A plan'] = ['dec_1', 'dec_2']
+    ;['dec_1', 'dec_2'].forEach(function (d) { DECISIONS[d] = { against: ['req_1'] } })
+    await runOnce()
+    var md = FS[RF + '/end-of-run.md']
+    eq('not marked', md.split('## Requirements marked unclear\n\n')[1].split('\n')[0], 'None.')
+    eq('scorecard unclear', md.indexOf('- Requirements marked unclear: 0') >= 0, true)
+  },
+  'a requirement that one decision contradicts is marked unclear': async function () {
+    REQS.req_2 = true
+    CONTRA['task_A B1'] = ['req_2']
+    await runOnce()
+    var md = FS[RF + '/end-of-run.md']
+    eq('marked', md.split('## Requirements marked unclear\n\n')[1].split('\n')[0], '- req_2: 0 decisions against it, contradicted by a decision')
+  },
+  'the scorecard line is added to the efficiency notes, once per run, keeping earlier lines': async function () {
+    ARGS.efficiencyNotes = '/ws/notes.md'
+    FS['/ws/notes.md'] = ['2026-01-01 OLD briefs 1; first try 1 of 1']
+    await runOnce()
+    eq('two lines', FS['/ws/notes.md'].length, 2)
+    eq('earlier line kept', FS['/ws/notes.md'][0], '2026-01-01 OLD briefs 1; first try 1 of 1')
+    eq('starts with date and run', /^\d{4}-\d\d-\d\d R briefs /.test(FS['/ws/notes.md'][1]), true)
+    await runOnce()
+    eq('still two lines', FS['/ws/notes.md'].length, 2)
+    delete ARGS.efficiencyNotes
+  },
+  'an unfinished run adds no efficiency notes line; the run that finishes adds one': async function () {
+    ARGS.efficiencyNotes = '/ws/notes.md'
+    FAIL['task_B wave 2 commits'] = true
+    var r = await runOnce()
+    eq('run 1 unfinished', r.finished, false)
+    eq('none while unfinished', (FS['/ws/notes.md'] || []).length, 0)
+    delete FAIL['task_B wave 2 commits']
+    r = await runOnce()
+    eq('finished', r.finished, true)
+    eq('one line', FS['/ws/notes.md'].length, 1)
+    await runOnce()
+    eq('still one line', FS['/ws/notes.md'].length, 1)
+    delete ARGS.efficiencyNotes
+  },
+  'no efficiency notes line when the run names none': async function () {
+    await runOnce()
+    eq('none', Object.keys(FS).filter(function (k) { return k.indexOf('notes') >= 0 }).length, 0)
+  },
+  'the end-of-run list says what it cannot measure': async function () {
+    await runOnce()
+    eq('known limits', FS[RF + '/end-of-run.md'].indexOf('## Known limits') >= 0, true)
+  },
+  'a brief that hits the turn cap is flagged on its log line': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    CUT['task_A B1'] = 1
+    await runOnce()
+    eq('flag', runLog('brief').some(function (l) { return l.hitCap === true }), true)
+  },
+  'a re-run keeps the decisions and the earlier lines of a stopped task': async function () {
+    DECS['task_A plan'] = ['dec_1']
+    FAIL['task_B wave 2 commits'] = true
+    await runOnce()
+    delete FAIL['task_B wave 2 commits']
+    DECS['task_A plan'] = []
+    await runOnce()
+    var md = FS[RF + '/end-of-run.md']
+    eq('decision kept', md.indexOf('- dec_1') >= 0, true)
+  },
+  'a re-run adds no task line for a task that stays blocked': async function () {
+    CONTRA['plan task_B'] = ['dec_x']
+    await runOnce()
+    var n = runLog('task').filter(function (x) { return x.task === 'task_B' }).length
+    eq('blocked task logged', n, 1)
+    await runOnce()
+    eq('same count', runLog('task').filter(function (x) { return x.task === 'task_B' }).length, n)
+    eq('still listed as blocked', FS[RF + '/end-of-run.md'].indexOf('task_B') >= 0, true)
+  },
+  'lines are saved before the run ends': async function () {
+    var seen = -1
+    var lg = function (m) { if (/task_B/.test(m) && seen < 0) seen = (FS[RF + '/run-log.jsonl'] || []).length }
+    await main(ARGS, agent, lg)
+    eq('lines already saved', seen > 0, true)
+  },
+  'a finished run run twice keeps its end-of-run list': async function () {
+    DECS['task_A plan'] = ['dec_1']
+    await runOnce()
+    var md = FS[RF + '/end-of-run.md']
+    await runOnce()
+    eq('list kept', FS[RF + '/end-of-run.md'].indexOf('- dec_1') >= 0, true)
+    eq('scorecard kept', FS[RF + '/end-of-run.md'].indexOf('- Decisions recorded: 1') >= 0, true)
+  },
+  'blocked tasks are counted by their typed class': async function () {
+    FAIL['task_B wave 2 commits'] = true
+    await runOnce()
+    var md = FS[RF + '/end-of-run.md']
+    var sec = md.split('Blocked')[1] || ''
+    eq('has a count', /\d/.test(sec), true)
+    eq('typed', runLog('task').filter(function (l) { return l.blocked }).every(function (l) { return typeof l.class === 'string' && l.class !== '' }), true)
+  },
+  'a decision names a requirement only through its bears_on links': async function () {
+    DECS['task_A plan'] = ['dec_1', 'dec_2', 'dec_3']
+    ;['dec_1', 'dec_2', 'dec_3'].forEach(function (d) { DECISIONS[d] = { against: [] } })
+    await runOnce()
+    eq('none marked', FS[RF + '/end-of-run.md'].split('## Requirements marked unclear\n\n')[1].split('\n')[0], 'None.')
+    eq('prompt asks for bears_on', PROMPTS['read decisions'].indexOf('bears_on') >= 0, true)
+  },
+  'a re-run appends its lines and keeps the first pass lines': async function () {
+    FAIL['task_B wave 2 commits'] = true
+    await runOnce()
+    var first = JSON.stringify(FS[RF + '/run-log.jsonl'])
+    var n = FS[RF + '/run-log.jsonl'].length
+    delete FAIL['task_B wave 2 commits']
+    await runOnce()
+    var after = FS[RF + '/run-log.jsonl']
+    eq('first pass kept', JSON.stringify(after.slice(0, n)), first)
+    eq('more lines', after.length > n, true)
+    eq('finished task not logged again', runLog('task').filter(function (x) { return x.task === 'task_A' }).length, 1)
+  },
+  'a flush only appends; the log is read back once, for the end-of-run list': async function () {
+    await runOnce()
+    eq('flushes ask for no read-back', PROMPTS['save run log'].indexOf('jq') < 0, true)
+    eq('read once', CALLS.filter(function (c) { return c === 'read run log' }).length, 1)
+    eq('list made from the file', md().indexOf('## Scorecard') >= 0, true)
+  },
+  'an implementer decision is in the log once its brief is saved': async function () {
+    DECS['task_A B1'] = ['dec_i']
+    await stoppedAt('task_A review brief 1')
+    eq('logged before the stop', runLog('brief').some(function (l) { return l.task === 'task_A' && (l.decisions || []).indexOf('dec_i') >= 0 }), true)
+    await runOnce()
+    eq('listed after the re-run', part('Decisions by task').indexOf('dec_i') >= 0, true)
+  },
+  'a wave 1 brief line is saved before wave 2 runs': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 2, ['f2'])]
+    await stoppedAt('task_A B2')
+    eq('B1 logged', runLog('brief').some(function (l) { return l.task === 'task_A' && l.id === 'B1' }), true)
+  },
+  'a contract drafter decision is in the log once the drafter returns': async function () {
+    withDraft('task_A')
+    CONTRACT['task_A contract review 1'] = { ok: true, problem: '', verdict: 'ready', report: 'Verdict: ready', block: '', blockDetail: '' }
+    CONTRACT['task_A draft contract'].decisions = ['dec_c']
+    await stoppedAt('task_A plan setup')
+    eq('logged before the stop', runLog('contract-drafter').some(function (l) { return l.task === 'task_A' && l.decisions.indexOf('dec_c') >= 0 }), true)
+    await runOnce()
+    eq('listed after the re-run', part('Decisions by task').indexOf('dec_c') >= 0, true)
+  },
+  'the write-tasks line is saved before the symbol table': async function () {
+    DECS['draft A'] = ['dec_w']
+    await stoppedAt('save symbols')
+    eq('logged before the stop', runLog('write-tasks').length, 1)
+    await runOnce()
+    eq('not logged again', runLog('write-tasks').length, 1)
+    eq('listed', part('Decisions by task').indexOf('dec_w') >= 0, true)
+  },
+  'a re-run logs the write-tasks line the host stop lost, with its decisions': async function () {
+    DECS['draft A'] = ['dec_w']
+    await stoppedAt('save run log')
+    eq('tasks saved', !!FS[RF + '/write-tasks/tasks.json'], true)
+    eq('no line yet', runLog('write-tasks').length, 0)
+    await runOnce()
+    eq('logged once', runLog('write-tasks').length, 1)
+    eq('listed', part('Decisions by task').indexOf('dec_w') >= 0, true)
+  },
+  'the scorecard counts blocked tasks by the class of their block': async function () {
+    REVIEWS.task_B = [{ verdict: 'needs changes', findings: ['f'], block: 'trace', blockDetail: 'scenario 2' }]
+    await runOnce()
+    eq('by reason', part('Scorecard').indexOf('Blocked tasks by reason: trace 1') >= 0, true)
+  },
+  'a blocked class survives a re-run': async function () {
+    REVIEWS.task_B = [{ verdict: 'needs changes', findings: ['f'], block: 'trace', blockDetail: 'scenario 2' }]
+    await stoppedAt('task_A review brief 1')
+    await runOnce()
+    eq('by reason', part('Scorecard').indexOf('Blocked tasks by reason: trace 1') >= 0, true)
+  },
+  'a re-run reads the contract and the block class back from the run folder': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    PLANS.task_A = [{ id: 'B1', wave: 0, title: 't', brief: 'do 1', model: 'sonnet', test: 'go test ./x', bounds: { symbols: [{ name: 'Foo', op: 'add' }], helperFiles: [], packages: [], files: ['x/a.go'] } }]
+    await stoppedAt('task_A review brief 1')
+    var r = await runOnce()
+    eq('contract accepted by the run', part('Accepted only by the run').indexOf('plan_a') >= 0, true)
+    eq('resume asked for both', PROMPTS['resume state'].indexOf('.setup.contract') >= 0 && PROMPTS['resume state'].indexOf('openFindings, class}') >= 0, true)
+  },
 }
 
+function md() { return FS[RF + '/end-of-run.md'] || '' }
+function part(name) { var s = md().split('## ' + name + '\n\n')[1]; return s ? s.split('\n## ')[0].trim() : '' }
+// runs main with an agent that never returns at label: the host stopped the run there
+async function stoppedAt(label) {
+  var hit
+  var reached = new Promise(function (res) { hit = res })
+  var ag = function (p, o) { if (o.label === label) { hit(); return new Promise(function () {}) } return agent(p, o) }
+  CALLS = []; REVIEWED = {}
+  main(ARGS, ag, log)
+  await reached
+  for (var i = 0; i < 50; i++) await null
+}
 function withDraft(id) {
   CONTRACT[id + ' contract state'] = { ok: true, problem: '', state: 'none', plan: '', priorRounds: 0, lastReport: '' }
   CONTRACT[id + ' draft contract'] = { ok: true, problem: '', noSymbols: false, plan: 'plan_' + id, decisions: [], contradicts: [] }
@@ -1234,5 +1558,6 @@ async function runAll() {
   }
   FAILED.forEach(function (f) { print(f) })
   if (FAILED.length) throw new Error(FAILED.length + ' workflow test(s) failed')
+  print('workflowtest: all ' + names.length + ' passed')
 }
 runAll()

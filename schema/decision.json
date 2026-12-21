@@ -54,6 +54,9 @@
     "amends": {
       "$ref": "common.json#/$defs/links"
     },
+    "bears_on": {
+      "$ref": "common.json#/$defs/links"
+    },
     "relies_on": {
       "$ref": "common.json#/$defs/links"
     },

@@ -438,6 +438,7 @@ types:
       informs: {to: [actor], propagates: false}
       supersedes: {to: [decision], propagates: false, target_status: [superseded]}
       amends: {to: [decision], propagates: false}
+      bears_on: {to: [requirement], propagates: false}
       relies_on: {to: [belief], propagates: true}
     template: |
       status: proposed

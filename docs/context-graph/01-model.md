@@ -236,6 +236,7 @@ Edges not drawn:
 | `part_of` | chain → initiative | The initiative whose design the chain belongs to. |
 | `supersedes` | decision → decision | Replaces the older decision. |
 | `amends` | decision → decision | Changes part of the older decision; the older one stays accepted. |
+| `bears_on` | decision → requirement | A requirement the decision affects. Doesn't propagate. |
 | `revision_of` | revision → previous revision | `X@rN` is a revision of `X@r(N-1)`; both are versions of record X. Implied by the ID (section 6), so not stored. |
 
 ### 3.3 The bridge
@@ -281,7 +282,7 @@ classDiagram
 Walk-through:
 
 - **`relies_on` is the bridge.** A commitment names the beliefs it rests on, and only those. This is where invalidation crosses from knowing to committing.
-- A **decision** `answers` a question and `chooses` one of its options. A *leaning* is just a decision with status `leaning`. A decision is `decided_by` an actor, and can record who it `consults` (asked before deciding) and `informs` (told after). Today the decider is always a person; because the edge points at `actor`, an organization or a trusted software agent could decide later without changing the model. A new question can point at a decision with `questions`.
+- A **decision** `answers` a question and `chooses` one of its options. A *leaning* is just a decision with status `leaning`. A decision is `decided_by` an actor, and can record who it `consults` (asked before deciding) and `informs` (told after), and it `bears_on` the requirements it affects. Today the decider is always a person; because the edge points at `actor`, an organization or a trusted software agent could decide later without changing the model. A new question can point at a decision with `questions`.
 - **`validate` warns about a decision that contradicts itself or its neighbours:** `chooses` names an option of a question the decision doesn't `answers`; two decisions in force settle one question; or a decision `supersedes` another that isn't `superseded`.
 - **A question is open until an answer settles it.** An accepted decision settles it, and so does a held belief. While a decision answering it is `proposed` or `leaning`, the question stays listed with the answer waiting, whatever else answers it. A dropped question isn't listed.
 - **Progress is recorded as runs.** Each run of a step is an `activity` that `corresponds_to` the step, with a status (`completed` / `failed`). What it produced (test output, the commit) is evidence `generated_by` that run. This is the second place the layers meet: what happened (knowing) points at what was planned (committing). The plan itself never changes.

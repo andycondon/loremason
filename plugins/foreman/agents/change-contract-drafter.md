@@ -63,7 +63,7 @@ Then look for overlaps: other plans in force in the workspace (its `graph/plan/`
 
 ## In a run
 
-When the brief says it is a run, a choice above the bar (it changes what a requirement or scenario commits to, or picks between two readings of one) is recorded as a proposed decision (`mason new decision`, part of the task's initiative) with its options, each one's cost and the run's pick as its choice, never accepted, and the contract is drafted on the pick. When the pick contradicts an accepted decision or an accepted requirement, still record the decision and name the contradicted IDs. Every other choice: make it, record no decision, and note it in your report. Report the decisions you recorded and the IDs the pick contradicts. This is the one exception to creating no record but the plan.
+When the brief says it is a run, a choice above the bar (it changes what a requirement or scenario commits to, or picks between two readings of one) is recorded as a proposed decision (`mason new decision`, part of the task's initiative) with its options, each one's cost and the run's pick as its choice, never accepted, and the contract is drafted on the pick. Link each decision you record to the requirements it bears on with `--bears-on <requirement>` (a decision that only names a requirement in its text doesn't count against it). When the pick contradicts an accepted decision or an accepted requirement, still record the decision and name the contradicted IDs. Every other choice: make it, record no decision, and note it in your report. Report the decisions you recorded and the IDs the pick contradicts. This is the one exception to creating no record but the plan.
 
 ## Write the plan
 
