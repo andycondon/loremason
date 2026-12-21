@@ -7,10 +7,10 @@ var RF = ARGS.runFolder
 var STAGE_NAMES = ['contract', 'measure', 'plan', 'waves', 'rounds']
 var ACTOR_FAKE = 'run:R'
 var CHOICES = {}
-var FS, GIT, CALLS, FAIL, PLANS, REVIEWED, LOG, STATUS, NOPRODUCT, DEPS, REVIEWS, CONTRA, CONTRACT, PROMPTS, OPTS, CONTRACTOF, UNCOVERED, CWRONG, DERIVED, INFLIGHT, MAXINFLIGHT, BRIEFLINE, FILES, WAVE0, REPORTED, CHECKOUTS, GATE, TOOLS, FIXED, SUITE, EMPTYPICK, HOOKS, CUT, RECUT, MISFIT, MEASURE, MEASURERUN, SLOW, FIXPLANS, FIXPLANBY, SLOWCMD, DECISIONS, REQS, SETBY, DECS
+var FS, GIT, CALLS, FAIL, PLANS, REVIEWED, LOG, STATUS, NOPRODUCT, DEPS, REVIEWS, CONTRA, CONTRACT, PROMPTS, OPTS, CONTRACTOF, UNCOVERED, CWRONG, DERIVED, INFLIGHT, MAXINFLIGHT, BRIEFLINE, FILES, WAVE0, REPORTED, CHECKOUTS, GATE, TOOLS, FIXED, SUITE, EMPTYPICK, HOOKS, CUT, RECUT, MISFIT, MEASURE, MEASURERUN, SLOW, FIXPLANS, FIXPLANBY, SLOWCMD, DECISIONS, REQS, SETBY, DECS, USAGE
 var DEFAULT_TOOLS = ['format', 'build', 'check', 'api', 'test'].map(function (n) { return { name: n, role: 'gate', command: 'run-' + n } })
 
-function reset() { FS = {}; GIT = ['base']; CALLS = []; FAIL = {}; PLANS = {}; REVIEWED = {}; LOG = []; STATUS = {}; NOPRODUCT = {}; DEPS = {}; REVIEWS = {}; CONTRA = {}; CONTRACT = {}; CHOICES = {}; PROMPTS = {}; OPTS = {}; CONTRACTOF = {}; UNCOVERED = {}; CWRONG = {}; DERIVED = {}; INFLIGHT = 0; MAXINFLIGHT = 0; BRIEFLINE = {}; FILES = {}; WAVE0 = {}; REPORTED = {}; CHECKOUTS = []; GATE = {}; TOOLS = {}; FIXED = {}; SUITE = {}; EMPTYPICK = {}; HOOKS = {}; CUT = {}; RECUT = {}; MISFIT = {}; MEASURE = {}; MEASURERUN = {}; SLOW = {}; FIXPLANS = {}; FIXPLANBY = {}; SLOWCMD = {}; DECISIONS = {}; REQS = {}; SETBY = {}; DECS = {} }
+function reset() { FS = {}; GIT = ['base']; CALLS = []; FAIL = {}; PLANS = {}; REVIEWED = {}; LOG = []; STATUS = {}; NOPRODUCT = {}; DEPS = {}; REVIEWS = {}; CONTRA = {}; CONTRACT = {}; CHOICES = {}; PROMPTS = {}; OPTS = {}; CONTRACTOF = {}; UNCOVERED = {}; CWRONG = {}; DERIVED = {}; INFLIGHT = 0; MAXINFLIGHT = 0; BRIEFLINE = {}; FILES = {}; WAVE0 = {}; REPORTED = {}; CHECKOUTS = []; GATE = {}; TOOLS = {}; FIXED = {}; SUITE = {}; EMPTYPICK = {}; HOOKS = {}; CUT = {}; RECUT = {}; MISFIT = {}; MEASURE = {}; MEASURERUN = {}; SLOW = {}; FIXPLANS = {}; FIXPLANBY = {}; SLOWCMD = {}; DECISIONS = {}; REQS = {}; SETBY = {}; DECS = {}; USAGE = {} }
 function head() { return 'c' + (GIT.length - 1) }
 function planOf(id) {
   return PLANS[id] || [{ id: 'B1', wave: 1, title: 't1', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f1'] } }, { id: 'B2', wave: 2, title: 't2', brief: 'do 2', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f2'] } }]
@@ -106,6 +106,21 @@ async function agent(prompt, opts) {
     return { ok: true, problem: '', verdict: rr.verdict || 'ready', findings: rr.findings || [], block: rr.block || '', blockDetail: rr.blockDetail || '' }
   }
   if (L.indexOf('accept ') === 0) return { ok: true, problem: '', accepted: true }
+  // the run's usage, as run-usage.sh gives it: each label asked for that an agent ran under, with 2 turns and 100 output tokens unless USAGE names it (USAGE[label] false: not available); USAGE.notFound: no journal found; USAGE.fail: the step fails
+  if (L.indexOf('read run usage ') === 0) {
+    if (USAGE.fail) return { ok: false, problem: 'failed: ' + L }
+    if (USAGE.notFound) return { ok: true, problem: '', usage: { found: false, agents: 0, notAvailable: 0, total: { input: 0, cacheCreation: 0, cacheRead: 0, output: 0 }, labels: [] } }
+    var quoted = prompt.slice(prompt.indexOf("run-usage.sh' ") + 14).match(/'(?:[^']|'\\'')*'/g).map(function (q) { return q.slice(1, -1).split("'\\''").join("'") })
+    var ran = quoted.slice(1).filter(function (l) { return CALLS.indexOf(l) >= 0 })
+    var labels = ran.map(function (l) {
+      if (USAGE[l] === false) return { label: l, available: false }
+      var e = USAGE[l] || {}
+      return { label: l, available: true, turns: e.turns || 2, tokens: { input: 10, cacheCreation: 0, cacheRead: 5, output: e.output || 100 } }
+    })
+    var okl = labels.filter(function (x) { return x.available })
+    var out = okl.reduce(function (a, x) { return a + x.tokens.output }, 0) + (USAGE.other || 0)
+    return { ok: true, problem: '', usage: { found: true, agents: labels.length, notAvailable: labels.length - okl.length, total: { input: 10 * okl.length, cacheCreation: 0, cacheRead: 5 * okl.length, output: out }, labels: labels } }
+  }
   if (L === 'save run log') {
     var lines = prompt.split('Lines:\n')[1].split('\n').filter(function (x) { return x })
     FS[RF + '/run-log.jsonl'] = (FS[RF + '/run-log.jsonl'] || []).concat(lines.map(function (x) { return JSON.parse(x) }))
