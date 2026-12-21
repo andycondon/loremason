@@ -166,13 +166,14 @@ const viewOf = (lines) => [...latest(lines.filter((l) => l.kind !== 'task')), ..
 const STRAYS_OVER = 2
 // the classes of a block, typed when the block is made
 const BLOCK_CLASSES = ['not accepted', 'names no product', 'depends on blocked task', 'contradicts', 'trace', 'scope', 'public interface', 'review not settled', 'examples do not build', 'unbuildable', 'contract broken', 'full test suite fails', 'findings still open', 'other']
-function scorecard(lines, counts) {
+// the scorecard: brief and round counts from the run log, blocked tasks by the class each block was typed with
+function scorecard(lines, counts, blocks) {
   const ls = viewOf(lines)
   const briefs = ls.filter((l) => l.kind === 'brief')
   const firstTry = briefs.filter((l) => l.ended === 'gate passed' && l.restarts === 0 && l.recuts === 0).length
   const byReason = []
-  for (const l of ls.filter((x) => x.kind === 'task' && x.blocked)) {
-    const c = l.class || 'other'
+  for (const b of blocks || []) {
+    const c = b.class || 'other'
     const e = byReason.find((x) => x.reason === c)
     if (e) e.count++
     else byReason.push({ reason: c, count: 1 })
@@ -223,7 +224,7 @@ const KNOWN_LIMITS = [
 ]
 // the end-of-run list, as Markdown: the scorecard first, then each part, an empty part showing None.
 function endOfRunList(lines, blocks, extra) {
-  const sc = scorecard(lines, { decisions: ((extra && extra.decisions) || []).length, unclear: ((extra && extra.unclear) || []).length })
+  const sc = scorecard(lines, { decisions: ((extra && extra.decisions) || []).length, unclear: ((extra && extra.unclear) || []).length }, blocks)
   const section = (name, items) => `## ${name}\n\n${items.length ? items.join('\n') : 'None.'}\n`
   const ex = { decisions: [], acceptances: [], unclear: [], ...(extra || {}) }
   const scoreItems = [
@@ -248,8 +249,8 @@ function endOfRunList(lines, blocks, extra) {
   ].join('\n')
 }
 // the scorecard as one line for the pipeline efficiency notes
-const scorecardLine = (lines, extra) => {
-  const sc = scorecard(lines, extra)
+const scorecardLine = (lines, extra, blocks) => {
+  const sc = scorecard(lines, extra, blocks)
   return `${new Date().toISOString().slice(0, 10)} ${I.runID} briefs ${sc.briefs}; first try ${sc.firstTryShare}; rounds ${sc.roundsPerTask.map((t) => `${t.task} ${t.rounds}`).join(', ') || 'none'}; blocked ${sc.blockedByReason.map((b) => `${b.reason} ${b.count}`).join(', ') || 'none'}; decisions ${sc.decisionsRecorded}; unclear ${sc.requirementsUnclear}`
 }
 // saveEndOfRun writes the list to the run folder's end-of-run.md, from the whole run log as the file holds it and the blocks found so far, and adds the scorecard's line to the efficiency notes the run names; it returns the text. known: IDs of tasks and contracts the saved state names.
@@ -277,7 +278,7 @@ async function saveEndOfRun(blocks, known) {
     `${HEAD(I.runFolder)}\n\nWrite ${I.runFolder}/end-of-run.md holding exactly the text after the line 'Text:'. Change nothing else.\n\nText:\n${text}`)
   if (I.efficiencyNotes) {
     await step('add scorecard to efficiency notes', 'Build',
-      `${HEAD(I.runFolder)}\n\nAppend the line after 'Line:' as one new line to ${I.efficiencyNotes}. Create the file when it is absent; keep every line it already has unchanged. Change nothing else.\n\nLine:\n${scorecardLine(lines, { decisions: decisions.length, unclear: unclear(decisions, reqs).length })}`)
+      `${HEAD(I.runFolder)}\n\nAppend the line after 'Line:' as one new line to ${I.efficiencyNotes}. Create the file when it is absent; keep every line it already has unchanged. Change nothing else.\n\nLine:\n${scorecardLine(lines, { decisions: decisions.length, unclear: unclear(decisions, reqs).length }, blocks)}`)
   }
   return text
 }

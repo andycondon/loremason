@@ -1495,6 +1495,17 @@ var TESTS = {
     eq('logged once', runLog('write-tasks').length, 1)
     eq('listed', part('Decisions by task').indexOf('dec_w') >= 0, true)
   },
+  'the scorecard counts blocked tasks by the class of their block': async function () {
+    REVIEWS.task_B = [{ verdict: 'needs changes', findings: ['f'], block: 'trace', blockDetail: 'scenario 2' }]
+    await runOnce()
+    eq('by reason', part('Scorecard').indexOf('Blocked tasks by reason: trace 1') >= 0, true)
+  },
+  'a blocked class survives a re-run': async function () {
+    REVIEWS.task_B = [{ verdict: 'needs changes', findings: ['f'], block: 'trace', blockDetail: 'scenario 2' }]
+    await stoppedAt('task_A review brief 1')
+    await runOnce()
+    eq('by reason', part('Scorecard').indexOf('Blocked tasks by reason: trace 1') >= 0, true)
+  },
   'a re-run reads the contract and the block class back from the run folder': async function () {
     CONTRACTOF.task_A = 'plan_a'
     PLANS.task_A = [{ id: 'B1', wave: 0, title: 't', brief: 'do 1', model: 'sonnet', test: 'go test ./x', bounds: { symbols: [{ name: 'Foo', op: 'add' }], helperFiles: [], packages: [], files: ['x/a.go'] } }]
