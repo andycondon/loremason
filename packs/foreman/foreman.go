@@ -1,7 +1,7 @@
-// Package foreman holds foreman's commands, issue-body, hollow, toolset and
-// install-toolsets, which mason runs. Foreman is the pack mason compiles in:
-// its tracker and toolset code is in the folders below this one, and only
-// cmd/mason wires it in. The commands
+// Package foreman holds foreman's commands, issue-body, hollow, toolset,
+// install-toolsets and time-limit, which mason runs. Foreman is the pack mason
+// compiles in: its tracker and toolset code is in the folders below this one,
+// and only cmd/mason wires it in. The commands
 // take what they need from mason through Mason, so this package imports no
 // command. Departs from the testing method's "fakes only a port" rule: Mason's
 // funcs stand in for code in cmd/ that a pack may not import, and tests stub
@@ -36,10 +36,13 @@ type Mason struct {
 	// Installer is what installs a toolset, running its install command in
 	// root.
 	Installer func(env *cli.Env, root string) toolset.Installer
+	// Runner is what runs a command under a time limit, in dir; an empty dir
+	// is the current folder.
+	Runner func(env *cli.Env, dir string) toolset.Runner
 }
 
 // Commands returns foreman's commands, in the order mason lists them:
-// issue-body, hollow, toolset, then install-toolsets.
+// issue-body, hollow, toolset, install-toolsets, then time-limit.
 func Commands(m Mason) []*cli.Command {
-	return []*cli.Command{issueBody(m), hollow(m), toolsetCmd(m), installToolsets(m)}
+	return []*cli.Command{issueBody(m), hollow(m), toolsetCmd(m), installToolsets(m), timeLimitCmd(m)}
 }

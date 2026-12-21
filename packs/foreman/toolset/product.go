@@ -22,6 +22,8 @@ type Use struct {
 	Overrides map[string]Command
 	// Fixers are the fixers the config adds beside the toolset's.
 	Fixers []Tool
+	// Measure is the slow measurement the config lists, empty when none.
+	Measure Command
 }
 
 // Covers reports whether the toolset covers the file: the file is under one
@@ -48,9 +50,10 @@ func (u Use) Covers(file string) bool {
 
 // Tools returns every tool the build runs for this use: the toolset's tools
 // in order, an overridden one taking the config's command, and the config's
-// own fixers right before the symbol producer.
+// own fixers right before the symbol producer. A listed measure comes last,
+// as a tool named measure with the measure role.
 func (u Use) Tools() []Tool {
-	out := make([]Tool, 0, len(u.Toolset.Tools)+len(u.Fixers))
+	out := make([]Tool, 0, len(u.Toolset.Tools)+len(u.Fixers)+1)
 	for _, tl := range u.Toolset.Tools {
 		if tl.Role == RoleSymbols {
 			out = append(out, u.Fixers...)
@@ -59,6 +62,9 @@ func (u Use) Tools() []Tool {
 			tl.Command, tl.From = cmd, FromConfig
 		}
 		out = append(out, tl)
+	}
+	if u.Measure != "" {
+		out = append(out, Tool{Name: "measure", Role: RoleMeasure, Command: u.Measure, From: FromConfig})
 	}
 	return out
 }
@@ -115,7 +121,8 @@ type Product struct {
 // Resolve resolves a product's listed toolsets against the catalogue and
 // returns every fault, in the order listed: an unknown toolset (an error
 // wrapping an *UnknownError), an override of a tool the toolset lacks, and a
-// config fixer named like one of the toolset's tools. One entry's fault never
+// config fixer named like one of the toolset's tools or, when the entry lists
+// a measure, named measure. One entry's fault never
 // hides another's, so the faults don't depend on the order of the entries. An
 // entry with a fault is left out of Uses.
 func Resolve(id string, listed []workspace.ToolsetUse, c Catalogue) (Product, []error) {
@@ -147,7 +154,12 @@ func Resolve(id string, listed []workspace.ToolsetUse, c Catalogue) (Product, []
 				u.Overrides[n] = Command(cmd)
 			}
 		}
+		u.Measure = Command(e.Measure)
 		for j, f := range e.Fixers {
+			if e.Measure != "" && f.Name == "measure" {
+				faults = append(faults, fmt.Errorf("toolsets.%s[%d].fixers[%d]: the entry lists a measure, which is a tool named measure; give the fixer another name", id, i, j))
+				continue
+			}
 			if _, ok := ts.Tool(f.Name); ok {
 				faults = append(faults, fmt.Errorf("toolsets.%s[%d].fixers[%d]: %s already has a tool named %s; to replace it, give its command under commands",
 					id, i, j, ts.Name, f.Name))

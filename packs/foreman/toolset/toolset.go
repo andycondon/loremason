@@ -34,6 +34,8 @@ const (
 	RoleSymbols Role = "symbols"
 	// RoleLookup is the code lookup server.
 	RoleLookup Role = "lookup"
+	// RoleMeasure is the slow measurement a product's config lists.
+	RoleMeasure Role = "measure"
 )
 
 // Source says where a tool's command came from.

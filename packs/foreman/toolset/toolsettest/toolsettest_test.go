@@ -15,3 +15,9 @@ func TestFakeMeetsTheInstallerContract(t *testing.T) {
 	toolsettest.InstallerContract(t, fake, toolset.Toolset{Name: "good"}, toolset.Toolset{Name: "bad"})
 	assert.Equal(t, []string{"good"}, fake.Installed)
 }
+
+func TestFakeMeetsTheRunnerContract(t *testing.T) {
+	fake := &toolsettest.Runner{Block: true}
+	toolsettest.RunnerContract(t, fake, "sleep 30")
+	assert.Equal(t, []toolset.Command{"sleep 30"}, fake.Ran)
+}

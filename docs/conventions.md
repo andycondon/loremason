@@ -238,7 +238,7 @@ A file is skipped, and `mason` doesn't mention it, only when it is a regular fil
 
 `issues.expiry` is how long a fetched issue is used before GitHub is asked again, a Go duration above zero such as `5m` (the default) or `1h`. `issues.fetch` is `on` (the default) or `off`; `off` stops `where`, `show`, `find` and `gate` asking GitHub. `LOREMASON_ISSUES_FETCH=on|off` wins over `issues.fetch` for one run; every command refuses any other value. A cache that can't be read is treated as empty, with a warning. With fetching off, or when GitHub can't be reached, they print the cached copy or the title the task was promoted with, with a notice. `gate` prints only a cached copy, with a note, and exits 1 when none is held.
 
-`toolsets` maps a product id (one under `products`) to a list of entries. Each entry has `toolset` (a toolset foreman ships), `paths` (folders or files inside the product's checkout, slash-separated; `.` is the whole checkout; no `..`, no absolute path, each in clean form), an optional `commands` (by tool name, the product's own command instead of the toolset's) and an optional `fixers` (each a `name` and a `run`, run besides the toolset's). For example:
+`toolsets` maps a product id (one under `products`) to a list of entries. Each entry has `toolset` (a toolset foreman ships), `paths` (folders or files inside the product's checkout, slash-separated; `.` is the whole checkout; no `..`, no absolute path, each in clean form), an optional `commands` (by tool name, the product's own command instead of the toolset's) and an optional `fixers` (each a `name` and a `run`, run besides the toolset's) and an optional `measure` (the product's slow measurement; see below). For example:
 
 ```yaml
 products:
@@ -249,9 +249,12 @@ toolsets:
       paths: [server]
       commands:
         test: make test
+      measure: go test -tags mutate -run Mutate ./...
 ```
 
-`mason toolset <product> <file>...` prints the toolset that covers the files, and each of its tools, as JSON; it refuses files that two listed toolsets cover. `mason install-toolsets` installs each toolset a product lists, and exits 1 naming each one it couldn't install. Before it installs anything it refuses a config the build would refuse, such as a command overriding a tool the toolset lacks, and names every such fault and every toolset foreman doesn't ship.
+`mason toolset <product> <file>...` prints the toolset that covers the files, and each of its tools, as JSON; it refuses files that two listed toolsets cover. `mason install-toolsets` installs each toolset a product lists, and exits 1 naming each one it couldn't install. Before it installs anything it refuses a config the build would refuse, such as a command overriding a tool the toolset lacks, and names every such fault and every toolset foreman doesn't ship. `mason time-limit <limit> <command>` runs the command with sh and stops it, and the processes it started, when the limit passes; it exits 2 on a limit that isn't a duration above zero, and 1 when the command is stopped or fails.
+
+`measure` is a command written for the whole checkout, ending in `./...` as an argument the command reads as a package pattern (not a `make` target, which would be read as a target name). The build runs it before each task's plan with `./<folder>` in place of `./...`, once on each package folder the task's change contract touches, and hands the results to the planner. A product has one, and a config is refused when it is blank or doesn't contain `./...`.
 
 foreman ships one toolset, `go`. Its symbol producer is `foreman go-symbols ./...`, which writes the symbol table of the Go packages to stdout; its code lookup server is `gopls mcp` behind `foreman lookup`, which offers only `go_search`, `go_symbol_references`, `go_package_api` and `go_diagnostics`. Its gate runs `gofmt -l`, `go build`, `go vet`, the symbol producer and `go test`, and its fixers are `gofmt -w .` and `go mod tidy`.
 

@@ -56,6 +56,7 @@ Each brief you write goes to a `foreman:implementer` agent that sees nothing els
 - **Point at what to copy and reuse,** by `file:line` and by symbol. Don't leave an implementer to find a helper or re-derive a pattern.
 - **At most five steps per brief.** Split anything larger.
 - **One fast test command.** Exactly one test command per brief, with the result it should give. It runs no slow test: no slow tag, no container image, no real tool, no mutation run.
+- **Slow measurement.** When the brief names slow measurement results, read them to size the briefs. Run no slow test and no slow measurement yourself.
 - **Wave 0.** For a task with an accepted change contract, the first brief is wave 0, alone in its wave, model `sonnet`. It places each of the contract's add-row examples at the path its heading carries (by the placing rule in `foreman:change-contract-drafter`'s Examples section); the examples of change-signature and remove rows wait for the brief that changes that symbol, since placing one would break call sites wave 0's bounds don't cover. Its bounds' `files` list every example path and test file it writes. An example is placed with an empty body (the shortest that builds) where the contract gives none. Wave 0 also writes one test per row of the contract's tests per scenario, each failing. Its test command runs those tests; it makes none pass. Other waves are numbered from 1. A task with no change contract has no wave 0.
 - **Choose the model per brief:** `haiku` when every edit is exact and inside the named files; `sonnet` when the step needs judgment across files, such as wiring a new type through callers.
 - **Waves.** Briefs in the same wave run in parallel when built by hand, each in its own worktree; in a build run they run in parallel in the run's one worktree. Either way, no two briefs of a wave change the same file. A brief that needs another's code goes in a later wave. Check the file lists of each wave before you report.
@@ -71,6 +72,10 @@ The build may ask you to re-cut one brief of your plan that failed after its one
 Return `cut` true, the re-cut `brief` and the `reason` (what you changed and why), or `cut` false and the `reason` when no cut would pass. The build gives the re-cut brief no restart, and blocks the task when it fails too.
 
 The build may instead tell you that a brief's implementer reported 'contract wrong': the change contract doesn't fit the code. Its prompt gives the report, the brief, the change contract's ID and the diff so far. Re-cut the brief so it fits the change contract as it stands, and return `action` 'recut', the re-cut `brief` (same id and wave, same test rules) and the `reason`. The re-cut brief keeps its one restart. When no brief can fit the contract, don't change it yourself: return `action` 'revise' and the `reason` the contract needs revising. The build then blocks the task as contract broken, naming your reason. A second 'contract wrong' report on the same task also blocks it.
+
+## In a run: fix briefs for a review's findings
+
+The build may ask you to cut a review's findings into fix briefs. Its prompt gives the findings. Cut them by the same rules: one fast test command, no slow tag, the bounds above, and files no other brief of its wave owns. Number the waves from 1 (there is no wave 0) and the briefs F1, F2, and so on.
 
 ## Report (your final message; it's all the requester sees)
 

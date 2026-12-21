@@ -14,7 +14,7 @@ var TESTS = {
     var r = await runOnce()
     eq('finished', r.finished, true)
     eq('git', GIT.filter(function (c) { return / B\d$/.test(c) }), ['task_A B1', 'task_A B2', 'task_B B1', 'task_B B2', 'task_C B1', 'task_C B2'])
-    eq('review covers only its task', REVIEWED['task_B review'], ['task_B B1', 'task_B B2'])
+    eq('review covers only its task', REVIEWED['task_B review 1'], ['task_B B1', 'task_B B2'])
   },
   'a contract task brief prompt lists each symbol with its operation, its helper file and its package': async function () {
     CONTRACTOF.task_A = 'plan_a'
@@ -372,31 +372,31 @@ var TESTS = {
     eq('finished task not built again', has('task_A plan'), false)
     eq('brief whose gate passed not built again', has('task_B B1'), false)
     eq('brief implemented not built again', has('task_B B2'), false)
-    eq('review covers only task_B', REVIEWED['task_B review'], ['task_B B1', 'task_B B2'])
+    eq('review covers only task_B', REVIEWED['task_B review 1'], ['task_B B1', 'task_B B2'])
   },
   'a failed review stops the run, and the re-run reviews only that task': async function () {
-    FAIL['task_A review'] = true
+    FAIL['task_A review 1'] = true
     await runOnce()
     eq('run 1 git', GIT, A1)
-    delete FAIL['task_A review']
+    delete FAIL['task_A review 1']
     await runOnce()
-    eq('review covers only task_A', REVIEWED['task_A review'], ['task_A B1', 'task_A B2'])
+    eq('review covers only task_A', REVIEWED['task_A review 1'], ['task_A B1', 'task_A B2'])
     eq('plan reused', has('task_A plan'), false)
     eq('waves not run again', has('task_A B1'), false)
   },
   'a task resumes at its first stage with no saved output': async function () {
-    FAIL['task_A review'] = true
+    FAIL['task_A review 1'] = true
     await runOnce()
-    delete FAIL['task_A review']
+    delete FAIL['task_A review 1']
     delete FS[tf('task_A', 1) + '/plan/output.json']
     await runOnce()
     eq('plan made again', has('task_A plan'), true)
   },
   'a new plan rebuilds its briefs even when ids match the old plan': async function () {
-    FAIL['task_A review'] = true
+    FAIL['task_A review 1'] = true
     await runOnce()
-    delete FAIL['task_A review']
-    ;['plan', 'waves', 'slow-tests'].forEach(function (n) { delete FS[tf('task_A', 1) + '/' + n + '/output.json'] })
+    delete FAIL['task_A review 1']
+    ;['plan', 'waves'].forEach(function (n) { delete FS[tf('task_A', 1) + '/' + n + '/output.json'] })
     PLANS.task_A = [{ id: 'B1', wave: 1, title: 'new', brief: 'new 1', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f1'] } }]
     await runOnce()
     eq('new brief built', has('task_A B1'), true)
@@ -492,8 +492,8 @@ var TESTS = {
     eq('no second brief', has('task_B B2'), false)
   },
   'a pick in the fix contradicting an accepted record blocks the task': async function () {
-    CHOICES['task_B review findings'] = ['f']
-    CONTRA['task_B fix'] = ['dec_x']
+    CHOICES['task_B review 1 findings'] = ['f']
+    CONTRA['task_B fix 1 F1'] = ['dec_x']
     var r = await runOnce()
     eq('reason', r.blocked.length === 1 && r.blocked[0].reason === "task_B: the run's pick contradicts dec_x", true)
   },
@@ -549,14 +549,14 @@ var TESTS = {
     var mine = r.blocked.filter(function (b) { return b.task === 'task_A' })
     eq('one block', mine.length, 1)
     eq('reason', mine[0].reason.indexOf('full test suite fails after its last wave') >= 0, true)
-    eq('no slow tests', has('task_A slow tests'), false)
-    eq('no review', has('task_A review'), false)
+    eq('no slow tests', has('task_A slow tests 1'), false)
+    eq('no review', has('task_A review 1'), false)
     eq('block kind', FS[tf('task_A', 1) + '/block/output.json'].kind, 'blocked')
   },
   'a passing suite after the last wave lets the task go on': async function () {
     await runOnce()
     var i = function (c) { return CALLS.indexOf(c) }
-    eq('order', i('task_A wave 2 suite') >= 0 && i('task_A wave 2 suite') < i('task_A slow tests') && i('task_A slow tests') < i('task_A review'), true)
+    eq('order', i('task_A wave 2 suite') >= 0 && i('task_A wave 2 suite') < i('task_A slow tests 1') && i('task_A slow tests 1') < i('task_A review 1'), true)
   },
   'a block stops its dependents and nothing else': async function () {
     DEPS = { C: ['B'] }
@@ -1046,6 +1046,29 @@ var TESTS = {
     eq('problem', o.problem, "wave 0's test TestX passes")
     eq('wave 1 not built', has('task_A B1'), false)
   },
+  'a listed measurement runs on the contract\'s packages before the plan and the planner reads it': async function () {
+    MEASURE.task_A = { ok: true, problem: '', contract: 'plan_a', folders: ['a', 'b'], command: 'mutate ./...' }
+    await runOnce()
+    eq('time limit', PROMPTS['task_A measure run'].indexOf('mason time-limit 60m') >= 0, true)
+    eq('command per folder', PROMPTS['task_A measure run'].indexOf('mutate ./a; mutate ./b') >= 0, true)
+    eq('no ./...', PROMPTS['task_A measure run'].indexOf('./...') < 0, true)
+    eq('before plan', CALLS.indexOf('task_A measure run') >= 0 && CALLS.indexOf('task_A measure run') < CALLS.indexOf('task_A plan'), true)
+    eq('planner reads it', PROMPTS['task_A plan'].indexOf('- slow measurement: ' + tf('task_A', 1) + '/measure/results.txt') >= 0, true)
+  },
+  'no measure tool, no measurement': async function () {
+    MEASURE.task_A = { ok: true, problem: '', contract: 'plan_a', folders: ['a'], command: '' }
+    await runOnce()
+    eq('not run', has('task_A measure run'), false)
+    eq('ran', FS[tf('task_A', 1) + '/measure/output.json'].ran, false)
+    eq('planner prompt', PROMPTS['task_A plan'].indexOf('- slow measurement: none') >= 0, true)
+  },
+  'a task with no change contract gets no measurement': async function () {
+    MEASURE.task_A = { ok: true, problem: '', contract: '', folders: [], command: 'mutate ./...' }
+    await runOnce()
+    eq('not run', has('task_A measure run'), false)
+    eq('ran', FS[tf('task_A', 1) + '/measure/output.json'].ran, false)
+    eq('planner prompt', PROMPTS['task_A plan'].indexOf('slow measurement: none') >= 0, true)
+  },
   'a contract pick contradicting an accepted record blocks the task': async function () {
     withDraft('task_B')
     CONTRACT['task_B draft contract'] = { ok: true, problem: '', noSymbols: false, plan: 'plan_task_B', decisions: ['dec_n'], contradicts: ['dec_x'] }
@@ -1053,6 +1076,145 @@ var TESTS = {
     eq('reason', r.blocked.length === 1 && r.blocked[0].reason === "task_B: the change contract's pick contradicts dec_x", true)
     eq('no review', has('task_B contract review 1'), false)
     eq('task_A built', has('task_A B1'), true)
+  },
+  'the slow step runs after the last wave and before the review, and no brief or planner runs it': async function () {
+    CHOICES['task_A review 1 findings'] = ['f-one']
+    await runOnce()
+    var i = function (c) { return CALLS.indexOf(c) }
+    eq('order', i('task_A wave 2 suite') >= 0 && i('task_A wave 2 suite') < i('task_A slow tests 1') && i('task_A slow tests 1') < i('task_A review 1'), true)
+    var told = 0
+    CALLS.forEach(function (L) {
+      if (!/ [BF]\d$/.test(L) && !/^task_\w+ plan$/.test(L) && !/ fix plan \d+$/.test(L)) return
+      told++
+      eq(L + ' runs no slow test', /no slow test/.test(PROMPTS[L]), true)
+      eq(L + ' test command does not select slow', /-tags[= ]\S*slow|test-slow/.test(PROMPTS[L].split('\n').filter(function (l) { return l.indexOf('Test command') === 0 }).join('')), false)
+    })
+    eq('briefs and planners seen', told > 4 && has('task_A fix plan 1') && has('task_A fix 1 F1'), true)
+  },
+  'each review round runs the slow step once': async function () {
+    CHOICES['task_A review 1 findings'] = ['f-one', 'f-two']
+    FIXPLANS['task_A fix plan 1'] = [brief('F1', 1, ['fx1']), brief('F2', 2, ['fx2'])]
+    await runOnce()
+    var n = function (c) { return CALLS.filter(function (x) { return x === c }).length }
+    var i = function (c) { return CALLS.indexOf(c) }
+    eq('slow 1 once', n('task_A slow tests 1'), 1)
+    eq('slow 2 once', n('task_A slow tests 2'), 1)
+    eq('slow 3 never', n('task_A slow tests 3'), 0)
+    eq('slow 1 before review 1', i('task_A slow tests 1') < i('task_A review 1'), true)
+    eq('slow 2 after the last fix wave', i('task_A fix 1 wave 2 suite') >= 0 && i('task_A fix 1 wave 2 suite') < i('task_A slow tests 2'), true)
+    eq('slow 2 before review 2', i('task_A slow tests 2') < i('task_A review 2'), true)
+    eq('none between the fix waves or per brief', CALLS.slice(i('task_A review 1'), i('task_A slow tests 2')).filter(function (c) { return c.indexOf('slow tests') >= 0 }), [])
+  },
+  'the slow step runs under the time limit and a stop is a finding to fix': async function () {
+    SLOW['task_A slow tests 1'] = { ok: true, problem: '', summary: 'cut off', passed: false, stopped: true }
+    await runOnce()
+    eq('time limit', PROMPTS['task_A slow tests 1'].indexOf('mason time-limit 60m') >= 0, true)
+    eq('stop is a finding', PROMPTS['task_A fix plan 1'].indexOf('stopped at the time limit') >= 0, true)
+  },
+  'review findings are cut into fix briefs that run in waves through the gate': async function () {
+    CHOICES['task_A review 1 findings'] = ['f-one', 'f-two']
+    await runOnce()
+    var fp = PROMPTS['task_A fix plan 1']
+    eq('fix plan holds both', fp.indexOf('f-one') >= 0 && fp.indexOf('f-two') >= 0, true)
+    ;['F1', 'F2'].forEach(function (b) {
+      var L = 'task_A fix 1 ' + b
+      eq(L + ' implementer', has(L), true)
+      eq(L + ' checkout', has(L + ' gate checkout'), true)
+      eq(L + ' gate steps', DEFAULT_TOOLS.every(function (t) { return has(L + ' gate ' + t.name) }), true)
+    })
+    eq('wave start and suite', has('task_A fix 1 wave 1 start') && has('task_A fix 1 wave 1 commits') && has('task_A fix 1 wave 1 suite'), true)
+    eq('no implementer holds both', ['task_A fix 1 F1', 'task_A fix 1 F2'].filter(function (L) { return PROMPTS[L].indexOf('f-one') >= 0 && PROMPTS[L].indexOf('f-two') >= 0 }), [])
+    eq('F1 holds its finding', PROMPTS['task_A fix 1 F1'].indexOf('f-one') >= 0, true)
+    eq('F2 holds its finding', PROMPTS['task_A fix 1 F2'].indexOf('f-two') >= 0, true)
+  },
+  'the review brief holds the low-severity definition and the slow step result': async function () {
+    SLOW['task_A slow tests 1'] = { ok: true, problem: '', summary: 'image tests ran', passed: true, stopped: false }
+    await runOnce()
+    var rb = PROMPTS['task_A review brief 1']
+    eq('low severity defined', rb.indexOf('is low severity; the reviewer returns it in deferred') >= 0, true)
+    eq('slow summary', rb.indexOf('image tests ran (passed)') >= 0, true)
+  },
+  'the slow command is quoted into the time-limit line': async function () {
+    SLOWCMD['task_A slow command 1'] = "go test -run 'A B' ./..."
+    await runOnce()
+    eq('quoted', PROMPTS['task_A slow tests 1'].indexOf("mason time-limit 60m 'go test -run '\\''A B'\\'' ./...'") >= 0, true)
+  },
+  'a guide with no slow command runs no slow tests and passes': async function () {
+    SLOWCMD['task_A slow command 1'] = ''
+    await runOnce()
+    eq('no slow tests step', has('task_A slow tests 1'), false)
+    eq('saved passed', FS[tf('task_A', 1) + '/round-1/slow-tests/output.json'].passed, true)
+  },
+  'a fix plan with a wave 0 brief fails the plan and the run stops': async function () {
+    CHOICES['task_A review 1 findings'] = ['f-one']
+    FIXPLANS['task_A fix plan 1'] = [brief('F1', 0, ['fx1'])]
+    var r = await runOnce()
+    var o = FS[tf('task_A', 1) + '/round-1/fix-plan/output.json']
+    eq('not ok', o.ok, false)
+    eq('problem', o.problem, 'fix brief F1: wave 0; fix briefs start at wave 1')
+    eq('no fix brief ran', has('task_A fix 1 F1'), false)
+    eq('not finished', r.finished, false)
+  },
+  'a fix plan with no briefs, or with gaps, fails and names the open findings': async function () {
+    CHOICES['task_A review 1 findings'] = ['f-one']
+    FIXPLANS['task_A fix plan 1'] = []
+    var r = await runOnce()
+    var o = FS[tf('task_A', 1) + '/round-1/fix-plan/output.json']
+    eq('not ok', o.ok, false)
+    eq('names the finding', o.problem.indexOf('findings left open: f-one') >= 0, true)
+    eq('no second round', has('task_A slow tests 2'), false)
+    eq('not finished', r.finished, false)
+  },
+  'a re-run after the fix plan was saved gives the fix implementer its finding': async function () {
+    CHOICES['task_A review 1 findings'] = ['f-one']
+    FAIL['task_A fix 1 wave 1 start'] = true
+    await runOnce()
+    delete FAIL['task_A fix 1 wave 1 start']
+    PROMPTS = {}
+    CALLS = []
+    await runOnce()
+    eq('F1 holds its finding', PROMPTS['task_A fix 1 F1'].indexOf('f-one') >= 0, true)
+  },
+  'a re-run after the fix waves were saved runs them no more': async function () {
+    CHOICES['task_A review 1 findings'] = ['f-one']
+    FAIL['task_A slow tests 2'] = true
+    await runOnce()
+    eq('run 1 ran the fix waves', has('task_A fix 1 wave 1 suite'), true)
+    delete FAIL['task_A slow tests 2']
+    await runOnce()
+    eq('fix waves not run again', has('task_A fix 1 wave 1 suite'), false)
+    eq('slow step 2 ran', has('task_A slow tests 2'), true)
+  },
+  'a deferred finding is not cut into a fix brief': async function () {
+    CHOICES['task_A review 1 findings'] = ['f-major']
+    CHOICES['task_A review 1 deferred'] = ['f-wording']
+    await runOnce()
+    var fp = PROMPTS['task_A fix plan 1']
+    eq('major in plan', fp.indexOf('f-major') >= 0, true)
+    eq('wording not in plan', fp.indexOf('f-wording') < 0, true)
+    eq('no fix brief holds it', CALLS.filter(function (L) { return / F\d$/.test(L) && PROMPTS[L].indexOf('f-wording') >= 0 }), [])
+    eq('saved deferred', FS[tf('task_A', 1) + '/round-1/review/output.json'].deferred, ['f-wording'])
+  },
+  'a second review with nothing to fix ends the rounds': async function () {
+    CHOICES['task_A review 1 findings'] = ['f-one']
+    var r = await runOnce()
+    eq('no slow 3', has('task_A slow tests 3'), false)
+    eq('no review 3', has('task_A review 3'), false)
+    eq('rounds saved ok', FS[tf('task_A', 1) + '/rounds/output.json'].ok, true)
+    eq('finished', r.finished, true)
+  },
+  'findings open after the third review block the task': async function () {
+    DEPS = { C: ['B'] }
+    ;[1, 2, 3].forEach(function (n) { CHOICES['task_B review ' + n + ' findings'] = ['open-' + n] })
+    var r = await runOnce()
+    eq('no slow 4', has('task_B slow tests 4'), false)
+    eq('no review 4', has('task_B review 4'), false)
+    eq('no fix plan 3', has('task_B fix plan 3'), false)
+    var b = FS[tf('task_B', 2) + '/block/output.json']
+    eq('reason', b.reason, 'task_B: findings still open after three review and fix rounds')
+    eq('last verdict', b.lastVerdict, 'ok')
+    eq('open findings', b.openFindings, ['open-3'])
+    eq('blocked with dependent', r.blocked.map(function (x) { return x.task }), ['task_B', 'task_C'])
   },
 }
 

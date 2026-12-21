@@ -28,4 +28,8 @@ func TestForemanWiresTheToolsetsAndTheInstaller(t *testing.T) {
 	if !ok || in.Dir != "/w" {
 		t.Errorf("installer = %#v", in)
 	}
+	r, ok := commandRunner(&cli.Env{Stdout: io.Discard, Stderr: io.Discard}, "/w").(shell.Runner)
+	if !ok || r.Dir != "/w" {
+		t.Errorf("runner = %#v", r)
+	}
 }
