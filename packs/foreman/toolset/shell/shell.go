@@ -1,5 +1,5 @@
-// Package shell is the adapter that runs a toolset's install command. cmd/mason
-// builds it; domain code takes a toolset.Installer instead.
+// Package shell is the adapter that runs a toolset's install command, and any
+// command under a time limit, with sh. cmd/mason builds it; domain code takes a toolset.Installer instead.
 package shell
 
 import (
@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"time"
 
 	"github.com/andycondon/loremason/packs/foreman/toolset"
 )
@@ -36,6 +37,36 @@ func (in Installer) Install(ctx context.Context, t toolset.Toolset) error {
 			return fmt.Errorf("%s: its install command failed: %w", t.Name, err)
 		}
 		return fmt.Errorf("%s: sh couldn't start: %w", t.Name, err)
+	}
+	return nil
+}
+
+// Runner runs a command with sh -c and stops it, with the processes it
+// started, when the context ends.
+type Runner struct {
+	Dir    string    // the folder the command runs in; empty means the current one
+	Env    []string  // the command's environment, as os/exec reads it; nil means this process's
+	Stdout io.Writer // where the command's standard output goes; nil discards it
+	Stderr io.Writer // where the command's standard error goes; nil discards it
+}
+
+var _ toolset.Runner = Runner{}
+
+// Run runs the command and returns an error wrapping ctx.Err() when the
+// context ended first, or one naming the exit when the command failed.
+func (r Runner) Run(ctx context.Context, command toolset.Command) error {
+	cmd := exec.CommandContext(ctx, "sh", "-c", string(command))
+	cmd.Dir = r.Dir
+	cmd.Env = r.Env
+	cmd.Stdout = r.Stdout
+	cmd.Stderr = r.Stderr
+	cmd.WaitDelay = 5 * time.Second
+	ownGroup(cmd)
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("stopped: %w", ctx.Err())
+		}
+		return fmt.Errorf("exited: %w", err)
 	}
 	return nil
 }

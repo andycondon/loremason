@@ -94,11 +94,12 @@ type stubMason struct {
 	syncErr   error
 	catalogue toolset.Catalogue
 	installer *toolsettest.Installer
+	runner    *toolsettest.Runner
 }
 
 func newStub(t *testing.T, records map[string]string) *stubMason {
 	t.Helper()
-	return &stubMason{ws: testws.New(t, records), installer: &toolsettest.Installer{}}
+	return &stubMason{ws: testws.New(t, records), installer: &toolsettest.Installer{}, runner: &toolsettest.Runner{}}
 }
 
 func (s *stubMason) mason() Mason {
@@ -113,6 +114,7 @@ func (s *stubMason) mason() Mason {
 		},
 		Toolsets:  func() (toolset.Catalogue, error) { return s.catalogue, nil },
 		Installer: func(*cli.Env, string) toolset.Installer { return s.installer },
+		Runner:    func(*cli.Env, string) toolset.Runner { return s.runner },
 	}
 }
 
