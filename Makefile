@@ -40,12 +40,15 @@ bench:
 # a *_slow_test.go file or a .go file in internal/slowtest lacks the slow
 # build tag, or a tagged _test.go file isn't named *_slow_test.go
 # (tools/slowtag.sh). It also fails when one of foreman's skills or agents,
-# outside the testing method, names a language's tools (tools/nolanguage.sh).
+# outside the testing method, names a language's tools (tools/nolanguage.sh). It also runs the build
+# workflow's tests under a JavaScript shell when one is installed
+# (tools/workflowtest.sh).
 check:
 	@out="$$(gofmt -l .)" || exit 1; \
 	if [ -n "$$out" ]; then echo "gofmt -l . lists files that need gofmt:"; echo "$$out"; exit 1; fi
 	tools/slowtag.sh
 	tools/nolanguage.sh
+	tools/workflowtest.sh
 	go vet ./...
 	go vet -tags slow ./...
 	go tool -modfile=tools/go.mod golangci-lint run

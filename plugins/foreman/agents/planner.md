@@ -57,7 +57,7 @@ Each brief you write goes to a `foreman:implementer` agent that sees nothing els
 - **At most five steps per brief.** Split anything larger.
 - **One check per brief:** a command and the result it should give.
 - **Choose the model per brief:** `haiku` when every edit is exact and inside the named files; `sonnet` when the step needs judgment across files, such as wiring a new type through callers.
-- **Waves.** Briefs in the same wave run in parallel, each in its own worktree, so no two in a wave may change the same file. A brief that needs another's code goes in a later wave. Check the file lists of each wave before you report.
+- **Waves.** Briefs in the same wave run in parallel when built by hand, each in its own worktree; in a build run they run one after another on the run's one worktree and branch. Either way, no two in a wave may change the same file. A brief that needs another's code goes in a later wave. Check the file lists of each wave before you report.
 - **Every acceptance criterion is covered** by at least one brief, at the place the change contract's tests per scenario say proves it, or, with no contract, where the criterion can be shown.
 - **Report gaps; don't fill them.** A gap is a behavior the change contract, or the task when it has none, can't express, a file a step must change that it doesn't account for, or a choice it leaves open. Leave out any brief that depends on a gap rather than writing around it. Still return the briefs that don't depend on it.
 - **Stay inside the change contract, or the task when it has none.** Don't add types, rename things or widen scope. If the change contract, or the task when it has none, looks wrong, say why under Gaps.
