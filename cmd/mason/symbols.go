@@ -17,17 +17,18 @@ import (
 var symbolsCmd = &cli.Command{
 	Name:     "symbols",
 	Summary:  "check that a symbol table is well formed, or diff two",
-	Args:     []string{"check or diff"},
+	Args:     []string{"check or diff", "table"},
 	Variadic: true,
 	Setup:    func(*flag.FlagSet) cli.Action { return runSymbols },
-	Detail: "A symbol table is a JSON object, written as UTF-8 text with characters as themselves: " +
-		"no `\\/` escape, and no `\\u` escape of a character outside the Basic Multilingual Plane. " +
-		"It has three fields: `format` (always `loremason-symbols/1`), `language`, and `symbols`, a list. " +
+	Detail: "A symbol table is exactly one JSON object, written as UTF-8 text with characters as themselves: " +
+		"no `\\/` escape, no `\\u` escape of a character outside the Basic Multilingual Plane, " +
+		"and no raw control character such as U+007F (write it as `\\u007f`). " +
+		"It has three fields: `format` (always `" + symbols.Format + "`), `language`, and `symbols`, a list. " +
 		"Each symbol has `name` (unique in the table, qualified by the producer), `kind`, `signature`, " +
 		"`source_hash` (any non-empty text) and `callers` (a list of names, possibly empty).\n\n" +
 		"For example:\n\n" +
 		"  {\n" +
-		"    \"format\": \"loremason-symbols/1\",\n" +
+		"    \"format\": \"" + symbols.Format + "\",\n" +
 		"    \"language\": \"go\",\n" +
 		"    \"symbols\": [\n" +
 		"      {\"name\": \"example.com/p.Run\", \"kind\": \"func\", \"signature\": \"func Run() error\",\n" +

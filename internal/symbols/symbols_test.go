@@ -1,6 +1,7 @@
 package symbols
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -44,6 +45,25 @@ func TestParseNamesTheSymbolAndTheMissingField(t *testing.T) {
 	}
 }
 
+func TestParseTakesEmptyTextAsAMissingField(t *testing.T) {
+	for _, field := range []string{"name", "kind", "signature", "source_hash"} {
+		t.Run(field, func(t *testing.T) {
+			sym := map[string]string{"name": "example.com/p.G", "kind": "func", "signature": "func G()", "source_hash": "h"}
+			sym[field] = ""
+			text := fmt.Sprintf(`{"name": %q, "kind": %q, "signature": %q, "source_hash": %q, "callers": []}`,
+				sym["name"], sym["kind"], sym["signature"], sym["source_hash"])
+			tbl, ds := Parse("t.json", []byte(table(symF, text)))
+			assert.Nil(t, tbl)
+			require.Len(t, ds, 1)
+			if field == "name" {
+				assert.Equal(t, "symbols[1] has no name", ds[0].Msg)
+				return
+			}
+			assert.Equal(t, fmt.Sprintf("symbol %q has no %s", "example.com/p.G", field), ds[0].Msg)
+		})
+	}
+}
+
 func TestParseTakesAnEmptyListOfCallers(t *testing.T) {
 	tbl, ds := Parse("t.json", []byte(table(symG)))
 	require.Empty(t, ds)
@@ -52,10 +72,14 @@ func TestParseTakesAnEmptyListOfCallers(t *testing.T) {
 
 func TestParseRefusesWhatIsNotASymbolTable(t *testing.T) {
 	cases := map[string]string{
-		"not json":      `{"format": `,
-		"a list":        `[1, 2]`,
-		"record header": "id: task_a\ntitle: A task\n",
-		"other format":  `{"format": "other/1", "language": "go", "symbols": []}`,
+		"not json":       `{"format": `,
+		"a list":         `[1, 2]`,
+		"record header":  "id: task_a\ntitle: A task\n",
+		"other format":   `{"format": "other/1", "language": "go", "symbols": []}`,
+		"trailing text":  table(symF) + " garbage",
+		"trailing brace": table(symF) + "}",
+		"second table":   table(symF) + "\n" + table(symG),
+		"yaml after":     table(symF) + "\n---\nanything: [unclosed",
 	}
 	for name, text := range cases {
 		t.Run(name, func(t *testing.T) {

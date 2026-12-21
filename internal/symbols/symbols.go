@@ -1,7 +1,7 @@
 // Package symbols holds the shared symbol table format, its check (Parse) and
 // the diff of two tables (Compare, DiffFiles).
 //
-// A table has three top-level fields: format, language and symbols. Each
+// A table is one JSON object. It has three top-level fields: format, language and symbols. Each
 // symbol has five fields: name, kind, signature, source_hash and callers.
 // The package holds no language's code, so a table written for any language
 // is checked the same way. `mason symbols --help` states the format for the
@@ -9,8 +9,10 @@
 package symbols
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 
 	"github.com/andycondon/loremason/internal/diag"
 	"github.com/andycondon/loremason/internal/record"
@@ -47,19 +49,23 @@ var (
 // Parse checks that data is a well formed symbol table. It returns a nil
 // Table whenever the list isn't empty. path names the file in diagnostics.
 //
-// Text that isn't a table at all (not a mapping, or without the format field)
-// comes back as exactly one diagnostic beginning "isn't a symbol table:", so
+// Text that isn't a table at all (not exactly one JSON object, or without the
+// format field or with another format) comes back as exactly one diagnostic beginning "isn't a symbol table:", so
 // a caller can tell it from a table with problems. The text goes through the
-// YAML reader the records use, so its limits apply: no `\/` escape and no
-// `\u` escape of a character outside the Basic Multilingual Plane. A table
-// written as YAML is accepted too.
+// YAML reader the records use, so its limits apply: no `\/` escape, no
+// `\u` escape of a character outside the Basic Multilingual Plane, and no raw
+// control character such as U+007F (write it as `\u007f`).
 func Parse(path string, data []byte) (*Table, diag.List) {
 	var ds diag.List
 	at := func(line int) diag.Pos { return diag.Pos{Path: path, Line: line} }
 
+	if msg := checkJSON(data); msg != "" {
+		ds.Errorf(at(1), "%s", msg)
+		return nil, ds
+	}
 	m, plain, errs := record.ParseDocument(data)
 	if plain == nil && len(errs) > 0 {
-		ds.Errorf(at(errs[0].Line), "%s", notATable(data, errs[0]))
+		ds.Errorf(at(errs[0].Line), "%s", notATable(errs[0]))
 		return nil, ds
 	}
 
@@ -112,20 +118,27 @@ func Parse(path string, data []byte) (*Table, diag.List) {
 	return &table, nil
 }
 
-// notATable words the one diagnostic for text the reader gave no mapping for.
-// It tells text that isn't a JSON object apart from a JSON object the reader
-// refused, which holds a forbidden escape.
-func notATable(data []byte, e *record.Error) string {
+// notATable words the one diagnostic for a JSON object the YAML reader
+// refused, from the reader's own message.
+func notATable(e *record.Error) string {
+	return "isn't a symbol table: the reader refused it (" + e.Msg + "); see `mason symbols --help` for what a table may hold"
+}
+
+// checkJSON reports why data isn't exactly one JSON object, or "" when it is.
+func checkJSON(data []byte) string {
+	dec := json.NewDecoder(bytes.NewReader(data))
 	var v any
-	if json.Unmarshal(data, &v) == nil {
-		if _, isObject := v.(map[string]any); isObject {
-			return "isn't a symbol table: the reader refused it (" + e.Msg + "); write characters as themselves, " +
-				"with no `\\/` escape and no `\\u` escape of a character outside the Basic Multilingual Plane; " +
-				"see `mason symbols --help`"
-		}
+	if err := dec.Decode(&v); err != nil {
+		return "isn't a symbol table: it isn't a JSON object (" + err.Error() + ")"
+	}
+	if _, isObject := v.(map[string]any); !isObject {
 		return "isn't a symbol table: it isn't a JSON object"
 	}
-	return "isn't a symbol table: it isn't a JSON object (" + e.Msg + ")"
+	var extra json.RawMessage
+	if err := dec.Decode(&extra); err != io.EOF {
+		return "isn't a symbol table: it holds more than one JSON value"
+	}
+	return ""
 }
 
 // parseSymbols checks each symbol in the list and returns those it could read.
