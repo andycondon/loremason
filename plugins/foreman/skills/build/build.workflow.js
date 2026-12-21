@@ -27,6 +27,12 @@ const STR = { type: 'string' }
 const STRS = { type: 'array', items: STR }
 // the turn cap of each agent the build runs and the round at which its definition tells it to stop and report; the run's result lists them. Run steps (the build's own bookkeeping) have no cap.
 const TURN_CAPS = { 'foreman:implementer': { maxTurns: 40, warnAt: 30 }, 'foreman:planner': { maxTurns: 40, warnAt: 30 }, 'foreman:pre-planner': { maxTurns: 30, warnAt: 22 }, 'foreman:task-drafter': { maxTurns: 30, warnAt: 22 }, 'foreman:task-reviewer': { maxTurns: 30, warnAt: 22 }, 'foreman:change-contract-drafter': { maxTurns: 50, warnAt: 38 } }
+// the model each agent's definition names, for the run log's cost when a call names none
+const AGENT_MODELS = { 'foreman:pre-planner': 'opus', 'foreman:task-drafter': 'sonnet', 'foreman:task-reviewer': 'opus', 'foreman:planner': 'opus', 'foreman:implementer': 'sonnet', 'foreman:change-contract-drafter': 'opus' }
+// the run log: one line for each brief, planning agent, write-tasks stage and task; saved to the run folder's run-log.jsonl before the run returns
+const RUN_LOG = []
+const logLine = (line) => RUN_LOG.push({ run: I.runID, ...line })
+let AGENT_CALLS = 0
 // a brief's bounds: symbols each with one operation, files for new unexported helpers, packages moved, and the files it may change
 const BOUNDS = { type: 'object', properties: { symbols: { type: 'array', items: { type: 'object', properties: { name: STR, op: STR }, required: ['name', 'op'] } }, helperFiles: STRS, packages: STRS, files: STRS }, required: ['symbols', 'helperFiles', 'packages', 'files'] }
 // one brief of a plan
@@ -81,6 +87,7 @@ const S = {
 }
 
 async function A(prompt, opts) {
+  AGENT_CALLS++
   try { return await agent(prompt, opts) } catch (e) { log(`${opts && opts.label}: agent failed: ${e.message}`); return null }
 }
 
@@ -99,6 +106,13 @@ function record(stageFolder, input, output, phase) {
 }
 
 const good = (r) => r && r.ok
+
+// saveRunLog appends the run's log lines to run-log.jsonl in the run folder; a re-run adds its own lines after the earlier ones
+async function saveRunLog() {
+  if (!RUN_LOG.length) return
+  await step('save run log', 'Build',
+    `${HEAD(I.runFolder)}\n\nAppend each line below, exactly as given, as one line to ${I.runFolder}/run-log.jsonl. Create the file when it is absent; keep the lines it already has unchanged. Change nothing else.\n\nLines:\n${RUN_LOG.map((l) => JSON.stringify(l)).join('\n')}`)
+}
 
 // a block or a refusal: kind is 'blocked' (stops the task until a person deletes its block file) or 'refused' (an unaccepted task, rechecked on every run) or 'dependent' (a dependency is blocked, rechecked on every run)
 const makeBlock = (task, reason, lastVerdict, openFindings, kind) => ({ task, reason, lastVerdict, openFindings, kind })
@@ -129,12 +143,29 @@ let dependsOn = {}
 // tasks the write-tasks stage blocked: {task, reason, lastVerdict, openFindings, kind}; a task never drafted is named by its outline's title
 let writeBlocked = []
 
+// the agent calls the write-tasks stage made, for its run log line
+const WT_CALLS = []
+async function wtA(prompt, opts) {
+  const r = await A(prompt, opts)
+  WT_CALLS.push({ label: opts.label, agentType: opts.agentType || 'run step', model: opts.model || AGENT_MODELS[opts.agentType] || '', ended: good(r) ? 'ok' : (r ? r.problem || 'not ok' : 'no result') })
+  return r
+}
+const wtStep = (label, phase, prompt, schema) => wtA(prompt, { label, phase, schema: schema || S.step, model: 'sonnet', effort: 'low' })
+// logWriteTasks adds the stage's line to the run log
+function logWriteTasks(stage, calls0, problem) {
+  logLine({ kind: 'write-tasks', agents: WT_CALLS, tasks: accepted.slice(), blocked: stage.blocked || [],
+    decisions: (stage.tasks || []).filter((e) => e.decisions.length).map((e) => ({ task: e.task || e.title, ids: e.decisions })),
+    ended: problem || 'ok', cost: { model: 'mixed', agents: AGENT_CALLS - calls0 } })
+}
+
 async function writeTasks() {
-  const pre = await A(`${HEAD(WT)}\n\nSplit the PRD into task outlines in build order.`,
+  const calls0 = AGENT_CALLS
+  const pre = await wtA(`${HEAD(WT)}\n\nSplit the PRD into task outlines in build order.`,
     { label: 'pre-planner', phase: 'Write tasks', agentType: 'foreman:pre-planner', schema: S.outlines })
   if (!good(pre)) {
     await record(WT, { prd: I.prd }, pre || { ok: false, problem: 'pre-planner failed' }, 'Write tasks')
     log('write-tasks: no outlines' + (pre ? ': ' + pre.problem : ''))
+    logWriteTasks({}, calls0, 'no outlines' + (pre && pre.problem ? ': ' + pre.problem : ''))
     return
   }
   const stage = { outlines: pre.outlines, tasks: [], blocked: [] }
@@ -146,7 +177,7 @@ async function writeTasks() {
     const entry = { title: o.title, task: null, reviews: [], decisions: [], accepted: false }
     stage.tasks.push(entry)
     const outline = `Outline:\n- title: ${o.title}\n- delivers: ${o.delivers || ''}\n- requirements to read with mason show: ${(o.requirements || []).join(', ')}\n- depends on: ${(o.dependsOn || []).join(', ') || 'nothing'}`
-    const d = await A(`${HEAD(WT)}\n\nDraft one task from this outline, written as proposed. This is a run: the outline and the requirements' text below are what was said, so take the task's Intent and Value from them, invent nothing, and link every listed requirement with mason new task --implements <requirement>.\n${outline}\nPRD: ${I.prd}\nInitiative slug: ${pre.initiative}`,
+    const d = await wtA(`${HEAD(WT)}\n\nDraft one task from this outline, written as proposed. This is a run: the outline and the requirements' text below are what was said, so take the task's Intent and Value from them, invent nothing, and link every listed requirement with mason new task --implements <requirement>.\n${outline}\nPRD: ${I.prd}\nInitiative slug: ${pre.initiative}`,
       { label: 'draft ' + o.title, phase: 'Write tasks', agentType: 'foreman:task-drafter', schema: S.draft })
     if (!good(d) || !d.task) { log(`write-tasks: no draft for "${o.title}"`); continue }
     entry.task = d.task
@@ -157,13 +188,13 @@ async function writeTasks() {
     let findings = []
     for (let n = 1; n <= 3; n++) {
       if (n > 1) {
-        const f = await A(`${HEAD(WT)}\n\nTask ${entry.task} is proposed. Run mode: apply findings to proposed task ${entry.task} in place, changing only what they name:\n${findings.join('\n')}`,
+        const f = await wtA(`${HEAD(WT)}\n\nTask ${entry.task} is proposed. Run mode: apply findings to proposed task ${entry.task} in place, changing only what they name:\n${findings.join('\n')}`,
           { label: `revise ${entry.task}`, phase: 'Write tasks', agentType: 'foreman:task-drafter', schema: S.draft })
         if (!good(f)) { log(`write-tasks: ${entry.task} not revised`); break }
         entry.decisions.push(...(f.decisions || []))
         if ((f.contradicts || []).length) { blockTask(entry.task, `${entry.task}: the run's pick contradicts ${f.contradicts.join(', ')}`, '', []); blockedNow = true; break }
       }
-      const r = await A(`${HEAD(WT)}\n\nReview task ${entry.task}. This is a run from PRD ${I.prd}: also do your In a run checks.`,
+      const r = await wtA(`${HEAD(WT)}\n\nReview task ${entry.task}. This is a run from PRD ${I.prd}: also do your In a run checks.`,
         { label: `review ${entry.task} (${n})`, phase: 'Write tasks', agentType: 'foreman:task-reviewer', schema: S.taskReview })
       if (!good(r)) { log(`write-tasks: review of ${entry.task} failed`); break }
       entry.reviews.push({ verdict: r.verdict, findings: r.findings })
@@ -184,7 +215,7 @@ async function writeTasks() {
       } else log(`write-tasks: ${entry.task} not ready after review; left unaccepted`)
       continue
     }
-    const acc = await step('accept ' + entry.task, 'Write tasks',
+    const acc = await wtStep('accept ' + entry.task, 'Write tasks',
       `${HEAD(WT)}\n\nRun mason show ${entry.task}. Only if its status is proposed, run mason status accepted --by ${ACTOR} ${entry.task}, then confirm with mason show. Return accepted true when the task is accepted by this run.`, S.accept)
     if (good(acc) && acc.accepted) { entry.accepted = true; accepted.push(entry.task) }
     else log(`write-tasks: ${entry.task} not accepted by the run`)
@@ -198,7 +229,7 @@ async function writeTasks() {
   const byTitle = {}
   for (const e of stage.tasks) byTitle[e.title] = e.task || e.title
   for (const o of pre.outlines) dependsOn[byTitle[o.title]] = (o.dependsOn || []).map((t) => byTitle[t] || t)
-  const st = await step('save tasks', 'Write tasks',
+  const st = await wtStep('save tasks', 'Write tasks',
     `${HEAD(WT)}\n\nWrite ${WT}/tasks.json holding exactly ${JSON.stringify({ tasks: accepted, dependsOn, blocked: stage.blocked })}. Write the text as given; change nothing else.`)
   stage.tasksSaved = !!good(st)
   writeBlocked = stage.blocked
@@ -207,14 +238,16 @@ async function writeTasks() {
     stage.problem = st ? st.problem : 'save tasks step failed'
     log('write-tasks: tasks not saved; stopping')
     await record(WT, { prd: I.prd, product: I.product }, stage, 'Write tasks')
+    logWriteTasks(stage, calls0, 'tasks not saved: ' + stage.problem)
     return
   }
   await saveSymbols(stage)
+  logWriteTasks(stage, calls0, stage.ok ? '' : stage.problem)
 }
 
 // saveSymbols saves the symbol table and writes write-tasks' output; a run that stops here resumes at this step, since tasks.json is already saved
 async function saveSymbols(stage) {
-  const fin = await step('save symbols', 'Write tasks',
+  const fin = await wtStep('save symbols', 'Write tasks',
     `${HEAD(WT)}\n\nDo these in order.
 1. Pick one tracked file in ${I.worktree} that a toolset covers (try git ls-files; use the first that works). Run mason toolset ${I.product} <that file> and take the command of the tool in its tools list named symbols.
 2. Run that command once with sh -c in ${I.worktree}, saving its stdout to ${WT}/symbols.json.
@@ -251,7 +284,20 @@ A run folder with nothing saved gives writeTasks.saved and tasksSaved false and 
 }
 
 // ---- per task ----
+// the task's part of the run log: its review rounds, the decisions and contradictions its agents reported, and its change contract
+const newTaskLog = () => ({ rounds: [], decisions: [], contradicts: [], contract: '' })
 async function buildTask(id, pos, s) {
+  const T = newTaskLog()
+  const r = await buildTaskIn(id, pos, s, T)
+  return { ...r, log: T }
+}
+async function buildTaskIn(id, pos, s, T) {
+  // planLine adds the run log line of a plan or fix plan, and keeps the decisions and contradictions it reported
+  const planLine = (round, what, p) => {
+    T.decisions.push(...((p && p.decisions) || []))
+    T.contradicts.push(...((p && p.contradicts) || []))
+    logLine({ kind: 'planner', task: id, round, what, model: AGENT_MODELS['foreman:planner'], briefs: good(p) && p.briefs ? p.briefs.map((b) => b.id) : [], decisions: (p && p.decisions) || [], contradicts: (p && p.contradicts) || [], ended: good(p) ? 'ok' : (p && p.problem) || 'planner failed', cost: { model: AGENT_MODELS['foreman:planner'], agents: 1 } })
+  }
   if (s.saved.includes('rounds') && s.saved.length === STAGES.length) {
     log(`${id}: finished; not built again`)
     return { id, stages: { rounds: true }, skipped: 'finished' }
@@ -328,7 +374,7 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
       log(`${id}: blocked: ${reason}`)
       return { blocked }
     }
-    const contradiction = (d) => (info.decisions.push(...(d.decisions || [])), (d.contradicts || []).length) ? blockWith(`${id}: the change contract's pick contradicts ${d.contradicts.join(', ')}`, '', []) : null
+    const contradiction = (d) => (info.decisions.push(...(d.decisions || [])), T.decisions.push(...(d.decisions || [])), T.contradicts.push(...(d.contradicts || [])), (d.contradicts || []).length) ? blockWith(`${id}: the change contract's pick contradicts ${d.contradicts.join(', ')}`, '', []) : null
     const verdictOf = (r) => verdictLine(r) || 'needs changes'
     const acceptPlan = async () => {
       const acc = await step(`${id} accept contract`, 'Build',
@@ -367,6 +413,7 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
       prior = st.priorRounds || 0
     }
     info.plan = plan
+    T.contract = plan
     let report = st.state === 'proposed' ? (st.lastReport || '') : ''
     const lastVerdict = verdictOf(report)
     // a round that ended ready or not reproduced was saved but not accepted: accept it, whatever the round
@@ -519,7 +566,16 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
   let cwActions = [...(s.contractActions || [])]
   const saveCw = () => record(`${TF}/contract-wrong`, { task: id }, { ok: true, problem: '', count: cwCount, actions: cwActions }, 'Build')
   // runs the waves of briefs in folder: what a run saved there is in resume (passed, implemented, failed); label goes before each step label
-  const runWaves = async (briefs0, folder, label, resume) => {
+  // runWaves builds the briefs wave by wave; round is 0 for the waves stage and n for fix round n. Each brief's run log line is added when it returns.
+  const runWaves = async (briefs0, folder, label, resume, round) => {
+    const briefLines = {}
+    const briefRs = {}
+    const out = await runWavesIn(briefs0, folder, label, resume, round, briefLines, briefRs)
+    for (const l of Object.values(briefLines)) logLine(l)
+    for (const r of Object.values(briefRs)) if (r) { T.decisions.push(...(r.decisions || [])); T.contradicts.push(...(r.contradicts || [])) }
+    return out
+  }
+  const runWavesIn = async (briefs0, folder, label, resume, round, briefLines, briefRs) => {
   const briefs = [...briefs0].sort((a, b) => a.wave - b.wave)
   const wavesOut = { ok: true, problem: '', briefs: [] }
   // the implementer's prompt: the brief's text, then its bounds, its one test command, the contract-wrong exit and the commit line
@@ -721,7 +777,7 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
     }
     if (!r0) log(`${id}: brief ${b.id}: no report; fallback report written from git`)
     const r = problem ? { ...r0, ok: false, problem } : (r0 || fallbackReport(mine))
-    return { b, r, mine, regate: !!(good(r) && gate && gate.ok && gate.regate), gate, gateCommit, strays, foreign, restarts: 0, waveStart: start.head, contractWrong: !!cw }
+    return { b, r, mine, regate: !!(good(r) && gate && gate.ok && gate.regate), gate, gateCommit, strays, foreign, restarts: 0, waveStart: start.head, contractWrong: !!cw, noReport: !r0 }
   }
   // the commits of a brief that fall outside what it may own: ones with no Brief line, and ones touching files another brief of the wave owns
   const partsOf = (b, mine, waveBriefs) => ({ strays: mine.filter((c) => c.stray), foreign: mine.map((c) => ({ c, files: ownedByOther(b, c, waveBriefs) })).filter((y) => y.files.length) })
@@ -796,6 +852,14 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
     const verdicts = []
     // a brief's output record, from its verdict and, for a regate, what the regate changed
     const briefOut = (x, extra) => ({ waveStart: x.waveStart, restarts: x.restarts, recuts: x.recuts || 0, ok: !!good(x.r), problem: good(x.r) ? '' : (x.r ? x.r.problem : 'implementer failed'), gatePassed: !!good(x.r), gate: x.gate ? x.gate.steps : [], gateCommit: x.gateCommit, commits: x.mine.map((c) => c.hash), stray: x.strays.map((c) => c.hash), foreign: x.foreign.map((y) => y.c.hash), acceptedStrays: x.gate ? x.gate.acceptedStrays || [] : [], fixerCommit: x.gate ? x.gate.fixerCommit || '' : '', fixerKept: x.gate ? x.gate.fixerKept || [] : [], fixerDropped: x.gate ? x.gate.fixerDropped || [] : [], result: x.r, ...extra })
+    // saveBrief saves a brief's output and keeps its run log line, a later save of the same brief replacing the earlier one
+    const saveBrief = (x, extra) => {
+      const e = extra || {}
+      const o = briefOut(x, e)
+      briefLines[x.b.id] = { kind: 'brief', task: id, round, id: x.b.id, wave: x.b.wave, title: x.b.title, model: modelOf(x.b), bounds: x.b.bounds, commits: o.commits, gate: o.gate, regate: e.regate || [], restarts: o.restarts, recuts: o.recuts, acceptedStrays: o.acceptedStrays, noReport: !!x.noReport, ended: e.regatePending ? 'regate pending' : good(x.r) ? 'gate passed' : o.problem, cost: { model: modelOf(x.b), agents: 1 + o.restarts + o.recuts } }
+      briefRs[x.b.id] = x.r
+      return record(`${folder}/briefs/${x.b.id}`, { id: x.b.id, wave: x.b.wave, title: x.b.title }, o, 'Build')
+    }
     // a re-cut brief from the planner, checked: its test is one non-empty fast command; returns the brief to build, or why not
     const checkCut = (b, nb, reason) => {
       if (!nb || !nb.test || !String(nb.test).trim()) return { why: `${reason}; the re-cut brief has no test command` }
@@ -814,14 +878,18 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
         const p3 = partsOf(b2, mine3, waveBriefs)
         v3 = await judgeBrief(b2, r2, mine3, w, start, waveBriefs, p3.strays, p3.foreign)
       }
+      v3.noReport = !!(v3.noReport || v.noReport)
       v3.restarts = restarts
       v3.recuts = recuts
-      await record(`${folder}/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, briefOut(v3, v3.regate ? { gatePassed: false, regatePending: true, implemented: true } : {}), 'Build')
+      await saveBrief(v3, v3.regate ? { gatePassed: false, regatePending: true, implemented: true } : {})
       return v3
     }
     // a brief that failed after its restart gets one re-cut by the planner, built by a new implementer; returns the new verdict and the planner's reason, or no verdict with the reason when no cut was made
+    // plannerLine adds a planning agent's line to the run log
+    const plannerLine = (what, rc, b) => logLine({ kind: 'planner', task: id, round, what, model: AGENT_MODELS['foreman:planner'], briefs: good(rc) && rc.brief ? [b.id] : [], decisions: (rc && rc.decisions) || [], contradicts: (rc && rc.contradicts) || [], ended: good(rc) ? 'ok' : (rc && rc.problem) || 'planner failed', cost: { model: AGENT_MODELS['foreman:planner'], agents: 1 } })
     const recutAndBuild = async (b, v, w, start, waveBriefs, built) => {
       const rc = await A(recutPrompt(b, v, start.head), { label: `${id} ${label}${b.id} recut`, phase: 'Build', agentType: 'foreman:planner', schema: S.recut })
+      plannerLine(`recut ${b.id}`, rc, b)
       if (!good(rc)) return { why: `the planner failed${rc && rc.problem ? ': ' + rc.problem : ''}` }
       if (!rc.cut) return { why: rc.reason || 'the planner made no cut' }
       const ck = checkCut(b, rc.brief, rc.reason)
@@ -829,7 +897,7 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
       await record(`${folder}/briefs/${b.id}/recut`, { id: b.id, wave: b.wave, title: b.title }, { ok: true, problem: '', ...rc }, 'Build')
       log(`${id}: brief ${b.id} re-cut by the planner: ${rc.reason}`)
       // counted before the build, so a stop during it gives no second re-cut on a re-run
-      await record(`${folder}/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, briefOut({ ...v, restarts: 1, recuts: 1 }), 'Build')
+      await saveBrief({ ...v, restarts: 1, recuts: 1 })
       return { v: await buildCut(b, ck.b2, v, w, start, waveBriefs, built, 1, 1), why: rc.reason }
     }
     // a second 'contract wrong' report, or one the planner can't re-cut, stops the task; why says which
@@ -848,6 +916,7 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
         await saveCw()
       }
       const rc = await A(misfitPrompt(b, v, start.head), { label: `${id} ${label}${b.id} misfit recut`, phase: 'Build', agentType: 'foreman:planner', schema: S.misfit })
+      plannerLine(`misfit recut ${b.id}`, rc, b)
       let why = ''
       let b2
       let revise = false
@@ -864,7 +933,7 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
         cwActions = [...cwActions, revise ? 'revise' : 'declined']
         await saveCw()
         const what = revise ? 'the planner says the change contract needs revising' : 'the planner could not re-cut it'
-        await record(`${folder}/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, briefOut({ ...v, r: { ...v.r, ok: false, problem: `contract wrong: ${what}: ${why}` } }), 'Build')
+        await saveBrief({ ...v, r: { ...v.r, ok: false, problem: `contract wrong: ${what}: ${why}` } })
         log(`${id}: brief ${b.id} contract wrong: ${what}`)
         return { blocked: await blockContractBroken(b, v, `${what}: ${why}`) }
       }
@@ -894,7 +963,7 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
       else {
         v = await judgeBrief(b, r0, mine, w, start, waveBriefs, strays, foreign)
         // a brief owed a regate is not recorded as passed: a re-run reads it as implemented and gates it again
-        await record(`${folder}/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, briefOut(v, v.regate ? { gatePassed: false, regatePending: true, implemented: true } : {}), 'Build')
+        await saveBrief(v, v.regate ? { gatePassed: false, regatePending: true, implemented: true } : {})
       }
       // a brief whose implementer reported 'contract wrong' goes to the planner without using its restart
       const misfit = async (again) => {
@@ -911,7 +980,7 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
         if (v.strays.length || v.foreign.length) return blockCommitted(v.b, v)
         log(`${id}: brief ${b.id} restart: ${v.r.problem}`)
         // counted before the restart runs, so a stop during it gives no second restart on a re-run
-        await record(`${folder}/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, briefOut({ ...v, restarts: 1 }), 'Build')
+        await saveBrief({ ...v, restarts: 1 })
         const r1 = await A(restartPrompt(v.b, v, start.head),
           { label: `${id} ${label}${b.id} restart`, phase: 'Build', model: modelOf(b), agentType: 'foreman:implementer', schema: S.impl })
         const cs2 = await listWaveCommits(`${id} ${label}${b.id} restart wave ${w} commits`, w, start)
@@ -924,8 +993,9 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
           v2 = await judgeBrief(v.b, r1, mine2, w, start, waveBriefs, p2.strays, p2.foreign)
           v2.restarts = 1
         }
+        v2.noReport = !!(v2.noReport || v.noReport)
         v = v2
-        await record(`${folder}/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, briefOut(v, v.regate ? { gatePassed: false, regatePending: true, implemented: true } : {}), 'Build')
+        await saveBrief(v, v.regate ? { gatePassed: false, regatePending: true, implemented: true } : {})
       }
       // the restart's own report may say 'contract wrong'
       if (!good(v.r) && v.contractWrong) {
@@ -955,14 +1025,14 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
       for (const x of regates) {
         const rg = good(final) ? await runGate(x.b, w, final.head, start.head, x.mine, x.strays, x.foreign, waveBriefs, 'regate') : { ok: false, problem: `wave final step failed${final && final.problem ? ': ' + final.problem : ''}`, steps: [] }
         if (rg.ok) {
-          await record(`${folder}/briefs/${x.b.id}`, { id: x.b.id, wave: x.b.wave, title: x.b.title }, briefOut(x, { regate: rg.steps }), 'Build')
+          await saveBrief(x, { regate: rg.steps })
           continue
         }
         const problem = `regate on the wave's final commit: ${rg.problem}`
         x.r = { ...x.r, ok: false, problem }
         const entry = wavesOut.briefs.find((e) => e.id === x.b.id)
         if (entry) entry.result = x.r
-        await record(`${folder}/briefs/${x.b.id}`, { id: x.b.id, wave: x.b.wave, title: x.b.title }, briefOut(x, { regate: rg.steps }), 'Build')
+        await saveBrief(x, { regate: rg.steps })
       }
     }
     const failed = verdicts.filter((x) => !good(x.r))
@@ -1046,6 +1116,7 @@ Return summary (a short result) and stopped (true when its error says it stopped
     taskStart = s.taskStart
     trailer = s.trailer
     contractID = s.contract || ''
+    T.contract = contractID
     planSaved = true
     stages.plan = true
     log(`${id}: plan saved; reused, not planned again`)
@@ -1089,7 +1160,9 @@ Run no slow test and no slow measurement yourself. ${BRIEF_RULES}`
     if (good(plan)) plan = await derive(plan, freshPath)
     if (good(plan)) plan = wave0(plan, contractID)
     if (good(plan)) plan = splitWaves(plan)
+    planLine(0, 'plan', plan)
   } else plan = { ok: false, problem: 'plan setup failed' }
+  T.contract = contractID || T.contract
   if (!await done('plan', { task: id, branch: I.branch, trailer: good(fresh) ? trailer : null, savedTable: `${WT}/symbols.json`, freshTable: freshPath, setup: fresh, brief: planPrompt }, plan)) return { id, stages }
   if ((plan.contradicts || []).length) return blockOnPick(plan.contradicts)
   }
@@ -1100,7 +1173,7 @@ Run no slow test and no slow measurement yourself. ${BRIEF_RULES}`
     stages.waves = true
     log(`${id}: waves saved; not run again`)
   } else {
-    const wr = await runWaves(plan.briefs, `${TF}/waves`, '', planSaved ? { passed: s.passed, implemented: s.implemented, failed: s.failed } : { passed: [], implemented: [], failed: [] })
+    const wr = await runWaves(plan.briefs, `${TF}/waves`, '', planSaved ? { passed: s.passed, implemented: s.implemented, failed: s.failed } : { passed: [], implemented: [], failed: [] }, 0)
     if (wr.blocked) return { id, stages, blocked: wr.blocked }
     if (wr.pick) return blockOnPick(wr.pick)
     if (!await done('waves', { briefs: briefs.map((b) => ({ id: b.id, wave: b.wave, title: b.title, brief: b.brief })) }, wr.wavesOut)) return { id, stages }
@@ -1161,6 +1234,7 @@ Return the whole brief in brief.`, S.reviewBrief)
       if (!await save('review', { change: taskStart + '..HEAD', brief: good(rb) ? rb.brief : null }, rv)) return { id, stages }
     }
 
+    T.rounds.push({ n, verdict: rv.verdict, findings: rv.findings || [], deferred: rv.deferred || [] })
     if (rv.findings.length === 0) {
       await done('rounds', { rounds: n }, { ok: true, problem: '', rounds: n })
       return { id, stages }
@@ -1214,6 +1288,7 @@ Run no slow test and no slow measurement yourself. Give the fix briefs ids F1, F
         }
         if (good(fp)) fp = splitWaves(fp)
         if (good(fp)) fp = { ...fp, briefs: fp.briefs.map((b, k) => ({ ...b, id: `F${k + 1}`, inline: true })) }
+        planLine(n, `fix plan ${n}`, fp)
       } else fp = { ok: false, problem: 'fix plan setup failed' }
       if (!await save('fix-plan', { findings: rv.findings, brief: prompt }, fp)) return { id, stages }
       if ((fp.contradicts || []).length) return blockOnPick(fp.contradicts)
@@ -1224,7 +1299,7 @@ Run no slow test and no slow measurement yourself. Give the fix briefs ids F1, F
     if (had('fix-waves')) {
       log(`${id}: round ${n}: fix waves saved; not run again`)
     } else {
-      const wr = await runWaves(fixBriefs, `${RD}/fix-waves`, `fix ${n} `, RS.fixWaves)
+      const wr = await runWaves(fixBriefs, `${RD}/fix-waves`, `fix ${n} `, RS.fixWaves, n)
       if (wr.blocked) return { id, stages, blocked: wr.blocked }
       if (wr.pick) return blockOnPick(wr.pick)
       if (!await save('fix-waves', { briefs: fixBriefs.map((b) => ({ id: b.id, wave: b.wave, title: b.title })) }, wr.wavesOut)) return { id, stages }
@@ -1236,6 +1311,7 @@ Run no slow test and no slow measurement yourself. Give the fix briefs ids F1, F
 const saved = await resumeState()
 if (!good(saved)) {
   log('resume: could not read the run folder; stopping so nothing is redone')
+  await saveRunLog()
   return { runID: I.runID, finished: false, problem: 'could not read the run folder' }
 }
 if (saved.writeTasks.saved) {
@@ -1254,7 +1330,15 @@ if (saved.writeTasks.saved) {
 } else await writeTasks()
 if (!writeTasksOK) {
   log('write-tasks: not saved; building nothing')
+  await saveRunLog()
   return { runID: I.runID, finished: false, problem: 'write-tasks not saved' }
+}
+// taskLine adds a task's line to the run log: its review rounds, what was left open, whether it blocked and why, and the agent calls it used
+function taskLine(id, T, blocked, stopped, calls0) {
+  const last = T.rounds.length ? T.rounds[T.rounds.length - 1] : null
+  const open = blocked && blocked.openFindings && blocked.openFindings.length ? blocked.openFindings : last ? last.findings : []
+  logLine({ kind: 'task', task: id, rounds: T.rounds, openFindings: [...open, ...T.rounds.flatMap((r) => r.deferred)], blocked: !!blocked, reason: blocked ? blocked.reason : '', contract: T.contract, decisions: T.decisions, contradicts: T.contradicts,
+    ended: blocked ? `blocked: ${blocked.reason}` : stopped ? `stopped: ${stopped}` : 'finished', cost: { model: 'mixed', agents: AGENT_CALLS - calls0 } })
 }
 const results = []
 const blockedBy = {}
@@ -1270,6 +1354,7 @@ for (let i = 0; i < accepted.length; i++) {
     blockedBy[id] = blocked.reason
     blocks.push(blocked)
     results.push({ id, stages: {}, blocked })
+    taskLine(id, newTaskLog(), blocked, '', AGENT_CALLS)
     continue
   }
   const s = saved.tasks.find((t) => t.id === id) || { id, saved: [], taskStart: '', trailer: '', briefs: [], passed: [], rounds: [] }
@@ -1280,10 +1365,13 @@ for (let i = 0; i < accepted.length; i++) {
     blockedBy[id] = blocked.reason
     blocks.push(blocked)
     results.push({ id, stages: {}, blocked })
+    taskLine(id, newTaskLog(), blocked, '', AGENT_CALLS)
     continue
   }
+  const calls0 = AGENT_CALLS
   const r = await buildTask(id, i + 1, s)
   results.push(r)
+  if (!r.skipped) taskLine(id, r.log, r.blocked, r.stages && r.stages.rounds === true ? '' : STAGES.find((st) => !(r.stages && r.stages[st])) || 'unknown', calls0)
   if (r.blocked) { blockedBy[id] = r.blocked.reason; blocks.push(r.blocked); continue }
   // stop at the first task that doesn't finish, so no later task commits ahead of it and a re-run resumes there
   if (!(r.stages && r.stages.rounds === true)) break
@@ -1293,4 +1381,5 @@ if (finished) {
   await step('save finished', 'Build',
     `${HEAD(I.runFolder)}\n\nWrite ${I.runFolder}/finished.json holding exactly ${JSON.stringify({ finished: true, tasks: accepted, blocked: blocks })}. Write the text as given; change nothing else.`)
 }
+await saveRunLog()
 return { runID: I.runID, finished, tasks: results, blocked: blocks, turnCaps: TURN_CAPS }

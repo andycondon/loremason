@@ -9,6 +9,9 @@ function brief(id, wave, files) { return { id: id, wave: wave, title: 't', brief
 var FIX = DEFAULT_TOOLS.concat([{ name: 'tidy', role: 'fixer', command: 'run-tidy' }])
 var A1 = ['base', 'task_A B1', 'task_A B2']
 
+function runLog(kind) { return (FS[RF + '/run-log.jsonl'] || []).filter(function (l) { return l.kind === kind }) }
+function wellFormed(l) { return typeof l.ended === 'string' && l.ended !== '' && !!l.cost && typeof l.cost.model === 'string' && l.cost.agents >= 1 }
+
 var TESTS = {
   'a complete run builds every task in build order and finishes': async function () {
     var r = await runOnce()
@@ -1215,6 +1218,78 @@ var TESTS = {
     eq('last verdict', b.lastVerdict, 'ok')
     eq('open findings', b.openFindings, ['open-3'])
     eq('blocked with dependent', r.blocked.map(function (x) { return x.task }), ['task_B', 'task_C'])
+  },
+  'a complete run logs a line for each brief, planning agent, write-tasks stage and task': async function () {
+    await runOnce()
+    var all = FS[RF + '/run-log.jsonl']
+    eq('briefs', runLog('brief').map(function (l) { return l.task + ' ' + l.id }), ['task_A B1', 'task_A B2', 'task_B B1', 'task_B B2', 'task_C B1', 'task_C B2'])
+    eq('planners', runLog('planner').map(function (l) { return l.task }), ['task_A', 'task_B', 'task_C'])
+    eq('write-tasks', runLog('write-tasks').length, 1)
+    eq('tasks', runLog('task').map(function (l) { return l.task }), ['task_A', 'task_B', 'task_C'])
+    eq('every line well formed', all.filter(function (l) { return !wellFormed(l) || l.run !== 'R' }).length, 0)
+    eq('task ended', runLog('task').map(function (l) { return l.ended }), ['finished', 'finished', 'finished'])
+  },
+  'a brief that hits its turn cap and restarts has a line saying what it did': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    CUT['task_A B1'] = 1
+    await runOnce()
+    var l = runLog('brief').filter(function (x) { return x.task === 'task_A' })[0]
+    eq('bounds', l.bounds.files, ['f1'])
+    eq('commits', l.commits.length > 0, true)
+    eq('gate steps', Array.isArray(l.gate) && l.gate.length > 0, true)
+    eq('model', l.cost.model, 'sonnet')
+    eq('noReport', l.noReport, true)
+    eq('restarts', l.restarts, 1)
+    eq('agents', l.cost.agents, 2)
+    eq('ended', l.ended, 'gate passed')
+  },
+  'a brief whose implementer and restart end without a report still has a line': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    CUT['task_A B1'] = 0
+    CUT['task_A B1 restart'] = 0
+    await runOnce()
+    var l = runLog('brief').filter(function (x) { return x.task === 'task_A' })[0]
+    eq('has a line', !!l, true)
+    eq('ended says no report', /no report/.test(l.ended), true)
+    eq('noReport', l.noReport, true)
+  },
+  'a planner line lists the briefs it wrote and its model': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 2, ['f2'])]
+    await runOnce()
+    var l = runLog('planner').filter(function (x) { return x.task === 'task_A' })[0]
+    eq('briefs', l.briefs, ['B1', 'B2'])
+    eq('model', l.cost.model, 'opus')
+    eq('agents', l.cost.agents, 1)
+  },
+  'a task line records its review rounds and its deferred findings': async function () {
+    CHOICES['task_A review 1 findings'] = ['f-one']
+    CHOICES['task_A review 2 deferred'] = ['f-later']
+    await runOnce()
+    var l = runLog('task').filter(function (x) { return x.task === 'task_A' })[0]
+    eq('rounds', l.rounds.length, 2)
+    eq('open findings', l.openFindings, ['f-later'])
+    eq('blocked', l.blocked, false)
+  },
+  'a blocked task line says why': async function () {
+    ;[1, 2, 3].forEach(function (n) { CHOICES['task_B review ' + n + ' findings'] = ['open-' + n] })
+    await runOnce()
+    var l = runLog('task').filter(function (x) { return x.task === 'task_B' })[0]
+    eq('blocked', l.blocked, true)
+    eq('reason', l.reason, 'task_B: findings still open after three review and fix rounds')
+    eq('rounds', l.rounds.length, 3)
+    eq('open', l.openFindings, ['open-3'])
+  },
+  'a re-run appends its lines and keeps the first pass lines': async function () {
+    FAIL['task_B wave 2 commits'] = true
+    await runOnce()
+    var first = JSON.stringify(FS[RF + '/run-log.jsonl'])
+    var n = FS[RF + '/run-log.jsonl'].length
+    delete FAIL['task_B wave 2 commits']
+    await runOnce()
+    var after = FS[RF + '/run-log.jsonl']
+    eq('first pass kept', JSON.stringify(after.slice(0, n)), first)
+    eq('more lines', after.length > n, true)
+    eq('finished task not logged again', runLog('task').filter(function (x) { return x.task === 'task_A' }).length, 1)
   },
 }
 
