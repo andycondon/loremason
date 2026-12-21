@@ -1469,5 +1469,6 @@ async function runAll() {
   }
   FAILED.forEach(function (f) { print(f) })
   if (FAILED.length) throw new Error(FAILED.length + ' workflow test(s) failed')
+  print('workflowtest: all ' + names.length + ' passed')
 }
 runAll()
