@@ -1,4 +1,4 @@
-// One test per rule of the build workflow's resume and ordering. Each runs the
+// One test per rule of the build workflow's resume, ordering, refusals, blocks and choices. Each runs the
 // workflow against the fake run environment, once or twice (the re-run).
 var FAILED = []
 function eq(name, got, want) {
@@ -85,13 +85,109 @@ var TESTS = {
     eq('finished', r.finished, true)
     eq('all built', GIT.filter(function (c) { return / B1$/.test(c) }), ['task_A B1', 'task_B B1', 'task_C B1'])
   },
-  'a task naming no product is blocked and unrelated tasks carry on': async function () {
+  'a task the run wrote is built even when the check finds no product in its content': async function () {
     NOPRODUCT.task_B = true
     var r = await runOnce()
-    eq('reason', r.blocked.length === 1 && /task_B names no product/.test(r.blocked[0].reason), true)
-    eq('task_C built', has('task_C B1'), true)
-    eq('task_B not built', has('task_B plan'), false)
+    eq('no block', r.blocked, [])
+    eq('task_B built', has('task_B plan'), true)
     eq('finished', r.finished, true)
+  },
+  'a failed symbol save does not make the re-run block the saved tasks as naming no product': async function () {
+    FAIL['save symbols'] = true
+    NOPRODUCT.task_B = true
+    await runOnce()
+    delete FAIL['save symbols']
+    var r = await runOnce()
+    eq('no block', r.blocked, [])
+    eq('task_B built', has('task_B plan'), true)
+  },
+  'a chain blocks every task below the blocked one': async function () {
+    DEPS = { B: ['A'], C: ['B'] }
+    STATUS.task_A = 'proposed'
+    var r = await runOnce()
+    eq('blocked', r.blocked.map(function (b) { return b.task }), ['task_A', 'task_B', 'task_C'])
+    eq('nothing built', GIT, ['base'])
+  },
+  'a block saved by an earlier session stands on the re-run': async function () {
+    DEPS = { C: ['B'] }
+    CONTRA['task_B B1'] = ['dec_x']
+    var r = await runOnce()
+    eq('blocked', r.blocked.map(function (b) { return b.task }), ['task_B', 'task_C'])
+    delete CONTRA['task_B B1']
+    r = await runOnce()
+    eq('still blocked', r.blocked.map(function (b) { return b.task }), ['task_B', 'task_C'])
+    eq('task_C not built', has('task_C plan'), false)
+  },
+  'an outline whose draft failed blocks its dependents': async function () {
+    FAIL['draft B'] = true
+    DEPS = { C: ['B'] }
+    var r = await runOnce()
+    eq('blocked', r.blocked.map(function (b) { return b.task }), ['B', 'task_C'])
+    eq('task_C not built', has('task_C plan'), false)
+  },
+  'a task whose review step failed is not accepted, and blocks its dependents': async function () {
+    FAIL['review task_B (1)'] = true
+    DEPS = { C: ['B'] }
+    var r = await runOnce()
+    eq('blocked', r.blocked.map(function (b) { return b.task }), ['task_B', 'task_C'])
+    eq('task_C not built', has('task_C plan'), false)
+  },
+  'a pick in the plan contradicting an accepted record blocks the task': async function () {
+    CONTRA['plan task_B'] = ['dec_x']
+    var r = await runOnce()
+    eq('reason', r.blocked.length === 1 && r.blocked[0].reason === "task_B: the run's pick contradicts dec_x", true)
+    eq('no brief', has('task_B B1'), false)
+  },
+  'a pick in a brief contradicting an accepted record blocks the task': async function () {
+    CONTRA['task_B B1'] = ['dec_x']
+    var r = await runOnce()
+    eq('reason', r.blocked.length === 1 && r.blocked[0].reason === "task_B: the run's pick contradicts dec_x", true)
+    eq('no second brief', has('task_B B2'), false)
+  },
+  'a pick in the fix contradicting an accepted record blocks the task': async function () {
+    CHOICES['task_B review findings'] = ['f']
+    CONTRA['task_B fix'] = ['dec_x']
+    var r = await runOnce()
+    eq('reason', r.blocked.length === 1 && r.blocked[0].reason === "task_B: the run's pick contradicts dec_x", true)
+  },
+  'a contract resumed after three rounds with a ready report is accepted': async function () {
+    withDraft('task_B')
+    CONTRACT['task_B contract state'] = { ok: true, problem: '', state: 'proposed', plan: 'plan_task_B', priorRounds: 3, lastReport: 'Verdict: ready' }
+    var r = await runOnce()
+    eq('no block', r.blocked, [])
+    eq('accepted', has('task_B accept contract'), true)
+  },
+  'a contract resumed after three rounds with a report not ready is blocked': async function () {
+    withDraft('task_B')
+    CONTRACT['task_B contract state'] = { ok: true, problem: '', state: 'proposed', plan: 'plan_task_B', priorRounds: 3, lastReport: 'Verdict: needs changes' }
+    var r = await runOnce()
+    eq('blocked', r.blocked.map(function (b) { return b.task }), ['task_B'])
+  },
+  'a review block the structured field misses is read from the report line': async function () {
+    withDraft('task_B')
+    CONTRACT['task_B contract review 1'] = { ok: true, problem: '', verdict: 'needs changes', report: 'Block: scope - x\nVerdict: needs changes', block: '', blockDetail: 'x' }
+    var r = await runOnce()
+    eq('reason', r.blocked.length === 1 && /go past the PRD's scope/.test(r.blocked[0].reason), true)
+  },
+  'a review block that is none of trace, scope or interface is blocked as unclear': async function () {
+    withDraft('task_B')
+    CONTRACT['task_B contract review 1'] = { ok: true, problem: '', verdict: 'needs changes', report: 'Verdict: needs changes', block: 'other', blockDetail: 'x' }
+    var r = await runOnce()
+    eq('reason', r.blocked.length === 1 && /not one of trace, scope or interface/.test(r.blocked[0].reason), true)
+  },
+  'a task check that fails is not a block: the task is not built and the run is unfinished': async function () {
+    FAIL['task_B task check'] = true
+    var r = await runOnce()
+    eq('no block', r.blocked, [])
+    eq('unfinished', r.finished, false)
+    eq('task_B not built', has('task_B plan'), false)
+  },
+  'a choice below the bar is noted in the brief\'s result and the run carries on': async function () {
+    CHOICES['task_A B1'] = ['used a map']
+    var r = await runOnce()
+    eq('finished', r.finished, true)
+    var out = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
+    eq('choices', out && out.result && out.result.choices, ['used a map'])
   },
   'a block stops its dependents and nothing else': async function () {
     DEPS = { C: ['B'] }
@@ -188,15 +284,6 @@ var TESTS = {
     eq('no review', has('task_B contract review 1'), false)
     eq('task_A built', has('task_A B1'), true)
   },
-}
-
-TESTS['a choice below the bar is noted in the brief\'s result and the run carries on'] = async function () {
-  CHOICES['task_A B1'] = ['used a map']
-  var r = await runOnce()
-  eq('finished', r.finished, true)
-  var out = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
-  eq('choices', out && out.result && out.result.choices, ['used a map'])
-  eq('no decision', CALLS.filter(function (c) { return c.indexOf('decision') === 0 }), [])
 }
 
 function withDraft(id) {

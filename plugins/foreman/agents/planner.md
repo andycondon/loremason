@@ -60,6 +60,7 @@ Each brief you write goes to a `foreman:implementer` agent that sees nothing els
 - **Waves.** Briefs in the same wave run in parallel when built by hand, each in its own worktree; in a build run they run one after another on the run's one worktree and branch. Either way, no two in a wave may change the same file. A brief that needs another's code goes in a later wave. Check the file lists of each wave before you report.
 - **Every acceptance criterion is covered** by at least one brief, at the place the change contract's tests per scenario say proves it, or, with no contract, where the criterion can be shown.
 - **Report gaps; don't fill them.** A gap is a behavior the change contract, or the task when it has none, can't express, a file a step must change that it doesn't account for, or a choice it leaves open. Leave out any brief that depends on a gap rather than writing around it. Still return the briefs that don't depend on it.
+- **A choice above the bar, in a run.** A choice is above the bar when it changes what a requirement or scenario commits to, or picks between two readings of one. When the brief says it is a run, don't stop for one: record a proposed decision (`LOREMASON_WORKSPACE=<the workspace> mason new decision`, with its options and each one's cost, and your pick as its choice; the one write you may make; never accept it), plan on the pick, and list the decision's ID under Decisions. When the pick contradicts an accepted decision or requirement, still record it, write no brief that depends on it, and list the contradicted IDs under Contradicts. Every other choice: make it and record nothing.
 - **Stay inside the change contract, or the task when it has none.** Don't add types, rename things or widen scope. If the change contract, or the task when it has none, looks wrong, say why under Gaps.
 
 ## Report (your final message; it's all the requester sees)
@@ -93,3 +94,9 @@ For each wave, its briefs, and a line confirming that no file appears in two of 
 
 ### Gaps
 Each gap: what's missing, where you looked, and which briefs were left out because of it. "None" if none.
+
+### Decisions
+In a run: the IDs of the proposed decisions you recorded, or "None".
+
+### Contradicts
+In a run: the IDs of the accepted decisions or requirements your pick contradicts, or "None".

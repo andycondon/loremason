@@ -40,8 +40,10 @@ const S = {
   plan: obj({
     briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, brief: STR }, required: ['id', 'wave', 'title', 'brief'] } },
     gaps: STRS,
+    decisions: STRS,
+    contradicts: STRS,
   }, ['briefs', 'gaps']),
-  impl: obj({ commits: STRS, departures: STRS, choices: STRS }, ['commits', 'departures', 'choices']),
+  impl: obj({ commits: STRS, departures: STRS, choices: STRS, decisions: STRS, contradicts: STRS }, ['commits', 'departures', 'choices']),
   slow: obj({ summary: STR }, ['summary']),
   reviewBrief: obj({ brief: STR }, ['brief']),
   review: obj({ verdict: STR, findings: STRS }, ['verdict', 'findings']),
@@ -52,7 +54,7 @@ const S = {
   precheck: obj({ passed: { type: 'boolean' }, report: STR }, ['passed', 'report']),
   resume: obj({
     writeTasks: { type: 'object', properties: { saved: { type: 'boolean' }, tasksSaved: { type: 'boolean' }, tasks: STRS, dependsOn: { type: 'object' }, blocked: { type: 'array', items: { type: 'object' } }, symbolsCommand: STR }, required: ['saved', 'tasksSaved', 'tasks', 'symbolsCommand'] },
-    tasks: { type: 'array', items: { type: 'object', properties: { id: STR, saved: STRS, taskStart: STR, trailer: STR, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR }, required: ['id', 'wave', 'title'] } }, passed: STRS, reviewFindings: STRS }, required: ['id', 'saved', 'taskStart', 'trailer', 'briefs', 'passed', 'reviewFindings'] } },
+    tasks: { type: 'array', items: { type: 'object', properties: { id: STR, block: { type: 'object' }, saved: STRS, taskStart: STR, trailer: STR, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR }, required: ['id', 'wave', 'title'] } }, passed: STRS, reviewFindings: STRS }, required: ['id', 'saved', 'taskStart', 'trailer', 'briefs', 'passed', 'reviewFindings'] } },
   }, ['writeTasks', 'tasks']),
   contractBrief: obj({ brief: STR }, ['brief']),
   contractReview: obj({ verdict: STR, report: STR, block: STR, blockDetail: STR }, ['verdict', 'report', 'block', 'blockDetail']),
@@ -75,6 +77,12 @@ function record(stageFolder, input, output, phase) {
 
 const good = (r) => r && r.ok
 
+// a block or a refusal: kind is 'blocked' (stops the task until a person deletes its block file) or 'refused' (an unaccepted task, rechecked on every run) or 'dependent' (a dependency is blocked, rechecked on every run)
+const makeBlock = (task, reason, lastVerdict, openFindings, kind) => ({ task, reason, lastVerdict, openFindings, kind })
+const recordBlock = (folder, b) => record(folder, { task: b.task }, { ok: true, problem: '', blocked: true, ...b }, 'Build')
+// the last 'Verdict:' line of a review report, lowercased; empty when there is none
+const verdictLine = (r) => { const m = r.match(/^Verdict:\s*(.+)$/gmi); return m ? m[m.length - 1].replace(/^Verdict:\s*/i, '').trim().toLowerCase() : '' }
+
 // a task's stages run in this order
 const STAGES = ['contract', 'plan', 'waves', 'slow-tests', 'review', 'fix']
 
@@ -85,7 +93,7 @@ let symbolsCommand = ''
 let writeTasksOK = false
 // task ID -> the IDs of the tasks it depends on
 let dependsOn = {}
-// tasks the write-tasks stage blocked: {task, reason, lastVerdict, openFindings}
+// tasks the write-tasks stage blocked: {task, reason, lastVerdict, openFindings, kind}; a task never drafted is named by its outline's title
 let writeBlocked = []
 
 async function writeTasks() {
@@ -98,17 +106,18 @@ async function writeTasks() {
   }
   const stage = { outlines: pre.outlines, tasks: [], blocked: [] }
   const blockTask = (task, reason, lastVerdict, openFindings) => {
-    stage.blocked.push({ task, reason, lastVerdict, openFindings })
+    stage.blocked.push(makeBlock(task, reason, lastVerdict, openFindings, 'blocked'))
     log(`write-tasks: ${task} blocked: ${reason}`)
   }
   for (const o of pre.outlines) {
-    const entry = { title: o.title, task: null, reviews: [], accepted: false }
+    const entry = { title: o.title, task: null, reviews: [], decisions: [], accepted: false }
     stage.tasks.push(entry)
     const outline = `Outline:\n- title: ${o.title}\n- delivers: ${o.delivers || ''}\n- requirements to read with mason show: ${(o.requirements || []).join(', ')}\n- depends on: ${(o.dependsOn || []).join(', ') || 'nothing'}`
     const d = await A(`${HEAD(WT)}\n\nDraft one task from this outline, written as proposed. This is a run: the outline and the requirements' text below are what was said, so take the task's Intent and Value from them, invent nothing, and link every listed requirement with mason new task --implements <requirement>.\n${outline}\nPRD: ${I.prd}\nInitiative slug: ${pre.initiative}`,
       { label: 'draft ' + o.title, phase: 'Write tasks', agentType: 'foreman:task-drafter', schema: S.draft })
     if (!good(d) || !d.task) { log(`write-tasks: no draft for "${o.title}"`); continue }
     entry.task = d.task
+    entry.decisions.push(...(d.decisions || []))
     if ((d.contradicts || []).length) { blockTask(entry.task, `${entry.task}: the run's pick contradicts ${d.contradicts.join(', ')}`, '', []); continue }
     let ready = false
     let blockedNow = false
@@ -118,6 +127,7 @@ async function writeTasks() {
         const f = await A(`${HEAD(WT)}\n\nTask ${entry.task} is proposed. Run mode: apply findings to proposed task ${entry.task} in place, changing only what they name:\n${findings.join('\n')}`,
           { label: `revise ${entry.task}`, phase: 'Write tasks', agentType: 'foreman:task-drafter', schema: S.draft })
         if (!good(f)) { log(`write-tasks: ${entry.task} not revised`); break }
+        entry.decisions.push(...(f.decisions || []))
         if ((f.contradicts || []).length) { blockTask(entry.task, `${entry.task}: the run's pick contradicts ${f.contradicts.join(', ')}`, '', []); blockedNow = true; break }
       }
       const r = await A(`${HEAD(WT)}\n\nReview task ${entry.task}. This is a run from PRD ${I.prd}: also do your In a run checks.`,
@@ -146,12 +156,15 @@ async function writeTasks() {
     if (good(acc) && acc.accepted) { entry.accepted = true; accepted.push(entry.task) }
     else log(`write-tasks: ${entry.task} not accepted by the run`)
   }
-  const byTitle = {}
-  for (const e of stage.tasks) if (e.task) byTitle[e.title] = e.task
-  for (const o of pre.outlines) {
-    const tid = byTitle[o.title]
-    if (tid) dependsOn[tid] = (o.dependsOn || []).map((t) => byTitle[t]).filter(Boolean)
+  // an outline that ends with no accepted task, because a step failed, is a block too, so its dependents are blocked through it
+  for (const e of stage.tasks) {
+    const name = e.task || e.title
+    if (!e.accepted && !stage.blocked.some((b) => b.task === name)) blockTask(name, `${name} was not ${e.task ? 'accepted' : 'drafted'}: a step failed`, '', [])
   }
+  // dependencies are named by task ID, or by outline title when the outline has no task
+  const byTitle = {}
+  for (const e of stage.tasks) byTitle[e.title] = e.task || e.title
+  for (const o of pre.outlines) dependsOn[byTitle[o.title]] = (o.dependsOn || []).map((t) => byTitle[t] || t)
   const st = await step('save tasks', 'Write tasks',
     `${HEAD(WT)}\n\nWrite ${WT}/tasks.json holding exactly ${JSON.stringify({ tasks: accepted, dependsOn, blocked: stage.blocked })}. Write the text as given; change nothing else.`)
   stage.tasksSaved = !!good(st)
@@ -190,6 +203,7 @@ function resumeState() {
 - writeTasks.dependsOn is tasks.json's .dependsOn, or {} when absent; writeTasks.blocked is its .blocked, or [] when absent.
 - writeTasks.tasksSaved is true when ${WT}/tasks.json exists, and tasks is then its .tasks (else []). writeTasks.saved is true only when tasksSaved and ${WT}/output.json exists with .ok true; symbolsCommand is then output.json's .symbolsCommand (empty when absent), else ''.
 - For each task ID at 1-based position p in those tasks, its folder is ${I.runFolder}/tasks/<p as two digits>-<ID>. Return one entry per task:
+  - block: when block/output.json exists with .blocked true and .kind 'blocked', the object {reason, lastVerdict, openFindings} from it, else omit it;
   - saved: the names, in the order ${STAGES.join(', ')}, of the stages whose <stage>/output.json exists with .ok true, except that plan counts only when plan/input.json also has a non-empty .setup.taskStart;
   - taskStart: plan/input.json .setup.taskStart, and trailer: plan/input.json .trailer, when plan counts, else '';
   - briefs: plan/output.json .briefs mapped to {id, wave, title}, when plan counts, else [];
@@ -207,19 +221,21 @@ async function buildTask(id, pos, s) {
   // the task check: before any stage, refuse a task that isn't accepted and block one that names no product
   {
     const tc = await step(`${id} task check`, 'Build',
-      `${HEAD(`${I.runFolder}/tasks/${String(pos).padStart(2, '0')}-${id}/check`)}\n\nRun mason show ${id} and return status as its first line gives it. Return namesProduct true when the task's content names a product, as the 'Find the product repo' section of ${SKILL('draft-change-contract')} defines a reference to one, or when ${WT}/output.json's .tasks has an entry whose .task is ${id} (a task the run wrote builds for the run's product), else false. Change nothing.`, S.taskCheck)
+      `${HEAD(`${I.runFolder}/tasks/${String(pos).padStart(2, '0')}-${id}/check`)}\n\nRun mason show ${id} and return status as its first line gives it. Return namesProduct true when the task's content names a product, as the 'Find the product repo' section of ${SKILL('draft-change-contract')} defines a reference to one, else false. Change nothing.`, S.taskCheck)
     const CK = `${I.runFolder}/tasks/${String(pos).padStart(2, '0')}-${id}`
     if (!good(tc)) {
       await record(`${CK}/check`, { task: id }, tc || { ok: false, problem: 'task check step failed' }, 'Build')
       log(`${id}: task check failed`)
       return { id, stages: {} }
     }
+    // every task in `accepted` was written by this run for the run's product, so only a task from elsewhere is judged by its content
+    const names = accepted.includes(id) || tc.namesProduct
     const reason = tc.status !== 'accepted'
       ? `${id} is ${tc.status}, not accepted: the build refuses a task accepted neither by the person nor by the run`
-      : !tc.namesProduct ? `${id} names no product` : ''
+      : !names ? `${id} names no product` : ''
     if (reason) {
-      const blocked = { task: id, reason, lastVerdict: '', openFindings: [] }
-      await record(`${CK}/block`, { task: id }, { ok: true, problem: '', blocked: true, reason, lastVerdict: '', openFindings: [] }, 'Build')
+      const blocked = makeBlock(id, reason, '', [], tc.status !== 'accepted' ? 'refused' : 'blocked')
+      await recordBlock(`${CK}/block`, blocked)
       log(`${id}: blocked: ${reason}`)
       return { id, stages: {}, blocked }
     }
@@ -238,6 +254,13 @@ async function buildTask(id, pos, s) {
     return good(out)
   }
   const H = (name) => HEAD(`${TF}/${name}`)
+  // the run's pick for a choice above the bar contradicts an accepted record: the task stops here
+  const blockOnPick = async (contradicts) => {
+    const blocked = makeBlock(id, `${id}: the run's pick contradicts ${contradicts.join(', ')}`, '', [], 'blocked')
+    await recordBlock(`${TF}/block`, blocked)
+    log(`${id}: blocked: ${blocked.reason}`)
+    return { id, stages, blocked }
+  }
 
   // contract: draft, review and accept (or re-check) the task's change contract
   async function contract() {
@@ -252,7 +275,7 @@ async function buildTask(id, pos, s) {
 Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, the number of this draft's review rounds already recorded, counted as the 'Count the rounds' section of ${SKILL('review-change-contract')} counts them (round records on the plan's current revision, observed after its latest re-draft record), else 0. Return lastReport: for proposed with priorRounds above 0, the body of the latest of those round records, word for word, else empty.`, S.contractState)
     if (!good(st)) { await record(CF, { task: id }, st || { ok: false, problem: 'state step failed' }, 'Build'); log(`${id}: contract state failed`); return false }
     if (st.state === 'ready') return true
-    const info = { task: id, state: st.state, plan: st.plan, rounds: 0, verdicts: [] }
+    const info = { task: id, state: st.state, plan: st.plan, rounds: 0, verdicts: [], decisions: [] }
     const finish = async (ok, extra) => {
       const out = { ok, problem: ok ? '' : (extra || 'contract not accepted'), ...info }
       await record(CF, { task: id, state: st.state }, out, 'Build')
@@ -261,14 +284,19 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
     }
     // a block: the contract and its task stop here; recorded in the contract stage's output and ${TF}/block
     const blockWith = async (reason, lastVerdict, openFindings) => {
-      const blocked = { task: id, reason, lastVerdict, openFindings }
+      const blocked = makeBlock(id, reason, lastVerdict, openFindings, 'blocked')
       await record(CF, { task: id, state: st.state }, { ok: false, problem: reason, ...info, blocked: true, reason, lastVerdict, openFindings }, 'Build')
-      await record(`${TF}/block`, { task: id }, { ok: true, problem: '', blocked: true, reason, lastVerdict, openFindings }, 'Build')
+      await recordBlock(`${TF}/block`, blocked)
       log(`${id}: blocked: ${reason}`)
       return { blocked }
     }
-    const contradiction = (d) => (d.contradicts || []).length ? blockWith(`${id}: the change contract's pick contradicts ${d.contradicts.join(', ')}`, '', []) : null
-    const verdictOf = (r) => { const m = r.match(/^Verdict:\s*(.+)$/gmi); return m ? m[m.length - 1].replace(/^Verdict:\s*/i, '').trim().toLowerCase() : 'needs changes' }
+    const contradiction = (d) => (info.decisions.push(...(d.decisions || [])), (d.contradicts || []).length) ? blockWith(`${id}: the change contract's pick contradicts ${d.contradicts.join(', ')}`, '', []) : null
+    const verdictOf = (r) => verdictLine(r) || 'needs changes'
+    const acceptPlan = async () => {
+      const acc = await step(`${id} accept contract`, 'Build',
+        `${CH}\n\nRun mason show ${plan}. Only if its status is proposed, run mason status accepted --by ${ACTOR} ${plan}, then confirm with mason show and mason gate ${id}. Return ok false if the plan isn't accepted.`)
+      return finish(!!good(acc), good(acc) ? '' : 'accept failed')
+    }
     const unsettled = (verdict, rep) => blockWith(`${plan} and ${id}: review didn't settle the change contract after the third round`, verdict, [rep])
     const brief = (mode) => `${CH}\n\nDraft a change contract in mode ${mode}.\n- task: ${id}\n- workspace: ${I.workspace}\n- product: ${I.product}, its run worktree ${I.worktree}\n- initiative slug: the initiative the task is part_of (read it with mason show ${id})\nThis is a run from PRD ${I.prd}: do your In a run steps.\nReturn noSymbols true when your report is the ### No symbols one; plan is the plan's ID; decisions are the IDs of the decisions you recorded and contradicts the IDs your pick contradicts (empty when none).`
     let plan = st.plan
@@ -302,8 +330,11 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
     }
     info.plan = plan
     let report = st.state === 'proposed' ? (st.lastReport || '') : ''
-    if (prior >= 3) return unsettled(verdictOf(report), report)
-    if (prior > 0 && !/Verdict:\s*(ready|not reproduced)\s*$/i.test(report.trim())) {
+    const lastVerdict = verdictOf(report)
+    // a round that ended ready or not reproduced was saved but not accepted: accept it, whatever the round
+    if (prior > 0 && (lastVerdict === 'ready' || lastVerdict === 'not reproduced')) return acceptPlan()
+    if (prior >= 3) return unsettled(lastVerdict, report)
+    if (prior > 0) {
       const f = await A(`${CH}\n\nApply the last review round's fixes, resuming a run. This is a run from PRD ${I.prd}: do your In a run steps.\n- task: ${id}\n- workspace: ${I.workspace}\n- mode: fix ${plan}\n- report, word for word:\n${report}\nReturn plan (its ID), noSymbols false, decisions and contradicts.`,
         { label: `${id} resume fix contract`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
       if (!good(f)) return finish(false, 'resume fix step failed')
@@ -324,22 +355,21 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
         const rv = await A(rb.brief, { label: `${id} contract review ${n}`, phase: 'Build', model: 'opus', agentType: 'loremason:reviewer', schema: S.contractReview })
         if (!good(rv)) return finish(false, 'reviewer failed')
         report = rv.report
-        if (rv.block === 'trace') return blockWith(`${plan} and ${id} don't trace to an accepted requirement: ${rv.blockDetail}`, rv.verdict, [rv.report])
-        if (rv.block === 'scope') return blockWith(`${plan} and ${id} go past the PRD's scope: ${rv.blockDetail}`, rv.verdict, [rv.report])
-        if (rv.block === 'interface') return blockWith(`${plan} changes a public interface the PRD doesn't call for: ${rv.blockDetail}`, rv.verdict, [rv.report])
-        const m = rv.report.match(/^Verdict:\s*(.+)$/gmi)
-        const last = m ? m[m.length - 1].replace(/^Verdict:\s*/i, '').trim().toLowerCase() : ''
+        // the report's 'Block:' line decides; the structured field counts only when the report has none
+        const bl = rv.report.match(/^Block:\s*(\S+)/gmi)
+        const blk = (bl ? bl[bl.length - 1].replace(/^Block:\s*/i, '') : (rv.block || '')).toLowerCase()
+        if (blk === 'trace') return blockWith(`${plan} and ${id} don't trace to an accepted requirement: ${rv.blockDetail}`, rv.verdict, [rv.report])
+        if (blk === 'scope') return blockWith(`${plan} and ${id} go past the PRD's scope: ${rv.blockDetail}`, rv.verdict, [rv.report])
+        if (blk === 'interface') return blockWith(`${plan} changes a public interface the PRD doesn't call for: ${rv.blockDetail}`, rv.verdict, [rv.report])
+        if (blk) return blockWith(`${plan} and ${id}: the review's block "${blk}" is not one of trace, scope or interface`, rv.verdict, [rv.report])
+        const last = verdictLine(rv.report)
         verdict = last === 'ready' && rv.verdict === 'ready' ? 'ready' : (last === rv.verdict ? rv.verdict : 'needs changes')
       }
       info.verdicts.push(verdict)
       const sv = await step(`${id} save contract round ${n}`, 'Build',
         `${CH}\n\nRun mason show ${plan} and take its current (last) revision <rev>. Write this round's evidence record as the 'After each round' section of ${SKILL('review-change-contract')} says (its title form and count), about ${plan}, with this report in its body word for word, once. Then run mason sync and mason validate and fix what they report about the evidence record.\n\nReport:\n${report}`)
       if (!good(sv)) return finish(false, 'round not saved')
-      if (verdict === 'ready') {
-        const acc = await step(`${id} accept contract`, 'Build',
-          `${CH}\n\nRun mason show ${plan}. Only if its status is proposed, run mason status accepted --by ${ACTOR} ${plan}, then confirm with mason show and mason gate ${id}. Return ok false if the plan isn't accepted.`)
-        return finish(!!good(acc), good(acc) ? '' : 'accept failed')
-      }
+      if (verdict === 'ready') return acceptPlan()
       if (n < 3) {
         const f = await A(`${CH}\n\nApply this review round's fixes. This is a run from PRD ${I.prd}: do your In a run steps.\n- task: ${id}\n- workspace: ${I.workspace}\n- mode: fix ${plan}\n- report, word for word:\n${report}\nReturn plan (its ID), noSymbols false, decisions and contradicts.`,
           { label: `${id} fix contract ${n}`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
@@ -398,6 +428,7 @@ Return the briefs in order, each with its id, wave, title and full text.`
       { label: `${id} plan`, phase: 'Build', agentType: 'foreman:planner', schema: S.plan })
   } else plan = { ok: false, problem: 'plan setup failed' }
   if (!await done('plan', { task: id, branch: I.branch, trailer: good(fresh) ? trailer : null, savedTable: `${WT}/symbols.json`, freshTable: freshPath, setup: fresh, brief: planPrompt }, plan)) return { id, stages }
+  if ((plan.contradicts || []).length) return blockOnPick(plan.contradicts)
   }
 
   // waves
@@ -421,6 +452,7 @@ Return the briefs in order, each with its id, wave, title and full text.`
       { label: `${id} ${b.id}`, phase: 'Build', agentType: 'foreman:implementer', schema: S.impl })
     await record(`${TF}/waves/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, { ok: !!good(r), problem: good(r) ? '' : (r ? r.problem : 'implementer failed'), gatePassed: !!good(r), result: r }, 'Build')
     wavesOut.briefs.push({ id: b.id, result: r })
+    if (good(r) && (r.contradicts || []).length) return blockOnPick(r.contradicts)
     if (!good(r)) { wavesOut.ok = false; wavesOut.problem = `brief ${b.id} failed${r ? ': ' + r.problem : ''}`; break }
   }
   if (!await done('waves', { briefs: briefs.map((b) => ({ id: b.id, wave: b.wave, title: b.title, brief: b.brief })) }, wavesOut)) return { id, stages }
@@ -464,6 +496,7 @@ Return the whole brief in brief.`, S.reviewBrief)
       { label: `${id} fix`, phase: 'Build', agentType: 'foreman:implementer', schema: S.impl })
   }
   await done('fix', { findings: good(rv) ? rv.findings : [] }, fx)
+  if (good(fx) && (fx.contradicts || []).length) return blockOnPick(fx.contradicts)
   return { id, stages }
 }
 
@@ -498,17 +531,24 @@ for (let i = 0; i < accepted.length; i++) {
   const id = accepted[i]
   const dep = (dependsOn[id] || []).find((d) => blockedBy[d])
   if (dep) {
-    const reason = `${id} depends on blocked task ${dep}`
-    const tf = `${I.runFolder}/tasks/${String(i + 1).padStart(2, '0')}-${id}`
-    await record(`${tf}/block`, { task: id }, { ok: true, problem: '', blocked: true, reason, lastVerdict: '', openFindings: [] }, 'Build')
-    log(`${id}: blocked: ${reason}`)
-    const blocked = { task: id, reason, lastVerdict: '', openFindings: [] }
-    blockedBy[id] = reason
+    const blocked = makeBlock(id, `${id} depends on blocked task ${dep}`, '', [], 'dependent')
+    await recordBlock(`${I.runFolder}/tasks/${String(i + 1).padStart(2, '0')}-${id}/block`, blocked)
+    log(`${id}: blocked: ${blocked.reason}`)
+    blockedBy[id] = blocked.reason
     blocks.push(blocked)
     results.push({ id, stages: {}, blocked })
     continue
   }
   const s = saved.tasks.find((t) => t.id === id) || { id, saved: [], taskStart: '', trailer: '', briefs: [], passed: [], reviewFindings: [] }
+  // a block an earlier session saved stands until a person deletes its block file
+  if (s.block) {
+    const blocked = makeBlock(id, s.block.reason, s.block.lastVerdict || '', s.block.openFindings || [], 'blocked')
+    log(`${id}: blocked, as saved: ${blocked.reason}`)
+    blockedBy[id] = blocked.reason
+    blocks.push(blocked)
+    results.push({ id, stages: {}, blocked })
+    continue
+  }
   const r = await buildTask(id, i + 1, s)
   results.push(r)
   if (r.blocked) { blockedBy[id] = r.blocked.reason; blocks.push(r.blocked); continue }

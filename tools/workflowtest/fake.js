@@ -25,6 +25,11 @@ function savedStages(TF) {
   return saved
 }
 
+function blockOf(TF) {
+  var b = FS[TF + '/block/output.json']
+  return b && b.blocked && b.kind === 'blocked' ? { reason: b.reason, lastVerdict: b.lastVerdict, openFindings: b.openFindings } : undefined
+}
+
 function resume() {
   var WT = RF + '/write-tasks'
   var o = FS[WT + '/output.json'], t = FS[WT + '/tasks.json']
@@ -37,7 +42,7 @@ function resume() {
     return {
       id: id, saved: saved, taskStart: hasPlan ? pin.setup.taskStart : '', trailer: hasPlan ? pin.trailer : '',
       briefs: hasPlan ? FS[TF + '/plan/output.json'].briefs.map(function (b) { return { id: b.id, wave: b.wave, title: b.title } }) : [],
-      passed: passed, reviewFindings: saved.indexOf('review') >= 0 ? FS[TF + '/review/output.json'].findings : [],
+      block: blockOf(TF), passed: passed, reviewFindings: saved.indexOf('review') >= 0 ? FS[TF + '/review/output.json'].findings : [],
     }
   })
   return { ok: true, problem: '', writeTasks: w, tasks: tasks }
@@ -72,16 +77,16 @@ async function agent(prompt, opts) {
   if (/ contract review \d$/.test(L)) return { ok: true, problem: '', verdict: 'needs changes', report: 'Verdict: needs changes', block: '', blockDetail: '' }
   if (/ contract/.test(L)) return { ok: true, problem: '', state: 'none', plan: '', priorRounds: 0, lastReport: '', noSymbols: true }
   if (/ plan setup$/.test(L)) return { ok: true, problem: '', taskStart: head(), trailer: 'none' }
-  if (/ plan$/.test(L)) { var id = L.split(' ')[0]; return { ok: true, problem: '', gaps: [], briefs: PLANS[id] || [{ id: 'B1', wave: 1, title: 't1', brief: 'do 1' }, { id: 'B2', wave: 2, title: 't2', brief: 'do 2' }] } }
-  if (/ B\d$/.test(L)) { GIT.push(L); return { ok: true, problem: '', commits: [head()], departures: [], choices: CHOICES[L] || [] } }
+  if (/ plan$/.test(L)) { var id = L.split(' ')[0]; return { ok: true, problem: '', gaps: [], contradicts: CONTRA['plan ' + id] || [], decisions: [], briefs: PLANS[id] || [{ id: 'B1', wave: 1, title: 't1', brief: 'do 1' }, { id: 'B2', wave: 2, title: 't2', brief: 'do 2' }] } }
+  if (/ B\d$/.test(L)) { GIT.push(L); return { ok: true, problem: '', commits: [head()], departures: [], choices: CHOICES[L] || [], contradicts: CONTRA[L] || [], decisions: [] } }
   if (/ slow tests$/.test(L)) return { ok: true, problem: '', summary: 'pass' }
   if (/ review brief$/.test(L)) return { ok: true, problem: '', brief: 'REVIEW RANGE ' + prompt.match(/, (\S*)\.\.HEAD in/)[1] + '..HEAD' }
   if (/ review$/.test(L)) {
     var from = prompt.match(/REVIEW RANGE (\S*)\.\.HEAD/)[1]
     REVIEWED[L] = GIT.slice(parseInt(from.slice(1)) + 1)
-    return { ok: true, problem: '', verdict: 'ok', findings: [] }
+    return { ok: true, problem: '', verdict: 'ok', findings: CHOICES[L + ' findings'] || [] }
   }
-  if (/ fix$/.test(L)) { GIT.push(L); return { ok: true, problem: '', commits: [], departures: [], choices: CHOICES[L] || [] } }
+  if (/ fix$/.test(L)) { GIT.push(L); return { ok: true, problem: '', commits: [], departures: [], choices: CHOICES[L] || [], contradicts: CONTRA[L] || [] } }
   if (L === 'save finished') { FS.finished = true; return { ok: true, problem: '' } }
   return { ok: true, problem: '' }
 }
