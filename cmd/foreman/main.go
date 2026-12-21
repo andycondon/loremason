@@ -14,7 +14,7 @@ var app = &cli.App{
 	Name:     "foreman",
 	Version:  version.Loremason,
 	Summary:  "foreman holds the go toolset's symbol producer and its code lookup filter.",
-	Commands: []*cli.Command{goSymbolsCmd},
+	Commands: []*cli.Command{goSymbolsCmd, lookupCmd},
 }
 
 func main() {

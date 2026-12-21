@@ -16,6 +16,7 @@ const help = "foreman holds the go toolset's symbol producer and its code lookup
 	"\n" +
 	"Commands:\n" +
 	"  go-symbols   write the symbol table of the Go packages the patterns match to stdout, as JSON\n" +
+	"  lookup       run an MCP server on stdio, offering only the tools --allow names\n" +
 	"\n" +
 	"Run `foreman <command> --help` for a command's arguments and flags.\n" +
 	"\n" +
@@ -44,6 +45,20 @@ func TestVersion(t *testing.T) {
 func TestGoSymbolsNeedsAPattern(t *testing.T) {
 	code, _, stderr := foreman("go-symbols")
 	if code != 2 || !strings.Contains(stderr, "go-symbols takes one or more pattern") {
+		t.Errorf("exit %d: %q", code, stderr)
+	}
+}
+
+func TestLookupNeedsACommand(t *testing.T) {
+	code, _, stderr := foreman("lookup", "--allow", "go_search")
+	if code != 2 || !strings.Contains(stderr, "lookup takes one or more command") {
+		t.Errorf("exit %d: %q", code, stderr)
+	}
+}
+
+func TestLookupNeedsAllow(t *testing.T) {
+	code, _, stderr := foreman("lookup", "--", "gopls", "mcp")
+	if code != 2 || !strings.Contains(stderr, "lookup needs --allow: the tools the server may offer") {
 		t.Errorf("exit %d: %q", code, stderr)
 	}
 }
