@@ -23,9 +23,9 @@ It's made for solo developers using Claude Code, and loremason is built with lor
 
 ## What it looks like
 
-<p align="center"><img src="docs/images/loop.svg" alt="The build loop: task, code model, plan, build, review, pull request, then the next task. You approve the code model and merge the pull request; agents plan, build and review." width="760"></p>
+<p align="center"><img src="docs/images/loop.svg" alt="The build loop: task, change contract, plan, build, review, pull request, then the next task. You approve the change contract and merge the pull request; agents plan, build and review." width="760"></p>
 
-A session on a small app. An *initiative* is a feature or goal that groups the work, and a *code model* is the types and where they live, agreed before any code. Lines starting with `>` are what you type.
+A session on a small app. An *initiative* is a feature or goal that groups the work, and a *change contract* is what a task's change adds, changes or removes in the code, with code examples and a test for each criterion, agreed before any code. Lines starting with `>` are what you type.
 
 ```
 > Start an initiative for user accounts
@@ -36,12 +36,12 @@ A session on a small app. An *initiative* is a feature or goal that groups the w
   → a question for you to decide; mason where lists it until it's answered
 > Accept the task
   → mason status accepted <id>; the planner and implementer refuse a task that isn't accepted, or has no task record
-> Draft the code model for the task
-  → foreman:draft-change-contract: two diagrams, the types, where they live, and which tests prove each criterion
-  → foreman:review-change-contract has loremason:reviewer check it against the task and the code, in up to three rounds
+> Draft the change contract for the task
+  → foreman:draft-change-contract: a table of the symbols the task adds, changes or removes, code examples at their paths, and the test that proves each criterion
+  → foreman:review-change-contract checks the table against the examples and builds them in a scratch clone, then has loremason:reviewer check the contract against the task and the code, in up to three rounds
   → you review it before any code is written
 > Plan it
-  → foreman:planner checks mason gate lets the task through (accepted, and its code model accepted), then splits the model into small steps, and flags anything it leaves open
+  → foreman:planner checks mason gate lets the task through (accepted, and its change contract accepted), then splits the contract into small steps, and flags anything it leaves open; a task that changes no symbols is planned from its own text
 > Build the steps
   → foreman:implementer checks each brief's task the same way, then builds it on a branch, on a cheaper model where it can
 > Review it
@@ -128,8 +128,8 @@ The plugins ship the skills, the agents and a session-start hook. The skills cal
 | `loremason:review-prd` | "Review the PRD of billing-rewrite" | nothing: `loremason:reviewer` reviews the PRD and its requirements against the initiative's accepted decisions, and any tech spec against the PRD and its requirements, with the spec checklist, and ends with a verdict; pass the round and the last report for a second or third round |
 | `loremason:draft-tech-spec` | "Draft a tech spec for billing-rewrite from what we just discussed" | a proposed tech spec drafted by `loremason:tech-spec-drafter`: what several of the initiative's tasks share, elaborating its PRD and the requirements it addresses; it revises a proposed one in place, leaves an accepted one unchanged, and shows the questions and choices it met for you to record |
 | `foreman:review-task` | "Review task_… against the shape" | nothing: `foreman:task-reviewer` reports one finding per problem |
-| `foreman:draft-change-contract` | "Draft the code model for task_…" | a proposed plan derived from the accepted task, drafted by `foreman:change-contract-drafter` from the product repo, which it leaves unchanged: two diagrams first (the types, new and changed ones marked; one run of the command or skill, with each refusal), then the typed model, the test for each scenario, the files touched and the overlaps with other plans; it revises the task's proposed code model in place, and refuses a task that isn't accepted, has no acceptance criteria or already has an accepted code model |
-| `foreman:review-change-contract` | "Review the code model plan_…" | an evidence record on the plan for each round: `loremason:reviewer` reviews the proposed code model against its task's scenarios and the product repo with foreman's code-model checklist, reproducing each claim in a scratch clone, and `foreman:change-contract-drafter` applies the paste-in fixes between rounds; at most three rounds on the plan's revision since its latest re-draft, the third giving only paste-in fixes, then it hands the model to you with its verdict and open findings; `foreman:draft-change-contract` runs it itself |
+| `foreman:draft-change-contract` | "Draft the change contract for task_…" | a proposed plan derived from the accepted task, drafted by `foreman:change-contract-drafter` from the product repo, which it leaves unchanged: a change table with a row for each symbol the task adds, changes or removes (package, name, kind and operation), code examples headed with the paths they belong at, and a test for each scenario, with no diagrams. Every task that changes code with symbols gets one, however small; on a task that changes no symbols it stops, writes nothing and says the task builds from its own text. It revises the task's proposed change contract in place, and refuses a task that isn't accepted, has no acceptance criteria or already has an accepted change contract |
+| `foreman:review-change-contract` | "Review the change contract plan_…" | an evidence record on the plan for each round: before each round it checks the change table against the examples and builds the examples in a scratch clone, and a failure goes back to the drafter as that round; otherwise `loremason:reviewer` reviews the proposed change contract against its task's scenarios and the product repo with foreman's change-contract checklist, reproducing each claim in a scratch clone, and `foreman:change-contract-drafter` applies the fixes between rounds; at most three rounds on the plan's revision since its latest re-draft, the third giving only paste-in fixes, then it hands the contract to you with its verdict and open findings; `foreman:draft-change-contract` runs it itself |
 | `loremason:record-decision` | "Record that we keep the old API" | a proposed decision, part of the initiative: who stated or proposed it, the choice, why, and the options with their costs; it checks for conflicts with other decisions first |
 | `loremason:record-finding` | "Record that the cache is never warm on deploy" | a finding, attached to this session |
 | `loremason:recheck` | "Re-check what `mason stale` lists" | for each link: drop it, retarget it, record that it still holds, or revise the record |
@@ -143,12 +143,12 @@ Each skill that writes a record finishes with `mason sync` and `mason validate` 
 
 | Agent | Does |
 |---|---|
-| `foreman:planner` | Cuts an accepted task's accepted code model into small step briefs, in waves that can run in parallel, and reports any gaps |
-| `foreman:implementer` | Builds one accepted task or brief against its acceptance criteria, committing as it goes; refuses a task that isn't accepted or has no record |
+| `foreman:planner` | Cuts an accepted task into small step briefs, from its accepted change contract or, when it changes no symbols, from its own text, in waves that can run in parallel, and reports any gaps; stops on a task that changes code with symbols and has no accepted change contract, offering `foreman:draft-change-contract` |
+| `foreman:implementer` | Builds one accepted task or brief against its acceptance criteria, committing as it goes; refuses a task that isn't accepted or has no record; stops on a whole task that changes code with symbols and has no accepted change contract |
 | `loremason:reviewer` | Reviews a change against its intent, and tries to break it; a lens (`loremason:review-prd`, `foreman:review-change-contract`, `foreman:review-change`, `sparky:review-design`) gives it a checklist for its domain |
 | `foreman:task-drafter` | Drafts one task from a conversation, as proposed, and flags a scope with more than one outcome |
 | `foreman:task-reviewer` | Checks a task against the shape and changes nothing |
-| `foreman:change-contract-drafter` | Drafts or revises an accepted task's code model as a proposed plan, opening with two diagrams, or applies a review round's paste-in fixes to it, and reads the product repo without changing it |
+| `foreman:change-contract-drafter` | Drafts or revises an accepted task's change contract as a proposed plan (a change table, examples at their paths, a test per scenario), or applies a review round's fixes to it, and reads the product repo without changing it; writes nothing for a task that changes no symbols |
 | `loremason:prd-drafter` | Drafts or revises an initiative's PRD and its requirements, as proposed, each requirement resting on an accepted decision, and reads design docs in a product repo without changing them |
 | `loremason:tech-spec-drafter` | Drafts or revises an initiative's tech spec, as proposed, holding only what several of its tasks share, and reads design docs in a product repo without changing them |
 | `loremason:part-intake` | Reads one datasheet into an extraction file, then, in a separate run, writes the part record from that file alone, each value with its page and how it was read |

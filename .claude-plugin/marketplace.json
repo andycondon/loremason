@@ -10,7 +10,7 @@
     {
       "name": "foreman",
       "source": "./plugins/foreman",
-      "description": "The foreman pack for loremason: draft, review and promote tasks, draft and review their code models, plan them into steps, build them, review a change against its task, and give the method for Go tests in the testing-method skill."
+      "description": "The foreman pack for loremason: draft, review and promote tasks, draft and review their change contracts, plan them into steps, build them, review a change against its task, and give the method for Go tests in the testing-method skill."
     },
     {
       "name": "sparky",

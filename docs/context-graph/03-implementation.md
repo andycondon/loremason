@@ -136,7 +136,7 @@ Some types put their main content in the body:
 | `evidence` | The verbatim quote or observation. Never edited. |
 | `finding`, `idea`, `tech_spec`, `prd` | The document itself. |
 | `task` | Intent, value, scope and Gherkin acceptance criteria. |
-| `plan`, `step` | The code model, and each step's exact instructions. |
+| `plan`, `step` | A task's change contract (once called its code model), and each step's exact instructions. |
 | `belief`, `decision`, `question` | Optional reasoning. The claim, choice and wording are header fields. |
 | `initiative` | Purpose and goals. |
 | `part` | The datasheet facts: ratings with pages, package and pinout, errata, what wasn't read. |
