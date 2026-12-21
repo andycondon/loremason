@@ -33,7 +33,7 @@ When mason gate's message says the task has no accepted code model or no code mo
 When it goes ahead from a moved issue or a cached copy, say so under Gaps' heading as a note: the `issue` address, and the `note` line.
 
 ## Then: does the task need a change contract?
-A task gets a change contract exactly when building it adds, changes or removes a symbol: a named declaration in the product's code, such as a type, function, method, field, constant or variable, however small, one private function included. A task that changes only skill or agent prose, docs or config changes no symbols. Before planning:
+Which tasks get a change contract is the rule in `foreman:draft-change-contract`; the drafter's verdict decides. Judge from the task whether building it adds, changes or removes a symbol. When you can't tell, don't decide: offer `foreman:draft-change-contract`, whose `### No symbols` report is the answer. When the brief says the drafter found no symbols, the task changes none. Before planning:
 - Find its change contract: the one the brief names, or else a plan with status accepted among the links in by derived_from that `mason show <task ID>` lists. Use `mason show` only for those links and for the plan; the task's content is what `mason gate` printed. A plan the brief names that `mason show` doesn't give as accepted and derived from the task counts as none.
 - **An accepted change contract:** plan from it: its change table, its examples and its tests per scenario.
 - **None, and the task changes no symbols:** plan from the task's own text, and ask for no change contract.
