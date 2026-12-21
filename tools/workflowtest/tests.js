@@ -355,17 +355,19 @@ var TESTS = {
     })
   },
   'a failed brief stops the run before later tasks, and the re-run resumes on it': async function () {
-    FAIL['task_B B2'] = true
+    FAIL['task_B B2'] = true; FAIL['task_B B2 restart'] = true
     var r = await runOnce()
     eq('run 1 finished', r.finished, false)
     eq('run 1 git', GIT, A1.concat(['task_B B1']))
-    delete FAIL['task_B B2']
+    delete FAIL['task_B B2']; delete FAIL['task_B B2 restart']
+    // stands for a stop before the restart, so the re-run has a restart left
+    FS[tf('task_B', 2) + '/waves/briefs/B2/output.json'].restarts = 0
     r = await runOnce()
     eq('run 2 finished', r.finished, true)
-    eq('run 2 git', GIT.filter(function (c) { return / B\d$/.test(c) }), ['task_A B1', 'task_A B2', 'task_B B1', 'task_B B2', 'task_C B1', 'task_C B2'])
+    eq('run 2 git', GIT.filter(function (c) { return /^task_\w (B\d|B\d restart)$/.test(c) }), ['task_A B1', 'task_A B2', 'task_B B1', 'task_B B2 restart', 'task_C B1', 'task_C B2'])
     eq('finished task not built again', has('task_A plan'), false)
     eq('brief whose gate passed not built again', has('task_B B1'), false)
-    eq('review covers only task_B', REVIEWED['task_B review'], ['task_B B1', 'task_B B2'])
+    eq('review covers only task_B', REVIEWED['task_B review'], ['task_B B1', 'task_B B2 restart'])
   },
   'a failed review stops the run, and the re-run reviews only that task': async function () {
     FAIL['task_A review'] = true
@@ -641,6 +643,7 @@ var TESTS = {
   'each wave brief saves the commits whose Brief line names it, however they interleave': async function () {
     PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2']), brief('B3', 1, ['f3'])]
     BRIEFLINE['task_A B1'] = 'B3'; BRIEFLINE['task_A B2'] = 'B1'; BRIEFLINE['task_A B3'] = 'B2'
+    FAIL['task_A B1 restart'] = true; FAIL['task_A B2 restart'] = true; FAIL['task_A B3 restart'] = true
     await runOnce()
     var idx = function (e) { return 'c' + GIT.indexOf(e) }
     var saved = function (id) { return FS[tf('task_A', 1) + '/waves/briefs/' + id + '/output.json'].commits }
@@ -659,7 +662,7 @@ var TESTS = {
   },
   'an edit brief cut short with commits but no report gets a fallback report from git': async function () {
     PLANS.task_A = [brief('B1', 1, ['f1'])]
-    CUT['task_A B1'] = 2
+    CUT['task_A B1'] = 2; CUT['task_A B1 restart'] = 0
     await runOnce()
     var r = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json'].result
     eq('written by', r.writtenBy, 'build')
@@ -668,19 +671,89 @@ var TESTS = {
   },
   'an edit brief cut short with no commits gets a report saying so': async function () {
     PLANS.task_A = [brief('B1', 1, ['f1'])]
-    CUT['task_A B1'] = 0
+    CUT['task_A B1'] = 0; CUT['task_A B1 restart'] = 0
     await runOnce()
     var r = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json'].result
     eq('written by', r.writtenBy, 'build')
     eq('commits', r.commits, [])
     eq('problem', r.problem, 'no report: the implementer stopped without one, and the brief made no commits')
   },
+  'a brief that fails its gate gets one fresh restart with the gate output and the old diff': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    GATE['task_A B1 gate test'] = [{ ok: true, problem: '', passed: false, failures: [{ files: ['f1'], text: 'TestOne fails' }] }, { ok: true, problem: '', passed: true, failures: [] }]
+    await runOnce()
+    var o = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
+    eq('first attempt once', CALLS.filter(function (c) { return c === 'task_A B1' }).length, 1)
+    eq('restart once', CALLS.filter(function (c) { return c === 'task_A B1 restart' }).length, 1)
+    eq('agent type', OPTS['task_A B1 restart'].agentType, 'foreman:implementer')
+    var p = PROMPTS['task_A B1 restart']
+    eq('failure text', p.indexOf('TestOne fails') >= 0, true)
+    eq('old diff', p.indexOf('diff c0..HEAD -- f1') >= 0, true)
+    eq('first commits', p.indexOf('commits, on the branch: c1;') >= 0, true)
+    eq('log', LOG.filter(function (l) { return l.indexOf('task_A: brief B1 restart: ') === 0 }).length, 1)
+    eq('gatePassed', o.gatePassed, true)
+    eq('restarts', o.restarts, 1)
+  },
+  'a brief that hits its turn cap gets one fresh restart': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    CUT['task_A B1'] = 1
+    await runOnce()
+    var p = PROMPTS['task_A B1 restart']
+    eq('restart ran', has('task_A B1 restart'), true)
+    eq('report from the build', p.indexOf('written by the build') >= 0, true)
+    eq('commit', p.indexOf('c1') >= 0, true)
+    eq('log', LOG.filter(function (l) { return l.indexOf('task_A: brief B1 restart: no report') === 0 }).length, 1)
+    eq('gatePassed', FS[tf('task_A', 1) + '/waves/briefs/B1/output.json'].gatePassed, true)
+  },
+  'a brief that ends without a report and made no commits goes to its restart': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    CUT['task_A B1'] = 0
+    await runOnce()
+    eq('restart ran', has('task_A B1 restart'), true)
+    eq('prompt', PROMPTS['task_A B1 restart'].indexOf('the brief made no commits') >= 0, true)
+    eq('commits none', PROMPTS['task_A B1 restart'].indexOf('commits, on the branch: none;') >= 0, true)
+  },
+  'a brief gets one restart in all': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    CUT['task_A B1'] = 1
+    GATE['task_A B1 gate test'] = { ok: true, problem: '', passed: false, failures: [{ files: ['f1'], text: 'TestOne fails' }] }
+    var r = await runOnce()
+    var o = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
+    eq('restart once', CALLS.filter(function (c) { return c === 'task_A B1 restart' }).length, 1)
+    eq('restarts', o.restarts, 1)
+    eq('gatePassed', o.gatePassed, false)
+    eq('finished', r.finished, false)
+  },
+  'a re-run does not give a brief a new restart': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    GATE['task_A B1 gate test'] = { ok: true, problem: '', passed: false, failures: [{ files: ['f1'], text: 'TestOne fails' }] }
+    await runOnce()
+    await runOnce()
+    eq('no first attempt', has('task_A B1'), false)
+    eq('no restart', has('task_A B1 restart'), false)
+    eq('log', LOG.filter(function (l) { return l === 'task_A: brief B1 failed after its restart; not restarted again' }).length, 1)
+    eq('still failed', FS[tf('task_A', 1) + '/waves/briefs/B1/output.json'].gatePassed, false)
+  },
+  'a re-run restarts a failed brief that has not used its restart': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    GATE['task_A B1 gate test'] = { ok: true, problem: '', passed: false, failures: [{ files: ['f1'], text: 'TestOne fails' }] }
+    await runOnce()
+    // stands for a stop before the restart
+    FS[tf('task_A', 1) + '/waves/briefs/B1/output.json'].restarts = 0
+    delete GATE['task_A B1 gate test']
+    var r = await runOnce()
+    eq('no first attempt', has('task_A B1'), false)
+    eq('restart ran', has('task_A B1 restart'), true)
+    eq('saved failure', PROMPTS['task_A B1 restart'].indexOf('TestOne fails') >= 0, true)
+    eq('finished', r.finished, true)
+    eq('restarts', FS[tf('task_A', 1) + '/waves/briefs/B1/output.json'].restarts, 1)
+  },
   'a commit with no Brief line goes to the one brief owning its files and fails that brief': async function () {
     PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
     BRIEFLINE['task_A B2'] = ''
     var r = await runOnce()
     var o1 = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json'], o2 = FS[tf('task_A', 1) + '/waves/briefs/B2/output.json']
-    eq('B2 commits', o2.commits, ['c' + GIT.indexOf('task_A B2')])
+    eq('B2 commits, its restart on top', o2.commits, ['c' + GIT.indexOf('task_A B2'), 'c' + GIT.indexOf('task_A B2 restart')])
     eq('B2 stray', o2.stray, ['c' + GIT.indexOf('task_A B2')])
     eq('B2 failed', o2.gatePassed, false)
     eq('B2 problem', o2.problem.indexOf('has no Brief line') >= 0, true)
@@ -702,7 +775,7 @@ var TESTS = {
     var o = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
     eq('gatePassed', o.gatePassed, false)
     eq('problem', o.problem.indexOf('f1 is not formatted') >= 0, true)
-    eq('format logged', LOG.filter(function (l) { return l.indexOf('task_A: brief B1 gate format: failed') === 0 }).length, 1)
+    eq('format logged, once for the brief and once for its restart', LOG.filter(function (l) { return l.indexOf('task_A: brief B1 gate format: failed') === 0 }).length, 2)
     ;['build', 'check', 'api', 'test'].forEach(function (n) { eq('no ' + n, has('task_A B1 gate ' + n), false) })
     eq('no build log', LOG.filter(function (l) { return l.indexOf('gate build') >= 0 }).length, 0)
   },

@@ -45,8 +45,10 @@ function resume() {
       .map(function (k) { return k.split('/').slice(-2)[0] })
     var implemented = Object.keys(FS).filter(function (k) { return k.indexOf(TF + '/waves/briefs/') === 0 && /output\.json$/.test(k) && FS[k].implemented && !FS[k].gatePassed })
       .map(function (k) { return { id: k.split('/').slice(-2)[0], waveStart: FS[k].waveStart, result: FS[k].result } })
+    var failed = Object.keys(FS).filter(function (k) { return k.indexOf(TF + '/waves/briefs/') === 0 && /output\.json$/.test(k) && !FS[k].gatePassed && !FS[k].implemented })
+      .map(function (k) { var o = FS[k]; return { id: k.split('/').slice(-2)[0], waveStart: o.waveStart || '', restarts: o.restarts || 0, problem: o.problem || '', gate: o.gate || [], commits: o.commits || [], result: o.result === undefined ? null : o.result } })
     return {
-      implemented: implemented, id: id, saved: saved, taskStart: hasPlan ? pin.setup.taskStart : '', trailer: hasPlan ? pin.trailer : '',
+      implemented: implemented, failed: failed, id: id, saved: saved, taskStart: hasPlan ? pin.setup.taskStart : '', trailer: hasPlan ? pin.trailer : '',
       contract: hasPlan ? (pin.setup.contract || '') : '',
       briefs: hasPlan ? FS[TF + '/plan/output.json'].briefs.map(function (b) { return { id: b.id, wave: b.wave, title: b.title, model: b.model, test: b.test, bounds: b.bounds, derived: b.derived } }) : [],
       block: blockOf(TF), passed: passed, reviewFindings: saved.indexOf('review') >= 0 ? FS[TF + '/review/output.json'].findings : [],
@@ -109,11 +111,16 @@ async function agent(prompt, opts) {
     GIT.push(L); FILES[L] = kept
     return { ok: true, problem: '', hash: head() }
   }
-  if (/ B\d (gate|regate) \w+$/.test(L)) return GATE[L] || { ok: true, problem: '', passed: true, failures: [], changed: [] }
+  if (/ B\d (gate|regate) \w+$/.test(L)) return (Array.isArray(GATE[L]) ? GATE[L].shift() : GATE[L]) || { ok: true, problem: '', passed: true, failures: [], changed: [] }
   if (/ wave 0 check$/.test(L)) return WAVE0[L.split(' ')[0]] || { ok: true, problem: '', builds: true, ran: 1, passed: [] }
   if (/ B\d derive$/.test(L)) { var dl = L.replace(/ derive$/, ''); return { ok: true, problem: '', callSites: DERIVED[dl] ? DERIVED[dl].callSites : [], goldenFiles: DERIVED[dl] ? DERIVED[dl].goldenFiles : [] } }
   if (/ coverage$/.test(L)) return { ok: true, problem: '', uncovered: UNCOVERED[L.split(' ')[0]] || [] }
   if (/ plan$/.test(L)) { var id = L.split(' ')[0]; return { ok: true, problem: '', gaps: [], contradicts: CONTRA['plan ' + id] || [], decisions: [], briefs: planOf(id) } }
+  if (/ B\d restart$/.test(L)) {
+    if (typeof CUT[L] === 'number') { for (var rk = 0; rk < CUT[L]; rk++) GIT.push(L); throw new Error('turn cap') }
+    GIT.push(L)
+    return { ok: true, problem: '', commits: REPORTED[L] || [head()], departures: [], choices: CHOICES[L] || [], contradicts: CONTRA[L] || [], decisions: [], contractWrong: CWRONG[L] || '' }
+  }
   if (/ B\d$/.test(L)) { INFLIGHT++; if (typeof CUT[L] === 'number') { for (var k = 0; k < CUT[L]; k++) GIT.push(L); INFLIGHT--; throw new Error('turn cap') } MAXINFLIGHT = Math.max(MAXINFLIGHT, INFLIGHT); await null; await null; INFLIGHT--; GIT.push(L); return { ok: true, problem: '', commits: REPORTED[L] || [head()], departures: [], choices: CHOICES[L] || [], contradicts: CONTRA[L] || [], decisions: [], contractWrong: CWRONG[L] || '' } }
   if (/ slow tests$/.test(L)) return { ok: true, problem: '', summary: 'pass' }
   if (/ review brief$/.test(L)) return { ok: true, problem: '', brief: 'REVIEW RANGE ' + prompt.match(/, (\S*)\.\.HEAD in/)[1] + '..HEAD' }
