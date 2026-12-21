@@ -157,6 +157,8 @@ async function buildTask(id, pos, s) {
     log(`${id}: finished; not built again`)
     return { id, stages: { fix: true }, skipped: 'finished' }
   }
+  // the task starts after its last stage whose output is saved
+  const start = s.saved.length ? Math.max(...s.saved.map((n) => STAGES.indexOf(n))) + 1 : 0
   const nn = String(pos).padStart(2, '0')
   const TF = `${I.runFolder}/tasks/${nn}-${id}`
   const stages = {}
@@ -261,10 +263,27 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
   }
 
   // contract stage comes before plan
-  if (!await contract()) { stages.contract = false; return { id, stages } }
-  stages.contract = true
+  if (start > 0) {
+    stages.contract = true
+    log(`${id}: contract saved; not run again`)
+  } else {
+    if (!await contract()) { stages.contract = false; return { id, stages } }
+    stages.contract = true
+  }
 
   // plan
+  let taskStart = ''
+  let trailer = ''
+  let plan = null
+  let planSaved = false
+  if (start > 1) {
+    plan = { ok: true, problem: '', briefs: s.briefs }
+    taskStart = s.taskStart
+    trailer = s.trailer
+    planSaved = true
+    stages.plan = true
+    log(`${id}: plan saved; reused, not planned again`)
+  } else {
   const fresh = await step(`${id} plan setup`, 'Build',
     `${H('plan')}\n\nDo these in order.
 1. taskStart: run git rev-parse HEAD in ${I.worktree}.
@@ -272,10 +291,9 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
 3. Fresh table: run git diff --name-only ${I.baseCommit}..HEAD in ${I.worktree}. Keep the files a toolset covers (mason toolset ${I.product} <files>). For each package folder holding such files, run this symbols command with ./<dir> in place of ./... and merge the outputs into ${TF}/plan/fresh-symbols.json (make the folder first): ${symbolsCommand || '(none: skip this step)'}
    If nothing changed, or the command is none, write no file.
 Return taskStart, trailer.`, S.fresh)
-  let taskStart = good(fresh) ? fresh.taskStart : ''
-  let trailer = good(fresh) ? fresh.trailer : ''
+  taskStart = good(fresh) ? fresh.taskStart : ''
+  trailer = good(fresh) ? fresh.trailer : ''
   const freshPath = `${TF}/plan/fresh-symbols.json`
-  let plan = null
   let planPrompt = null
   if (good(fresh)) {
     planPrompt = `${H('plan')}\n\nPlan task ${id}.
@@ -290,26 +308,51 @@ Return the briefs in order, each with its id, wave, title and full text.`
       { label: `${id} plan`, phase: 'Build', agentType: 'foreman:planner', schema: S.plan })
   } else plan = { ok: false, problem: 'plan setup failed' }
   if (!await done('plan', { task: id, branch: I.branch, trailer: good(fresh) ? trailer : null, savedTable: `${WT}/symbols.json`, freshTable: freshPath, setup: fresh, brief: planPrompt }, plan)) return { id, stages }
+  }
 
   // waves
   const briefs = [...plan.briefs].sort((a, b) => a.wave - b.wave)
   const wavesOut = { ok: true, problem: '', briefs: [] }
   // each brief's result is saved as it ends so a re-run can skip the briefs whose gate passed; a brief's gate is its implementer's ok report
+  if (start > 2) {
+    stages.waves = true
+    log(`${id}: waves saved; not run again`)
+  } else {
   for (const b of briefs) {
-    const r = await A(`${H('waves')}\n\nImplement this step brief of task ${id}, in ${I.worktree}, on branch ${I.branch}. Commit locally as you go.\n\n${b.brief}`,
+    if (s.passed.includes(b.id)) {
+      log(`${id}: brief ${b.id} gate passed; not built again`)
+      wavesOut.briefs.push({ id: b.id, skipped: 'gate passed' })
+      continue
+    }
+    const prompt = planSaved
+      ? `${H('waves')}\n\nImplement step brief ${b.id} of task ${id}, in ${I.worktree}, on branch ${I.branch}. Commit locally as you go. Its text is the brief field of the entry whose id is ${b.id} in ${TF}/plan/output.json; read it with jq -r '.briefs[] | select(.id == "${b.id}") | .brief' ${TF}/plan/output.json and follow it as your whole brief.`
+      : `${H('waves')}\n\nImplement this step brief of task ${id}, in ${I.worktree}, on branch ${I.branch}. Commit locally as you go.\n\n${b.brief}`
+    const r = await A(prompt,
       { label: `${id} ${b.id}`, phase: 'Build', agentType: 'foreman:implementer', schema: S.impl })
     await record(`${TF}/waves/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, { ok: !!good(r), problem: good(r) ? '' : (r ? r.problem : 'implementer failed'), gatePassed: !!good(r), result: r }, 'Build')
     wavesOut.briefs.push({ id: b.id, result: r })
     if (!good(r)) { wavesOut.ok = false; wavesOut.problem = `brief ${b.id} failed${r ? ': ' + r.problem : ''}`; break }
   }
   if (!await done('waves', { briefs: briefs.map((b) => ({ id: b.id, wave: b.wave, title: b.title, brief: b.brief })) }, wavesOut)) return { id, stages }
+  }
 
   // slow tests
-  const slow = await step(`${id} slow tests`, 'Build',
-    `${H('slow-tests')}\n\nRun ${I.product}'s slow tests in ${I.worktree}, as its development guide names them. Put a short result in summary; ok is false when they fail.`, S.slow)
-  await done('slow-tests', { worktree: I.worktree }, slow)
+  if (start <= 3) {
+    const slow = await step(`${id} slow tests`, 'Build',
+      `${H('slow-tests')}\n\nRun ${I.product}'s slow tests in ${I.worktree}, as its development guide names them. Put a short result in summary; ok is false when they fail.`, S.slow)
+    await done('slow-tests', { worktree: I.worktree }, slow)
+  } else {
+    stages['slow-tests'] = true
+    log(`${id}: slow tests saved; not run again`)
+  }
 
   // review
+  let rv = null
+  if (start > 4) {
+    rv = { ok: true, problem: '', findings: s.reviewFindings }
+    stages.review = true
+    log(`${id}: review saved; not run again`)
+  } else {
   const rb = await step(`${id} review brief`, 'Build',
     `${H('review')}\n\nBuild the brief for a reviewer of task ${id}'s change, which is the commits task ${id} made on the run's branch, ${taskStart}..HEAD in ${I.worktree}; it doesn't cover earlier tasks' commits. Read ${SKILL('review-change')}. Write the brief as its step 2 says, with:
 - Intent: the task's Intent and Acceptance criteria from mason show ${id};
@@ -317,11 +360,11 @@ Return the briefs in order, each with its id, wave, title and full text.`
 - the checklist, word for word from that step;
 - the text of the foreman:testing-method skill (${SKILL('testing-method')}), pasted in word for word.
 Return the whole brief in brief.`, S.reviewBrief)
-  let rv = null
   if (good(rb)) {
     rv = await A(rb.brief, { label: `${id} review`, phase: 'Build', agentType: 'loremason:reviewer', schema: S.review })
   } else rv = { ok: false, problem: 'review brief failed' }
   await done('review', { change: taskStart + '..HEAD', brief: good(rb) ? rb.brief : null }, rv)
+  }
 
   // fix
   let fx = good(rv) ? { ok: true, skipped: 'nothing to fix' } : { ok: false, problem: 'no review to fix from' }
