@@ -1,4 +1,4 @@
-// Package foreman holds foreman's commands, issue-body and hollow, which
+// Package foreman holds foreman's commands, issue-body, hollow and toolset, which
 // mason runs. Foreman is the pack mason compiles in: its tracker code is in
 // the folders below this one, and only cmd/mason wires it in. The commands
 // take what they need from mason through Mason, so this package imports no
@@ -12,6 +12,7 @@ import (
 	"github.com/andycondon/loremason/internal/pinning"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/workspace"
+	"github.com/andycondon/loremason/packs/foreman/toolset"
 )
 
 // Mason is what foreman's commands take from mason, which wires them in.
@@ -29,10 +30,15 @@ type Mason struct {
 	// command's own write. Conflicts, when not nil, are artifacts it left
 	// alone; the caller says so.
 	Sync func(env *cli.Env, w *workspace.Workspace) (conflicts *pinning.AckConflictError, err error)
+	// Toolsets is the toolsets foreman ships.
+	Toolsets func() (toolset.Catalogue, error)
+	// Installer is what installs a toolset, running its install command in
+	// root.
+	Installer func(env *cli.Env, root string) toolset.Installer
 }
 
 // Commands returns foreman's commands, in the order mason lists them:
-// issue-body, then hollow.
+// issue-body, hollow, then toolset.
 func Commands(m Mason) []*cli.Command {
-	return []*cli.Command{issueBody(m), hollow(m)}
+	return []*cli.Command{issueBody(m), hollow(m), toolsetCmd(m)}
 }

@@ -73,6 +73,7 @@ const help = "mason creates and checks the records of a context graph, keeps the
 	"  new          create a record and print its path\n" +
 	"  issue-body   print a task's body, to file as an issue\n" +
 	"  hollow       replace a task's content with a link to the issue that now holds it\n" +
+	"  toolset      print the toolset that covers a product's files, and each of its tools' commands, as JSON\n" +
 	"  sync         pin links, record fingerprints and regenerate the pages\n" +
 	"  revise       open a new revision before changing a record's meaning\n" +
 	"  status       set the status of one or more records, leaving a trail on each\n" +
