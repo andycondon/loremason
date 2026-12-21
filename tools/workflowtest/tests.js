@@ -10,9 +10,88 @@ var FIX = DEFAULT_TOOLS.concat([{ name: 'tidy', role: 'fixer', command: 'run-tid
 var A1 = ['base', 'task_A B1', 'task_A B2']
 
 function runLog(kind) { return (FS[RF + '/run-log.jsonl'] || []).filter(function (l) { return l.kind === kind }) }
+// the last line of each key, as the end-of-run list reads the log: a line logged again with its usage replaces the earlier one
+function latestLog(kind) {
+  var m = {}, order = []
+  runLog(kind).forEach(function (l) { var k = [l.task, l.round, l.id, l.what].join('|'); if (!(k in m)) order.push(k); m[k] = l })
+  return order.map(function (k) { return m[k] })
+}
+function endOfRun() { return FS[RF + '/end-of-run.md'] || '' }
 function wellFormed(l) { return typeof l.ended === 'string' && l.ended !== '' && !!l.cost && typeof l.cost.model === 'string' && l.cost.agents >= 1 }
 
 var TESTS = {
+  'brief and planner lines carry the turns and tokens their agents used': async function () {
+    USAGE['task_A B1'] = { turns: 7, output: 300 }
+    USAGE['task_A plan'] = { turns: 4, output: 900 }
+    var r = await runOnce()
+    eq('finished', r.finished, true)
+    var b1 = latestLog('brief').filter(function (l) { return l.task === 'task_A' && l.id === 'B1' })[0]
+    eq('brief turns', b1.turns, 7)
+    eq('brief tokens', b1.tokens, { input: 10, cacheCreation: 0, cacheRead: 5, output: 300 })
+    var pl = latestLog('planner').filter(function (l) { return l.task === 'task_A' })[0]
+    eq('planner turns', pl.turns, 4)
+    eq('planner tokens output', pl.tokens.output, 900)
+    var u = runLog('usage')
+    eq('one usage line', u.length, 1)
+    eq('usage counts agents', u[0].agents > 0 && u[0].notAvailable === 0, true)
+  },
+  'a brief whose restart ran sums the turns of both its agents': async function () {
+    FAIL['task_A B1'] = true
+    USAGE['task_A B1'] = { turns: 3, output: 10 }
+    USAGE['task_A B1 restart'] = { turns: 5, output: 20 }
+    await runOnce()
+    var b1 = latestLog('brief').filter(function (l) { return l.task === 'task_A' && l.id === 'B1' })[0]
+    eq('restarted', b1.restarts, 1)
+    eq('turns summed', b1.turns, 8)
+    eq('output summed', b1.tokens.output, 30)
+  },
+  'the scorecard gives turns per brief and the planner share of output tokens': async function () {
+    USAGE['task_A B1'] = { turns: 2 }
+    USAGE['task_A B2'] = { turns: 9 }
+    USAGE['task_B B1'] = { turns: 4 }
+    USAGE['task_B B2'] = { turns: 6 }
+    USAGE['task_C B1'] = { turns: 1 }
+    USAGE['task_C B2'] = { turns: 5 }
+    ARGS.efficiencyNotes = '/ws/notes.md'
+    try {
+      await runOnce()
+      var total = runLog('usage')[0].tokens.output
+      var planner = latestLog('planner').concat(latestLog('contract-drafter')).reduce(function (a, l) { return a + l.tokens.output }, 0)
+      eq('drafters counted', latestLog('contract-drafter').length > 0 && latestLog('contract-drafter').every(function (l) { return typeof l.tokens.output === 'number' }), true)
+      var share = Math.round(planner * 1000 / total) / 10
+      eq('turns', endOfRun().indexOf('- Turns per brief: median 4.5, longest 9 (task_A B2)\n') >= 0, true)
+      eq('share', endOfRun().indexOf('- Planner share of output tokens: ' + share + '% (' + planner + ' of ' + total + ')\n') >= 0, true)
+      eq('share below whole', planner > 0 && planner < total, true)
+      var line = FS['/ws/notes.md'][0]
+      eq('notes line', line.indexOf('; turns per brief median 4.5, longest 9 (task_A B2); planner share ' + share + '% (') >= 0, true)
+    } finally { delete ARGS.efficiencyNotes }
+  },
+  'an agent whose transcript cannot be read shows not available and the run goes on': async function () {
+    USAGE['task_A B1'] = false
+    USAGE['task_B plan'] = false
+    var r = await runOnce()
+    eq('finished', r.finished, true)
+    var b1 = latestLog('brief').filter(function (l) { return l.task === 'task_A' && l.id === 'B1' })[0]
+    eq('brief not available', [b1.turns, b1.tokens], ['not available', 'not available'])
+    var pb = latestLog('planner').filter(function (l) { return l.task === 'task_B' })[0]
+    eq('planner not available', pb.turns, 'not available')
+    eq('others read', typeof latestLog('brief')[1].turns, 'number')
+    eq('usage counts it', runLog('usage')[0].notAvailable, 2)
+    eq('turns skip it', endOfRun().indexOf('- Turns per brief: median 2, longest 2 (task_A B2), not available for 1\n') >= 0, true)
+  },
+  'when the run usage is not found or its step fails every line is not available and the run goes on': async function () {
+    USAGE.notFound = true
+    var r = await runOnce()
+    eq('finished', r.finished, true)
+    eq('briefs', latestLog('brief').map(function (l) { return l.turns }), ['not available', 'not available', 'not available', 'not available', 'not available', 'not available'])
+    eq('usage line', runLog('usage')[0].tokens, 'not available')
+    eq('scorecard', endOfRun().indexOf('- Turns per brief: not available\n- Planner share of output tokens: not available\n') >= 0, true)
+    reset()
+    USAGE.fail = true
+    var r2 = await runOnce()
+    eq('finished after a failed step', r2.finished, true)
+    eq('lines not available', latestLog('planner').every(function (l) { return l.turns === 'not available' }), true)
+  },
   'a complete run builds every task in build order and finishes': async function () {
     var r = await runOnce()
     eq('finished', r.finished, true)
@@ -1222,11 +1301,12 @@ var TESTS = {
   'a complete run logs a line for each brief, planning agent, write-tasks stage and task': async function () {
     await runOnce()
     var all = FS[RF + '/run-log.jsonl']
-    eq('briefs', runLog('brief').map(function (l) { return l.task + ' ' + l.id }), ['task_A B1', 'task_A B2', 'task_B B1', 'task_B B2', 'task_C B1', 'task_C B2'])
-    eq('planners', runLog('planner').map(function (l) { return l.task }), ['task_A', 'task_B', 'task_C'])
+    eq('briefs', latestLog('brief').map(function (l) { return l.task + ' ' + l.id }), ['task_A B1', 'task_A B2', 'task_B B1', 'task_B B2', 'task_C B1', 'task_C B2'])
+    eq('planners', latestLog('planner').map(function (l) { return l.task }), ['task_A', 'task_B', 'task_C'])
+    eq('usage', runLog('usage').length, 1)
     eq('write-tasks', runLog('write-tasks').length, 1)
     eq('tasks', runLog('task').map(function (l) { return l.task }), ['task_A', 'task_B', 'task_C'])
-    eq('every line well formed', all.filter(function (l) { return !wellFormed(l) || l.run !== 'R' }).length, 0)
+    eq('every line well formed', all.filter(function (l) { return l.kind !== 'usage' && (!wellFormed(l) || l.run !== 'R') }).length, 0)
     eq('task ended', runLog('task').map(function (l) { return l.ended }), ['finished', 'finished', 'finished'])
   },
   'a brief that hits its turn cap and restarts has a line saying what it did': async function () {

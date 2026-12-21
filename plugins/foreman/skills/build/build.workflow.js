@@ -31,7 +31,16 @@ const TURN_CAPS = { 'foreman:implementer': { maxTurns: 40, warnAt: 30 }, 'forema
 const AGENT_MODELS = { 'foreman:pre-planner': 'opus', 'foreman:task-drafter': 'sonnet', 'foreman:task-reviewer': 'opus', 'foreman:planner': 'opus', 'foreman:implementer': 'sonnet', 'foreman:change-contract-drafter': 'opus' }
 // the run log: one line for each brief, planning agent, contract drafter, write-tasks stage and task, each added as it happens and appended to the run folder's run-log.jsonl at the next flush
 const RUN_LOG = []
-const logLine = (line) => RUN_LOG.push({ run: I.runID, ...line })
+// LABELS maps a brief or planner line to the labels of the agents whose turns and tokens it carries; readUsage fills them in at the end of each pass
+const LABELS = new Map()
+const logLine = (line, labels) => {
+  const l = { run: I.runID, ...line }
+  RUN_LOG.push(l)
+  if (labels) LABELS.set(l, labels)
+}
+// this pass's start, in the label of the step that reads the pass's usage, so the host's folder for the pass is the one whose journal names that label
+const PASS = new Date().toISOString()
+let USAGE_READS = 0
 let AGENT_CALLS = 0
 // a brief's bounds: symbols each with one operation, files for new unexported helpers, packages moved, and the files it may change
 const BOUNDS = { type: 'object', properties: { symbols: { type: 'array', items: { type: 'object', properties: { name: STR, op: STR }, required: ['name', 'op'] } }, helperFiles: STRS, packages: STRS, files: STRS }, required: ['symbols', 'helperFiles', 'packages', 'files'] }
@@ -186,8 +195,29 @@ function scorecard(lines, counts, blocks) {
     blockedByReason: byReason,
     decisionsRecorded: (counts && counts.decisions) || 0,
     requirementsUnclear: (counts && counts.unclear) || 0,
+    turnsPerBrief: turnsPerBrief(briefs),
+    plannerShare: plannerShare(ls),
   }
 }
+// the median and longest turns of the briefs whose turns were read, and how many briefs have none
+function turnsPerBrief(briefs) {
+  const known = briefs.filter((l) => typeof l.turns === 'number')
+  if (!known.length) return { available: false, notAvailable: briefs.length }
+  const ts = known.map((l) => l.turns).sort((a, b) => a - b)
+  const mid = Math.floor(ts.length / 2)
+  const longest = known.reduce((a, l) => (l.turns > a.turns ? l : a))
+  return { available: true, median: ts.length % 2 ? ts[mid] : (ts[mid - 1] + ts[mid]) / 2, longest: longest.turns, longestTask: longest.task, longestBrief: longest.id, notAvailable: briefs.length - known.length }
+}
+// the planners' output tokens as a share of the output tokens of every pass whose usage was read
+function plannerShare(ls) {
+  const out = (l) => (l.tokens && typeof l.tokens.output === 'number' ? l.tokens.output : 0)
+  const total = ls.filter((l) => l.kind === 'usage').reduce((a, l) => a + out(l), 0)
+  if (!total) return { available: false }
+  const planner = ls.filter((l) => l.kind === 'planner' || l.kind === 'contract-drafter').reduce((a, l) => a + out(l), 0)
+  return { available: true, planner, total, percent: Math.round((planner * 1000) / total) / 10 }
+}
+const turnsText = (t) => (t.available ? `median ${t.median}, longest ${t.longest} (${t.longestTask} ${t.longestBrief})${t.notAvailable ? `, not available for ${t.notAvailable}` : ''}` : 'not available')
+const shareText = (p) => (p.available ? `${p.percent}% (${p.planner} of ${p.total})` : 'not available')
 // the briefs whose gate accepted more than STRAYS_OVER strays
 const plansOff = (lines) => latest(lines).filter((l) => l.kind === 'brief' && (l.acceptedStrays || []).length > STRAYS_OVER).map((l) => ({ task: l.task, round: l.round, id: l.id, strays: l.acceptedStrays }))
 // every deferred (low severity) finding of every task's review rounds
@@ -220,7 +250,8 @@ const decisionItems = (decisions) => {
 }
 // what the run can't measure, listed so the scorecard's gaps are not silent
 const KNOWN_LIMITS = [
-  '- Turns per brief and the planner share of the run\'s cost are not in the scorecard: the host gives the run no turn or token counts. A brief or planner call that hit its turn cap is marked hitCap in the run log.',
+  '- Turns and tokens are read from the host\'s agent transcripts at the end of each pass. A pass the host stopped before its end records none, and an agent whose transcript can\'t be found or read shows not available.',
+  '- When a re-run redoes a plan, the earlier pass\'s planner tokens stay in the run\'s total but leave the planner\'s share.',
 ]
 // the end-of-run list, as Markdown: the scorecard first, then each part, an empty part showing None.
 function endOfRunList(lines, blocks, extra) {
@@ -234,6 +265,8 @@ function endOfRunList(lines, blocks, extra) {
     `- Blocked tasks by reason: ${sc.blockedByReason.length ? sc.blockedByReason.map((b) => `${b.reason} ${b.count}`).join(', ') : 'none'}`,
     `- Decisions recorded: ${sc.decisionsRecorded}`,
     `- Requirements marked unclear: ${sc.requirementsUnclear}`,
+    `- Turns per brief: ${turnsText(sc.turnsPerBrief)}`,
+    `- Planner share of output tokens: ${shareText(sc.plannerShare)}`,
   ]
   const blockItems = (blocks || []).flatMap((b) => [`- ${b.task}: ${b.reason} (last review verdict: ${b.lastVerdict || 'none'})`, ...(b.openFindings || []).map((f) => `  - ${f}`)])
   return [
@@ -251,10 +284,36 @@ function endOfRunList(lines, blocks, extra) {
 // the scorecard as one line for the pipeline efficiency notes
 const scorecardLine = (lines, extra, blocks) => {
   const sc = scorecard(lines, extra, blocks)
-  return `${new Date().toISOString().slice(0, 10)} ${I.runID} briefs ${sc.briefs}; first try ${sc.firstTryShare}; rounds ${sc.roundsPerTask.map((t) => `${t.task} ${t.rounds}`).join(', ') || 'none'}; blocked ${sc.blockedByReason.map((b) => `${b.reason} ${b.count}`).join(', ') || 'none'}; decisions ${sc.decisionsRecorded}; unclear ${sc.requirementsUnclear}`
+  return `${new Date().toISOString().slice(0, 10)} ${I.runID} briefs ${sc.briefs}; first try ${sc.firstTryShare}; rounds ${sc.roundsPerTask.map((t) => `${t.task} ${t.rounds}`).join(', ') || 'none'}; blocked ${sc.blockedByReason.map((b) => `${b.reason} ${b.count}`).join(', ') || 'none'}; decisions ${sc.decisionsRecorded}; unclear ${sc.requirementsUnclear}; turns per brief ${turnsText(sc.turnsPerBrief)}; planner share ${shareText(sc.plannerShare)}`
 }
 // saveEndOfRun writes the list to the run folder's end-of-run.md, from the whole run log as the file holds it and the blocks found so far, and, when the run finished, adds the scorecard's line to the efficiency notes the run names unless they already hold a line for this run; it returns the text. known: IDs of tasks and contracts the saved state names.
+// readUsage reads this pass's turns and tokens from the host's transcripts with run-usage.sh and puts them on each brief and planner line made this pass: a line already saved is logged again with them, and the later line replaces it. It adds one usage line for the pass. Usage that can't be read is not available; the run goes on.
+const NA = 'not available'
+async function readUsage() {
+  if (!LABELS.size) return
+  USAGE_READS++
+  const marker = `read run usage ${I.runID} ${PASS} ${USAGE_READS}`
+  const want = [...new Set([...LABELS.values()].flat())]
+  const r = await step(marker, 'Build',
+    `${HEAD(I.runFolder)}\n\nRun this command, which only reads, and return its output, one JSON object, parsed, in usage. Change nothing.\n\nsh ${shq(I.pluginRoot + '/skills/build/run-usage.sh')} ${[marker, ...want].map(shq).join(' ')}`,
+    obj({ usage: { type: 'object' } }, ['usage']))
+  const u = good(r) && r.usage && r.usage.found ? r.usage : null
+  if (!u) log('read run usage: the pass\'s transcripts were not found; turns and tokens are not available')
+  const byLabel = new Map(((u && u.labels) || []).map((x) => [x.label, x]))
+  const sum = (xs, k) => xs.reduce((a, x) => a + ((x.tokens && x.tokens[k]) || 0), 0)
+  for (const [line, labels] of LABELS) {
+    const found = labels.map((l) => byLabel.get(l)).filter(Boolean)
+    const ok = found.length && found.every((x) => x.available)
+    const usage = ok ? { turns: found.reduce((a, x) => a + x.turns, 0), tokens: { input: sum(found, 'input'), cacheCreation: sum(found, 'cacheCreation'), cacheRead: sum(found, 'cacheRead'), output: sum(found, 'output') } } : { turns: NA, tokens: NA }
+    const i = RUN_LOG.indexOf(line)
+    if (i >= LOG_SAVED) Object.assign(line, usage)
+    else logLine({ ...line, ...usage })
+  }
+  LABELS.clear()
+  logLine(u ? { kind: 'usage', id: PASS, agents: u.agents, notAvailable: u.notAvailable, tokens: u.total } : { kind: 'usage', id: PASS, agents: NA, notAvailable: NA, tokens: NA })
+}
 async function saveEndOfRun(blocks, known, finished) {
+  await readUsage()
   const lines = await readLog()
   const groups = decisionIdsByTask(lines)
   const contradicted = contradictedIds(lines)
@@ -465,10 +524,10 @@ async function buildTask(id, pos, s) {
 }
 async function buildTaskIn(id, pos, s, T) {
   // planLine adds the run log line of a plan or fix plan, and keeps the decisions and contradictions it reported
-  const planLine = (round, what, p) => {
+  const planLine = (round, what, p, agentLabel) => {
     T.decisions.push(...((p && p.decisions) || []))
     T.contradicts.push(...((p && p.contradicts) || []))
-    logLine({ kind: 'planner', task: id, round, what, model: AGENT_MODELS['foreman:planner'], briefs: good(p) && p.briefs ? p.briefs.map((b) => b.id) : [], decisions: (p && p.decisions) || [], contradicts: (p && p.contradicts) || [], hitCap: hitCap(p), ended: good(p) ? 'ok' : (p && p.problem) || 'planner failed', cost: { model: AGENT_MODELS['foreman:planner'], agents: 1 } })
+    logLine({ kind: 'planner', task: id, round, what, model: AGENT_MODELS['foreman:planner'], briefs: good(p) && p.briefs ? p.briefs.map((b) => b.id) : [], decisions: (p && p.decisions) || [], contradicts: (p && p.contradicts) || [], hitCap: hitCap(p), ended: good(p) ? 'ok' : (p && p.problem) || 'planner failed', cost: { model: AGENT_MODELS['foreman:planner'], agents: 1 } }, [agentLabel])
   }
   if (s.saved.includes('rounds') && s.saved.length === STAGES.length) {
     log(`${id}: finished; not built again`)
@@ -548,9 +607,9 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
     }
     // contraction takes in a drafter's result: its decisions and contradictions go on a contract-drafter run log line, flushed at once; a contradiction blocks
     let drafterN = 0
-    const contradiction = async (d) => {
+    const contradiction = async (d, agentLabel) => {
       info.decisions.push(...(d.decisions || [])); T.decisions.push(...(d.decisions || [])); T.contradicts.push(...(d.contradicts || []))
-      logLine({ kind: 'contract-drafter', task: id, what: `drafter ${++drafterN}`, decisions: d.decisions || [], contradicts: d.contradicts || [], ended: 'ok', cost: { model: 'opus', agents: 1 } })
+      logLine({ kind: 'contract-drafter', task: id, what: `drafter ${++drafterN}`, decisions: d.decisions || [], contradicts: d.contradicts || [], ended: 'ok', cost: { model: 'opus', agents: 1 } }, [agentLabel])
       await flushLog()
       return (d.contradicts || []).length ? blockWith(`${id}: the change contract's pick contradicts ${d.contradicts.join(', ')}`, '', [], 'contradicts') : null
     }
@@ -567,7 +626,7 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
     if (st.state === 'none') {
       const d = await A(brief('new'), { label: `${id} draft contract`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
       if (!good(d)) return finish(false, 'drafter failed' + (d ? ': ' + d.problem : ''))
-      { const b = await contradiction(d); if (b) return b }
+      { const b = await contradiction(d, `${id} draft contract`); if (b) return b }
       if (d.noSymbols) { info.noSymbols = true; return finish(true) }
       plan = d.plan
     } else if (st.state === 'recheck') {
@@ -583,7 +642,7 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
       if (!good(rv)) return finish(false, 'could not reopen the contract')
       const d = await A(brief(`revise ${st.plan}`), { label: `${id} revise contract`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
       if (!good(d)) return finish(false, 'drafter failed' + (d ? ': ' + d.problem : ''))
-      { const b = await contradiction(d); if (b) return b }
+      { const b = await contradiction(d, `${id} revise contract`); if (b) return b }
       plan = d.plan || st.plan
       const rd = await step(`${id} record re-draft`, 'Build',
         `${CH}\n\nThe plan ${plan} was re-drafted. Write the re-draft evidence record exactly as the 'After the drafter' section of ${SKILL('draft-change-contract')} says for a re-draft (its title form, count and body). Then run mason sync and mason validate and fix what they report about the evidence record.`)
@@ -602,7 +661,7 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
       const f = await A(`${CH}\n\nApply the last review round's fixes, resuming a run. This is a run from PRD ${I.prd}: do your In a run steps.\n- task: ${id}\n- workspace: ${I.workspace}\n- mode: fix ${plan}\n- report, word for word:\n${report}\nReturn plan (its ID), noSymbols false, decisions and contradicts.`,
         { label: `${id} resume fix contract`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
       if (!good(f)) return finish(false, 'resume fix step failed')
-      { const b = await contradiction(f); if (b) return b }
+      { const b = await contradiction(f, `${id} resume fix contract`); if (b) return b }
     }
     for (let n = prior + 1; n <= 3; n++) {
       info.rounds = n
@@ -638,7 +697,7 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
         const f = await A(`${CH}\n\nApply this review round's fixes. This is a run from PRD ${I.prd}: do your In a run steps.\n- task: ${id}\n- workspace: ${I.workspace}\n- mode: fix ${plan}\n- report, word for word:\n${report}\nReturn plan (its ID), noSymbols false, decisions and contradicts.`,
           { label: `${id} fix contract ${n}`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
         if (!good(f)) return finish(false, 'fix step failed')
-        { const b = await contradiction(f); if (b) return b }
+        { const b = await contradiction(f, `${id} fix contract ${n}`); if (b) return b }
       }
     }
     return unsettled(info.verdicts[info.verdicts.length - 1] || 'needs changes', report)
@@ -1035,7 +1094,7 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
     const saveBrief = async (x, extra) => {
       const e = extra || {}
       const o = briefOut(x, e)
-      logLine({ kind: 'brief', task: id, round, id: x.b.id, wave: x.b.wave, title: x.b.title, model: modelOf(x.b), bounds: x.b.bounds, commits: o.commits, gate: o.gate, regate: e.regate || [], restarts: o.restarts, recuts: o.recuts, acceptedStrays: o.acceptedStrays, noReport: !!x.noReport, hitCap: hitCap(x.r) || !!x.hitCap, ended: e.regatePending ? 'regate pending' : good(x.r) ? 'gate passed' : o.problem, decisions: (x.r && x.r.decisions) || [], contradicts: (x.r && x.r.contradicts) || [], cost: { model: modelOf(x.b), agents: 1 + o.restarts + o.recuts } })
+      logLine({ kind: 'brief', task: id, round, id: x.b.id, wave: x.b.wave, title: x.b.title, model: modelOf(x.b), bounds: x.b.bounds, commits: o.commits, gate: o.gate, regate: e.regate || [], restarts: o.restarts, recuts: o.recuts, acceptedStrays: o.acceptedStrays, noReport: !!x.noReport, hitCap: hitCap(x.r) || !!x.hitCap, ended: e.regatePending ? 'regate pending' : good(x.r) ? 'gate passed' : o.problem, decisions: (x.r && x.r.decisions) || [], contradicts: (x.r && x.r.contradicts) || [], cost: { model: modelOf(x.b), agents: 1 + o.restarts + o.recuts } }, [`${id} ${label}${x.b.id}`, `${id} ${label}${x.b.id} restart`, `${id} ${label}${x.b.id} recut implement`])
       briefRs[x.b.id] = x.r
       const out = await record(`${folder}/briefs/${x.b.id}`, { id: x.b.id, wave: x.b.wave, title: x.b.title }, o, 'Build')
       await flushLog()
@@ -1068,10 +1127,10 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
     }
     // a brief that failed after its restart gets one re-cut by the planner, built by a new implementer; returns the new verdict and the planner's reason, or no verdict with the reason when no cut was made
     // plannerLine adds a planning agent's line to the run log
-    const plannerLine = (what, rc, b) => logLine({ kind: 'planner', task: id, round, what, model: AGENT_MODELS['foreman:planner'], briefs: good(rc) && rc.brief ? [b.id] : [], decisions: (rc && rc.decisions) || [], contradicts: (rc && rc.contradicts) || [], hitCap: hitCap(rc), ended: good(rc) ? 'ok' : (rc && rc.problem) || 'planner failed', cost: { model: AGENT_MODELS['foreman:planner'], agents: 1 } })
+    const plannerLine = (what, rc, b, agentLabel) => logLine({ kind: 'planner', task: id, round, what, model: AGENT_MODELS['foreman:planner'], briefs: good(rc) && rc.brief ? [b.id] : [], decisions: (rc && rc.decisions) || [], contradicts: (rc && rc.contradicts) || [], hitCap: hitCap(rc), ended: good(rc) ? 'ok' : (rc && rc.problem) || 'planner failed', cost: { model: AGENT_MODELS['foreman:planner'], agents: 1 } }, [agentLabel])
     const recutAndBuild = async (b, v, w, start, waveBriefs, built) => {
       const rc = await A(recutPrompt(b, v, start.head), { label: `${id} ${label}${b.id} recut`, phase: 'Build', agentType: 'foreman:planner', schema: S.recut })
-      plannerLine(`recut ${b.id}`, rc, b)
+      plannerLine(`recut ${b.id}`, rc, b, `${id} ${label}${b.id} recut`)
       await flushLog()
       if (!good(rc)) return { why: `the planner failed${rc && rc.problem ? ': ' + rc.problem : ''}` }
       if (!rc.cut) return { why: rc.reason || 'the planner made no cut' }
@@ -1099,7 +1158,7 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
         await saveCw()
       }
       const rc = await A(misfitPrompt(b, v, start.head), { label: `${id} ${label}${b.id} misfit recut`, phase: 'Build', agentType: 'foreman:planner', schema: S.misfit })
-      plannerLine(`misfit recut ${b.id}`, rc, b)
+      plannerLine(`misfit recut ${b.id}`, rc, b, `${id} ${label}${b.id} misfit recut`)
       await flushLog()
       let why = ''
       let b2
@@ -1345,7 +1404,7 @@ Run no slow test and no slow measurement yourself. ${BRIEF_RULES}`
     if (good(plan)) plan = await derive(plan, freshPath)
     if (good(plan)) plan = wave0(plan, contractID)
     if (good(plan)) plan = splitWaves(plan)
-    planLine(0, 'plan', plan)
+    planLine(0, 'plan', plan, `${id} plan`)
     await flushLog()
   } else plan = { ok: false, problem: 'plan setup failed' }
   T.contract = contractID || T.contract
@@ -1474,7 +1533,7 @@ Run no slow test and no slow measurement yourself. Give the fix briefs ids F1, F
         }
         if (good(fp)) fp = splitWaves(fp)
         if (good(fp)) fp = { ...fp, briefs: fp.briefs.map((b, k) => ({ ...b, id: `F${k + 1}`, inline: true })) }
-        planLine(n, `fix plan ${n}`, fp)
+        planLine(n, `fix plan ${n}`, fp, `${id} fix plan ${n}`)
         await flushLog()
       } else fp = { ok: false, problem: 'fix plan setup failed' }
       if (!await save('fix-plan', { findings: rv.findings, brief: prompt }, fp)) return { id, stages }
