@@ -65,7 +65,7 @@ func TestGateJudge(t *testing.T) {
 	unpinned := func(m codeModel) codeModel { m.pinned = false; return m }
 	models := func(ms ...codeModel) codeModels { return ms }
 	const noModel = "task_a1a1a1 (A) has no code model in force: "
-	const draft = "; draft a new one with foreman:draft-code-model and accept it"
+	const draft = "; draft a new one with foreman:draft-change-contract and accept it"
 	tests := []struct {
 		name     string
 		s        index.Summary

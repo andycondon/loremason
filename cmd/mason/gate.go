@@ -40,7 +40,7 @@ const (
 	deleted                                 // "task_x is accepted, but its issue <address> was deleted: <Shown.Notice>; the copy held isn't used"
 	notAnAddress                            // "<arg> isn't a record ID or an issue address"
 	modelNotAccepted                        // "task_x (T) has no accepted code model: plan_a (P) is proposed; accept it to build the task"
-	modelsOutOfForce                        // "task_x (T) has no code model in force: plan_a (P) is rejected; draft a new one with foreman:draft-code-model and accept it"
+	modelsOutOfForce                        // "task_x (T) has no code model in force: plan_a (P) is rejected; draft a new one with foreman:draft-change-contract and accept it"
 	modelRecheck                            // "task_x (T)'s code model needs a re-check: plan_a derived_from task_x (stale); run loremason:recheck on that link"
 	modelUnpinned                           // "task_x (T)'s code model isn't pinned to it yet: plan_a derived_from task_x; run mason sync, then mason gate again"
 	outOfForce                              // the one task tracking an issue address is out of force; worded as notAccepted
@@ -120,7 +120,7 @@ func (r *refusal) Error() string {
 		}
 		return fmt.Sprintf("%s (%s) has no accepted code model: %s; accept %s to build the task", r.task.ID, r.task.Title, r.models.statuses(), it)
 	case modelsOutOfForce:
-		return fmt.Sprintf("%s (%s) has no code model in force: %s; draft a new one with foreman:draft-code-model and accept it", r.task.ID, r.task.Title, r.models.statuses())
+		return fmt.Sprintf("%s (%s) has no code model in force: %s; draft a new one with foreman:draft-change-contract and accept it", r.task.ID, r.task.Title, r.models.statuses())
 	case modelRecheck:
 		parts := make([]string, len(r.models))
 		for i, m := range r.models {

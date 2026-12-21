@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 540" width="860" height="540" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="title desc">
   <title id="title">The loremason build loop</title>
-  <desc id="desc">A loop of six steps: task, code model, plan, build, review, pull request, then back to the next task. You approve the code model and merge the pull request; agents plan, build and review.</desc>
+  <desc id="desc">A loop of six steps: task, change contract, plan, build, review, pull request, then back to the next task. You approve the change contract and merge the pull request; agents plan, build and review.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
       <path d="M0,0 L10,5 L0,10 z" fill="#6e7781"/>
@@ -29,7 +29,7 @@
   <g class="agent"><rect x="180" y="38" width="200" height="84" rx="14"/>
     <text class="name" x="280" y="74">Task</text><text class="note" x="280" y="100">what to build, and why</text></g>
   <g class="you"><rect x="480" y="38" width="200" height="84" rx="14"/>
-    <text class="name" x="580" y="74">Code model</text><text class="note" x="580" y="100">its shape; you approve it</text></g>
+    <text class="name" x="580" y="74">Change contract</text><text class="note" x="580" y="100">its bounds; you approve it</text></g>
   <g class="agent"><rect x="650" y="228" width="200" height="84" rx="14"/>
     <text class="name" x="750" y="264">Plan</text><text class="note" x="750" y="290">small, exact steps</text></g>
   <g class="agent"><rect x="480" y="418" width="200" height="84" rx="14"/>
