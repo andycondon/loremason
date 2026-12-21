@@ -1,0 +1,7 @@
+exit 1
+--- stdout
+--- stderr
+toolsets.iot[0].commands.aaa: kit has no tool named aaa; its tools are format, build, check, api, test, tidy, symbols, lookup
+toolsets.iot[0].commands.zzz: kit has no tool named zzz; its tools are format, build, check, api, test, tidy, symbols, lookup
+--- installer asked
+[]

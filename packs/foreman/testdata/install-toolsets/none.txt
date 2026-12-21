@@ -1,0 +1,6 @@
+exit 0
+--- stdout
+no product lists a toolset
+--- stderr
+--- installer asked
+[]

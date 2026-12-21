@@ -232,10 +232,25 @@ A file is skipped, and `mason` doesn't mention it, only when it is a regular fil
 
 ## Config keys and command flags
 
-`.loremason/config.yaml` holds `version`, `allow` (see above), `products` and `review`. `products` maps a product id to the folder of its checkout, such as `firmware: ../firmware`. A relative folder is read from the workspace's main checkout, so a worktree finds the same folders as the main checkout does; an absolute folder is used as written. A folder can't start with `~`. A product id is lowercase letters, digits and `-`. `review: <command>` names the tool that opens a record for review. `mason show <id> --review` then prints `cd <workspace root> && <command> <id>`, ready to run in a terminal. Without the setting it says so and fails. `--review` can't be combined with `--links`.
+`.loremason/config.yaml` holds `version`, `allow` (see above), `products`, `toolsets` and `review`. `products` maps a product id to the folder of its checkout, such as `firmware: ../firmware`. A relative folder is read from the workspace's main checkout, so a worktree finds the same folders as the main checkout does; an absolute folder is used as written. A folder can't start with `~`. A product id is lowercase letters, digits and `-`. `review: <command>` names the tool that opens a record for review. `mason show <id> --review` then prints `cd <workspace root> && <command> <id>`, ready to run in a terminal. Without the setting it says so and fails. `--review` can't be combined with `--links`.
 
 `--links` on `show`, `where` and `find` writes each record as `[title](file:///path) (id)  type  status`, so a terminal or editor can open the file. The path is absolute, and the title and path are escaped so they can't end the link.
 
 `issues.expiry` is how long a fetched issue is used before GitHub is asked again, a Go duration above zero such as `5m` (the default) or `1h`. `issues.fetch` is `on` (the default) or `off`; `off` stops `where`, `show`, `find` and `gate` asking GitHub. `LOREMASON_ISSUES_FETCH=on|off` wins over `issues.fetch` for one run; every command refuses any other value. A cache that can't be read is treated as empty, with a warning. With fetching off, or when GitHub can't be reached, they print the cached copy or the title the task was promoted with, with a notice. `gate` prints only a cached copy, with a note, and exits 1 when none is held.
 
-An older `mason` rejects a config with the `review` or `products` key, because it reads the config strictly and refuses a key it doesn't know. Install the new `mason` before setting either.
+`toolsets` maps a product id (one under `products`) to a list of entries. Each entry has `toolset` (a toolset foreman ships), `paths` (folders or files inside the product's checkout, slash-separated; `.` is the whole checkout; no `..`, no absolute path, each in clean form), an optional `commands` (by tool name, the product's own command instead of the toolset's) and an optional `fixers` (each a `name` and a `run`, run besides the toolset's). For example:
+
+```yaml
+products:
+  iot: ../iot
+toolsets:
+  iot:
+    - toolset: go
+      paths: [server]
+      commands:
+        test: make test
+```
+
+`mason toolset <product> <file>...` prints the toolset that covers the files, and each of its tools, as JSON; it refuses files that two listed toolsets cover. `mason install-toolsets` installs each toolset a product lists, and exits 1 naming each one it couldn't install. Before it installs anything it refuses a config the build would refuse, such as a command overriding a tool the toolset lacks, and names every such fault and every toolset foreman doesn't ship.
+
+An older `mason` rejects a config with the `review`, `products` or `toolsets` key, because it reads the config strictly and refuses a key it doesn't know. Install the new `mason` before setting any of them.

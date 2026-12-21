@@ -1,0 +1,108 @@
+package toolset_test
+
+import (
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/andycondon/loremason/packs/foreman/toolset"
+)
+
+func TestParseReadsAToolset(t *testing.T) {
+	ts := kit(t, "alpha")
+
+	assert.Equal(t, "alpha", ts.Name)
+	assert.Equal(t, []string{"*.alpha"}, ts.Files)
+	assert.Equal(t, toolset.Command("alpha-install"), ts.Install)
+	assert.Equal(t, []toolset.Tool{
+		{Name: "format", Role: toolset.RoleGate, Command: "alpha-format", From: toolset.FromToolset},
+		{Name: "build", Role: toolset.RoleGate, Command: "alpha-build", From: toolset.FromToolset},
+		{Name: "check", Role: toolset.RoleGate, Command: "alpha-check", From: toolset.FromToolset},
+		{Name: "api", Role: toolset.RoleGate, Command: "alpha-api", From: toolset.FromToolset},
+		{Name: "test", Role: toolset.RoleGate, Command: "alpha-test", From: toolset.FromToolset},
+		{Name: "tidy", Role: toolset.RoleFixer, Command: "alpha-tidy", From: toolset.FromToolset},
+		{Name: "symbols", Role: toolset.RoleSymbols, Command: "alpha-symbols", From: toolset.FromToolset},
+		{Name: "lookup", Role: toolset.RoleLookup, Command: "alpha-lookup", From: toolset.FromToolset},
+	}, ts.Tools)
+
+	got, ok := ts.Tool("test")
+	require.True(t, ok)
+	assert.Equal(t, toolset.Command("alpha-test"), got.Command)
+	_, ok = ts.Tool("nope")
+	assert.False(t, ok)
+}
+
+const good = `name: x
+files: ["*.x"]
+install: i
+gate: {format: f, build: b, check: c, api: a, test: t}
+fixers:
+  - {name: tidy, run: r}
+symbols: s
+lookup: l
+`
+
+func TestParseRefuses(t *testing.T) {
+	cases := []struct{ name, from, to, want string }{
+		{"unknown key", "install: i", "install: i\nbogus: 1", "bogus"},
+		{"empty name", "name: x", "name: ''", "name"},
+		{"no files", `files: ["*.x"]`, "", "files"},
+		{"blank pattern", `["*.x"]`, `[""]`, "files[0] is empty"},
+		{"second document", "lookup: l\n", "lookup: l\n---\nname: y\n", "one toolset"},
+		{"bad pattern", `["*.x"]`, `["[a"]`, "files[0]"},
+		{"slash in pattern", `["*.x"]`, `["src/*.x"]`, "files[0]"},
+		{"empty install", "install: i", "install: ''", "install"},
+		{"unknown gate step", "test: t}", "test: t, lint: z}", "gate.lint"},
+		{"first unknown gate step by name", "test: t}", "test: t, zz: z, lint: z, vet: v}", "gate.lint"},
+		{"missing gate step", ", api: a", "", "gate.api is missing"},
+		{"empty gate step", "api: a", "api: ''", "gate.api is missing"},
+		{"empty symbols", "symbols: s", "symbols: ''", "symbols"},
+		{"empty lookup", "lookup: l", "lookup: ''", "lookup"},
+		{"fixer without name", "name: tidy", "name: ''", "fixers[0]"},
+		{"fixer without run", "run: r", "run: ''", "fixers[0]"},
+		{"fixer named like a step", "name: tidy", "name: format", "already has a tool named format"},
+		{"fixer named symbols", "name: tidy", "name: symbols", "already has a tool named symbols"},
+		{"fixer named lookup", "name: tidy", "name: lookup", "already has a tool named lookup"},
+		{"two fixers alike", "  - {name: tidy, run: r}", "  - {name: tidy, run: r}\n  - {name: tidy, run: r2}", "fixers[1]"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			require.Contains(t, good, c.from)
+			_, err := toolset.Parse([]byte(strings.Replace(good, c.from, c.to, 1)))
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), c.want)
+		})
+	}
+}
+
+func TestNewCatalogueRefusesTwoWithOneName(t *testing.T) {
+	_, err := toolset.NewCatalogue(kit(t, "alpha"), kit(t, "alpha"))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "two toolsets are named alpha")
+
+	c, err := toolset.NewCatalogue(kit(t, "beta"), kit(t, "alpha"))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"alpha", "beta"}, c.Names())
+	got, ok := c.Lookup("beta")
+	require.True(t, ok)
+	assert.Equal(t, "beta", got.Name)
+	_, ok = c.Lookup("gamma")
+	assert.False(t, ok)
+}
+
+func TestFromFSParsesEachFileAndNamesABadOne(t *testing.T) {
+	good := "name: x\nfiles: ['*.x']\ninstall: i\ngate: {format: a, build: a, check: a, api: a, test: a}\nsymbols: s\nlookup: l\n"
+	c, err := toolset.FromFS(fstest.MapFS{"toolsets/x.yaml": {Data: []byte(good)}})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"x"}, c.Names())
+
+	_, err = toolset.FromFS(fstest.MapFS{
+		"toolsets/x.yaml":   {Data: []byte(good)},
+		"toolsets/bad.yaml": {Data: []byte("name: y\n")},
+	})
+	require.Error(t, err)
+	assert.True(t, strings.HasPrefix(err.Error(), "toolsets/bad.yaml: "), err.Error())
+}

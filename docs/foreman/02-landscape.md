@@ -46,7 +46,7 @@ Delivery spans all four boxes. What it adds sits *beside* them: links from a tas
 
 ### Acceptance criteria
 
-**Cucumber** and **[godog](https://github.com/cucumber/godog)**, its official Go port, run Gherkin through step definitions. Our criteria are for reading. godog stays an option if a task's criteria ever become worth executing, because the text wouldn't change.
+**Cucumber** and **[godog](https://github.com/cucumber/godog)**, its official port, run Gherkin through step definitions. Our criteria are for reading. godog stays an option if a task's criteria ever become worth executing, because the text wouldn't change.
 
 ## What none of them does
 

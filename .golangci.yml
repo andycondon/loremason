@@ -38,7 +38,8 @@ linters:
       # unlisted-pack refuses its every pack import, its own included.
       rules:
         # Domain code is every non-test file outside cmd/, the adapters
-        # (internal/vcs, internal/index, packs/foreman/tracker/github) and
+        # (internal/vcs, internal/index, packs/foreman/tracker/github,
+        # packs/foreman/toolset/shell) and
         # the test-support packages (internal/testws and below, and every
         # folder whose name ends in "test", with the folders below it).
         domain-no-adapter:
@@ -50,6 +51,7 @@ linters:
             - "!${base-path}/internal/vcs/**"
             - "!${base-path}/internal/index/**"
             - "!${base-path}/packs/foreman/tracker/github/**"
+            - "!${base-path}/packs/foreman/toolset/shell/**"
             # The test-support folders: keep in step with the other depguard
             # rule and the forbidigo exclusion (linters.exclusions.rules).
             - "!${base-path}/internal/testws/**"
@@ -67,6 +69,10 @@ linters:
               desc: &d3 "domain code doesn't call GitHub: use packs/foreman/tracker's types; cmd/mason builds the provider over tracker/github"
             - pkg: "github.com/andycondon/loremason/packs/foreman/tracker/github/"
               desc: *d3
+            - pkg: "github.com/andycondon/loremason/packs/foreman/toolset/shell$"
+              desc: &d9 "domain code doesn't run a toolset's commands: take a toolset.Installer, which cmd/mason builds over toolset/shell"
+            - pkg: "github.com/andycondon/loremason/packs/foreman/toolset/shell/"
+              desc: *d9
         # Only test files and the test-support packages import test support.
         test-support-only-in-tests:
           list-mode: lax

@@ -184,9 +184,11 @@ The skills run these for you, but every record is a plain file and `mason` works
 | `mason progress <progress> <id>...` | Set the progress of one or more tasks (todo, in_progress, blocked or done). A value the schema doesn't allow, a promoted task (its progress lives in its issue) and any other type are refused and the rest go through; exit 1 when any record wasn't changed. Progress is no part of a task's meaning, so there is no revision and no trail, and the command then syncs |
 | `mason issue-body <task>` | Print a task's body to file as an issue, warning about links that won't work there. Refuses a task that is promoted or not ready |
 | `mason hollow <task> --tracked-in <artifact>` | Promote a task: replace its content with a link to the issue artifact. The issue becomes the source of truth. `mason new task --tracked-in` is refused; use this |
+| `mason toolset <product> <file>...` | Print, as JSON, the toolset that covers the files and each of its tools' commands. It refuses files that two of the product's listed toolsets cover |
+| `mason install-toolsets` | Install each toolset a product lists in the config. It exits 1 naming each toolset it couldn't install |
 | `mason reopened` | List the work resting on an assumption that has turned out wrong |
 
-`issue-body` and `hollow` are foreman's commands. They run in `mason`, which compiles in foreman's package, [`packs/foreman/`](packs/foreman/), with its tracker code (GitHub through `gh`, and the issue cache).
+`issue-body`, `hollow`, `toolset` and `install-toolsets` are foreman's commands. They run in `mason`, which compiles in foreman's package, [`packs/foreman/`](packs/foreman/), with its tracker code (GitHub through `gh`, and the issue cache).
 
 An `<id>` is a record's ID, such as `task_v6420t`. Link flags on `mason new` also take an initiative's slug. Run `mason <command> --help` for a command's flags.
 
@@ -221,6 +223,8 @@ In another session, `mason session smoke-test` names the initiative once. `--par
 |---|---|
 | `issues.expiry` | How long a fetched issue is used before GitHub is asked again, a Go duration such as `5m` or `1h`. Default `5m` |
 | `issues.fetch` | `on` (the default) or `off`. `off` stops `where`, `show`, `find` and `gate` asking GitHub |
+
+The `toolsets` key, which lists the toolsets each product uses and the paths each covers, is described in [docs/conventions.md](docs/conventions.md#config-keys-and-command-flags).
 
 [docs/conventions.md](docs/conventions.md) is the short guide to working in a workspace: IDs, links, revising, re-checking, how work moves from ideas to done, and who decides. Each core type's fields are defined by a JSON Schema in [`schema/`](schema/), and a pack's in `packs/<name>/schema/` (the sparky pack's chain is in [`packs/sparky/schema/`](packs/sparky/schema/)). [`schema/types.yaml`](schema/types.yaml), and a pack's own `types.yaml`, hold the rest: ID prefixes, which edges point where, and which fields make up a record's meaning.
 
