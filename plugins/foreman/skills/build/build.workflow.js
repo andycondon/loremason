@@ -49,6 +49,10 @@ const S = {
   contractDraft: obj({ noSymbols: { type: 'boolean' }, plan: STR }, ['noSymbols', 'plan']),
   recheck: obj({ holds: { type: 'boolean' }, why: STR }, ['holds', 'why']),
   precheck: obj({ passed: { type: 'boolean' }, report: STR }, ['passed', 'report']),
+  resume: obj({
+    writeTasks: { type: 'object', properties: { saved: { type: 'boolean' }, tasks: STRS, symbolsCommand: STR }, required: ['saved', 'tasks', 'symbolsCommand'] },
+    tasks: { type: 'array', items: { type: 'object', properties: { id: STR, saved: STRS, taskStart: STR, trailer: STR, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR }, required: ['id', 'wave', 'title'] } }, passed: STRS, reviewFindings: STRS }, required: ['id', 'saved', 'taskStart', 'trailer', 'briefs', 'passed', 'reviewFindings'] } },
+  }, ['writeTasks', 'tasks']),
   contractBrief: obj({ brief: STR }, ['brief']),
   contractReview: obj({ verdict: STR, report: STR }, ['verdict', 'report']),
 }
@@ -69,6 +73,9 @@ function record(stageFolder, input, output, phase) {
 }
 
 const good = (r) => r && r.ok
+
+// a task's stages run in this order
+const STAGES = ['contract', 'plan', 'waves', 'slow-tests', 'review', 'fix']
 
 // ---- write-tasks ----
 const WT = `${I.runFolder}/write-tasks`
@@ -130,8 +137,26 @@ Return tasks (the task IDs, as written in step 1) and symbolsCommand (the comman
   await record(WT, { prd: I.prd, product: I.product }, stage, 'Write tasks')
 }
 
+// ---- resume: what the run folder already holds ----
+function resumeState() {
+  return step('resume state', 'Write tasks',
+    `${HEAD(I.runFolder)}\n\nRead what the run folder holds, using jq, and change nothing.
+- writeTasks.saved is true only when ${WT}/output.json exists with .ok true and ${WT}/tasks.json exists. Then tasks is tasks.json's .tasks and symbolsCommand is output.json's .symbolsCommand (empty when absent). Otherwise saved is false, tasks is [] and symbolsCommand is ''.
+- For each task ID at 1-based position p in those tasks, its folder is ${I.runFolder}/tasks/<p as two digits>-<ID>. Return one entry per task:
+  - saved: the names, in the order ${STAGES.join(', ')}, of the stages whose <stage>/output.json exists with .ok true, except that plan counts only when plan/input.json also has a non-empty .setup.taskStart;
+  - taskStart: plan/input.json .setup.taskStart, and trailer: plan/input.json .trailer, when plan counts, else '';
+  - briefs: plan/output.json .briefs mapped to {id, wave, title}, when plan counts, else [];
+  - passed: the IDs of the folders under waves/briefs/ whose output.json has .gatePassed true;
+  - reviewFindings: review/output.json .findings when review counts, else [].
+A run folder with nothing saved gives writeTasks.saved false and tasks [].`, S.resume)
+}
+
 // ---- per task ----
-async function buildTask(id, pos) {
+async function buildTask(id, pos, s) {
+  if (s.saved.includes('fix')) {
+    log(`${id}: finished; not built again`)
+    return { id, stages: { fix: true }, skipped: 'finished' }
+  }
   const nn = String(pos).padStart(2, '0')
   const TF = `${I.runFolder}/tasks/${nn}-${id}`
   const stages = {}
@@ -308,9 +333,22 @@ Return the whole brief in brief.`, S.reviewBrief)
   return { id, stages }
 }
 
-await writeTasks()
+const saved = await resumeState()
+if (!good(saved)) {
+  log('resume: could not read the run folder; stopping so nothing is redone')
+  return { runID: I.runID, finished: false, problem: 'could not read the run folder' }
+}
+if (saved.writeTasks.saved) {
+  accepted.push(...saved.writeTasks.tasks)
+  symbolsCommand = saved.writeTasks.symbolsCommand || ''
+  writeTasksOK = true
+  log('write-tasks: output saved; not run again')
+} else await writeTasks()
 const results = []
-for (let i = 0; i < accepted.length; i++) results.push(await buildTask(accepted[i], i + 1))
+for (let i = 0; i < accepted.length; i++) {
+  const s = saved.tasks.find((t) => t.id === accepted[i]) || { id: accepted[i], saved: [], taskStart: '', trailer: '', briefs: [], passed: [], reviewFindings: [] }
+  results.push(await buildTask(accepted[i], i + 1, s))
+}
 const finished = writeTasksOK && results.every((r) => r.stages && r.stages.fix === true)
 if (finished) {
   await step('save finished', 'Build',
