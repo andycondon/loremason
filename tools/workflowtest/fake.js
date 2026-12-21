@@ -5,9 +5,10 @@
 var ARGS = { prd: 'prd_x', product: 'p', productFolder: '/p', workspace: '/ws', runID: 'R', runFolder: '/ws/.loremason/runs/R', baseCommit: 'c0', worktree: '/ws/.worktrees/R', branch: 'R', pluginRoot: '/pl' }
 var RF = ARGS.runFolder
 var STAGE_NAMES = ['contract', 'plan', 'waves', 'slow-tests', 'review', 'fix']
+var CHOICES = {}
 var FS, GIT, CALLS, FAIL, PLANS, REVIEWED, LOG, STATUS, NOPRODUCT, DEPS, REVIEWS, CONTRA, CONTRACT
 
-function reset() { FS = {}; GIT = ['base']; CALLS = []; FAIL = {}; PLANS = {}; REVIEWED = {}; LOG = []; STATUS = {}; NOPRODUCT = {}; DEPS = {}; REVIEWS = {}; CONTRA = {}; CONTRACT = {} }
+function reset() { FS = {}; GIT = ['base']; CALLS = []; FAIL = {}; PLANS = {}; REVIEWED = {}; LOG = []; STATUS = {}; NOPRODUCT = {}; DEPS = {}; REVIEWS = {}; CONTRA = {}; CONTRACT = {}; CHOICES = {} }
 function head() { return 'c' + (GIT.length - 1) }
 function log(s) { LOG.push(s) }
 function tf(id, pos) { return RF + '/tasks/' + String(pos).padStart(2, '0') + '-' + id }
@@ -72,7 +73,7 @@ async function agent(prompt, opts) {
   if (/ contract/.test(L)) return { ok: true, problem: '', state: 'none', plan: '', priorRounds: 0, lastReport: '', noSymbols: true }
   if (/ plan setup$/.test(L)) return { ok: true, problem: '', taskStart: head(), trailer: 'none' }
   if (/ plan$/.test(L)) { var id = L.split(' ')[0]; return { ok: true, problem: '', gaps: [], briefs: PLANS[id] || [{ id: 'B1', wave: 1, title: 't1', brief: 'do 1' }, { id: 'B2', wave: 2, title: 't2', brief: 'do 2' }] } }
-  if (/ B\d$/.test(L)) { GIT.push(L); return { ok: true, problem: '', commits: [head()], departures: [] } }
+  if (/ B\d$/.test(L)) { GIT.push(L); return { ok: true, problem: '', commits: [head()], departures: [], choices: CHOICES[L] || [] } }
   if (/ slow tests$/.test(L)) return { ok: true, problem: '', summary: 'pass' }
   if (/ review brief$/.test(L)) return { ok: true, problem: '', brief: 'REVIEW RANGE ' + prompt.match(/, (\S*)\.\.HEAD in/)[1] + '..HEAD' }
   if (/ review$/.test(L)) {
@@ -80,7 +81,7 @@ async function agent(prompt, opts) {
     REVIEWED[L] = GIT.slice(parseInt(from.slice(1)) + 1)
     return { ok: true, problem: '', verdict: 'ok', findings: [] }
   }
-  if (/ fix$/.test(L)) { GIT.push(L); return { ok: true, problem: '', commits: [], departures: [] } }
+  if (/ fix$/.test(L)) { GIT.push(L); return { ok: true, problem: '', commits: [], departures: [], choices: CHOICES[L] || [] } }
   if (L === 'save finished') { FS.finished = true; return { ok: true, problem: '' } }
   return { ok: true, problem: '' }
 }

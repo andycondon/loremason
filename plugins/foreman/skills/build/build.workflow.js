@@ -41,7 +41,7 @@ const S = {
     briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, brief: STR }, required: ['id', 'wave', 'title', 'brief'] } },
     gaps: STRS,
   }, ['briefs', 'gaps']),
-  impl: obj({ commits: STRS, departures: STRS }, ['commits', 'departures']),
+  impl: obj({ commits: STRS, departures: STRS, choices: STRS }, ['commits', 'departures', 'choices']),
   slow: obj({ summary: STR }, ['summary']),
   reviewBrief: obj({ brief: STR }, ['brief']),
   review: obj({ verdict: STR, findings: STRS }, ['verdict', 'findings']),

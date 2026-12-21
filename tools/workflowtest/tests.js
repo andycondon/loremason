@@ -190,6 +190,15 @@ var TESTS = {
   },
 }
 
+TESTS['a choice below the bar is noted in the brief\'s result and the run carries on'] = async function () {
+  CHOICES['task_A B1'] = ['used a map']
+  var r = await runOnce()
+  eq('finished', r.finished, true)
+  var out = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
+  eq('choices', out && out.result && out.result.choices, ['used a map'])
+  eq('no decision', CALLS.filter(function (c) { return c.indexOf('decision') === 0 }), [])
+}
+
 function withDraft(id) {
   CONTRACT[id + ' contract state'] = { ok: true, problem: '', state: 'none', plan: '', priorRounds: 0, lastReport: '' }
   CONTRACT[id + ' draft contract'] = { ok: true, problem: '', noSymbols: false, plan: 'plan_' + id, decisions: [], contradicts: [] }
