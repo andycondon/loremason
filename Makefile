@@ -8,7 +8,7 @@ SHELL := /bin/bash
 
 .PHONY: install test test-slow bench check
 
-# install builds mason and sparky from this clone into $GOBIN, or
+# install builds mason, sparky and foreman from this clone into $GOBIN, or
 # $(go env GOPATH)/bin when GOBIN is unset.
 install:
 	go install ./cmd/...

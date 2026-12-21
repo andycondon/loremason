@@ -1,0 +1,49 @@
+package main
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+
+	"github.com/andycondon/loremason/internal/version"
+)
+
+// This is foreman's own help, which is part of its documentation.
+const help = "foreman holds the go toolset's symbol producer and its code lookup filter.\n" +
+	"\n" +
+	"Usage:\n" +
+	"  foreman <command> [arguments]\n" +
+	"\n" +
+	"Commands:\n" +
+	"  go-symbols   write the symbol table of the Go packages the patterns match to stdout, as JSON\n" +
+	"\n" +
+	"Run `foreman <command> --help` for a command's arguments and flags.\n" +
+	"\n" +
+	"Flags:\n" +
+	"  --version   print the version and exit\n" +
+	"  --help      show this help\n"
+
+func foreman(args ...string) (code int, stdout, stderr string) {
+	var out, errb bytes.Buffer
+	code = run(args, &out, &errb)
+	return code, out.String(), errb.String()
+}
+
+func TestHelp(t *testing.T) {
+	if code, out, _ := foreman("--help"); code != 0 || out != help {
+		t.Errorf("exit %d:\n%s", code, out)
+	}
+}
+
+func TestVersion(t *testing.T) {
+	if code, out, _ := foreman("--version"); code != 0 || out != "foreman "+version.Loremason+"\n" {
+		t.Errorf("exit %d: %q", code, out)
+	}
+}
+
+func TestGoSymbolsNeedsAPattern(t *testing.T) {
+	code, _, stderr := foreman("go-symbols")
+	if code != 2 || !strings.Contains(stderr, "go-symbols takes one or more pattern") {
+		t.Errorf("exit %d: %q", code, stderr)
+	}
+}

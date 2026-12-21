@@ -1,0 +1,9 @@
+{
+  "format": "loremason-symbols/1",
+  "language": "go",
+  "symbols": [
+    {"name": "example.com/gomod/p.Run", "kind": "func", "signature": "func Run(n int) int", "source_hash": "35c021ce3be14a5f", "callers": ["example.com/gomod/q.Main"]},
+    {"name": "example.com/gomod/p.step", "kind": "func", "signature": "func step(a int, b int) int", "source_hash": "cf88f468efdb6dff", "callers": ["example.com/gomod/p.Run"]},
+    {"name": "example.com/gomod/q.Main", "kind": "func", "signature": "func Main() int", "source_hash": "25f1bc304c31f77b", "callers": []}
+  ]
+}

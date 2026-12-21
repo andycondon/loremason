@@ -1,0 +1,29 @@
+// Command foreman holds the go toolset's symbol producer and the filter in
+// front of its code lookup server; foreman's other commands run in mason.
+package main
+
+import (
+	"io"
+	"os"
+
+	"github.com/andycondon/loremason/internal/cli"
+	"github.com/andycondon/loremason/internal/version"
+)
+
+var app = &cli.App{
+	Name:     "foreman",
+	Version:  version.Loremason,
+	Summary:  "foreman holds the go toolset's symbol producer and its code lookup filter.",
+	Commands: []*cli.Command{goSymbolsCmd},
+}
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// run runs foreman with the given arguments (without the program name) and
+// returns the exit code: 0 for success, 1 when a command fails, 2 for a
+// mistake in the arguments.
+func run(args []string, stdout, stderr io.Writer) int {
+	return app.Run(args, stdout, stderr)
+}
