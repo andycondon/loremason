@@ -3,6 +3,7 @@ package toolset_test
 import (
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -49,6 +50,8 @@ func TestParseRefuses(t *testing.T) {
 		{"unknown key", "install: i", "install: i\nbogus: 1", "bogus"},
 		{"empty name", "name: x", "name: ''", "name"},
 		{"no files", `files: ["*.x"]`, "", "files"},
+		{"blank pattern", `["*.x"]`, `[""]`, "files[0] is empty"},
+		{"second document", "lookup: l\n", "lookup: l\n---\nname: y\n", "one toolset"},
 		{"bad pattern", `["*.x"]`, `["[a"]`, "files[0]"},
 		{"slash in pattern", `["*.x"]`, `["src/*.x"]`, "files[0]"},
 		{"empty install", "install: i", "install: ''", "install"},
@@ -90,11 +93,16 @@ func TestNewCatalogueRefusesTwoWithOneName(t *testing.T) {
 	assert.False(t, ok)
 }
 
-func TestShippedParsesEachEmbeddedToolset(t *testing.T) {
-	c, err := toolset.Shipped()
+func TestFromFSParsesEachFileAndNamesABadOne(t *testing.T) {
+	good := "name: x\nfiles: ['*.x']\ninstall: i\ngate: {format: a, build: a, check: a, api: a, test: a}\nsymbols: s\nlookup: l\n"
+	c, err := toolset.FromFS(fstest.MapFS{"toolsets/x.yaml": {Data: []byte(good)}})
 	require.NoError(t, err)
-	for _, n := range c.Names() {
-		_, ok := c.Lookup(n)
-		assert.True(t, ok, n)
-	}
+	assert.Equal(t, []string{"x"}, c.Names())
+
+	_, err = toolset.FromFS(fstest.MapFS{
+		"toolsets/x.yaml":   {Data: []byte(good)},
+		"toolsets/bad.yaml": {Data: []byte("name: y\n")},
+	})
+	require.Error(t, err)
+	assert.True(t, strings.HasPrefix(err.Error(), "toolsets/bad.yaml: "), err.Error())
 }

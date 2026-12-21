@@ -5,14 +5,18 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/packs/foreman/toolset"
 )
 
 // installToolsets is `install-toolsets`: it installs each toolset a product
-// in the workspace lists, and fails naming every one it couldn't.
+// in the workspace lists, and fails naming every one it couldn't. It refuses
+// a config the build would refuse (an override of a tool the toolset lacks,
+// a fixer named like a tool) before it installs anything, naming every fault
+// and every unknown toolset.
 func installToolsets(m Mason) *cli.Command {
 	return &cli.Command{
 		Name:    "install-toolsets",
@@ -37,24 +41,27 @@ func installToolsets(m Mason) *cli.Command {
 				if err != nil {
 					return fmt.Errorf("the shipped toolsets are broken: %w", err)
 				}
-				ids := make([]string, 0, len(w.Config.Toolsets))
-				for id := range w.Config.Toolsets {
-					ids = append(ids, id)
-				}
-				sort.Strings(ids)
-				bad := false
-				for _, id := range ids {
-					_, err := toolset.ForProduct(id, w.Config.Toolsets[id], cat)
-					var unknown *toolset.UnknownError
-					if err != nil && !errors.As(err, &unknown) {
-						fmt.Fprintln(env.Stderr, err)
-						bad = true
+				var products []toolset.Product
+				var faults, unknowns []error
+				for _, id := range slices.Sorted(maps.Keys(w.Config.Toolsets)) {
+					p, errs := toolset.Resolve(id, w.Config.Toolsets[id], cat)
+					products = append(products, p)
+					for _, err := range errs {
+						var unknown *toolset.UnknownError
+						if errors.As(err, &unknown) {
+							unknowns = append(unknowns, err)
+						} else {
+							faults = append(faults, err)
+						}
 					}
 				}
-				if bad {
+				if len(faults) > 0 {
+					for _, err := range append(faults, unknowns...) {
+						fmt.Fprintln(env.Stderr, err)
+					}
 					return cli.ErrFailed
 				}
-				r := toolset.InstallAll(context.Background(), w.Config.Toolsets, cat, m.Installer(env, w.Root))
+				r := toolset.InstallAll(context.Background(), products, cat, m.Installer(env, w.Root))
 				for _, n := range r.Installed {
 					fmt.Fprintln(env.Stdout, "installed "+n)
 				}

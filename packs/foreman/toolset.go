@@ -4,7 +4,8 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/andycondon/loremason/internal/cli"
@@ -42,11 +43,7 @@ func toolsetCmd(m Mason) *cli.Command {
 				}
 				product := args[0]
 				if _, ok := w.Config.Products[product]; !ok {
-					ids := make([]string, 0, len(w.Config.Products))
-					for id := range w.Config.Products {
-						ids = append(ids, id)
-					}
-					sort.Strings(ids)
+					ids := slices.Sorted(maps.Keys(w.Config.Products))
 					if len(ids) == 0 {
 						return fmt.Errorf("%s isn't a product this workspace configures; it configures none", product)
 					}

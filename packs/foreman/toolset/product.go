@@ -2,9 +2,9 @@ package toolset
 
 import (
 	"fmt"
+	"maps"
 	"path"
-	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/andycondon/loremason/internal/words"
@@ -90,11 +90,7 @@ type OverlapError struct {
 
 // Error names each covering toolset with its files.
 func (e *OverlapError) Error() string {
-	names := make([]string, 0, len(e.Covering))
-	for n := range e.Covering {
-		names = append(names, n)
-	}
-	sort.Strings(names)
+	names := slices.Sorted(maps.Keys(e.Covering))
 	parts := make([]string, 0, len(names))
 	for _, n := range names {
 		parts = append(parts, fmt.Sprintf("%s covers %s", n, strings.Join(e.Covering[n], ", ")))
@@ -108,33 +104,40 @@ func (e *OverlapError) Error() string {
 type Product struct {
 	// ID is the product's id.
 	ID string
-	// Uses are the toolsets the product lists, in the order listed.
+	// Uses are the toolsets the product lists that foreman ships and that
+	// carry no fault, in the order listed.
 	Uses []Use
+	// Unknown are the listed toolsets foreman doesn't ship, in the order
+	// listed.
+	Unknown []*UnknownError
 }
 
-// ForProduct resolves a product's listed toolsets against the catalogue,
-// refusing an unknown toolset, an override of a tool the toolset lacks, and a
-// config fixer named like one of the toolset's tools.
-func ForProduct(id string, listed []workspace.ToolsetUse, c Catalogue) (Product, error) {
+// Resolve resolves a product's listed toolsets against the catalogue and
+// returns every fault, in the order listed: an unknown toolset (an error
+// wrapping an *UnknownError), an override of a tool the toolset lacks, and a
+// config fixer named like one of the toolset's tools. One entry's fault never
+// hides another's, so the faults don't depend on the order of the entries. An
+// entry with a fault is left out of Uses.
+func Resolve(id string, listed []workspace.ToolsetUse, c Catalogue) (Product, []error) {
 	p := Product{ID: id}
+	var faults []error
 	for i, e := range listed {
 		ts, ok := c.Lookup(e.Toolset)
 		if !ok {
-			return Product{}, fmt.Errorf("toolsets.%s[%d]: %w", id, i, &UnknownError{Toolset: e.Toolset, Shipped: c.Names()})
+			unknown := &UnknownError{Toolset: e.Toolset, Shipped: c.Names()}
+			p.Unknown = append(p.Unknown, unknown)
+			faults = append(faults, fmt.Errorf("toolsets.%s[%d]: %w", id, i, unknown))
+			continue
 		}
-		names := make([]string, 0, len(e.Commands))
-		for n := range e.Commands {
-			names = append(names, n)
-		}
-		sort.Strings(names)
-		for _, n := range names {
+		before := len(faults)
+		for _, n := range slices.Sorted(maps.Keys(e.Commands)) {
 			if _, ok := ts.Tool(n); !ok {
 				toolNames := make([]string, 0, len(ts.Tools))
 				for _, tl := range ts.Tools {
 					toolNames = append(toolNames, tl.Name)
 				}
-				return Product{}, fmt.Errorf("toolsets.%s[%d].commands.%s: %s has no tool named %s; its tools are %s",
-					id, i, n, ts.Name, n, strings.Join(toolNames, ", "))
+				faults = append(faults, fmt.Errorf("toolsets.%s[%d].commands.%s: %s has no tool named %s; its tools are %s",
+					id, i, n, ts.Name, n, strings.Join(toolNames, ", ")))
 			}
 		}
 		u := Use{Toolset: ts, Paths: append([]string(nil), e.Paths...)}
@@ -146,12 +149,25 @@ func ForProduct(id string, listed []workspace.ToolsetUse, c Catalogue) (Product,
 		}
 		for j, f := range e.Fixers {
 			if _, ok := ts.Tool(f.Name); ok {
-				return Product{}, fmt.Errorf("toolsets.%s[%d].fixers[%d]: %s already has a tool named %s; to replace it, give its command under commands",
-					id, i, j, ts.Name, f.Name)
+				faults = append(faults, fmt.Errorf("toolsets.%s[%d].fixers[%d]: %s already has a tool named %s; to replace it, give its command under commands",
+					id, i, j, ts.Name, f.Name))
+				continue
 			}
 			u.Fixers = append(u.Fixers, Tool{Name: f.Name, Role: RoleFixer, Command: Command(f.Run), From: FromConfig})
 		}
-		p.Uses = append(p.Uses, u)
+		if len(faults) == before {
+			p.Uses = append(p.Uses, u)
+		}
+	}
+	return p, faults
+}
+
+// ForProduct is Resolve for a build that needs every listed toolset sound: it
+// returns the first fault Resolve finds, in the order listed.
+func ForProduct(id string, listed []workspace.ToolsetUse, c Catalogue) (Product, error) {
+	p, faults := Resolve(id, listed, c)
+	if len(faults) > 0 {
+		return Product{}, faults[0]
 	}
 	return p, nil
 }
@@ -162,14 +178,8 @@ func ForProduct(id string, listed []workspace.ToolsetUse, c Catalogue) (Product,
 // beside covered ones. A file must be a clean path inside the checkout.
 func (p Product) Pick(files []string) (Use, bool, error) {
 	for _, f := range files {
-		switch {
-		case f == "":
-			return Use{}, false, fmt.Errorf("a file is empty")
-		case strings.HasPrefix(f, "/") || filepath.IsAbs(f) || f == ".." || strings.HasPrefix(f, "../"):
-			return Use{}, false, fmt.Errorf("%s isn't a path inside the product's checkout", f)
-		}
-		if clean := path.Clean(f); clean != f {
-			return Use{}, false, fmt.Errorf("%s isn't in clean form; write %s", f, clean)
+		if err := workspace.CheckRelPath("file", f); err != nil {
+			return Use{}, false, err
 		}
 	}
 	var hit []Use

@@ -10,9 +10,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -117,24 +119,19 @@ func checkProducts(products map[string]string) error {
 
 // checkToolsets returns an error for the first fault, by product id and then
 // entry, in the toolsets setting: a product not under products, an entry with
-// no toolset, a toolset listed twice for one product, missing paths, a path
+// no toolset or a padded name, a toolset listed twice for one product, missing paths, a path
 // that isn't a clean relative path inside the checkout, an empty command or a
 // bad fixer. Commands are checked in sorted name order so the same fault is
 // named on every run.
 func checkToolsets(toolsets map[string][]ToolsetUse, products map[string]string) error {
-	ids := make([]string, 0, len(toolsets))
-	for id := range toolsets {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	for _, id := range ids {
+	for _, id := range slices.Sorted(maps.Keys(toolsets)) {
 		if _, ok := products[id]; !ok {
 			return fmt.Errorf("toolsets.%s: %s isn't under products; add its checkout folder there first", id, id)
 		}
 		seen := map[string]bool{}
 		for i, use := range toolsets[id] {
-			if strings.TrimSpace(use.Toolset) == "" {
-				return fmt.Errorf("toolsets.%s[%d].toolset is empty; name a toolset foreman ships", id, i)
+			if err := checkToolsetName(fmt.Sprintf("toolsets.%s[%d].toolset", id, i), use.Toolset, "name a toolset foreman ships"); err != nil {
+				return err
 			}
 			if seen[use.Toolset] {
 				return fmt.Errorf("toolsets.%s[%d]: %s is listed twice for %s; list it once, with every path it covers", id, i, use.Toolset, id)
@@ -144,25 +141,24 @@ func checkToolsets(toolsets map[string][]ToolsetUse, products map[string]string)
 				return fmt.Errorf("toolsets.%s[%d].paths is empty; give the folders or files it covers, or . for the whole checkout", id, i)
 			}
 			for j, p := range use.Paths {
-				if err := checkToolsetPath(fmt.Sprintf("toolsets.%s[%d].paths[%d]", id, i, j), p); err != nil {
+				if err := CheckRelPath(fmt.Sprintf("toolsets.%s[%d].paths[%d]", id, i, j), p); err != nil {
 					return err
 				}
 			}
-			names := make([]string, 0, len(use.Commands))
-			for name := range use.Commands {
-				names = append(names, name)
-			}
-			sort.Strings(names)
-			for _, name := range names {
+			for _, name := range slices.Sorted(maps.Keys(use.Commands)) {
+				if err := checkToolsetName(fmt.Sprintf("toolsets.%s[%d].commands key %q", id, i, name), name, "name a tool of the toolset"); err != nil {
+					return err
+				}
 				if strings.TrimSpace(use.Commands[name]) == "" {
 					return fmt.Errorf("toolsets.%s[%d].commands.%s is empty; give the command, or remove the key", id, i, name)
 				}
 			}
 			fixers := map[string]bool{}
 			for j, f := range use.Fixers {
+				if err := checkToolsetName(fmt.Sprintf("toolsets.%s[%d].fixers[%d].name", id, i, j), f.Name, "name the fixer"); err != nil {
+					return err
+				}
 				switch {
-				case strings.TrimSpace(f.Name) == "":
-					return fmt.Errorf("toolsets.%s[%d].fixers[%d].name is empty; name the fixer", id, i, j)
 				case strings.TrimSpace(f.Run) == "":
 					return fmt.Errorf("toolsets.%s[%d].fixers[%d].run is empty; give the fixer's command", id, i, j)
 				case fixers[f.Name]:
@@ -175,9 +171,11 @@ func checkToolsets(toolsets map[string][]ToolsetUse, products map[string]string)
 	return nil
 }
 
-// checkToolsetPath returns an error naming key when p isn't a clean,
-// slash-separated path inside a product's checkout.
-func checkToolsetPath(key, p string) error {
+// CheckRelPath returns an error naming key when p isn't a clean,
+// slash-separated path inside a product's checkout: not empty, not padded
+// with spaces, not starting with ~, not absolute, with no .. segment and in
+// the form path.Clean gives.
+func CheckRelPath(key, p string) error {
 	switch {
 	case p == "":
 		return fmt.Errorf("%s is empty; give a folder or file inside the product's checkout", key)
@@ -188,13 +186,23 @@ func checkToolsetPath(key, p string) error {
 	case strings.HasPrefix(p, "/") || filepath.IsAbs(p):
 		return fmt.Errorf("%s: %s is absolute; write a path inside the product's checkout, such as server", key, p)
 	}
-	for _, seg := range strings.Split(p, "/") {
-		if seg == ".." {
-			return fmt.Errorf("%s: %s leaves the product's checkout", key, p)
-		}
+	if slices.Contains(strings.Split(p, "/"), "..") {
+		return fmt.Errorf("%s: %s leaves the product's checkout", key, p)
 	}
 	if path.Clean(p) != p {
 		return fmt.Errorf("%s: %s isn't in clean form; write %s", key, p, path.Clean(p))
+	}
+	return nil
+}
+
+// checkToolsetName returns an error naming key when s is empty or padded
+// with spaces.
+func checkToolsetName(key, s, hint string) error {
+	switch {
+	case strings.TrimSpace(s) == "":
+		return fmt.Errorf("%s is empty; %s", key, hint)
+	case strings.TrimSpace(s) != s:
+		return fmt.Errorf("%s has spaces around it; remove them", key)
 	}
 	return nil
 }

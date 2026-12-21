@@ -9,8 +9,9 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"path"
-	"sort"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -45,7 +46,8 @@ const (
 	FromConfig Source = "config"
 )
 
-// GateSteps are the gate's steps, in the order the gate runs them.
+// GateSteps are the gate's steps. A toolset gives one command for each, and
+// Tools lists them in this order.
 var GateSteps = []string{"format", "build", "check", "api", "test"}
 
 // Tool is one command a build runs. A gate command is named by its step, the
@@ -105,6 +107,9 @@ func Parse(data []byte) (Toolset, error) {
 	if err := dec.Decode(&w); err != nil && err != io.EOF {
 		return Toolset{}, err
 	}
+	if err := dec.Decode(new(wire)); err != io.EOF {
+		return Toolset{}, fmt.Errorf("a toolset file holds one toolset; remove the second document")
+	}
 	if blank(w.Name) {
 		return Toolset{}, fmt.Errorf("`name` is missing")
 	}
@@ -112,6 +117,9 @@ func Parse(data []byte) (Toolset, error) {
 		return Toolset{}, fmt.Errorf("`files` is missing")
 	}
 	for i, p := range w.Files {
+		if blank(p) {
+			return Toolset{}, fmt.Errorf("files[%d] is empty; give a pattern such as *.ext", i)
+		}
 		if strings.Contains(p, "/") {
 			return Toolset{}, fmt.Errorf("files[%d]: %s has a /; patterns match a file's base name", i, p)
 		}
@@ -122,13 +130,8 @@ func Parse(data []byte) (Toolset, error) {
 	if blank(w.Install) {
 		return Toolset{}, fmt.Errorf("`install` is missing")
 	}
-	gateKeys := make([]string, 0, len(w.Gate))
-	for k := range w.Gate {
-		gateKeys = append(gateKeys, k)
-	}
-	sort.Strings(gateKeys)
-	for _, k := range gateKeys {
-		if !isStep(k) {
+	for _, k := range slices.Sorted(maps.Keys(w.Gate)) {
+		if !slices.Contains(GateSteps, k) {
 			return Toolset{}, fmt.Errorf("gate.%s isn't a gate step; the steps are %s", k, strings.Join(GateSteps, ", "))
 		}
 	}
@@ -168,15 +171,6 @@ func Parse(data []byte) (Toolset, error) {
 	return ts, nil
 }
 
-func isStep(k string) bool {
-	for _, s := range GateSteps {
-		if s == k {
-			return true
-		}
-	}
-	return false
-}
-
 // Catalogue is a set of toolsets by name.
 type Catalogue struct {
 	byName map[string]Toolset
@@ -202,26 +196,25 @@ func (c Catalogue) Lookup(name string) (Toolset, bool) {
 
 // Names lists the toolset names, sorted.
 func (c Catalogue) Names() []string {
-	names := make([]string, 0, len(c.byName))
-	for n := range c.byName {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	return names
+	return slices.Sorted(maps.Keys(c.byName))
 }
 
 //go:embed toolsets
 var shipped embed.FS
 
 // Shipped is the catalogue of toolsets foreman ships, compiled into mason.
-func Shipped() (Catalogue, error) {
-	files, err := fs.Glob(shipped, "toolsets/*.yaml")
+func Shipped() (Catalogue, error) { return FromFS(shipped) }
+
+// FromFS is the catalogue of the toolsets in fsys's toolsets folder, one
+// *.yaml file each. A file that doesn't parse is named in the error.
+func FromFS(fsys fs.FS) (Catalogue, error) {
+	files, err := fs.Glob(fsys, "toolsets/*.yaml")
 	if err != nil {
 		return Catalogue{}, err
 	}
 	var all []Toolset
 	for _, f := range files {
-		data, err := shipped.ReadFile(f)
+		data, err := fs.ReadFile(fsys, f)
 		if err != nil {
 			return Catalogue{}, err
 		}

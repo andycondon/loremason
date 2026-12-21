@@ -3,6 +3,8 @@ package toolset_test
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -21,11 +23,20 @@ func listing(names ...string) []workspace.ToolsetUse {
 	return out
 }
 
+// resolved resolves each product's listing against c, ignoring faults.
+func resolved(c toolset.Catalogue, listed map[string][]workspace.ToolsetUse) []toolset.Product {
+	var out []toolset.Product
+	for _, id := range slices.Sorted(maps.Keys(listed)) {
+		p, _ := toolset.Resolve(id, listed[id], c)
+		out = append(out, p)
+	}
+	return out
+}
+
 func TestInstallAllInstallsEachListedToolset(t *testing.T) {
 	c := catalogue(t, kit(t, "alpha"), kit(t, "beta"))
 	fake := &toolsettest.Installer{}
-	r := toolset.InstallAll(context.Background(),
-		map[string][]workspace.ToolsetUse{"iot": listing("alpha"), "web": listing("beta")}, c, fake)
+	r := toolset.InstallAll(context.Background(), resolved(c, map[string][]workspace.ToolsetUse{"iot": listing("alpha"), "web": listing("beta")}), c, fake)
 	assert.Equal(t, []string{"alpha", "beta"}, fake.Installed)
 	assert.Equal(t, []string{"alpha", "beta"}, r.Installed)
 	assert.True(t, r.OK())
@@ -34,8 +45,7 @@ func TestInstallAllInstallsEachListedToolset(t *testing.T) {
 func TestInstallAllNamesAToolsetItCannotInstallAndKeepsTheOthers(t *testing.T) {
 	c := catalogue(t, kit(t, "alpha"), kit(t, "beta"))
 	fake := &toolsettest.Installer{Fail: map[string]error{"alpha": errors.New("no network")}}
-	r := toolset.InstallAll(context.Background(),
-		map[string][]workspace.ToolsetUse{"web": listing("alpha", "beta"), "iot": listing("alpha")}, c, fake)
+	r := toolset.InstallAll(context.Background(), resolved(c, map[string][]workspace.ToolsetUse{"web": listing("alpha", "beta"), "iot": listing("alpha")}), c, fake)
 	require.Len(t, r.Missing, 1)
 	m := r.Missing[0]
 	assert.Equal(t, "alpha", m.Toolset)
@@ -49,8 +59,7 @@ func TestInstallAllNamesAToolsetItCannotInstallAndKeepsTheOthers(t *testing.T) {
 func TestInstallAllNamesEveryMissingToolset(t *testing.T) {
 	c := catalogue(t, kit(t, "alpha"))
 	fake := &toolsettest.Installer{Fail: map[string]error{"alpha": errors.New("boom")}}
-	r := toolset.InstallAll(context.Background(),
-		map[string][]workspace.ToolsetUse{"iot": listing("nope", "alpha")}, c, fake)
+	r := toolset.InstallAll(context.Background(), resolved(c, map[string][]workspace.ToolsetUse{"iot": listing("nope", "alpha")}), c, fake)
 	require.Len(t, r.Missing, 2)
 	assert.Equal(t, "alpha", r.Missing[0].Toolset)
 	assert.Equal(t, "nope", r.Missing[1].Toolset)

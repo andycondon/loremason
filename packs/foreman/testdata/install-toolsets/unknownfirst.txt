@@ -1,0 +1,7 @@
+exit 1
+--- stdout
+--- stderr
+toolsets.iot[1].commands.tests: kit has no tool named tests; its tools are format, build, check, api, test, tidy, symbols, lookup
+toolsets.iot[0]: foreman ships no toolset named nope; it ships: kit
+--- installer asked
+[]

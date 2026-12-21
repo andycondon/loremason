@@ -4,7 +4,7 @@
 # It skips plugins/foreman/skills/testing-method/, because that skill is the
 # go toolset's testing method.
 cd "$(dirname "$0")/.." || exit 1
-out="$(grep -rnE --exclude-dir=testing-method '(^|[^[:alnum:]_])Go([^[:alnum:]_]|$)|gopls|go/packages|gofmt|go (test|vet|doc|list|build|install)' plugins/foreman/skills plugins/foreman/agents)"
+out="$(grep -rnE '(^|[^[:alnum:]_])Go([^[:alnum:]_]|$)|[Gg]olang|`go`|gopls|go/packages|gofmt|go[[:space:]]+(test|vet|doc|list|build|install)' plugins/foreman/skills plugins/foreman/agents | grep -v '^plugins/foreman/skills/testing-method/')"
 status=$?
 if [ "$status" -gt 1 ]; then
 	echo "nolanguage.sh couldn't read foreman's skills and agents"

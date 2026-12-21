@@ -4,3 +4,5 @@ exit 1
 toolsets missing:
 kit: kit-install failed (listed by iot)
 foreman ships no toolset named nope; it ships: kit (listed by iot)
+--- installer asked
+[]

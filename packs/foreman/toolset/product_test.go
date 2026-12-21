@@ -102,6 +102,19 @@ func TestForProductRefusesAnUnknownToolsetAndAnUnknownOverride(t *testing.T) {
 	})
 }
 
+func TestResolveReportsEveryFaultWhateverTheOrder(t *testing.T) {
+	c := catalogue(t, kit(t, "alpha"))
+	unknown := workspace.ToolsetUse{Toolset: "nope", Paths: []string{"a"}}
+	bad := workspace.ToolsetUse{Toolset: "alpha", Paths: []string{"b"}, Commands: map[string]string{"deploy": "x"}}
+	for _, listed := range [][]workspace.ToolsetUse{{unknown, bad}, {bad, unknown}} {
+		p, faults := toolset.Resolve("iot", listed, c)
+		require.Len(t, faults, 2)
+		require.Len(t, p.Unknown, 1)
+		require.Equal(t, "nope", p.Unknown[0].Toolset)
+		require.Empty(t, p.Uses)
+	}
+}
+
 func twoToolsets(t *testing.T, over map[string]string) toolset.Product {
 	t.Helper()
 	return productOf(t, []workspace.ToolsetUse{
@@ -173,10 +186,11 @@ func TestPickRefusesTwoCoveringToolsetsAndAPathOutsideTheCheckout(t *testing.T) 
 	require.EqualError(t, err, "2 toolsets cover these files: alpha covers a/x.al; beta covers b/y.be, b/z.be; give a brief one toolset's files")
 
 	for file, want := range map[string]string{
-		"/tmp/x": "/tmp/x isn't a path inside the product's checkout",
-		"../x":   "../x isn't a path inside the product's checkout",
-		"./a/x":  "./a/x isn't in clean form; write a/x",
-		"":       "a file is empty",
+		"/tmp/x":    "file: /tmp/x is absolute; write a path inside the product's checkout, such as server",
+		"../x":      "file: ../x leaves the product's checkout",
+		"a/../../x": "file: a/../../x leaves the product's checkout",
+		"./a/x":     "file: ./a/x isn't in clean form; write a/x",
+		"":          "file is empty; give a folder or file inside the product's checkout",
 	} {
 		_, _, err := p.Pick([]string{"a/x.al", file})
 		require.EqualError(t, err, want)
