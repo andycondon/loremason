@@ -1077,6 +1077,87 @@ var TESTS = {
     eq('no review', has('task_B contract review 1'), false)
     eq('task_A built', has('task_A B1'), true)
   },
+  'the slow step runs after the last wave and before the review, and no brief or planner runs it': async function () {
+    CHOICES['task_A review 1 findings'] = ['f-one']
+    await runOnce()
+    var i = function (c) { return CALLS.indexOf(c) }
+    eq('order', i('task_A wave 2 suite') >= 0 && i('task_A wave 2 suite') < i('task_A slow tests 1') && i('task_A slow tests 1') < i('task_A review 1'), true)
+    var told = 0
+    CALLS.forEach(function (L) {
+      if (!/ [BF]\d$/.test(L) && !/^task_\w+ plan$/.test(L) && !/ fix plan \d+$/.test(L)) return
+      told++
+      eq(L + ' runs no slow test', /no slow test/.test(PROMPTS[L]), true)
+      eq(L + ' test command does not select slow', /-tags[= ]\S*slow|test-slow/.test(PROMPTS[L].split('\n').filter(function (l) { return l.indexOf('Test command') === 0 }).join('')), false)
+    })
+    eq('briefs and planners seen', told > 4 && has('task_A fix plan 1') && has('task_A fix 1 F1'), true)
+  },
+  'each review round runs the slow step once': async function () {
+    CHOICES['task_A review 1 findings'] = ['f-one', 'f-two']
+    FIXPLANS['task_A fix plan 1'] = [brief('F1', 1, ['fx1']), brief('F2', 2, ['fx2'])]
+    await runOnce()
+    var n = function (c) { return CALLS.filter(function (x) { return x === c }).length }
+    var i = function (c) { return CALLS.indexOf(c) }
+    eq('slow 1 once', n('task_A slow tests 1'), 1)
+    eq('slow 2 once', n('task_A slow tests 2'), 1)
+    eq('slow 3 never', n('task_A slow tests 3'), 0)
+    eq('slow 1 before review 1', i('task_A slow tests 1') < i('task_A review 1'), true)
+    eq('slow 2 after the last fix wave', i('task_A fix 1 wave 2 suite') >= 0 && i('task_A fix 1 wave 2 suite') < i('task_A slow tests 2'), true)
+    eq('slow 2 before review 2', i('task_A slow tests 2') < i('task_A review 2'), true)
+    eq('none between the fix waves or per brief', CALLS.slice(i('task_A review 1'), i('task_A slow tests 2')).filter(function (c) { return c.indexOf('slow tests') >= 0 }), [])
+  },
+  'the slow step runs under the time limit and a stop is a finding to fix': async function () {
+    SLOW['task_A slow tests 1'] = { ok: true, problem: '', summary: 'cut off', passed: false, stopped: true }
+    await runOnce()
+    eq('time limit', PROMPTS['task_A slow tests 1'].indexOf('mason time-limit 60m') >= 0, true)
+    eq('stop is a finding', PROMPTS['task_A fix plan 1'].indexOf('stopped at the time limit') >= 0, true)
+  },
+  'review findings are cut into fix briefs that run in waves through the gate': async function () {
+    CHOICES['task_A review 1 findings'] = ['f-one', 'f-two']
+    await runOnce()
+    var fp = PROMPTS['task_A fix plan 1']
+    eq('fix plan holds both', fp.indexOf('f-one') >= 0 && fp.indexOf('f-two') >= 0, true)
+    ;['F1', 'F2'].forEach(function (b) {
+      var L = 'task_A fix 1 ' + b
+      eq(L + ' implementer', has(L), true)
+      eq(L + ' checkout', has(L + ' gate checkout'), true)
+      eq(L + ' gate steps', DEFAULT_TOOLS.every(function (t) { return has(L + ' gate ' + t.name) }), true)
+    })
+    eq('wave start and suite', has('task_A fix 1 wave 1 start') && has('task_A fix 1 wave 1 commits') && has('task_A fix 1 wave 1 suite'), true)
+    eq('no implementer holds both', ['task_A fix 1 F1', 'task_A fix 1 F2'].filter(function (L) { return PROMPTS[L].indexOf('f-one') >= 0 && PROMPTS[L].indexOf('f-two') >= 0 }), [])
+    eq('F1 holds its finding', PROMPTS['task_A fix 1 F1'].indexOf('f-one') >= 0, true)
+    eq('F2 holds its finding', PROMPTS['task_A fix 1 F2'].indexOf('f-two') >= 0, true)
+  },
+  'a deferred finding is not cut into a fix brief': async function () {
+    CHOICES['task_A review 1 findings'] = ['f-major']
+    CHOICES['task_A review 1 deferred'] = ['f-wording']
+    await runOnce()
+    var fp = PROMPTS['task_A fix plan 1']
+    eq('major in plan', fp.indexOf('f-major') >= 0, true)
+    eq('wording not in plan', fp.indexOf('f-wording') < 0, true)
+    eq('no fix brief holds it', CALLS.filter(function (L) { return / F\d$/.test(L) && PROMPTS[L].indexOf('f-wording') >= 0 }), [])
+    eq('saved deferred', FS[tf('task_A', 1) + '/round-1/review/output.json'].deferred, ['f-wording'])
+  },
+  'a second review with nothing to fix ends the rounds': async function () {
+    CHOICES['task_A review 1 findings'] = ['f-one']
+    var r = await runOnce()
+    eq('no slow 3', has('task_A slow tests 3'), false)
+    eq('no review 3', has('task_A review 3'), false)
+    eq('rounds saved ok', FS[tf('task_A', 1) + '/rounds/output.json'].ok, true)
+    eq('finished', r.finished, true)
+  },
+  'findings open after the third review block the task': async function () {
+    DEPS = { C: ['B'] }
+    ;[1, 2, 3].forEach(function (n) { CHOICES['task_B review ' + n + ' findings'] = ['open-' + n] })
+    var r = await runOnce()
+    eq('no slow 4', has('task_B slow tests 4'), false)
+    eq('no review 4', has('task_B review 4'), false)
+    eq('no fix plan 3', has('task_B fix plan 3'), false)
+    var b = FS[tf('task_B', 2) + '/block/output.json']
+    eq('reason', b.reason, 'task_B: findings still open after three review and fix rounds')
+    eq('last verdict', b.lastVerdict, 'ok')
+    eq('open findings', b.openFindings, ['open-3'])
+    eq('blocked with dependent', r.blocked.map(function (x) { return x.task }), ['task_B', 'task_C'])
+  },
 }
 
 function withDraft(id) {
