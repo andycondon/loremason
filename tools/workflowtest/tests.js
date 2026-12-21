@@ -1233,7 +1233,7 @@ var TESTS = {
     PLANS.task_A = [brief('B1', 1, ['f1'])]
     CUT['task_A B1'] = 1
     await runOnce()
-    var l = runLog('brief').filter(function (x) { return x.task === 'task_A' })[0]
+    var l = runLog('brief').filter(function (x) { return x.task === 'task_A' }).pop()
     eq('bounds', l.bounds.files, ['f1'])
     eq('commits', l.commits.length > 0, true)
     eq('gate steps', Array.isArray(l.gate) && l.gate.length > 0, true)
@@ -1456,6 +1456,52 @@ var TESTS = {
     eq('flushes ask for no read-back', PROMPTS['save run log'].indexOf('jq') < 0, true)
     eq('read once', CALLS.filter(function (c) { return c === 'read run log' }).length, 1)
     eq('list made from the file', md().indexOf('## Scorecard') >= 0, true)
+  },
+  'an implementer decision is in the log once its brief is saved': async function () {
+    DECS['task_A B1'] = ['dec_i']
+    await stoppedAt('task_A review brief 1')
+    eq('logged before the stop', runLog('brief').some(function (l) { return l.task === 'task_A' && (l.decisions || []).indexOf('dec_i') >= 0 }), true)
+    await runOnce()
+    eq('listed after the re-run', part('Decisions by task').indexOf('dec_i') >= 0, true)
+  },
+  'a wave 1 brief line is saved before wave 2 runs': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 2, ['f2'])]
+    await stoppedAt('task_A B2')
+    eq('B1 logged', runLog('brief').some(function (l) { return l.task === 'task_A' && l.id === 'B1' }), true)
+  },
+  'a contract drafter decision is in the log once the drafter returns': async function () {
+    withDraft('task_A')
+    CONTRACT['task_A contract review 1'] = { ok: true, problem: '', verdict: 'ready', report: 'Verdict: ready', block: '', blockDetail: '' }
+    CONTRACT['task_A draft contract'].decisions = ['dec_c']
+    await stoppedAt('task_A plan setup')
+    eq('logged before the stop', runLog('contract-drafter').some(function (l) { return l.task === 'task_A' && l.decisions.indexOf('dec_c') >= 0 }), true)
+    await runOnce()
+    eq('listed after the re-run', part('Decisions by task').indexOf('dec_c') >= 0, true)
+  },
+  'the write-tasks line is saved before the symbol table': async function () {
+    DECS['draft A'] = ['dec_w']
+    await stoppedAt('save symbols')
+    eq('logged before the stop', runLog('write-tasks').length, 1)
+    await runOnce()
+    eq('not logged again', runLog('write-tasks').length, 1)
+    eq('listed', part('Decisions by task').indexOf('dec_w') >= 0, true)
+  },
+  'a re-run logs the write-tasks line the host stop lost, with its decisions': async function () {
+    DECS['draft A'] = ['dec_w']
+    await stoppedAt('save run log')
+    eq('tasks saved', !!FS[RF + '/write-tasks/tasks.json'], true)
+    eq('no line yet', runLog('write-tasks').length, 0)
+    await runOnce()
+    eq('logged once', runLog('write-tasks').length, 1)
+    eq('listed', part('Decisions by task').indexOf('dec_w') >= 0, true)
+  },
+  'a re-run reads the contract and the block class back from the run folder': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    PLANS.task_A = [{ id: 'B1', wave: 0, title: 't', brief: 'do 1', model: 'sonnet', test: 'go test ./x', bounds: { symbols: [{ name: 'Foo', op: 'add' }], helperFiles: [], packages: [], files: ['x/a.go'] } }]
+    await stoppedAt('task_A review brief 1')
+    var r = await runOnce()
+    eq('contract accepted by the run', part('Accepted only by the run').indexOf('plan_a') >= 0, true)
+    eq('resume asked for both', PROMPTS['resume state'].indexOf('.setup.contract') >= 0 && PROMPTS['resume state'].indexOf('openFindings, class}') >= 0, true)
   },
 }
 

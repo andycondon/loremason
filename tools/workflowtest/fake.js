@@ -30,9 +30,12 @@ function savedStages(TF) {
   return saved
 }
 
-function blockOf(TF) {
+function blockOf(TF, withClass) {
   var b = FS[TF + '/block/output.json']
-  return b && b.blocked && b.kind === 'blocked' ? { reason: b.reason, lastVerdict: b.lastVerdict, openFindings: b.openFindings, class: b.class } : undefined
+  if (!(b && b.blocked && b.kind === 'blocked')) return undefined
+  var o = { reason: b.reason, lastVerdict: b.lastVerdict, openFindings: b.openFindings }
+  if (withClass) o.class = b.class || 'other'
+  return o
 }
 
 function waveState(base) {
@@ -58,10 +61,12 @@ function roundsOf(TF) {
   })
 }
 
-function resume() {
+// resume reads the run folder as the prompt asks: a field the prompt doesn't name is left out, so a test catches a prompt that omits one
+function resume(prompt) {
+  var asks = function (s) { return !prompt || prompt.indexOf(s) >= 0 }
   var WT = RF + '/write-tasks'
   var o = FS[WT + '/output.json'], t = FS[WT + '/tasks.json']
-  var w = { saved: !!(o && o.ok && t), tasksSaved: !!t, tasks: t ? t.tasks : [], symbolsCommand: o && o.ok ? o.symbolsCommand || '' : '', dependsOn: t && t.dependsOn || {}, blocked: t && t.blocked || [] }
+  var w = { saved: !!(o && o.ok && t), tasksSaved: !!t, tasks: t ? t.tasks : [], symbolsCommand: o && o.ok ? o.symbolsCommand || '' : '', dependsOn: t && t.dependsOn || {}, blocked: t && t.blocked || [], decisions: t && t.decisions || [], logged: (FS[RF + '/run-log.jsonl'] || []).some(function (l) { return l.kind === 'write-tasks' }) }
   var tasks = (t ? t.tasks : []).map(function (id, i) {
     var TF = tf(id, i + 1), saved = savedStages(TF), hasPlan = saved.indexOf('plan') >= 0
     var pin = FS[TF + '/plan/input.json']
@@ -69,10 +74,10 @@ function resume() {
     return {
       implemented: implemented, failed: failed, id: id, saved: saved, taskStart: hasPlan ? pin.setup.taskStart : '', trailer: hasPlan ? pin.trailer : '',
       measure: saved.indexOf('measure') >= 0 ? FS[TF + '/measure/output.json'] : null,
-      contract: hasPlan ? (pin.setup.contract || '') : '',
+      contract: hasPlan && asks('.setup.contract') ? (pin.setup.contract || '') : '',
       briefs: hasPlan ? FS[TF + '/plan/output.json'].briefs.map(function (b) { return { id: b.id, wave: b.wave, title: b.title, model: b.model, test: b.test, bounds: b.bounds, derived: b.derived } }) : [],
       contractWrong: (FS[TF + '/contract-wrong/output.json'] || {}).count || 0, contractActions: (FS[TF + '/contract-wrong/output.json'] || {}).actions || [],
-      block: blockOf(TF), passed: passed, rounds: roundsOf(TF),
+      block: blockOf(TF, asks('openFindings, class}')), passed: passed, rounds: roundsOf(TF),
     }
   })
   return { ok: true, problem: '', writeTasks: w, tasks: tasks }
@@ -91,9 +96,9 @@ async function agent(prompt, opts) {
     FS[f + '/output.json'] = JSON.parse(prompt.match(/output\.json:\n(.*)$/)[1])
     return { ok: true, problem: '' }
   }
-  if (L === 'resume state') return resume()
+  if (L === 'resume state') return resume(prompt)
   if (L === 'pre-planner') return { ok: true, problem: '', initiative: 'x', outlines: ['A', 'B', 'C'].map(function (t) { return { title: t, delivers: t, requirements: [], dependsOn: (DEPS[t] || []) } }) }
-  if (L.indexOf('draft ') === 0) return { ok: true, problem: '', task: 'task_' + L.slice(6), decisions: [], contradicts: CONTRA[L.slice(6)] || [] }
+  if (L.indexOf('draft ') === 0) return { ok: true, problem: '', task: 'task_' + L.slice(6), decisions: DECS[L] || [], contradicts: CONTRA[L.slice(6)] || [] }
   if (L.indexOf('revise task_') === 0) return { ok: true, problem: '', task: L.slice(7), decisions: [], contradicts: CONTRA[L.slice(13)] || [] }
   if (L.indexOf('review task_') === 0) {
     var m = L.match(/^review (task_\w+) \((\d+)\)$/)

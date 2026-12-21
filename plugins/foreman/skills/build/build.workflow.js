@@ -79,7 +79,7 @@ const S = {
   recheck: obj({ holds: { type: 'boolean' }, why: STR }, ['holds', 'why']),
   precheck: obj({ passed: { type: 'boolean' }, report: STR }, ['passed', 'report']),
   resume: obj({
-    writeTasks: { type: 'object', properties: { saved: { type: 'boolean' }, tasksSaved: { type: 'boolean' }, tasks: STRS, dependsOn: { type: 'object' }, blocked: { type: 'array', items: { type: 'object' } }, symbolsCommand: STR }, required: ['saved', 'tasksSaved', 'tasks', 'symbolsCommand'] },
+    writeTasks: { type: 'object', properties: { saved: { type: 'boolean' }, tasksSaved: { type: 'boolean' }, tasks: STRS, dependsOn: { type: 'object' }, blocked: { type: 'array', items: { type: 'object' } }, decisions: { type: 'array', items: { type: 'object' } }, logged: { type: 'boolean' }, symbolsCommand: STR }, required: ['saved', 'tasksSaved', 'tasks', 'symbolsCommand'] },
     tasks: { type: 'array', items: { type: 'object', properties: { id: STR, block: { type: 'object' }, saved: STRS, taskStart: STR, trailer: STR, contract: STR, measure: { type: ['object', 'null'] }, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, model: STR, test: STR, bounds: BOUNDS, derived: { type: 'object', properties: { callSites: STRS, goldenFiles: STRS } } }, required: ['id', 'wave', 'title', 'model', 'test', 'bounds'] } }, passed: STRS, implemented: { type: 'array', items: { type: 'object', properties: { id: STR, waveStart: STR, result: { type: 'object' } }, required: ['id', 'waveStart', 'result'] } }, failed: { type: 'array', items: { type: 'object', properties: { id: STR, waveStart: STR, restarts: { type: 'number' }, recuts: { type: 'number' }, problem: STR, gate: { type: 'array', items: { type: 'object' } }, commits: STRS, result: { type: ['object', 'null'] } }, required: ['id', 'waveStart', 'restarts', 'problem', 'gate', 'commits'] } }, contractWrong: { type: 'number' }, contractActions: STRS, rounds: { type: 'array', items: { type: 'object', properties: { n: { type: 'number' }, saved: STRS, slow: { type: ['object', 'null'] }, review: { type: ['object', 'null'] }, fixPlan: { type: 'array', items: { type: 'object', properties: { ...BRIEF.properties, derived: { type: 'object', properties: { callSites: STRS, goldenFiles: STRS } }, inline: { type: 'boolean' } }, required: BRIEF.required } }, fixWaves: { type: 'object', properties: { passed: STRS, implemented: { type: 'array', items: { type: 'object' } }, failed: { type: 'array', items: { type: 'object' } } }, required: ['passed', 'implemented', 'failed'] } }, required: ['n', 'saved', 'fixWaves'] } } }, required: ['id', 'saved', 'taskStart', 'trailer', 'contract', 'briefs', 'passed', 'rounds'] } },
   }, ['writeTasks', 'tasks']),
   readDecisions: obj({ decisions: { type: 'array', items: { type: 'object', properties: { id: STR, task: STR, title: STR, status: STR, options: STRS, against: STRS }, required: ['id', 'task', 'title', 'status', 'options', 'against'] } }, requirements: STRS }, ['decisions', 'requirements']),
@@ -205,7 +205,7 @@ function decisionIdsByTask(lines) {
   const add = (task, ids) => { if (!by.has(task)) by.set(task, new Set()); for (const i of ids || []) by.get(task).add(i) }
   for (const l of lines) {
     if (l.kind === 'write-tasks') for (const d of l.decisions || []) add(d.task, d.ids)
-    else if (l.kind === 'task' || l.kind === 'planner') add(l.task, l.decisions)
+    else if (['task', 'planner', 'brief', 'contract-drafter'].includes(l.kind)) add(l.task, l.decisions)
   }
   return [...by.entries()].map(([task, ids]) => ({ task, ids: [...ids] })).filter((e) => e.ids.length)
 }
@@ -319,10 +319,12 @@ async function wtA(prompt, opts) {
   return r
 }
 const wtStep = (label, phase, prompt, schema) => wtA(prompt, { label, phase, schema: schema || S.step, model: 'sonnet', effort: 'low' })
-// logWriteTasks adds the stage's line to the run log
-async function logWriteTasks(stage, calls0, problem) {
+// the decisions the drafters recorded, by task (or outline title when the outline has no task)
+const wtDecisions = (stage) => (stage.tasks || []).filter((e) => e.decisions.length).map((e) => ({ task: e.task || e.title, ids: e.decisions }))
+// logWriteTasks adds the stage's line to the run log; decisions defaults to the stage's
+async function logWriteTasks(stage, calls0, problem, decisions) {
   logLine({ kind: 'write-tasks', agents: WT_CALLS, tasks: accepted.slice(), blocked: stage.blocked || [],
-    decisions: (stage.tasks || []).filter((e) => e.decisions.length).map((e) => ({ task: e.task || e.title, ids: e.decisions })),
+    decisions: decisions || wtDecisions(stage),
     ended: problem || 'ok', cost: { model: 'mixed', agents: AGENT_CALLS - calls0 } })
   await flushLog()
 }
@@ -399,7 +401,7 @@ async function writeTasks() {
   for (const e of stage.tasks) byTitle[e.title] = e.task || e.title
   for (const o of pre.outlines) dependsOn[byTitle[o.title]] = (o.dependsOn || []).map((t) => byTitle[t] || t)
   const st = await wtStep('save tasks', 'Write tasks',
-    `${HEAD(WT)}\n\nWrite ${WT}/tasks.json holding exactly ${JSON.stringify({ tasks: accepted, dependsOn, blocked: stage.blocked })}. Write the text as given; change nothing else.`)
+    `${HEAD(WT)}\n\nWrite ${WT}/tasks.json holding exactly ${JSON.stringify({ tasks: accepted, dependsOn, blocked: stage.blocked, decisions: wtDecisions(stage) })}. Write the text as given; change nothing else.`)
   stage.tasksSaved = !!good(st)
   writeBlocked = stage.blocked
   if (!good(st)) {
@@ -410,8 +412,8 @@ async function writeTasks() {
     await logWriteTasks(stage, calls0, 'tasks not saved: ' + stage.problem)
     return
   }
-  await saveSymbols(stage)
   await logWriteTasks(stage, calls0, stage.ok ? '' : stage.problem)
+  await saveSymbols(stage)
 }
 
 // saveSymbols saves the symbol table and writes write-tasks' output; a run that stops here resumes at this step, since tasks.json is already saved
@@ -435,12 +437,12 @@ Return tasks (the task IDs: ${JSON.stringify(accepted)}) and symbolsCommand (the
 function resumeState() {
   return step('resume state', 'Write tasks',
     `${HEAD(I.runFolder)}\n\nRead what the run folder holds, using jq, and change nothing.
-- writeTasks.dependsOn is tasks.json's .dependsOn, or {} when absent; writeTasks.blocked is its .blocked, or [] when absent.
+- writeTasks.dependsOn is tasks.json's .dependsOn, or {} when absent; writeTasks.blocked is its .blocked, or [] when absent; writeTasks.decisions is its .decisions, or [] when absent. writeTasks.logged is true when ${I.runFolder}/run-log.jsonl exists and has a line whose .kind is write-tasks, else false.
 - writeTasks.tasksSaved is true when ${WT}/tasks.json exists, and tasks is then its .tasks (else []). writeTasks.saved is true only when tasksSaved and ${WT}/output.json exists with .ok true; symbolsCommand is then output.json's .symbolsCommand (empty when absent), else ''.
 - For each task ID at 1-based position p in those tasks, its folder is ${I.runFolder}/tasks/<p as two digits>-<ID>. Return one entry per task:
-  - block: when block/output.json exists with .blocked true and .kind 'blocked', the object {reason, lastVerdict, openFindings} from it, else omit it;
+  - block: when block/output.json exists with .blocked true and .kind 'blocked', the object {reason, lastVerdict, openFindings, class} from it (class 'other' when absent), else omit it;
   - saved: the names, in the order ${STAGES.join(', ')}, of the stages whose <stage>/output.json exists with .ok true, except that plan counts only when plan/input.json also has a non-empty .setup.taskStart;
-  - taskStart: plan/input.json .setup.taskStart, and trailer: plan/input.json .trailer, when plan counts, else '';
+  - taskStart: plan/input.json .setup.taskStart, trailer: plan/input.json .trailer, and contract: plan/input.json .setup.contract (empty when absent), when plan counts, else '';
   - measure: measure/output.json when measure counts, else null;
   - briefs: plan/output.json .briefs mapped to {id, wave, title, model, test, bounds, derived}, when plan counts, else [];
   - passed: the IDs of the direct subfolders of waves/briefs/ (not folders deeper down) whose output.json has .gatePassed true;
@@ -543,7 +545,14 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
       log(`${id}: blocked: ${reason}`)
       return { blocked }
     }
-    const contradiction = (d) => (info.decisions.push(...(d.decisions || [])), T.decisions.push(...(d.decisions || [])), T.contradicts.push(...(d.contradicts || [])), (d.contradicts || []).length) ? blockWith(`${id}: the change contract's pick contradicts ${d.contradicts.join(', ')}`, '', [], 'contradicts') : null
+    // contraction takes in a drafter's result: its decisions and contradictions go on a contract-drafter run log line, flushed at once; a contradiction blocks
+    let drafterN = 0
+    const contradiction = async (d) => {
+      info.decisions.push(...(d.decisions || [])); T.decisions.push(...(d.decisions || [])); T.contradicts.push(...(d.contradicts || []))
+      logLine({ kind: 'contract-drafter', task: id, what: `drafter ${++drafterN}`, decisions: d.decisions || [], contradicts: d.contradicts || [], ended: 'ok', cost: { model: 'opus', agents: 1 } })
+      await flushLog()
+      return (d.contradicts || []).length ? blockWith(`${id}: the change contract's pick contradicts ${d.contradicts.join(', ')}`, '', [], 'contradicts') : null
+    }
     const verdictOf = (r) => verdictLine(r) || 'needs changes'
     const acceptPlan = async () => {
       const acc = await step(`${id} accept contract`, 'Build',
@@ -735,17 +744,14 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
   let cwActions = [...(s.contractActions || [])]
   const saveCw = () => record(`${TF}/contract-wrong`, { task: id }, { ok: true, problem: '', count: cwCount, actions: cwActions }, 'Build')
   // runs the waves of briefs in folder: what a run saved there is in resume (passed, implemented, failed); label goes before each step label
-  // runWaves builds the briefs wave by wave; round is 0 for the waves stage and n for fix round n. Each brief's run log line is added when it returns.
+  // runWaves builds the briefs wave by wave; round is 0 for the waves stage and n for fix round n. Each brief's run log line is added and flushed when its result is saved.
   const runWaves = async (briefs0, folder, label, resume, round) => {
-    const briefLines = {}
     const briefRs = {}
-    const out = await runWavesIn(briefs0, folder, label, resume, round, briefLines, briefRs)
-    for (const l of Object.values(briefLines)) logLine(l)
-    await flushLog()
+    const out = await runWavesIn(briefs0, folder, label, resume, round, briefRs)
     for (const r of Object.values(briefRs)) if (r) { T.decisions.push(...(r.decisions || [])); T.contradicts.push(...(r.contradicts || [])) }
     return out
   }
-  const runWavesIn = async (briefs0, folder, label, resume, round, briefLines, briefRs) => {
+  const runWavesIn = async (briefs0, folder, label, resume, round, briefRs) => {
   const briefs = [...briefs0].sort((a, b) => a.wave - b.wave)
   const wavesOut = { ok: true, problem: '', briefs: [] }
   // the implementer's prompt: the brief's text, then its bounds, its one test command, the contract-wrong exit and the commit line
@@ -1024,12 +1030,15 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
     // a brief's output record, from its verdict and, for a regate, what the regate changed
     const briefOut = (x, extra) => ({ waveStart: x.waveStart, restarts: x.restarts, recuts: x.recuts || 0, ok: !!good(x.r), problem: good(x.r) ? '' : (x.r ? x.r.problem : 'implementer failed'), gatePassed: !!good(x.r), gate: x.gate ? x.gate.steps : [], gateCommit: x.gateCommit, commits: x.mine.map((c) => c.hash), stray: x.strays.map((c) => c.hash), foreign: x.foreign.map((y) => y.c.hash), acceptedStrays: x.gate ? x.gate.acceptedStrays || [] : [], fixerCommit: x.gate ? x.gate.fixerCommit || '' : '', fixerKept: x.gate ? x.gate.fixerKept || [] : [], fixerDropped: x.gate ? x.gate.fixerDropped || [] : [], result: x.r, ...extra })
     // saveBrief saves a brief's output and keeps its run log line, a later save of the same brief replacing the earlier one
-    const saveBrief = (x, extra) => {
+    // saveBrief records the brief's result and adds its run log line, with the decisions and contradictions it reported, flushed at once
+    const saveBrief = async (x, extra) => {
       const e = extra || {}
       const o = briefOut(x, e)
-      briefLines[x.b.id] = { kind: 'brief', task: id, round, id: x.b.id, wave: x.b.wave, title: x.b.title, model: modelOf(x.b), bounds: x.b.bounds, commits: o.commits, gate: o.gate, regate: e.regate || [], restarts: o.restarts, recuts: o.recuts, acceptedStrays: o.acceptedStrays, noReport: !!x.noReport, hitCap: hitCap(x.r) || !!x.hitCap, ended: e.regatePending ? 'regate pending' : good(x.r) ? 'gate passed' : o.problem, cost: { model: modelOf(x.b), agents: 1 + o.restarts + o.recuts } }
+      logLine({ kind: 'brief', task: id, round, id: x.b.id, wave: x.b.wave, title: x.b.title, model: modelOf(x.b), bounds: x.b.bounds, commits: o.commits, gate: o.gate, regate: e.regate || [], restarts: o.restarts, recuts: o.recuts, acceptedStrays: o.acceptedStrays, noReport: !!x.noReport, hitCap: hitCap(x.r) || !!x.hitCap, ended: e.regatePending ? 'regate pending' : good(x.r) ? 'gate passed' : o.problem, decisions: (x.r && x.r.decisions) || [], contradicts: (x.r && x.r.contradicts) || [], cost: { model: modelOf(x.b), agents: 1 + o.restarts + o.recuts } })
       briefRs[x.b.id] = x.r
-      return record(`${folder}/briefs/${x.b.id}`, { id: x.b.id, wave: x.b.wave, title: x.b.title }, o, 'Build')
+      const out = await record(`${folder}/briefs/${x.b.id}`, { id: x.b.id, wave: x.b.wave, title: x.b.title }, o, 'Build')
+      await flushLog()
+      return out
     }
     // a re-cut brief from the planner, checked: its test is one non-empty fast command; returns the brief to build, or why not
     const checkCut = (b, nb, reason) => {
@@ -1503,6 +1512,7 @@ if (saved.writeTasks.saved) {
   dependsOn = saved.writeTasks.dependsOn || {}
   writeBlocked = saved.writeTasks.blocked || []
   log('write-tasks: tasks saved; saving the symbol table again')
+  if (!saved.writeTasks.logged) await logWriteTasks({ blocked: writeBlocked }, AGENT_CALLS, '', saved.writeTasks.decisions || [])
   await saveSymbols({ tasks: accepted })
 } else await writeTasks()
 if (!writeTasksOK) {
