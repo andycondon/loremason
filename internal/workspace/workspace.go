@@ -133,7 +133,7 @@ func checkToolsets(toolsets map[string][]ToolsetUse, products map[string]string)
 		}
 		seen := map[string]bool{}
 		for i, use := range toolsets[id] {
-			if use.Toolset == "" {
+			if strings.TrimSpace(use.Toolset) == "" {
 				return fmt.Errorf("toolsets.%s[%d].toolset is empty; name a toolset foreman ships", id, i)
 			}
 			if seen[use.Toolset] {
@@ -161,9 +161,9 @@ func checkToolsets(toolsets map[string][]ToolsetUse, products map[string]string)
 			fixers := map[string]bool{}
 			for j, f := range use.Fixers {
 				switch {
-				case f.Name == "":
+				case strings.TrimSpace(f.Name) == "":
 					return fmt.Errorf("toolsets.%s[%d].fixers[%d].name is empty; name the fixer", id, i, j)
-				case f.Run == "":
+				case strings.TrimSpace(f.Run) == "":
 					return fmt.Errorf("toolsets.%s[%d].fixers[%d].run is empty; give the fixer's command", id, i, j)
 				case fixers[f.Name]:
 					return fmt.Errorf("toolsets.%s[%d].fixers[%d]: a fixer named %s is listed already; give each fixer its own name", id, i, j, f.Name)

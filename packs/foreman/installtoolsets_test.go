@@ -38,6 +38,19 @@ func TestInstallToolsetsNamesEachMissingToolset(t *testing.T) {
 	}
 }
 
+func TestInstallToolsetsRefusesAConfigTheBuildWouldRefuse(t *testing.T) {
+	s := newStub(t, nil)
+	s.catalogue = kitCatalogue(t)
+	s.config(t, "products:\n  iot: ../iot\ntoolsets:\n  iot:\n    - toolset: kit\n      paths: [server]\n      commands: {zzz: a, aaa: b}\n")
+	code, out, errOut := s.run("install-toolsets")
+	if code != 1 || out != "" || !strings.Contains(errOut, "toolsets.iot[0].commands.aaa: kit has no tool named aaa") {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	if len(s.installer.Installed) != 0 {
+		t.Errorf("installed %v, want none", s.installer.Installed)
+	}
+}
+
 func TestInstallToolsetsGolden(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -46,6 +59,7 @@ func TestInstallToolsetsGolden(t *testing.T) {
 	}{
 		{"installed", "products:\n  iot: ../iot\ntoolsets:\n  iot:\n    - toolset: kit\n      paths: [server]\n", nil},
 		{"missing", "products:\n  iot: ../iot\ntoolsets:\n  iot:\n    - toolset: kit\n      paths: [server]\n    - toolset: nope\n      paths: [site]\n", map[string]error{"kit": errors.New("kit-install failed")}},
+		{"badconfig", "products:\n  iot: ../iot\ntoolsets:\n  iot:\n    - toolset: kit\n      paths: [server]\n      commands: {zzz: a, aaa: b}\n", nil},
 		{"none", "products:\n  iot: ../iot\n", nil},
 	}
 	for _, c := range cases {

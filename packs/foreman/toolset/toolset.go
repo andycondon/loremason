@@ -112,6 +112,9 @@ func Parse(data []byte) (Toolset, error) {
 		return Toolset{}, fmt.Errorf("`files` is missing")
 	}
 	for i, p := range w.Files {
+		if strings.Contains(p, "/") {
+			return Toolset{}, fmt.Errorf("files[%d]: %s has a /; patterns match a file's base name", i, p)
+		}
 		if _, err := path.Match(p, ""); err != nil {
 			return Toolset{}, fmt.Errorf("files[%d]: %s isn't a pattern path.Match takes", i, p)
 		}
@@ -119,7 +122,12 @@ func Parse(data []byte) (Toolset, error) {
 	if blank(w.Install) {
 		return Toolset{}, fmt.Errorf("`install` is missing")
 	}
+	gateKeys := make([]string, 0, len(w.Gate))
 	for k := range w.Gate {
+		gateKeys = append(gateKeys, k)
+	}
+	sort.Strings(gateKeys)
+	for _, k := range gateKeys {
 		if !isStep(k) {
 			return Toolset{}, fmt.Errorf("gate.%s isn't a gate step; the steps are %s", k, strings.Join(GateSteps, ", "))
 		}

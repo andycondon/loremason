@@ -2,8 +2,10 @@ package foreman
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"sort"
 
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/packs/foreman/toolset"
@@ -34,6 +36,23 @@ func installToolsets(m Mason) *cli.Command {
 				cat, err := m.Toolsets()
 				if err != nil {
 					return fmt.Errorf("the shipped toolsets are broken: %w", err)
+				}
+				ids := make([]string, 0, len(w.Config.Toolsets))
+				for id := range w.Config.Toolsets {
+					ids = append(ids, id)
+				}
+				sort.Strings(ids)
+				bad := false
+				for _, id := range ids {
+					_, err := toolset.ForProduct(id, w.Config.Toolsets[id], cat)
+					var unknown *toolset.UnknownError
+					if err != nil && !errors.As(err, &unknown) {
+						fmt.Fprintln(env.Stderr, err)
+						bad = true
+					}
+				}
+				if bad {
+					return cli.ErrFailed
 				}
 				r := toolset.InstallAll(context.Background(), w.Config.Toolsets, cat, m.Installer(env, w.Root))
 				for _, n := range r.Installed {

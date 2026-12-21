@@ -5,6 +5,11 @@
 # go toolset's testing method.
 cd "$(dirname "$0")/.." || exit 1
 out="$(grep -rnE --exclude-dir=testing-method '(^|[^[:alnum:]_])Go([^[:alnum:]_]|$)|gopls|go/packages|gofmt|go (test|vet|doc|list|build|install)' plugins/foreman/skills plugins/foreman/agents)"
+status=$?
+if [ "$status" -gt 1 ]; then
+	echo "nolanguage.sh couldn't read foreman's skills and agents"
+	exit 1
+fi
 if [ -n "$out" ]; then
 	echo "foreman's skills and agents name a language:"
 	echo "$out"
