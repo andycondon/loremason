@@ -14,6 +14,7 @@ const SKILL = (name) => `${I.pluginRoot}/skills/${name}/SKILL.md`
 const HEAD = (stageFolder) => `Run context:
 - PRD: ${I.prd}
 - product: ${I.product}, its folder ${I.productFolder}
+- worktree: ${I.worktree}, on branch ${I.branch}: the run's one worktree and branch; every task reads, builds and commits there, in build order, never in the product folder
 - workspace: ${I.workspace}
 - run: ${I.runID}, its folder ${I.runFolder}
 - base commit: ${I.baseCommit}
@@ -35,7 +36,7 @@ const S = {
   taskReview: obj({ verdict: STR, findings: STRS }, ['verdict', 'findings']),
   accept: obj({ accepted: { type: 'boolean' } }, ['accepted']),
   finish: obj({ tasks: STRS, symbolsCommand: STR }, ['tasks', 'symbolsCommand']),
-  fresh: obj({ taskStart: STR, branch: STR, trailer: STR }, ['taskStart', 'branch', 'trailer']),
+  fresh: obj({ taskStart: STR, trailer: STR }, ['taskStart', 'trailer']),
   plan: obj({
     briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, brief: STR }, required: ['id', 'wave', 'title', 'brief'] } },
     gaps: STRS,
@@ -73,6 +74,7 @@ const good = (r) => r && r.ok
 const WT = `${I.runFolder}/write-tasks`
 const accepted = []
 let symbolsCommand = ''
+let writeTasksOK = false
 
 async function writeTasks() {
   const pre = await A(`${HEAD(WT)}\n\nSplit the PRD into task outlines in build order.`,
@@ -115,13 +117,16 @@ async function writeTasks() {
   const fin = await step('save tasks and symbols', 'Write tasks',
     `${HEAD(WT)}\n\nDo these in order.
 1. Write ${WT}/tasks.json holding exactly ${JSON.stringify({ tasks: accepted })}.
-2. Pick one tracked file in ${I.productFolder} that a toolset covers (try git ls-files; use the first that works). Run mason toolset ${I.product} <that file> and take the command of the tool in its tools list named symbols.
-3. Run that command once with sh -c in ${I.productFolder}, saving its stdout to ${WT}/symbols.json.
+2. Pick one tracked file in ${I.worktree} that a toolset covers (try git ls-files; use the first that works). Run mason toolset ${I.product} <that file> and take the command of the tool in its tools list named symbols.
+3. Run that command once with sh -c in ${I.worktree}, saving its stdout to ${WT}/symbols.json.
 If the toolset has no symbols tool, say so in problem and return an empty symbolsCommand with ok true.
 Return tasks (the task IDs, as written in step 1) and symbolsCommand (the command, with ./... as it was run).`, S.finish)
   if (good(fin)) symbolsCommand = fin.symbolsCommand || ''
   if (!symbolsCommand) log('write-tasks: no symbols tool; no fresh tables')
   stage.symbolsCommand = symbolsCommand
+  stage.ok = !!good(fin)
+  stage.problem = good(fin) ? (fin.problem || '') : (fin ? fin.problem : 'save step failed')
+  writeTasksOK = stage.ok
   await record(WT, { prd: I.prd, product: I.product }, stage, 'Write tasks')
 }
 
@@ -158,7 +163,7 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
       if (!ok) log(`${id}: contract: ${out.problem}`)
       return ok
     }
-    const brief = (mode) => `${CH}\n\nDraft a change contract in mode ${mode}.\n- task: ${id}\n- workspace: ${I.workspace}\n- product: ${I.product}, its folder ${I.productFolder}\n- initiative slug: the initiative the task is part_of (read it with mason show ${id})\nReturn noSymbols true when your report is the ### No symbols one; plan is the plan's ID.`
+    const brief = (mode) => `${CH}\n\nDraft a change contract in mode ${mode}.\n- task: ${id}\n- workspace: ${I.workspace}\n- product: ${I.product}, its run worktree ${I.worktree}\n- initiative slug: the initiative the task is part_of (read it with mason show ${id})\nReturn noSymbols true when your report is the ### No symbols one; plan is the plan's ID.`
     let plan = st.plan
     let prior = 0
     if (st.state === 'none') {
@@ -197,13 +202,13 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
     for (let n = prior + 1; n <= 3; n++) {
       info.rounds = n
       const pc = await step(`${id} pre-round check ${n}`, 'Build',
-        `${CH}\n\nDo the pre-round check, the 'Check the contract before the round' section of ${SKILL('review-change-contract')}, for plan ${plan}. Use a scratch clone of ${I.productFolder}; change nothing in the product folder. Return passed true when both checks pass (or when the check can't run and that section says to go on to the round). When it fails, passed is false and report is that section's failure report, word for word. The report is empty when passed.`, S.precheck)
+        `${CH}\n\nDo the pre-round check, the 'Check the contract before the round' section of ${SKILL('review-change-contract')}, for plan ${plan}. Use a scratch clone of ${I.worktree}; change nothing in the worktree. Return passed true when both checks pass (or when the check can't run and that section says to go on to the round). When it fails, passed is false and report is that section's failure report, word for word. The report is empty when passed.`, S.precheck)
       if (!good(pc)) return finish(false, 'pre-round check step failed')
       let verdict
       if (!pc.passed) { report = pc.report; verdict = 'needs changes' }
       else {
         const rb = await step(`${id} contract review brief ${n}`, 'Build',
-          `${CH}\n\nBuild the reviewer's brief for round ${n} of plan ${plan}, word for word as the 'Run a round' section of ${SKILL('review-change-contract')} gives it, filled in: the plan ${plan}, task ${id}, the task's accepted decisions (its 'Gather the decisions' section), product ${I.product} at ${I.productFolder}, the round number${n > 1 ? ', and the previous round\'s report word for word with which of its fixes the drafter applied (previous report:\n' + report + ')' : ''}. Paste in the text of ${SKILL('testing-method')}, word for word. Return the whole brief in brief.`, S.contractBrief)
+          `${CH}\n\nBuild the reviewer's brief for round ${n} of plan ${plan}, word for word as the 'Run a round' section of ${SKILL('review-change-contract')} gives it, filled in: the plan ${plan}, task ${id}, the task's accepted decisions (its 'Gather the decisions' section), product ${I.product} at ${I.worktree}, the round number${n > 1 ? ', and the previous round\'s report word for word with which of its fixes the drafter applied (previous report:\n' + report + ')' : ''}. Paste in the text of ${SKILL('testing-method')}, word for word. Return the whole brief in brief.`, S.contractBrief)
         if (!good(rb)) return finish(false, 'review brief step failed')
         const rv = await A(rb.brief, { label: `${id} contract review ${n}`, phase: 'Build', model: 'opus', agentType: 'loremason:reviewer', schema: S.contractReview })
         if (!good(rv)) return finish(false, 'reviewer failed')
@@ -237,12 +242,13 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
   // plan
   const fresh = await step(`${id} plan setup`, 'Build',
     `${H('plan')}\n\nDo these in order.
-1. taskStart: run git rev-parse HEAD in ${I.productFolder}.
-2. branch: the branch checked out there (git branch --show-current).
-3. trailer: the commit trailer lines ${I.product}'s development guide asks commits to end with, or the word none.
-4. Fresh table: run git diff --name-only ${I.baseCommit}..HEAD in ${I.productFolder}. Keep the files a toolset covers (mason toolset ${I.product} <files>). For each package folder holding such files, run this symbols command with ./<dir> in place of ./... and merge the outputs into ${TF}/plan/fresh-symbols.json (make the folder first): ${symbolsCommand || '(none: skip this step)'}
+1. taskStart: run git rev-parse HEAD in ${I.worktree}.
+2. trailer: the commit trailer lines ${I.product}'s development guide asks commits to end with, or the word none.
+3. Fresh table: run git diff --name-only ${I.baseCommit}..HEAD in ${I.worktree}. Keep the files a toolset covers (mason toolset ${I.product} <files>). For each package folder holding such files, run this symbols command with ./<dir> in place of ./... and merge the outputs into ${TF}/plan/fresh-symbols.json (make the folder first): ${symbolsCommand || '(none: skip this step)'}
    If nothing changed, or the command is none, write no file.
-Return taskStart, branch, trailer.`, S.fresh)
+Return taskStart, trailer.`, S.fresh)
+  let taskStart = good(fresh) ? fresh.taskStart : ''
+  let trailer = good(fresh) ? fresh.trailer : ''
   const freshPath = `${TF}/plan/fresh-symbols.json`
   let plan = null
   let planPrompt = null
@@ -250,22 +256,24 @@ Return taskStart, branch, trailer.`, S.fresh)
     planPrompt = `${H('plan')}\n\nPlan task ${id}.
 - task: ${id}
 - workspace: ${I.workspace}
-- branch: ${fresh.branch}
-- commit trailer: ${fresh.trailer}
+- branch: ${I.branch}
+- commit trailer: ${trailer}
 - saved symbol table: ${WT}/symbols.json
 - fresh symbol table: ${freshPath} (absent when no code changed)
 Return the briefs in order, each with its id, wave, title and full text.`
     plan = await A(planPrompt,
       { label: `${id} plan`, phase: 'Build', agentType: 'foreman:planner', schema: S.plan })
   } else plan = { ok: false, problem: 'plan setup failed' }
-  if (!await done('plan', { task: id, branch: good(fresh) ? fresh.branch : null, trailer: good(fresh) ? fresh.trailer : null, savedTable: `${WT}/symbols.json`, freshTable: freshPath, setup: fresh, brief: planPrompt }, plan)) return { id, stages }
+  if (!await done('plan', { task: id, branch: I.branch, trailer: good(fresh) ? trailer : null, savedTable: `${WT}/symbols.json`, freshTable: freshPath, setup: fresh, brief: planPrompt }, plan)) return { id, stages }
 
   // waves
   const briefs = [...plan.briefs].sort((a, b) => a.wave - b.wave)
   const wavesOut = { ok: true, problem: '', briefs: [] }
+  // each brief's result is saved as it ends so a re-run can skip the briefs whose gate passed; a brief's gate is its implementer's ok report
   for (const b of briefs) {
-    const r = await A(`${H('waves')}\n\nImplement this step brief of task ${id}, in ${I.productFolder}, on branch ${fresh.branch}. Commit locally as you go.\n\n${b.brief}`,
+    const r = await A(`${H('waves')}\n\nImplement this step brief of task ${id}, in ${I.worktree}, on branch ${I.branch}. Commit locally as you go.\n\n${b.brief}`,
       { label: `${id} ${b.id}`, phase: 'Build', agentType: 'foreman:implementer', schema: S.impl })
+    await record(`${TF}/waves/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, { ok: !!good(r), problem: good(r) ? '' : (r ? r.problem : 'implementer failed'), gatePassed: !!good(r), result: r }, 'Build')
     wavesOut.briefs.push({ id: b.id, result: r })
     if (!good(r)) { wavesOut.ok = false; wavesOut.problem = `brief ${b.id} failed${r ? ': ' + r.problem : ''}`; break }
   }
@@ -273,14 +281,14 @@ Return the briefs in order, each with its id, wave, title and full text.`
 
   // slow tests
   const slow = await step(`${id} slow tests`, 'Build',
-    `${H('slow-tests')}\n\nRun ${I.product}'s slow tests in ${I.productFolder}, as its development guide names them. Put a short result in summary; ok is false when they fail.`, S.slow)
-  await done('slow-tests', { productFolder: I.productFolder }, slow)
+    `${H('slow-tests')}\n\nRun ${I.product}'s slow tests in ${I.worktree}, as its development guide names them. Put a short result in summary; ok is false when they fail.`, S.slow)
+  await done('slow-tests', { worktree: I.worktree }, slow)
 
   // review
   const rb = await step(`${id} review brief`, 'Build',
-    `${H('review')}\n\nBuild the brief for a reviewer of task ${id}'s change, which is ${fresh.taskStart}..HEAD in ${I.productFolder}. Read ${SKILL('review-change')}. Write the brief as its step 2 says, with:
+    `${H('review')}\n\nBuild the brief for a reviewer of task ${id}'s change, which is the commits task ${id} made on the run's branch, ${taskStart}..HEAD in ${I.worktree}; it doesn't cover earlier tasks' commits. Read ${SKILL('review-change')}. Write the brief as its step 2 says, with:
 - Intent: the task's Intent and Acceptance criteria from mason show ${id};
-- What to read: the change ${fresh.taskStart}..HEAD in ${I.productFolder}, and its development guide;
+- What to read: the change ${taskStart}..HEAD in ${I.worktree}, and its development guide;
 - the checklist, word for word from that step;
 - the text of the foreman:testing-method skill (${SKILL('testing-method')}), pasted in word for word.
 Return the whole brief in brief.`, S.reviewBrief)
@@ -288,12 +296,12 @@ Return the whole brief in brief.`, S.reviewBrief)
   if (good(rb)) {
     rv = await A(rb.brief, { label: `${id} review`, phase: 'Build', agentType: 'loremason:reviewer', schema: S.review })
   } else rv = { ok: false, problem: 'review brief failed' }
-  await done('review', { change: fresh.taskStart + '..HEAD', brief: good(rb) ? rb.brief : null }, rv)
+  await done('review', { change: taskStart + '..HEAD', brief: good(rb) ? rb.brief : null }, rv)
 
   // fix
   let fx = good(rv) ? { ok: true, skipped: 'nothing to fix' } : { ok: false, problem: 'no review to fix from' }
   if (good(rv) && rv.findings.length > 0) {
-    fx = await A(`${H('fix')}\n\nApply these review findings to task ${id}'s change in ${I.productFolder}, on branch ${fresh.branch}, with one commit:\n${rv.findings.join('\n')}`,
+    fx = await A(`${H('fix')}\n\nApply these review findings to task ${id}'s change in ${I.worktree}, on branch ${I.branch}, with one commit:\n${rv.findings.join('\n')}`,
       { label: `${id} fix`, phase: 'Build', agentType: 'foreman:implementer', schema: S.impl })
   }
   await done('fix', { findings: good(rv) ? rv.findings : [] }, fx)
@@ -303,4 +311,9 @@ Return the whole brief in brief.`, S.reviewBrief)
 await writeTasks()
 const results = []
 for (let i = 0; i < accepted.length; i++) results.push(await buildTask(accepted[i], i + 1))
-return { runID: I.runID, tasks: results }
+const finished = writeTasksOK && results.every((r) => r.stages && r.stages.fix === true)
+if (finished) {
+  await step('save finished', 'Build',
+    `${HEAD(I.runFolder)}\n\nWrite ${I.runFolder}/finished.json holding exactly ${JSON.stringify({ finished: true, tasks: accepted })}. Write the text as given; change nothing else.`)
+}
+return { runID: I.runID, finished, tasks: results }
