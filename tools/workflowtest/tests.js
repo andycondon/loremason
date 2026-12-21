@@ -1,0 +1,87 @@
+// One test per rule of the build workflow's resume and ordering. Each runs the
+// workflow against the fake run environment, once or twice (the re-run).
+var FAILED = []
+function eq(name, got, want) {
+  if (JSON.stringify(got) !== JSON.stringify(want)) FAILED.push(name + ': got ' + JSON.stringify(got) + ', want ' + JSON.stringify(want))
+}
+function has(c) { return CALLS.indexOf(c) >= 0 }
+var A1 = ['base', 'task_A B1', 'task_A B2']
+
+var TESTS = {
+  'a complete run builds every task in build order and finishes': async function () {
+    var r = await runOnce()
+    eq('finished', r.finished, true)
+    eq('git', GIT.filter(function (c) { return / B\d$/.test(c) }), ['task_A B1', 'task_A B2', 'task_B B1', 'task_B B2', 'task_C B1', 'task_C B2'])
+    eq('review covers only its task', REVIEWED['task_B review'], ['task_B B1', 'task_B B2'])
+  },
+  'a failed brief stops the run before later tasks, and the re-run resumes on it': async function () {
+    FAIL['task_B B2'] = true
+    var r = await runOnce()
+    eq('run 1 finished', r.finished, false)
+    eq('run 1 git', GIT, A1.concat(['task_B B1']))
+    delete FAIL['task_B B2']
+    r = await runOnce()
+    eq('run 2 finished', r.finished, true)
+    eq('run 2 git', GIT.filter(function (c) { return / B\d$/.test(c) }), ['task_A B1', 'task_A B2', 'task_B B1', 'task_B B2', 'task_C B1', 'task_C B2'])
+    eq('finished task not built again', has('task_A plan'), false)
+    eq('brief whose gate passed not built again', has('task_B B1'), false)
+    eq('review covers only task_B', REVIEWED['task_B review'], ['task_B B1', 'task_B B2'])
+  },
+  'a failed review stops the run, and the re-run reviews only that task': async function () {
+    FAIL['task_A review'] = true
+    await runOnce()
+    eq('run 1 git', GIT, A1)
+    delete FAIL['task_A review']
+    await runOnce()
+    eq('review covers only task_A', REVIEWED['task_A review'], ['task_A B1', 'task_A B2'])
+    eq('plan reused', has('task_A plan'), false)
+    eq('waves not run again', has('task_A B1'), false)
+  },
+  'a task resumes at its first stage with no saved output': async function () {
+    FAIL['task_A review'] = true
+    await runOnce()
+    delete FAIL['task_A review']
+    delete FS[tf('task_A', 1) + '/plan/output.json']
+    await runOnce()
+    eq('plan made again', has('task_A plan'), true)
+  },
+  'a new plan rebuilds its briefs even when ids match the old plan': async function () {
+    FAIL['task_A review'] = true
+    await runOnce()
+    delete FAIL['task_A review']
+    ;['plan', 'waves', 'slow-tests'].forEach(function (n) { delete FS[tf('task_A', 1) + '/' + n + '/output.json'] })
+    PLANS.task_A = [{ id: 'B1', wave: 1, title: 'new', brief: 'new 1' }]
+    await runOnce()
+    eq('new brief built', has('task_A B1'), true)
+  },
+  'a run whose tasks were not saved builds nothing': async function () {
+    FAIL['save tasks'] = true
+    var r = await runOnce()
+    eq('finished', r.finished, false)
+    eq('git', GIT, ['base'])
+  },
+  'a failed symbol save keeps the saved tasks: the re-run drafts nothing again': async function () {
+    FAIL['save symbols'] = true
+    var r = await runOnce()
+    eq('run 1 finished', r.finished, false)
+    eq('run 1 git', GIT, ['base'])
+    delete FAIL['save symbols']
+    r = await runOnce()
+    eq('run 2 finished', r.finished, true)
+    eq('no new drafts', CALLS.filter(function (c) { return /^(pre-planner|draft |accept )/.test(c) }), [])
+    eq('commits once each', GIT.filter(function (c) { return / B\d$/.test(c) }).length, 6)
+  },
+}
+
+async function runAll() {
+  var names = Object.keys(TESTS)
+  for (var i = 0; i < names.length; i++) {
+    reset()
+    var before = FAILED.length
+    try { await TESTS[names[i]]() } catch (e) { FAILED.push(names[i] + ': threw ' + e.message) }
+    print((FAILED.length === before ? 'ok   ' : 'FAIL ') + names[i])
+  }
+  FAILED.forEach(function (f) { print(f) })
+  if (FAILED.length) throw new Error(FAILED.length + ' workflow test(s) failed')
+}
+runAll()

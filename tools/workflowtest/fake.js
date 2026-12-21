@@ -1,0 +1,78 @@
+// A fake run environment for the build workflow: the run folder is a map from
+// path to parsed JSON, the branch's history is a list, and each agent is a stub
+// chosen by label. It mirrors what the workflow's prompts ask the run steps to
+// do, so a test proves the workflow's own rules, not the agents.
+var ARGS = { prd: 'prd_x', product: 'p', productFolder: '/p', workspace: '/ws', runID: 'R', runFolder: '/ws/.loremason/runs/R', baseCommit: 'c0', worktree: '/ws/.worktrees/R', branch: 'R', pluginRoot: '/pl' }
+var RF = ARGS.runFolder
+var STAGE_NAMES = ['contract', 'plan', 'waves', 'slow-tests', 'review', 'fix']
+var FS, GIT, CALLS, FAIL, PLANS, REVIEWED, LOG
+
+function reset() { FS = {}; GIT = ['base']; CALLS = []; FAIL = {}; PLANS = {}; REVIEWED = {}; LOG = [] }
+function head() { return 'c' + (GIT.length - 1) }
+function log(s) { LOG.push(s) }
+function tf(id, pos) { return RF + '/tasks/' + String(pos).padStart(2, '0') + '-' + id }
+function work() { return CALLS.filter(function (c) { return c.indexOf('record ') !== 0 && c !== 'resume state' }) }
+
+function savedStages(TF) {
+  var saved = []
+  STAGE_NAMES.forEach(function (n) {
+    var o = FS[TF + '/' + n + '/output.json']
+    if (!o || !o.ok) return
+    if (n === 'plan') { var i = FS[TF + '/plan/input.json']; if (!i || !i.setup || !i.setup.taskStart) return }
+    saved.push(n)
+  })
+  return saved
+}
+
+function resume() {
+  var WT = RF + '/write-tasks'
+  var o = FS[WT + '/output.json'], t = FS[WT + '/tasks.json']
+  var w = { saved: !!(o && o.ok && t), tasksSaved: !!t, tasks: t ? t.tasks : [], symbolsCommand: o && o.ok ? o.symbolsCommand || '' : '' }
+  var tasks = (t ? t.tasks : []).map(function (id, i) {
+    var TF = tf(id, i + 1), saved = savedStages(TF), hasPlan = saved.indexOf('plan') >= 0
+    var pin = FS[TF + '/plan/input.json']
+    var passed = Object.keys(FS).filter(function (k) { return k.indexOf(TF + '/waves/briefs/') === 0 && /output\.json$/.test(k) && FS[k].gatePassed })
+      .map(function (k) { return k.split('/').slice(-2)[0] })
+    return {
+      id: id, saved: saved, taskStart: hasPlan ? pin.setup.taskStart : '', trailer: hasPlan ? pin.trailer : '',
+      briefs: hasPlan ? FS[TF + '/plan/output.json'].briefs.map(function (b) { return { id: b.id, wave: b.wave, title: b.title } }) : [],
+      passed: passed, reviewFindings: saved.indexOf('review') >= 0 ? FS[TF + '/review/output.json'].findings : [],
+    }
+  })
+  return { ok: true, problem: '', writeTasks: w, tasks: tasks }
+}
+
+async function agent(prompt, opts) {
+  var L = opts.label
+  CALLS.push(L)
+  if (FAIL[L]) return { ok: false, problem: 'failed: ' + L }
+  if (L.indexOf('record ') === 0) {
+    var f = prompt.match(/Run mkdir -p (\S+)\./)[1]
+    FS[f + '/input.json'] = JSON.parse(prompt.match(/input\.json:\n(.*)\n\noutput\.json:/)[1])
+    FS[f + '/output.json'] = JSON.parse(prompt.match(/output\.json:\n(.*)$/)[1])
+    return { ok: true, problem: '' }
+  }
+  if (L === 'resume state') return resume()
+  if (L === 'pre-planner') return { ok: true, problem: '', initiative: 'x', outlines: ['A', 'B', 'C'].map(function (t) { return { title: t, delivers: t, requirements: [] } }) }
+  if (L.indexOf('draft ') === 0) return { ok: true, problem: '', task: 'task_' + L.slice(6) }
+  if (L.indexOf('review task_') === 0) return { ok: true, problem: '', verdict: 'ready', findings: [] }
+  if (L.indexOf('accept ') === 0) return { ok: true, problem: '', accepted: true }
+  if (L === 'save tasks') { FS[RF + '/write-tasks/tasks.json'] = JSON.parse(prompt.match(/holding exactly (\{.*\})\./)[1]); return { ok: true, problem: '' } }
+  if (L === 'save symbols') return { ok: true, problem: '', tasks: [], symbolsCommand: '' }
+  if (/ contract/.test(L)) return { ok: true, problem: '', state: 'none', plan: '', priorRounds: 0, lastReport: '', noSymbols: true }
+  if (/ plan setup$/.test(L)) return { ok: true, problem: '', taskStart: head(), trailer: 'none' }
+  if (/ plan$/.test(L)) { var id = L.split(' ')[0]; return { ok: true, problem: '', gaps: [], briefs: PLANS[id] || [{ id: 'B1', wave: 1, title: 't1', brief: 'do 1' }, { id: 'B2', wave: 2, title: 't2', brief: 'do 2' }] } }
+  if (/ B\d$/.test(L)) { GIT.push(L); return { ok: true, problem: '', commits: [head()], departures: [] } }
+  if (/ slow tests$/.test(L)) return { ok: true, problem: '', summary: 'pass' }
+  if (/ review brief$/.test(L)) return { ok: true, problem: '', brief: 'REVIEW RANGE ' + prompt.match(/, (\S*)\.\.HEAD in/)[1] + '..HEAD' }
+  if (/ review$/.test(L)) {
+    var from = prompt.match(/REVIEW RANGE (\S*)\.\.HEAD/)[1]
+    REVIEWED[L] = GIT.slice(parseInt(from.slice(1)) + 1)
+    return { ok: true, problem: '', verdict: 'ok', findings: [] }
+  }
+  if (/ fix$/.test(L)) { GIT.push(L); return { ok: true, problem: '', commits: [], departures: [] } }
+  if (L === 'save finished') { FS.finished = true; return { ok: true, problem: '' } }
+  return { ok: true, problem: '' }
+}
+
+function runOnce() { CALLS = []; REVIEWED = {}; return main(ARGS, agent, log) }
