@@ -1127,6 +1127,64 @@ var TESTS = {
     eq('F1 holds its finding', PROMPTS['task_A fix 1 F1'].indexOf('f-one') >= 0, true)
     eq('F2 holds its finding', PROMPTS['task_A fix 1 F2'].indexOf('f-two') >= 0, true)
   },
+  'the review brief holds the low-severity definition and the slow step result': async function () {
+    SLOW['task_A slow tests 1'] = { ok: true, problem: '', summary: 'image tests ran', passed: true, stopped: false }
+    await runOnce()
+    var rb = PROMPTS['task_A review brief 1']
+    eq('low severity defined', rb.indexOf('is low severity; the reviewer returns it in deferred') >= 0, true)
+    eq('slow summary', rb.indexOf('image tests ran (passed)') >= 0, true)
+  },
+  'the slow command is quoted into the time-limit line': async function () {
+    SLOWCMD['task_A slow command 1'] = "go test -run 'A B' ./..."
+    await runOnce()
+    eq('quoted', PROMPTS['task_A slow tests 1'].indexOf("mason time-limit 60m 'go test -run '\\''A B'\\'' ./...'") >= 0, true)
+  },
+  'a guide with no slow command runs no slow tests and passes': async function () {
+    SLOWCMD['task_A slow command 1'] = ''
+    await runOnce()
+    eq('no slow tests step', has('task_A slow tests 1'), false)
+    eq('saved passed', FS[tf('task_A', 1) + '/round-1/slow-tests/output.json'].passed, true)
+  },
+  'a fix plan with a wave 0 brief fails the plan and the run stops': async function () {
+    CHOICES['task_A review 1 findings'] = ['f-one']
+    FIXPLANS['task_A fix plan 1'] = [brief('F1', 0, ['fx1'])]
+    var r = await runOnce()
+    var o = FS[tf('task_A', 1) + '/round-1/fix-plan/output.json']
+    eq('not ok', o.ok, false)
+    eq('problem', o.problem, 'fix brief F1: wave 0; fix briefs start at wave 1')
+    eq('no fix brief ran', has('task_A fix 1 F1'), false)
+    eq('not finished', r.finished, false)
+  },
+  'a fix plan with no briefs, or with gaps, fails and names the open findings': async function () {
+    CHOICES['task_A review 1 findings'] = ['f-one']
+    FIXPLANS['task_A fix plan 1'] = []
+    var r = await runOnce()
+    var o = FS[tf('task_A', 1) + '/round-1/fix-plan/output.json']
+    eq('not ok', o.ok, false)
+    eq('names the finding', o.problem.indexOf('findings left open: f-one') >= 0, true)
+    eq('no second round', has('task_A slow tests 2'), false)
+    eq('not finished', r.finished, false)
+  },
+  'a re-run after the fix plan was saved gives the fix implementer its finding': async function () {
+    CHOICES['task_A review 1 findings'] = ['f-one']
+    FAIL['task_A fix 1 wave 1 start'] = true
+    await runOnce()
+    delete FAIL['task_A fix 1 wave 1 start']
+    PROMPTS = {}
+    CALLS = []
+    await runOnce()
+    eq('F1 holds its finding', PROMPTS['task_A fix 1 F1'].indexOf('f-one') >= 0, true)
+  },
+  'a re-run after the fix waves were saved runs them no more': async function () {
+    CHOICES['task_A review 1 findings'] = ['f-one']
+    FAIL['task_A slow tests 2'] = true
+    await runOnce()
+    eq('run 1 ran the fix waves', has('task_A fix 1 wave 1 suite'), true)
+    delete FAIL['task_A slow tests 2']
+    await runOnce()
+    eq('fix waves not run again', has('task_A fix 1 wave 1 suite'), false)
+    eq('slow step 2 ran', has('task_A slow tests 2'), true)
+  },
   'a deferred finding is not cut into a fix brief': async function () {
     CHOICES['task_A review 1 findings'] = ['f-major']
     CHOICES['task_A review 1 deferred'] = ['f-wording']

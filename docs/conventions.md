@@ -249,12 +249,12 @@ toolsets:
       paths: [server]
       commands:
         test: make test
-      measure: make mutate ./...
+      measure: go test -tags mutate -run Mutate ./...
 ```
 
 `mason toolset <product> <file>...` prints the toolset that covers the files, and each of its tools, as JSON; it refuses files that two listed toolsets cover. `mason install-toolsets` installs each toolset a product lists, and exits 1 naming each one it couldn't install. Before it installs anything it refuses a config the build would refuse, such as a command overriding a tool the toolset lacks, and names every such fault and every toolset foreman doesn't ship. `mason time-limit <limit> <command>` runs the command with sh and stops it, and the processes it started, when the limit passes; it exits 2 on a limit that isn't a duration above zero, and 1 when the command is stopped or fails.
 
-`measure` is a command written for the whole checkout, ending in `./...`. The build runs it before each task's plan with `./<folder>` in place of `./...`, once on each package folder the task's change contract touches, and hands the results to the planner. A product has one, and a config is refused when it is blank or doesn't contain `./...`.
+`measure` is a command written for the whole checkout, ending in `./...` as an argument the command reads as a package pattern (not a `make` target, which would be read as a target name). The build runs it before each task's plan with `./<folder>` in place of `./...`, once on each package folder the task's change contract touches, and hands the results to the planner. A product has one, and a config is refused when it is blank or doesn't contain `./...`.
 
 foreman ships one toolset, `go`. Its symbol producer is `foreman go-symbols ./...`, which writes the symbol table of the Go packages to stdout; its code lookup server is `gopls mcp` behind `foreman lookup`, which offers only `go_search`, `go_symbol_references`, `go_package_api` and `go_diagnostics`. Its gate runs `gofmt -l`, `go build`, `go vet`, the symbol producer and `go test`, and its fixers are `gofmt -w .` and `go mod tidy`.
 

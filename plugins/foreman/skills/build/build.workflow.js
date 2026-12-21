@@ -62,6 +62,7 @@ const S = {
   gateStep: obj({ passed: { type: 'boolean' }, failures: { type: 'array', items: { type: 'object', properties: { files: STRS, text: STR }, required: ['files', 'text'] } } }, ['passed', 'failures']),
   suite: obj({ passed: { type: 'boolean' }, failures: { type: 'array', items: { type: 'object', properties: { files: STRS, text: STR }, required: ['files', 'text'] } } }, ['passed', 'failures']),
   slow: obj({ summary: STR, passed: { type: 'boolean' }, stopped: { type: 'boolean' } }, ['summary', 'passed', 'stopped']),
+  slowCommand: obj({ command: STR }, ['command']),
   measure: obj({ contract: STR, folders: STRS, command: STR }, ['contract', 'folders', 'command']),
   measureRun: obj({ summary: STR, stopped: { type: 'boolean' } }, ['summary', 'stopped']),
   reviewBrief: obj({ brief: STR }, ['brief']),
@@ -73,7 +74,7 @@ const S = {
   precheck: obj({ passed: { type: 'boolean' }, report: STR }, ['passed', 'report']),
   resume: obj({
     writeTasks: { type: 'object', properties: { saved: { type: 'boolean' }, tasksSaved: { type: 'boolean' }, tasks: STRS, dependsOn: { type: 'object' }, blocked: { type: 'array', items: { type: 'object' } }, symbolsCommand: STR }, required: ['saved', 'tasksSaved', 'tasks', 'symbolsCommand'] },
-    tasks: { type: 'array', items: { type: 'object', properties: { id: STR, block: { type: 'object' }, saved: STRS, taskStart: STR, trailer: STR, contract: STR, measure: { type: ['object', 'null'] }, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, model: STR, test: STR, bounds: BOUNDS, derived: { type: 'object', properties: { callSites: STRS, goldenFiles: STRS } } }, required: ['id', 'wave', 'title', 'model', 'test', 'bounds'] } }, passed: STRS, implemented: { type: 'array', items: { type: 'object', properties: { id: STR, waveStart: STR, result: { type: 'object' } }, required: ['id', 'waveStart', 'result'] } }, failed: { type: 'array', items: { type: 'object', properties: { id: STR, waveStart: STR, restarts: { type: 'number' }, recuts: { type: 'number' }, problem: STR, gate: { type: 'array', items: { type: 'object' } }, commits: STRS, result: { type: ['object', 'null'] } }, required: ['id', 'waveStart', 'restarts', 'problem', 'gate', 'commits'] } }, contractWrong: { type: 'number' }, contractActions: STRS, rounds: { type: 'array', items: { type: 'object', properties: { n: { type: 'number' }, saved: STRS, slow: { type: ['object', 'null'] }, review: { type: ['object', 'null'] }, fixPlan: { type: 'array', items: { type: 'object' } }, fixWaves: { type: 'object', properties: { passed: STRS, implemented: { type: 'array', items: { type: 'object' } }, failed: { type: 'array', items: { type: 'object' } } }, required: ['passed', 'implemented', 'failed'] } }, required: ['n', 'saved', 'fixWaves'] } } }, required: ['id', 'saved', 'taskStart', 'trailer', 'contract', 'briefs', 'passed', 'rounds'] } },
+    tasks: { type: 'array', items: { type: 'object', properties: { id: STR, block: { type: 'object' }, saved: STRS, taskStart: STR, trailer: STR, contract: STR, measure: { type: ['object', 'null'] }, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, model: STR, test: STR, bounds: BOUNDS, derived: { type: 'object', properties: { callSites: STRS, goldenFiles: STRS } } }, required: ['id', 'wave', 'title', 'model', 'test', 'bounds'] } }, passed: STRS, implemented: { type: 'array', items: { type: 'object', properties: { id: STR, waveStart: STR, result: { type: 'object' } }, required: ['id', 'waveStart', 'result'] } }, failed: { type: 'array', items: { type: 'object', properties: { id: STR, waveStart: STR, restarts: { type: 'number' }, recuts: { type: 'number' }, problem: STR, gate: { type: 'array', items: { type: 'object' } }, commits: STRS, result: { type: ['object', 'null'] } }, required: ['id', 'waveStart', 'restarts', 'problem', 'gate', 'commits'] } }, contractWrong: { type: 'number' }, contractActions: STRS, rounds: { type: 'array', items: { type: 'object', properties: { n: { type: 'number' }, saved: STRS, slow: { type: ['object', 'null'] }, review: { type: ['object', 'null'] }, fixPlan: { type: 'array', items: { type: 'object', properties: { ...BRIEF.properties, derived: { type: 'object', properties: { callSites: STRS, goldenFiles: STRS } }, inline: { type: 'boolean' } }, required: BRIEF.required } }, fixWaves: { type: 'object', properties: { passed: STRS, implemented: { type: 'array', items: { type: 'object' } }, failed: { type: 'array', items: { type: 'object' } } }, required: ['passed', 'implemented', 'failed'] } }, required: ['n', 'saved', 'fixWaves'] } } }, required: ['id', 'saved', 'taskStart', 'trailer', 'contract', 'briefs', 'passed', 'rounds'] } },
   }, ['writeTasks', 'tasks']),
   contractBrief: obj({ brief: STR }, ['brief']),
   contractReview: obj({ verdict: STR, report: STR, block: STR, blockDetail: STR }, ['verdict', 'report', 'block', 'blockDetail']),
@@ -110,6 +111,7 @@ const STAGES = ['contract', 'measure', 'plan', 'waves', 'rounds']
 
 // a task gets at most this many rounds of slow tests, review and fix briefs
 const ROUNDS = 3
+const ROUNDS_TEXT = ['no', 'one', 'two', 'three', 'four', 'five'][ROUNDS] || String(ROUNDS)
 
 // the wall-clock limit of the slow measurement and of the slow test step
 const SLOW_LIMIT = '60m'
@@ -1126,8 +1128,12 @@ Run no slow test and no slow measurement yourself. ${BRIEF_RULES}`
       slow = RS.slow
       log(`${id}: round ${n}: slow tests saved; not run again`)
     } else {
-      slow = await step(`${id} slow tests ${n}`, 'Build',
-        `${HEAD(`${RD}/slow-tests`)}\n\nRun ${I.product}'s slow tests in ${I.worktree}. Find the slow test command in ${I.product}'s development guide. Then run it in ${I.worktree} as:\nmason time-limit ${SLOW_LIMIT} '<that command>'\nStart it in the background and wait for it to exit (a foreground shell call is cut off well before the limit). Return summary (a short result), passed (true when time-limit exited 0) and stopped (true when its error says it stopped at the time limit). When the guide names no slow test command, run nothing and return passed true, stopped false and a summary that says there is none. Change nothing else.`, S.slow)
+      const sc = await step(`${id} slow command ${n}`, 'Build',
+        `${HEAD(`${RD}/slow-tests`)}\n\nFind ${I.product}'s slow test command in its development guide, and return it as command: exactly as the guide writes it, or an empty string when the guide names none. Run nothing and change nothing.`, S.slowCommand)
+      if (!good(sc)) slow = { ok: false, problem: 'the slow command step failed' }
+      else if (!sc.command) slow = { ok: true, problem: '', summary: 'the development guide names no slow test command; none ran', passed: true, stopped: false }
+      else slow = await step(`${id} slow tests ${n}`, 'Build',
+        `${HEAD(`${RD}/slow-tests`)}\n\nRun ${I.product}'s slow tests in ${I.worktree}. Run this command in ${I.worktree}, in the background, and wait for it to exit (a foreground shell call is cut off well before the limit):\nmason time-limit ${SLOW_LIMIT} ${shq(sc.command)}\nReturn summary (a short result), passed (true when time-limit exited 0) and stopped (true when its error says it stopped at the time limit). Change nothing else.`, S.slow)
       if (!await save('slow-tests', { worktree: I.worktree, limit: SLOW_LIMIT }, slow)) return { id, stages }
     }
 
@@ -1160,7 +1166,7 @@ Return the whole brief in brief.`, S.reviewBrief)
       return { id, stages }
     }
     if (n === ROUNDS) {
-      const blocked = makeBlock(id, `${id}: findings still open after three review and fix rounds`, rv.verdict, rv.findings, 'blocked')
+      const blocked = makeBlock(id, `${id}: findings still open after ${ROUNDS_TEXT} review and fix rounds`, rv.verdict, rv.findings, 'blocked')
       await recordBlock(`${TF}/block`, blocked)
       log(`${id}: blocked: ${blocked.reason}`)
       return { id, stages, blocked }
@@ -1169,7 +1175,7 @@ Return the whole brief in brief.`, S.reviewBrief)
     // the fix plan: the findings cut into fix briefs by the planner's rules
     let fixBriefs = []
     if (had('fix-plan')) {
-      fixBriefs = RS.fixPlan
+      fixBriefs = RS.fixPlan.map((b) => ({ ...b, inline: true }))
       log(`${id}: round ${n}: fix plan saved; reused, not planned again`)
     } else {
       const fixFresh = `${RD}/fix-plan/fresh-symbols.json`
@@ -1203,6 +1209,9 @@ Run no slow test and no slow measurement yourself. Give the fix briefs ids F1, F
           const zero = fp.briefs.find((b) => b.wave === 0)
           if (zero) fp = { ...fp, ok: false, problem: `fix brief ${zero.id}: wave 0; fix briefs start at wave 1` }
         }
+        if (good(fp) && (fp.briefs.length === 0 || (fp.gaps || []).length)) {
+          fp = { ...fp, ok: false, problem: `the fix plan can't cut ${fp.briefs.length === 0 ? 'any brief' : 'every finding'} (${(fp.gaps || []).join('; ') || 'no briefs returned'}); findings left open: ${rv.findings.join('; ')}` }
+        }
         if (good(fp)) fp = splitWaves(fp)
         if (good(fp)) fp = { ...fp, briefs: fp.briefs.map((b, k) => ({ ...b, id: `F${k + 1}`, inline: true })) }
       } else fp = { ok: false, problem: 'fix plan setup failed' }
@@ -1212,10 +1221,14 @@ Run no slow test and no slow measurement yourself. Give the fix briefs ids F1, F
     }
 
     // the fix waves: the fix briefs through the gate, as the build's waves
-    const wr = await runWaves(fixBriefs, `${RD}/fix-waves`, `fix ${n} `, RS.fixWaves)
-    if (wr.blocked) return { id, stages, blocked: wr.blocked }
-    if (wr.pick) return blockOnPick(wr.pick)
-    if (!await save('fix-waves', { briefs: fixBriefs.map((b) => ({ id: b.id, wave: b.wave, title: b.title })) }, wr.wavesOut)) return { id, stages }
+    if (had('fix-waves')) {
+      log(`${id}: round ${n}: fix waves saved; not run again`)
+    } else {
+      const wr = await runWaves(fixBriefs, `${RD}/fix-waves`, `fix ${n} `, RS.fixWaves)
+      if (wr.blocked) return { id, stages, blocked: wr.blocked }
+      if (wr.pick) return blockOnPick(wr.pick)
+      if (!await save('fix-waves', { briefs: fixBriefs.map((b) => ({ id: b.id, wave: b.wave, title: b.title })) }, wr.wavesOut)) return { id, stages }
+    }
   }
   return { id, stages }
 }

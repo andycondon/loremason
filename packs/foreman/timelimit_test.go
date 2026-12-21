@@ -1,11 +1,15 @@
 package foreman
 
 import (
+	"context"
 	"errors"
+	"io"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/packs/foreman/toolset"
 )
 
@@ -41,4 +45,14 @@ func TestTimeLimitRefusesABadLimit(t *testing.T) {
 		assert.Contains(t, stderr, "isn't a time limit; give one such as 60m", limit)
 		assert.Empty(t, s.runner.Ran, limit)
 	}
+}
+
+func TestTimeLimitStopsWhenTheParentIsCancelled(t *testing.T) {
+	s := newStub(t, nil)
+	s.runner.Block = true
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	env := &cli.Env{Stdout: io.Discard, Stderr: io.Discard}
+	err := runUnderLimit(ctx, s.mason(), env, "1h", time.Hour, "sleep 30")
+	assert.ErrorContains(t, err, "stopped before the time limit of 1h: sleep 30")
 }

@@ -5,6 +5,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/andycondon/loremason/internal/cli"
@@ -24,17 +27,28 @@ func timeLimitCmd(m Mason) *cli.Command {
 				if err != nil || d <= 0 {
 					return cli.Usagef("%s isn't a time limit; give one such as 60m", args[0])
 				}
-				ctx, cancel := context.WithTimeout(context.Background(), d)
-				defer cancel()
-				err = m.Runner(env, "").Run(ctx, toolset.Command(args[1]))
-				if errors.Is(err, context.DeadlineExceeded) {
-					return fmt.Errorf("stopped at the time limit of %s: %s", args[0], args[1])
-				}
-				if err != nil {
-					return fmt.Errorf("the command failed: %w", err)
-				}
-				return nil
+				return runUnderLimit(context.Background(), m, env, args[0], d, args[1])
 			}
 		},
 	}
+}
+
+// runUnderLimit runs command until it ends, the limit d passes or ctx or a
+// signal to this process cancels it, which stops the command's processes too.
+func runUnderLimit(parent context.Context, m Mason, env *cli.Env, limit string, d time.Duration, command string) error {
+	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	err := m.Runner(env, "").Run(ctx, toolset.Command(command))
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("stopped at the time limit of %s: %s", limit, command)
+	}
+	if errors.Is(err, context.Canceled) {
+		return fmt.Errorf("stopped before the time limit of %s: %s", limit, command)
+	}
+	if err != nil {
+		return fmt.Errorf("the command failed: %w", err)
+	}
+	return nil
 }

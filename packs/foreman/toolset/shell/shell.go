@@ -1,5 +1,6 @@
 // Package shell is the adapter that runs a toolset's install command, and any
-// command under a time limit, with sh. cmd/mason builds it; domain code takes a toolset.Installer instead.
+// command under a time limit, with sh. cmd/mason builds it; domain code takes
+// a toolset.Installer or a toolset.Runner instead.
 package shell
 
 import (
