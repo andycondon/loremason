@@ -30,7 +30,9 @@ A session on a small app. An *initiative* is a feature or goal that groups the w
 ```
 > Start an initiative for user accounts
   → an initiative: what it's for and what done looks like
-> Write up a task to let users reset their password
+> Build the accepted PRD for user accounts
+  → foreman:build writes the tasks, accepts what passes review as run:<run id>, drafts their change contracts, then plans, builds and reviews each in turn, without stopping
+> Or, one task at a time: write up a task to let users reset their password
   → a task: why it matters, what's in scope, and how we'll know it works
 > Capture a question: should reset links expire after an hour or a day?
   → a question for you to decide; mason where lists it until it's answered
@@ -101,7 +103,7 @@ If you added the marketplace before it offered three plugins, refresh it first, 
 | Plugin | Brings |
 |---|---|
 | `loremason` (the core) | the skills `new-initiative`, `new-task`, `capture-question`, `capture-idea`, `record-decision`, `record-finding`, `recheck`, `part-intake`, `review-prd`, `draft-prd` and `draft-tech-spec`; the agents `part-intake`, `part-spot-check`, `reviewer`, `prd-drafter` and `tech-spec-drafter`; the session-start hook |
-| `foreman` | the skills `draft-task`, `group-findings`, `review-task`, `promote-task`, `draft-change-contract`, `review-change-contract`, `review-change` and `testing-method`; the agents `task-drafter`, `task-reviewer`, `change-contract-drafter`, `planner` and `implementer` |
+| `foreman` | the skills `draft-task`, `group-findings`, `review-task`, `promote-task`, `draft-change-contract`, `review-change-contract`, `review-change`, `build` and `testing-method`; the agents `task-drafter`, `task-reviewer`, `change-contract-drafter`, `pre-planner`, `planner` and `implementer` |
 | `sparky` | the skill `review-design` |
 
 **Upgrading from the single plugin.** Before the split, the `loremason` plugin held everything. It is now the core alone, so after it updates, install `foreman@loremason` to keep `draft-task`, `review-task`, `promote-task`, and the `foreman:planner` and `foreman:implementer` agents.
@@ -136,6 +138,7 @@ The plugins ship the skills, the agents and a session-start hook. The skills cal
 | `foreman:promote-task` | `/foreman:promote-task <task> [owner/repo]` (run only by you) | a GitHub issue that takes the task's content, and a link from the hollowed task to it |
 | `loremason:part-intake` | "Add a part record from this datasheet" | a part record and its held datasheet, spot-checked by `loremason:part-spot-check`, with the spot check as evidence; needs `pdftotext`, `pdftoppm` and `pdfinfo` (Poppler), and `shasum` or `sha256sum` |
 | `foreman:review-change` | "Review the change for task_…" | nothing: `loremason:reviewer` reviews the change against the task with foreman's checklist (type names, tests, doc comments, a verification for each acceptance criterion) |
+| `foreman:build` | "Build the accepted PRD prd_… for <product>" | a run that writes the PRD's tasks in build order, accepts each that passes review, drafts and reviews a change contract where one is needed, then plans, builds, slow-tests, reviews and fixes each task in turn, saving each stage's input and output under `.loremason/runs/<run id>/`, and accepting as `run:<run id>`, which `mason show` names in the trail; it refuses a PRD that isn't accepted and asks nothing until it ends |
 | `foreman:testing-method` | "How do I prove this adapter?", or loaded on its own when Go tests are written, moved or deleted | nothing: the method for Go tests (the layer, ports and fakes, the slow tag, golden files, the make targets and CI) and loremason's build files as the reference a repo copies |
 | `sparky:review-design` | "Review the design in chain_…" | nothing: `loremason:reviewer` reviews the record with sparky's checklist (every value cited, the worst case used where a limit matters) |
 
@@ -143,7 +146,8 @@ Each skill that writes a record finishes with `mason sync` and `mason validate` 
 
 | Agent | Does |
 |---|---|
-| `foreman:planner` | Cuts an accepted task into small step briefs, from its accepted change contract or, when it changes no symbols, from its own text, in waves that can run in parallel, and reports any gaps; stops on a task that changes code with symbols and has no accepted change contract, offering `foreman:draft-change-contract` |
+| `foreman:planner` | Cuts an accepted task into small step briefs, from its accepted change contract or, when it changes no symbols, from its own text, in waves that can run in parallel, and reports any gaps; in a run it reads the run's saved symbol table and a fresh one for code changed since; stops on a task that changes code with symbols and has no accepted change contract, offering `foreman:draft-change-contract` |
+| `foreman:pre-planner` | Splits an accepted PRD into task outlines in build order; writes nothing |
 | `foreman:implementer` | Builds one accepted task or brief against its acceptance criteria, committing as it goes; refuses a task that isn't accepted or has no record; stops on a whole task that changes code with symbols and has no accepted change contract |
 | `loremason:reviewer` | Reviews a change against its intent, and tries to break it; a lens (`loremason:review-prd`, `foreman:review-change-contract`, `foreman:review-change`, `sparky:review-design`) gives it a checklist for its domain |
 | `foreman:task-drafter` | Drafts one task from a conversation, as proposed, and flags a scope with more than one outcome |

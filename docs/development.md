@@ -143,12 +143,14 @@ Each task goes through the same steps:
 4. **Review** with `foreman:review-change`: it has the core's `loremason:reviewer`, which didn't write the change, check correctness and design (the principles above) against the task, with foreman's checklist: untyped data past the boundary and callers reaching through types, type names `types.yaml` could declare, tests (each rule proven in its own package, and Go tests judged by the `foreman:testing-method` skill), doc comments, and a verification for each acceptance criterion.
 5. **Comment pass.** After the review's fixes, re-read every comment on code that changed.
 
+A run from an accepted PRD (`foreman:build`) takes these steps itself, task by task in build order, accepting each task and change contract that passes as `run:<run id>` through `mason status accepted --by`; a later status set by a person replaces the run's trail.
+
 ## Developing the plugin
 
 The repo is a Claude Code marketplace of three plugins. `.claude-plugin/marketplace.json` lists them, and each has a folder under `plugins/` with its own `.claude-plugin/plugin.json`, `skills/` and `agents/`:
 
 - `plugins/core`, the plugin named `loremason`: the record skills, part intake and its two agents (`loremason:part-intake` and `loremason:part-spot-check`), the generic `loremason:reviewer` agent and its `review-prd` lens, the `draft-prd` and `draft-tech-spec` skills and their drafters (`loremason:prd-drafter` and `loremason:tech-spec-drafter`), and `hooks/`, which holds the session-start hook. It works with no pack installed.
-- `plugins/foreman`, named `foreman`: the agents `foreman:task-drafter`, `foreman:task-reviewer`, `foreman:change-contract-drafter`, `foreman:planner` and `foreman:implementer`, their skills, the `review-change-contract` and `review-change` lenses, and the `testing-method` skill.
+- `plugins/foreman`, named `foreman`: the agents `foreman:task-drafter`, `foreman:task-reviewer`, `foreman:change-contract-drafter`, `foreman:pre-planner`, `foreman:planner` and `foreman:implementer`, their skills, the `build` skill, the `review-change-contract` and `review-change` lenses, and the `testing-method` skill.
 - `plugins/sparky`, named `sparky`: the `review-design` lens.
 
 A skill or agent names another skill or agent in a code span with its plugin's prefix (`foreman:planner`, `loremason:reviewer`), never by its bare name; the role word "the reviewer" after a prefixed mention is plain text.
