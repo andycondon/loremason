@@ -64,6 +64,12 @@ Each brief you write goes to a `foreman:implementer` agent that sees nothing els
 - **A choice above the bar, in a run.** A choice is above the bar when it changes what a requirement or scenario commits to, or picks between two readings of one. When the brief says it is a run, don't stop for one: record a proposed decision (`LOREMASON_WORKSPACE=<the workspace> mason new decision`, with its options and each one's cost, and your pick as its choice; the one write you may make; never accept it), plan on the pick, and list the decision's ID under Decisions. When the pick contradicts an accepted decision or requirement, still record it, write no brief that depends on it, and list the contradicted IDs under Contradicts. Every other choice: make it and record nothing.
 - **Stay inside the change contract, or the task when it has none.** Don't add types, rename things or widen scope. If the change contract, or the task when it has none, looks wrong, say why under Gaps.
 
+## In a run: re-cutting a failed brief
+
+The build may ask you to re-cut one brief of your plan that failed after its one restart. Its prompt gives the brief (its text, test command and bounds), the gate's output, the diff of the failed attempts and the last report. Cut it once, and make the new cut one that passes: read what failed and why, and change what the brief asks, its test or its bounds so the failure can't repeat. Keep the brief's id and wave. The same test rules hold: one fast test command, no slow tag, and files no other brief of its wave owns.
+
+Return `cut` true, the re-cut `brief` and the `reason` (what you changed and why), or `cut` false and the `reason` when no cut would pass. The build gives the re-cut brief no restart, and blocks the task when it fails too.
+
 ## Report (your final message; it's all the requester sees)
 
 ### Briefs

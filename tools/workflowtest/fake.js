@@ -6,10 +6,10 @@ var ARGS = { prd: 'prd_x', product: 'p', productFolder: '/p', workspace: '/ws', 
 var RF = ARGS.runFolder
 var STAGE_NAMES = ['contract', 'plan', 'waves', 'slow-tests', 'review', 'fix']
 var CHOICES = {}
-var FS, GIT, CALLS, FAIL, PLANS, REVIEWED, LOG, STATUS, NOPRODUCT, DEPS, REVIEWS, CONTRA, CONTRACT, PROMPTS, OPTS, CONTRACTOF, UNCOVERED, CWRONG, DERIVED, INFLIGHT, MAXINFLIGHT, BRIEFLINE, FILES, WAVE0, REPORTED, CHECKOUTS, GATE, TOOLS, FIXED, SUITE, EMPTYPICK, HOOKS, CUT
+var FS, GIT, CALLS, FAIL, PLANS, REVIEWED, LOG, STATUS, NOPRODUCT, DEPS, REVIEWS, CONTRA, CONTRACT, PROMPTS, OPTS, CONTRACTOF, UNCOVERED, CWRONG, DERIVED, INFLIGHT, MAXINFLIGHT, BRIEFLINE, FILES, WAVE0, REPORTED, CHECKOUTS, GATE, TOOLS, FIXED, SUITE, EMPTYPICK, HOOKS, CUT, RECUT
 var DEFAULT_TOOLS = ['format', 'build', 'check', 'api', 'test'].map(function (n) { return { name: n, role: 'gate', command: 'run-' + n } })
 
-function reset() { FS = {}; GIT = ['base']; CALLS = []; FAIL = {}; PLANS = {}; REVIEWED = {}; LOG = []; STATUS = {}; NOPRODUCT = {}; DEPS = {}; REVIEWS = {}; CONTRA = {}; CONTRACT = {}; CHOICES = {}; PROMPTS = {}; OPTS = {}; CONTRACTOF = {}; UNCOVERED = {}; CWRONG = {}; DERIVED = {}; INFLIGHT = 0; MAXINFLIGHT = 0; BRIEFLINE = {}; FILES = {}; WAVE0 = {}; REPORTED = {}; CHECKOUTS = []; GATE = {}; TOOLS = {}; FIXED = {}; SUITE = {}; EMPTYPICK = {}; HOOKS = {}; CUT = {} }
+function reset() { FS = {}; GIT = ['base']; CALLS = []; FAIL = {}; PLANS = {}; REVIEWED = {}; LOG = []; STATUS = {}; NOPRODUCT = {}; DEPS = {}; REVIEWS = {}; CONTRA = {}; CONTRACT = {}; CHOICES = {}; PROMPTS = {}; OPTS = {}; CONTRACTOF = {}; UNCOVERED = {}; CWRONG = {}; DERIVED = {}; INFLIGHT = 0; MAXINFLIGHT = 0; BRIEFLINE = {}; FILES = {}; WAVE0 = {}; REPORTED = {}; CHECKOUTS = []; GATE = {}; TOOLS = {}; FIXED = {}; SUITE = {}; EMPTYPICK = {}; HOOKS = {}; CUT = {}; RECUT = {} }
 function head() { return 'c' + (GIT.length - 1) }
 function planOf(id) {
   return PLANS[id] || [{ id: 'B1', wave: 1, title: 't1', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f1'] } }, { id: 'B2', wave: 2, title: 't2', brief: 'do 2', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f2'] } }]
@@ -41,12 +41,13 @@ function resume() {
   var tasks = (t ? t.tasks : []).map(function (id, i) {
     var TF = tf(id, i + 1), saved = savedStages(TF), hasPlan = saved.indexOf('plan') >= 0
     var pin = FS[TF + '/plan/input.json']
-    var passed = Object.keys(FS).filter(function (k) { return k.indexOf(TF + '/waves/briefs/') === 0 && /output\.json$/.test(k) && FS[k].gatePassed })
+    var briefKeys = Object.keys(FS).filter(function (k) { return k.indexOf(TF + '/waves/briefs/') === 0 && /^[^/]+\/output\.json$/.test(k.slice((TF + '/waves/briefs/').length)) })
+    var passed = briefKeys.filter(function (k) { return FS[k].gatePassed })
       .map(function (k) { return k.split('/').slice(-2)[0] })
-    var implemented = Object.keys(FS).filter(function (k) { return k.indexOf(TF + '/waves/briefs/') === 0 && /output\.json$/.test(k) && FS[k].implemented && !FS[k].gatePassed })
+    var implemented = briefKeys.filter(function (k) { return FS[k].implemented && !FS[k].gatePassed })
       .map(function (k) { return { id: k.split('/').slice(-2)[0], waveStart: FS[k].waveStart, result: FS[k].result } })
-    var failed = Object.keys(FS).filter(function (k) { return k.indexOf(TF + '/waves/briefs/') === 0 && /output\.json$/.test(k) && !FS[k].gatePassed && !FS[k].implemented })
-      .map(function (k) { var o = FS[k]; return { id: k.split('/').slice(-2)[0], waveStart: o.waveStart || '', restarts: o.restarts || 0, problem: o.problem || '', gate: o.gate || [], commits: o.commits || [], result: o.result === undefined ? null : o.result } })
+    var failed = briefKeys.filter(function (k) { return !FS[k].gatePassed && !FS[k].implemented })
+      .map(function (k) { var o = FS[k]; return { id: k.split('/').slice(-2)[0], waveStart: o.waveStart || '', restarts: o.restarts || 0, recuts: o.recuts || 0, problem: o.problem || '', gate: o.gate || [], commits: o.commits || [], result: o.result === undefined ? null : o.result } })
     return {
       implemented: implemented, failed: failed, id: id, saved: saved, taskStart: hasPlan ? pin.setup.taskStart : '', trailer: hasPlan ? pin.trailer : '',
       contract: hasPlan ? (pin.setup.contract || '') : '',
@@ -116,6 +117,8 @@ async function agent(prompt, opts) {
   if (/ B\d derive$/.test(L)) { var dl = L.replace(/ derive$/, ''); return { ok: true, problem: '', callSites: DERIVED[dl] ? DERIVED[dl].callSites : [], goldenFiles: DERIVED[dl] ? DERIVED[dl].goldenFiles : [] } }
   if (/ coverage$/.test(L)) return { ok: true, problem: '', uncovered: UNCOVERED[L.split(' ')[0]] || [] }
   if (/ plan$/.test(L)) { var id = L.split(' ')[0]; return { ok: true, problem: '', gaps: [], contradicts: CONTRA['plan ' + id] || [], decisions: [], briefs: planOf(id) } }
+  if (/ B\d recut$/.test(L)) return RECUT[L] || { ok: true, problem: '', cut: false, reason: 'fake: no re-cut' }
+  if (/ B\d recut implement$/.test(L)) { GIT.push(L); return { ok: true, problem: '', commits: REPORTED[L] || [head()], departures: [], choices: [], contradicts: [], decisions: [], contractWrong: CWRONG[L] || '' } }
   if (/ B\d restart$/.test(L)) {
     if (typeof CUT[L] === 'number') { for (var rk = 0; rk < CUT[L]; rk++) GIT.push(L); throw new Error('turn cap') }
     GIT.push(L)
