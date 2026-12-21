@@ -6,9 +6,9 @@ var ARGS = { prd: 'prd_x', product: 'p', productFolder: '/p', workspace: '/ws', 
 var RF = ARGS.runFolder
 var STAGE_NAMES = ['contract', 'plan', 'waves', 'slow-tests', 'review', 'fix']
 var CHOICES = {}
-var FS, GIT, CALLS, FAIL, PLANS, REVIEWED, LOG, STATUS, NOPRODUCT, DEPS, REVIEWS, CONTRA, CONTRACT, PROMPTS, OPTS, CONTRACTOF, UNCOVERED, CWRONG, DERIVED
+var FS, GIT, CALLS, FAIL, PLANS, REVIEWED, LOG, STATUS, NOPRODUCT, DEPS, REVIEWS, CONTRA, CONTRACT, PROMPTS, OPTS, CONTRACTOF, UNCOVERED, CWRONG, DERIVED, INFLIGHT, MAXINFLIGHT
 
-function reset() { FS = {}; GIT = ['base']; CALLS = []; FAIL = {}; PLANS = {}; REVIEWED = {}; LOG = []; STATUS = {}; NOPRODUCT = {}; DEPS = {}; REVIEWS = {}; CONTRA = {}; CONTRACT = {}; CHOICES = {}; PROMPTS = {}; OPTS = {}; CONTRACTOF = {}; UNCOVERED = {}; CWRONG = {}; DERIVED = {} }
+function reset() { FS = {}; GIT = ['base']; CALLS = []; FAIL = {}; PLANS = {}; REVIEWED = {}; LOG = []; STATUS = {}; NOPRODUCT = {}; DEPS = {}; REVIEWS = {}; CONTRA = {}; CONTRACT = {}; CHOICES = {}; PROMPTS = {}; OPTS = {}; CONTRACTOF = {}; UNCOVERED = {}; CWRONG = {}; DERIVED = {}; INFLIGHT = 0; MAXINFLIGHT = 0 }
 function head() { return 'c' + (GIT.length - 1) }
 function log(s) { LOG.push(s) }
 function tf(id, pos) { return RF + '/tasks/' + String(pos).padStart(2, '0') + '-' + id }
@@ -83,7 +83,7 @@ async function agent(prompt, opts) {
   if (/ B\d derive$/.test(L)) { var dl = L.replace(/ derive$/, ''); return { ok: true, problem: '', callSites: DERIVED[dl] ? DERIVED[dl].callSites : [], goldenFiles: DERIVED[dl] ? DERIVED[dl].goldenFiles : [] } }
   if (/ coverage$/.test(L)) return { ok: true, problem: '', uncovered: UNCOVERED[L.split(' ')[0]] || [] }
   if (/ plan$/.test(L)) { var id = L.split(' ')[0]; return { ok: true, problem: '', gaps: [], contradicts: CONTRA['plan ' + id] || [], decisions: [], briefs: PLANS[id] || [{ id: 'B1', wave: 1, title: 't1', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f1'] } }, { id: 'B2', wave: 2, title: 't2', brief: 'do 2', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f2'] } }] } }
-  if (/ B\d$/.test(L)) { GIT.push(L); return { ok: true, problem: '', commits: [head()], departures: [], choices: CHOICES[L] || [], contradicts: CONTRA[L] || [], decisions: [], contractWrong: CWRONG[L] || '' } }
+  if (/ B\d$/.test(L)) { INFLIGHT++; MAXINFLIGHT = Math.max(MAXINFLIGHT, INFLIGHT); await null; await null; INFLIGHT--; GIT.push(L); return { ok: true, problem: '', commits: [head()], departures: [], choices: CHOICES[L] || [], contradicts: CONTRA[L] || [], decisions: [], contractWrong: CWRONG[L] || '' } }
   if (/ slow tests$/.test(L)) return { ok: true, problem: '', summary: 'pass' }
   if (/ review brief$/.test(L)) return { ok: true, problem: '', brief: 'REVIEW RANGE ' + prompt.match(/, (\S*)\.\.HEAD in/)[1] + '..HEAD' }
   if (/ review$/.test(L)) {

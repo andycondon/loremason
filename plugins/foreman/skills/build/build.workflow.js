@@ -416,6 +416,42 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
     }
     return { ...p, briefs }
   }
+  // with a change contract the plan has exactly one wave 0 brief and it runs first; without one it has none
+  const wave0 = (p, contract) => {
+    const zero = p.briefs.filter((b) => b.wave === 0)
+    if (contract) return zero.length === 1 ? p : { ...p, ok: false, problem: 'the task has a change contract but no single wave 0 brief' }
+    return zero.length ? { ...p, ok: false, problem: `a task with no change contract has no wave 0; the plan gave ${zero[0].id} wave 0` } : p
+  }
+  // the files a brief may change: its bounds and what they reach
+  const filesOf = (b) => [...b.bounds.files, ...b.bounds.helperFiles, ...((b.derived && b.derived.callSites) || []), ...((b.derived && b.derived.goldenFiles) || [])]
+  // two briefs of a wave that would change the same file go to different waves: the later one moves to a new wave straight after, and is checked again there
+  const splitWaves = (p) => {
+    const sorted = [...p.briefs].sort((a, b) => a.wave - b.wave)
+    const groups = []
+    for (const b of sorted) {
+      const g = groups[groups.length - 1]
+      if (g && g.wave === b.wave) g.briefs.push(b); else groups.push({ wave: b.wave, briefs: [b] })
+    }
+    for (let i = 0; i < groups.length; i++) {
+      if (groups[i].wave === 0) continue
+      const kept = [], moved = []
+      const taken = new Set()
+      for (const b of groups[i].briefs) {
+        const fs = filesOf(b)
+        if (fs.some((f) => taken.has(f))) moved.push(b)
+        else { kept.push(b); fs.forEach((f) => taken.add(f)) }
+      }
+      groups[i].briefs = kept
+      if (moved.length) groups.splice(i + 1, 0, { wave: groups[i].wave, briefs: moved })
+    }
+    let n = 0
+    const briefs = []
+    for (const g of groups) {
+      const w = g.wave === 0 ? 0 : ++n
+      for (const b of g.briefs) briefs.push({ ...b, wave: w })
+    }
+    return { ...p, briefs }
+  }
   // the implementer's prompt: the brief's text, then its bounds, its one test command, the contract-wrong exit and the commit line
   const implPrompt = (b) => {
     const bd = b.bounds || { symbols: [], helperFiles: [], packages: [], files: [] }
@@ -490,6 +526,8 @@ Return the briefs in order, each with its id, wave, title, full text, model, tes
     }
     plan = normalise(plan, contractID, uncovered)
     if (good(plan)) plan = await derive(plan, freshPath)
+    if (good(plan)) plan = wave0(plan, contractID)
+    if (good(plan)) plan = splitWaves(plan)
   } else plan = { ok: false, problem: 'plan setup failed' }
   if (!await done('plan', { task: id, branch: I.branch, trailer: good(fresh) ? trailer : null, savedTable: `${WT}/symbols.json`, freshTable: freshPath, setup: fresh, brief: planPrompt }, plan)) return { id, stages }
   if ((plan.contradicts || []).length) return blockOnPick(plan.contradicts)
@@ -503,25 +541,34 @@ Return the briefs in order, each with its id, wave, title, full text, model, tes
     stages.waves = true
     log(`${id}: waves saved; not run again`)
   } else {
-  for (const b of briefs) {
-    if (planSaved && s.passed.includes(b.id)) {
-      log(`${id}: brief ${b.id} gate passed; not built again`)
-      wavesOut.briefs.push({ id: b.id, skipped: 'gate passed' })
-      continue
-    }
-    const r0 = await A(implPrompt(b),
-      { label: `${id} ${b.id}`, phase: 'Build', agentType: 'foreman:implementer', schema: S.impl })
-    // a brief that says the change contract doesn't fit is not passed
-    const cw = r0 && r0.ok && r0.contractWrong ? r0.contractWrong : ''
-    // a brief whose test command selects the slow tag fails its gate
-    const st = r0 && r0.ok ? slowTag(b.test) : ''
-    if (st) log(`${id}: brief ${b.id}: ${st}`)
-    const r = cw ? { ...r0, ok: false, problem: `contract wrong: ${cw}` } : st ? { ...r0, ok: false, problem: st } : r0
-    await record(`${TF}/waves/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, { ok: !!good(r), problem: good(r) ? '' : (r ? r.problem : 'implementer failed'), gatePassed: !!good(r), ...(st ? { slowTag: st } : {}), result: r }, 'Build')
-    wavesOut.briefs.push({ id: b.id, result: r })
-    if (good(r) && (r.contradicts || []).length) return blockOnPick(r.contradicts)
-    if (!good(r)) { wavesOut.ok = false; wavesOut.problem = `brief ${b.id} failed${r ? ': ' + r.problem : ''}`; break }
+  const waveNums = [...new Set(briefs.map((b) => b.wave))]
+  let pick = null
+  for (const w of waveNums) {
+    const results = await Promise.all(briefs.filter((b) => b.wave === w).map(async (b) => {
+      if (planSaved && s.passed.includes(b.id)) {
+        log(`${id}: brief ${b.id} gate passed; not built again`)
+        wavesOut.briefs.push({ id: b.id, skipped: 'gate passed' })
+        return { b, r: { ok: true, problem: '' } }
+      }
+      const model = w === 0 ? 'sonnet' : (b.model === 'haiku' || b.model === 'sonnet' ? b.model : 'sonnet')
+      const r0 = await A(implPrompt(b),
+        { label: `${id} ${b.id}`, phase: 'Build', model, agentType: 'foreman:implementer', schema: S.impl })
+      // a brief that says the change contract doesn't fit is not passed
+      const cw = r0 && r0.ok && r0.contractWrong ? r0.contractWrong : ''
+      // a brief whose test command selects the slow tag fails its gate
+      const st = r0 && r0.ok ? slowTag(b.test) : ''
+      if (st) log(`${id}: brief ${b.id}: ${st}`)
+      const r = cw ? { ...r0, ok: false, problem: `contract wrong: ${cw}` } : st ? { ...r0, ok: false, problem: st } : r0
+      await record(`${TF}/waves/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, { ok: !!good(r), problem: good(r) ? '' : (r ? r.problem : 'implementer failed'), gatePassed: !!good(r), ...(st ? { slowTag: st } : {}), result: r }, 'Build')
+      wavesOut.briefs.push({ id: b.id, result: r })
+      return { b, r }
+    }))
+    const failed = results.filter((x) => !good(x.r))
+    const picked = results.find((x) => good(x.r) && (x.r.contradicts || []).length)
+    if (picked) { pick = picked.r.contradicts; break }
+    if (failed.length) { wavesOut.ok = false; wavesOut.problem = failed.map((x) => `brief ${x.b.id} failed${x.r ? ': ' + x.r.problem : ''}`).join('; '); break }
   }
+  if (pick) return blockOnPick(pick)
   if (!await done('waves', { briefs: briefs.map((b) => ({ id: b.id, wave: b.wave, title: b.title, brief: b.brief })) }, wavesOut)) return { id, stages }
   }
 

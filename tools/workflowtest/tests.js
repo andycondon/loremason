@@ -5,6 +5,7 @@ function eq(name, got, want) {
   if (JSON.stringify(got) !== JSON.stringify(want)) FAILED.push(name + ': got ' + JSON.stringify(got) + ', want ' + JSON.stringify(want))
 }
 function has(c) { return CALLS.indexOf(c) >= 0 }
+function brief(id, wave, files) { return { id: id, wave: wave, title: 't', brief: 'do ' + id, model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: files } } }
 var A1 = ['base', 'task_A B1', 'task_A B2']
 
 var TESTS = {
@@ -16,7 +17,7 @@ var TESTS = {
   },
   'a contract task brief prompt lists each symbol with its operation, its helper file and its package': async function () {
     CONTRACTOF.task_A = 'plan_a'
-    PLANS.task_A = [{ id: 'B1', wave: 1, title: 't', brief: 'do 1', model: 'sonnet', test: 'go test ./x', bounds: { symbols: [{ name: 'Foo', op: 'add' }, { name: 'Bar', op: 'change signature' }], helperFiles: ['x/h.go'], packages: ['x/pkg'], files: ['x/a.go'] } }]
+    PLANS.task_A = [{ id: 'B1', wave: 0, title: 't', brief: 'do 1', model: 'sonnet', test: 'go test ./x', bounds: { symbols: [{ name: 'Foo', op: 'add' }, { name: 'Bar', op: 'change signature' }], helperFiles: ['x/h.go'], packages: ['x/pkg'], files: ['x/a.go'] } }]
     await runOnce()
     var p = PROMPTS['task_A B1']
     eq('symbols', has('task_A coverage') && p.indexOf('- Foo (add)\n- Bar (change signature)') >= 0, true)
@@ -26,7 +27,7 @@ var TESTS = {
   },
   'a symbol with an operation outside the four fails the plan': async function () {
     CONTRACTOF.task_A = 'plan_a'
-    PLANS.task_A = [{ id: 'B1', wave: 1, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [{ name: 'Foo', op: 'edit' }], helperFiles: [], packages: [], files: ['f1'] } }]
+    PLANS.task_A = [{ id: 'B1', wave: 0, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [{ name: 'Foo', op: 'edit' }], helperFiles: [], packages: [], files: ['f1'] } }]
     var r = await runOnce()
     eq('finished', r.finished, false)
     eq('no brief built', has('task_A B1'), false)
@@ -44,7 +45,7 @@ var TESTS = {
     CONTRACTOF.task_A = 'plan_a'
     UNCOVERED.task_A = ['B2']
     var withSym = function (f) { return { symbols: [{ name: 'Foo', op: 'add' }], helperFiles: [], packages: [], files: [f] } }
-    PLANS.task_A = [{ id: 'B1', wave: 1, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: withSym('f1') }, { id: 'B2', wave: 2, title: 't', brief: 'do 2', model: 'sonnet', test: 't', bounds: withSym('f2') }]
+    PLANS.task_A = [{ id: 'B1', wave: 0, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: withSym('f1') }, { id: 'B2', wave: 2, title: 't', brief: 'do 2', model: 'sonnet', test: 't', bounds: withSym('f2') }]
     await runOnce()
     eq('B1 keeps symbols', PROMPTS['task_A B1'].indexOf('- Foo (add)') >= 0, true)
     eq('B2 files only', PROMPTS['task_A B2'].indexOf('Bounds (files only): the files you may change: f2') >= 0, true)
@@ -71,7 +72,7 @@ var TESTS = {
     CONTRACTOF.task_A = 'plan_a'
     var bounds = { symbols: [{ name: 'Foo', op: 'remove' }, { name: 'Bar', op: 'change signature' }], helperFiles: [], packages: [], files: ['x/a.go'] }
     PLANS.task_A = [
-      { id: 'B1', wave: 1, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: bounds },
+      { id: 'B1', wave: 0, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: bounds },
       { id: 'B2', wave: 2, title: 't', brief: 'do 2', model: 'sonnet', test: 't', bounds: { symbols: [{ name: 'Baz', op: 'add' }], helperFiles: [], packages: [], files: ['x/b.go'] } },
     ]
     DERIVED['task_A B1'] = { callSites: ['c.go'], goldenFiles: ['testdata/c.golden'] }
@@ -85,7 +86,7 @@ var TESTS = {
   },
   'a failed derive step fails the plan stage': async function () {
     CONTRACTOF.task_A = 'plan_a'
-    PLANS.task_A = [{ id: 'B1', wave: 1, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [{ name: 'Foo', op: 'remove' }], helperFiles: [], packages: [], files: ['f1'] } }]
+    PLANS.task_A = [{ id: 'B1', wave: 0, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [{ name: 'Foo', op: 'remove' }], helperFiles: [], packages: [], files: ['f1'] } }]
     FAIL['task_A B1 derive'] = true
     var r = await runOnce()
     eq('finished', r.finished, false)
@@ -111,6 +112,43 @@ var TESTS = {
     var out = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
     eq('gate', out.gatePassed, true)
     eq('no slowTag', out.slowTag, undefined)
+  },
+  'a contract task builds its wave 0 brief first, on sonnet': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B0', 0, ['f0'])]
+    await runOnce()
+    eq('first implementer', CALLS.filter(function (c) { return / B\d$/.test(c) })[0], 'task_A B0')
+    eq('wave 0 model', OPTS['task_A B0'].model, 'sonnet')
+    eq('B1 built', has('task_A B1'), true)
+  },
+  'a contract task whose plan has no wave 0 fails its plan': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    var r = await runOnce()
+    eq('finished', r.finished, false)
+    eq('problem', FS[tf('task_A', 1) + '/plan/output.json'].problem, 'the task has a change contract but no single wave 0 brief')
+    eq('nothing built', has('task_A B1'), false)
+  },
+  'a task with no change contract runs no wave 0 brief': async function () {
+    PLANS.task_A = [brief('B0', 0, ['f0']), brief('B1', 1, ['f1'])]
+    var r = await runOnce()
+    eq('finished', r.finished, false)
+    eq('problem', FS[tf('task_A', 1) + '/plan/output.json'].problem, 'a task with no change contract has no wave 0; the plan gave B0 wave 0')
+    eq('no wave 0 brief', has('task_A B0'), false)
+  },
+  'two briefs of a wave that change the same file go to different waves': async function () {
+    PLANS.task_A = [brief('B1', 1, ['x']), brief('B2', 1, ['x']), brief('B3', 2, ['y'])]
+    await runOnce()
+    eq('waves', FS[tf('task_A', 1) + '/plan/output.json'].briefs.map(function (b) { return b.id + ':' + b.wave }), ['B1:1', 'B2:2', 'B3:3'])
+  },
+  'the briefs of a wave run at the same time in the run worktree and branch': async function () {
+    PLANS.task_A = [brief('B1', 1, ['a']), brief('B2', 1, ['b']), brief('B3', 1, ['c'])]
+    await runOnce()
+    eq('max in flight', MAXINFLIGHT, 3)
+    ;['B1', 'B2', 'B3'].forEach(function (b) {
+      var p = PROMPTS['task_A ' + b]
+      eq(b + ' worktree and branch', p.indexOf('in ' + ARGS.worktree + ', on branch ' + ARGS.branch) >= 0, true)
+    })
   },
   'a failed brief stops the run before later tasks, and the re-run resumes on it': async function () {
     FAIL['task_B B2'] = true
