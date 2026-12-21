@@ -1,0 +1,196 @@
+package toolset
+
+import (
+	"fmt"
+	"path"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/andycondon/loremason/internal/words"
+	"github.com/andycondon/loremason/internal/workspace"
+)
+
+// Use is one toolset a product lists, resolved against the catalogue.
+type Use struct {
+	// Toolset is the toolset as foreman ships it.
+	Toolset Toolset
+	// Paths are the folders or files it covers inside the product's checkout.
+	Paths []string
+	// Overrides are the commands the config runs instead of the toolset's, by
+	// tool name.
+	Overrides map[string]Command
+	// Fixers are the fixers the config adds beside the toolset's.
+	Fixers []Tool
+}
+
+// Covers reports whether the toolset covers the file: the file is under one
+// of the paths and its base name matches one of the toolset's patterns.
+func (u Use) Covers(file string) bool {
+	under := false
+	for _, p := range u.Paths {
+		if p == "." || file == p || strings.HasPrefix(file, p+"/") {
+			under = true
+			break
+		}
+	}
+	if !under {
+		return false
+	}
+	base := path.Base(file)
+	for _, pat := range u.Toolset.Files {
+		if ok, _ := path.Match(pat, base); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// Tools returns every tool the build runs for this use: the toolset's tools
+// in order, an overridden one taking the config's command, and the config's
+// own fixers right before the symbol producer.
+func (u Use) Tools() []Tool {
+	out := make([]Tool, 0, len(u.Toolset.Tools)+len(u.Fixers))
+	for _, tl := range u.Toolset.Tools {
+		if tl.Role == RoleSymbols {
+			out = append(out, u.Fixers...)
+		}
+		if cmd, ok := u.Overrides[tl.Name]; ok {
+			tl.Command, tl.From = cmd, FromConfig
+		}
+		out = append(out, tl)
+	}
+	return out
+}
+
+// UnknownError says a product lists a toolset foreman doesn't ship.
+type UnknownError struct {
+	// Toolset is the name the product listed.
+	Toolset string
+	// Shipped are the names foreman ships, sorted.
+	Shipped []string
+}
+
+// Error names the toolset and what foreman ships.
+func (e *UnknownError) Error() string {
+	if len(e.Shipped) == 0 {
+		return fmt.Sprintf("foreman ships no toolset named %s; it ships none yet", e.Toolset)
+	}
+	return fmt.Sprintf("foreman ships no toolset named %s; it ships: %s", e.Toolset, strings.Join(e.Shipped, ", "))
+}
+
+// OverlapError says more than one of a product's toolsets cover the files
+// given.
+type OverlapError struct {
+	// Product is the product's id.
+	Product string
+	// Covering lists, by toolset name, the files it covers, in the order given.
+	Covering map[string][]string
+}
+
+// Error names each covering toolset with its files.
+func (e *OverlapError) Error() string {
+	names := make([]string, 0, len(e.Covering))
+	for n := range e.Covering {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	parts := make([]string, 0, len(names))
+	for _, n := range names {
+		parts = append(parts, fmt.Sprintf("%s covers %s", n, strings.Join(e.Covering[n], ", ")))
+	}
+	return fmt.Sprintf("%s cover these files: %s; give a brief one toolset's files",
+		words.Plural(len(names), "toolset"), strings.Join(parts, "; "))
+}
+
+// Product is one product's toolsets, resolved. It is not workspace.Product,
+// which is where the product's checkout is.
+type Product struct {
+	// ID is the product's id.
+	ID string
+	// Uses are the toolsets the product lists, in the order listed.
+	Uses []Use
+}
+
+// ForProduct resolves a product's listed toolsets against the catalogue,
+// refusing an unknown toolset, an override of a tool the toolset lacks, and a
+// config fixer named like one of the toolset's tools.
+func ForProduct(id string, listed []workspace.ToolsetUse, c Catalogue) (Product, error) {
+	p := Product{ID: id}
+	for i, e := range listed {
+		ts, ok := c.Lookup(e.Toolset)
+		if !ok {
+			return Product{}, fmt.Errorf("toolsets.%s[%d]: %w", id, i, &UnknownError{Toolset: e.Toolset, Shipped: c.Names()})
+		}
+		names := make([]string, 0, len(e.Commands))
+		for n := range e.Commands {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		for _, n := range names {
+			if _, ok := ts.Tool(n); !ok {
+				toolNames := make([]string, 0, len(ts.Tools))
+				for _, tl := range ts.Tools {
+					toolNames = append(toolNames, tl.Name)
+				}
+				return Product{}, fmt.Errorf("toolsets.%s[%d].commands.%s: %s has no tool named %s; its tools are %s",
+					id, i, n, ts.Name, n, strings.Join(toolNames, ", "))
+			}
+		}
+		u := Use{Toolset: ts, Paths: append([]string(nil), e.Paths...)}
+		if len(e.Commands) > 0 {
+			u.Overrides = make(map[string]Command, len(e.Commands))
+			for n, cmd := range e.Commands {
+				u.Overrides[n] = Command(cmd)
+			}
+		}
+		for j, f := range e.Fixers {
+			if _, ok := ts.Tool(f.Name); ok {
+				return Product{}, fmt.Errorf("toolsets.%s[%d].fixers[%d]: %s already has a tool named %s; to replace it, give its command under commands",
+					id, i, j, ts.Name, f.Name)
+			}
+			u.Fixers = append(u.Fixers, Tool{Name: f.Name, Role: RoleFixer, Command: Command(f.Run), From: FromConfig})
+		}
+		p.Uses = append(p.Uses, u)
+	}
+	return p, nil
+}
+
+// Pick returns the one toolset that covers the files of a brief or change
+// contract. It reports false, with no error, when none covers any file, and
+// an *OverlapError when more than one does. Files no toolset covers may sit
+// beside covered ones. A file must be a clean path inside the checkout.
+func (p Product) Pick(files []string) (Use, bool, error) {
+	for _, f := range files {
+		switch {
+		case f == "":
+			return Use{}, false, fmt.Errorf("a file is empty")
+		case strings.HasPrefix(f, "/") || filepath.IsAbs(f) || f == ".." || strings.HasPrefix(f, "../"):
+			return Use{}, false, fmt.Errorf("%s isn't a path inside the product's checkout", f)
+		}
+		if clean := path.Clean(f); clean != f {
+			return Use{}, false, fmt.Errorf("%s isn't in clean form; write %s", f, clean)
+		}
+	}
+	var hit []Use
+	covering := map[string][]string{}
+	for _, u := range p.Uses {
+		var covered []string
+		for _, f := range files {
+			if u.Covers(f) {
+				covered = append(covered, f)
+			}
+		}
+		if len(covered) > 0 {
+			hit = append(hit, u)
+			covering[u.Toolset.Name] = append(covering[u.Toolset.Name], covered...)
+		}
+	}
+	switch len(hit) {
+	case 0:
+		return Use{}, false, nil
+	case 1:
+		return hit[0], true, nil
+	}
+	return Use{}, false, &OverlapError{Product: p.ID, Covering: covering}
+}
