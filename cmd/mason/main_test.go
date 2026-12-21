@@ -68,26 +68,27 @@ const help = "mason creates and checks the records of a context graph, keeps the
 	"  mason <command> [arguments]\n" +
 	"\n" +
 	"Commands:\n" +
-	"  init         make a folder (by default this one) a workspace\n" +
-	"  validate     check every record in the workspace, or only the one named\n" +
-	"  new          create a record and print its path\n" +
-	"  issue-body   print a task's body, to file as an issue\n" +
-	"  hollow       replace a task's content with a link to the issue that now holds it\n" +
-	"  toolset      print the toolset that covers a product's files, and each of its tools' commands, as JSON\n" +
-	"  sync         pin links, record fingerprints and regenerate the pages\n" +
-	"  revise       open a new revision before changing a record's meaning\n" +
-	"  status       set the status of one or more records, leaving a trail on each\n" +
-	"  progress     set the progress of one or more records whose type has progress (tasks)\n" +
-	"  recheck      show what changed in a link's target, or with -m record that it still holds: re-pins each pinned link and records the current acknowledgement on each link that follows an outside source; a closed or fallen target is refused\n" +
-	"  rehash       show how the source an artifact names changed since it was acknowledged, or with -m acknowledge the change, with the reason as evidence: a held file or an issue\n" +
-	"  find         list the records whose title or body has all of the words\n" +
-	"  show         print a record's text and its links in both directions\n" +
-	"  gate         say whether a task may be planned or built: print its content and exit 0 when it may go ahead (accepted, and its code model accepted if it has had one), else print why not and exit 1\n" +
-	"  dependents   list the records that rely on a record, directly or through others\n" +
-	"  stale        list the links that need a re-check, grouped by the record that changed: stale pins, reopened or orphaned commitments, doubted beliefs, sources acknowledged again\n" +
-	"  reopened     list the commitments resting on a belief that has fallen\n" +
-	"  where        show where an initiative stands\n" +
-	"  session      name the initiative this session works under, or show it\n" +
+	"  init               make a folder (by default this one) a workspace\n" +
+	"  validate           check every record in the workspace, or only the one named\n" +
+	"  new                create a record and print its path\n" +
+	"  issue-body         print a task's body, to file as an issue\n" +
+	"  hollow             replace a task's content with a link to the issue that now holds it\n" +
+	"  toolset            print the toolset that covers a product's files, and each of its tools' commands, as JSON\n" +
+	"  install-toolsets   install each toolset a product in the workspace lists\n" +
+	"  sync               pin links, record fingerprints and regenerate the pages\n" +
+	"  revise             open a new revision before changing a record's meaning\n" +
+	"  status             set the status of one or more records, leaving a trail on each\n" +
+	"  progress           set the progress of one or more records whose type has progress (tasks)\n" +
+	"  recheck            show what changed in a link's target, or with -m record that it still holds: re-pins each pinned link and records the current acknowledgement on each link that follows an outside source; a closed or fallen target is refused\n" +
+	"  rehash             show how the source an artifact names changed since it was acknowledged, or with -m acknowledge the change, with the reason as evidence: a held file or an issue\n" +
+	"  find               list the records whose title or body has all of the words\n" +
+	"  show               print a record's text and its links in both directions\n" +
+	"  gate               say whether a task may be planned or built: print its content and exit 0 when it may go ahead (accepted, and its code model accepted if it has had one), else print why not and exit 1\n" +
+	"  dependents         list the records that rely on a record, directly or through others\n" +
+	"  stale              list the links that need a re-check, grouped by the record that changed: stale pins, reopened or orphaned commitments, doubted beliefs, sources acknowledged again\n" +
+	"  reopened           list the commitments resting on a belief that has fallen\n" +
+	"  where              show where an initiative stands\n" +
+	"  session            name the initiative this session works under, or show it\n" +
 	"\n" +
 	"Run `mason <command> --help` for a command's arguments and flags.\n" +
 	"\n" +

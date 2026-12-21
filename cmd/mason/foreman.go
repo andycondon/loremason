@@ -11,7 +11,7 @@ import (
 	"github.com/andycondon/loremason/packs/foreman/toolset/shell"
 )
 
-// foremanCmds are foreman's commands, issue-body, hollow and toolset, compiled into
+// foremanCmds are foreman's commands, issue-body, hollow, toolset and install-toolsets, compiled into
 // mason and wired here with what they take from it.
 var foremanCmds = foreman.Commands(foreman.Mason{
 	Open:  open,
