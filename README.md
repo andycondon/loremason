@@ -68,7 +68,7 @@ Keep CLAUDE.md for how to work, and let loremason hold what the project knows an
 
 ## Quick start
 
-**1. Install `mason` and `sparky`.** One command installs both. It needs [Go](https://go.dev/dl/) 1.21 or later. The toolchain named in `go.mod` (Go 1.27) is fetched automatically.
+**1. Install `mason`, `sparky` and `foreman`.** One command installs all three. It needs [Go](https://go.dev/dl/) 1.21 or later. The toolchain named in `go.mod` (Go 1.27) is fetched automatically.
 
 ```sh
 go install github.com/andycondon/loremason/cmd/...@latest
@@ -247,7 +247,7 @@ make bench                          # compare benchmarks with main (benchstat), 
 make check                          # run every check a commit must pass, as CI does
 go test ./internal/check -update    # rewrite the expected diagnostics of the check fixtures
 go run ./cmd/mason --version        # run without installing
-make install                        # install mason and sparky from your clone
+make install                        # install mason, sparky and foreman from your clone
 claude --plugin-dir plugins/core --plugin-dir plugins/foreman --plugin-dir plugins/sparky   # run Claude Code with the plugins loaded from your clone
 ```
 

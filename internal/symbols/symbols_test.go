@@ -1,6 +1,7 @@
 package symbols
 
 import (
+	"bytes"
 	"fmt"
 	"strings"
 	"testing"
@@ -189,5 +190,46 @@ func TestParseReportsEachOtherProblem(t *testing.T) {
 		require.Len(t, ds, 1)
 		assert.Contains(t, ds[0].Msg, "has a field the format doesn't have: sig")
 		assert.NotContains(t, ds[0].Msg, "did you mean")
+	})
+}
+
+// ---- Write ----
+
+func TestWriteGivesATableParseReads(t *testing.T) {
+	t.Run("matches the layout byte for byte", func(t *testing.T) {
+		tbl := Table{Language: "go", Symbols: []Symbol{
+			{Name: "example.com/p.F", Kind: "func", Signature: "func F(x int) error", SourceHash: "sha256:aa11", Callers: []string{"example.com/p.G"}},
+			{Name: "example.com/p.G", Kind: "func", Signature: "func G()", SourceHash: "sha256:bb22"},
+		}}
+		var buf bytes.Buffer
+		require.NoError(t, tbl.Write(&buf))
+		assert.Equal(t, table(symF, symG), buf.String())
+	})
+
+	t.Run("round trips awkward text", func(t *testing.T) {
+		tbl := Table{Language: "go", Symbols: []Symbol{{
+			Name: "example.com/p.F<&/>\U0001F600", Kind: "func",
+			Signature: "func F(\n\tx int,\n) error", SourceHash: "sha256:cc33",
+		}}}
+		var buf bytes.Buffer
+		require.NoError(t, tbl.Write(&buf))
+		out := buf.String()
+		got, ds := Parse("t.json", []byte(out))
+		require.Empty(t, ds)
+		assert.Equal(t, &tbl, got)
+		assert.Contains(t, out, `"callers": []`)
+		assert.Contains(t, out, "<&/>\U0001F600")
+		assert.NotContains(t, out, `\/`)
+		assert.NotContains(t, out, `\u003c`)
+		assert.NotContains(t, out, `\ud83d`)
+	})
+
+	t.Run("an empty list", func(t *testing.T) {
+		var buf bytes.Buffer
+		require.NoError(t, (&Table{Language: "go"}).Write(&buf))
+		assert.Contains(t, buf.String(), `"symbols": []`)
+		got, ds := Parse("t.json", buf.Bytes())
+		require.Empty(t, ds)
+		assert.Equal(t, "go", got.Language)
 	})
 }
