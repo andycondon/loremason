@@ -272,7 +272,7 @@ func TestSetStatusNames(t *testing.T) {
 	w := testws.New(t, map[string]string{
 		"task/task_aaaaa1.md":   statusTask("task_aaaaa1", "proposed", "aliases: [first]\n"),
 		"task/task_aaaaa2.md":   statusTask("task_aaaaa2", "proposed", ""),
-		"task/task_aaaaa3.md":   statusTask("task_aaaaa3", "accepted", "status_set: {status: accepted, session: old}\n"),
+		"task/task_aaaaa3.md":   statusTask("task_aaaaa3", "accepted", "status_set: {status: accepted, session: old, actor: ann}\n"),
 		"finding/fnd_bbbbbb.md": "---\nid: fnd_bbbbbb\ntitle: F\ncreated: 2026-11-22\n---\n\nBody.\n",
 	})
 	sync(t, w)
@@ -303,7 +303,7 @@ func TestSetStatusNames(t *testing.T) {
 }
 
 func TestSetStatusAlreadyWritesNothing(t *testing.T) {
-	w := testws.New(t, map[string]string{"task/task_aaaaa1.md": statusTask("task_aaaaa1", "accepted", "status_set: {status: accepted, session: old}\n")})
+	w := testws.New(t, map[string]string{"task/task_aaaaa1.md": statusTask("task_aaaaa1", "accepted", "status_set: {status: accepted, session: old, actor: ann}\n")})
 	sp := setStatus(t, w, []string{"task_aaaaa1"}, "accepted")
 	wantResults(t, sp, Already)
 	if !sp.Empty() || len(sp.edits) != 0 {
