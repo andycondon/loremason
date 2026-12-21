@@ -15,6 +15,8 @@ Each pack is a tradesperson on `mason`'s crew. A pack's one name covers its fold
 | Foreman | Delivery: trackers, the build agents | `packs/foreman/` (in `mason`), `foreman` plugin | [`docs/foreman/`](foreman/01-objective.md) |
 | Wright (later) | Mechanical: fits, tolerances, loads | `wright` | none yet |
 
+The build that foreman's agents run has its own design series, [`docs/build/`](build/01-model.md).
+
 **Wright is one pack for all mechanical design.** It covers machine design (gears, shafts, bearings, linkages) and enclosures and structure (chassis, cases, brackets, frames). Both halves share the CAD tools, tolerances and fits, materials, fasteners and datasheet-backed parts. It splits only when their checks diverge enough that a chassis project never touches the gear checks.
 
 ## The shape
