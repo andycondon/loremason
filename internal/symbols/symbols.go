@@ -1,4 +1,5 @@
-// Package symbols holds the shared symbol table format and its check.
+// Package symbols holds the shared symbol table format, its check (Parse) and
+// the diff of two tables (Compare, DiffFiles).
 //
 // A table has three top-level fields: format, language and symbols. Each
 // symbol has five fields: name, kind, signature, source_hash and callers.
