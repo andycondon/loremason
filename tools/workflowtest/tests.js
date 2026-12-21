@@ -1368,13 +1368,27 @@ var TESTS = {
   },
   'the scorecard line is added to the efficiency notes, once per run, keeping earlier lines': async function () {
     ARGS.efficiencyNotes = '/ws/notes.md'
-    await runOnce()
-    var first = FS['/ws/notes.md'][0]
-    eq('one line', FS['/ws/notes.md'].length, 1)
-    eq('starts with date and run', /^\d{4}-\d\d-\d\d R briefs /.test(first), true)
+    FS['/ws/notes.md'] = ['2026-01-01 OLD briefs 1; first try 1 of 1']
     await runOnce()
     eq('two lines', FS['/ws/notes.md'].length, 2)
-    eq('first unchanged', FS['/ws/notes.md'][0], first)
+    eq('earlier line kept', FS['/ws/notes.md'][0], '2026-01-01 OLD briefs 1; first try 1 of 1')
+    eq('starts with date and run', /^\d{4}-\d\d-\d\d R briefs /.test(FS['/ws/notes.md'][1]), true)
+    await runOnce()
+    eq('still two lines', FS['/ws/notes.md'].length, 2)
+    delete ARGS.efficiencyNotes
+  },
+  'an unfinished run adds no efficiency notes line; the run that finishes adds one': async function () {
+    ARGS.efficiencyNotes = '/ws/notes.md'
+    FAIL['task_B wave 2 commits'] = true
+    var r = await runOnce()
+    eq('run 1 unfinished', r.finished, false)
+    eq('none while unfinished', (FS['/ws/notes.md'] || []).length, 0)
+    delete FAIL['task_B wave 2 commits']
+    r = await runOnce()
+    eq('finished', r.finished, true)
+    eq('one line', FS['/ws/notes.md'].length, 1)
+    await runOnce()
+    eq('still one line', FS['/ws/notes.md'].length, 1)
     delete ARGS.efficiencyNotes
   },
   'no efficiency notes line when the run names none': async function () {

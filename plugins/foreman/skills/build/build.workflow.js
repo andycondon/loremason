@@ -253,8 +253,8 @@ const scorecardLine = (lines, extra, blocks) => {
   const sc = scorecard(lines, extra, blocks)
   return `${new Date().toISOString().slice(0, 10)} ${I.runID} briefs ${sc.briefs}; first try ${sc.firstTryShare}; rounds ${sc.roundsPerTask.map((t) => `${t.task} ${t.rounds}`).join(', ') || 'none'}; blocked ${sc.blockedByReason.map((b) => `${b.reason} ${b.count}`).join(', ') || 'none'}; decisions ${sc.decisionsRecorded}; unclear ${sc.requirementsUnclear}`
 }
-// saveEndOfRun writes the list to the run folder's end-of-run.md, from the whole run log as the file holds it and the blocks found so far, and adds the scorecard's line to the efficiency notes the run names; it returns the text. known: IDs of tasks and contracts the saved state names.
-async function saveEndOfRun(blocks, known) {
+// saveEndOfRun writes the list to the run folder's end-of-run.md, from the whole run log as the file holds it and the blocks found so far, and, when the run finished, adds the scorecard's line to the efficiency notes the run names unless they already hold a line for this run; it returns the text. known: IDs of tasks and contracts the saved state names.
+async function saveEndOfRun(blocks, known, finished) {
   const lines = await readLog()
   const groups = decisionIdsByTask(lines)
   const contradicted = contradictedIds(lines)
@@ -276,9 +276,9 @@ async function saveEndOfRun(blocks, known) {
   const text = endOfRunList(lines, blocks, { decisions, acceptances, unclear: unclear(decisions, reqs) })
   await step('save end-of-run list', 'Build',
     `${HEAD(I.runFolder)}\n\nWrite ${I.runFolder}/end-of-run.md holding exactly the text after the line 'Text:'. Change nothing else.\n\nText:\n${text}`)
-  if (I.efficiencyNotes) {
+  if (I.efficiencyNotes && finished) {
     await step('add scorecard to efficiency notes', 'Build',
-      `${HEAD(I.runFolder)}\n\nAppend the line after 'Line:' as one new line to ${I.efficiencyNotes}. Create the file when it is absent; keep every line it already has unchanged. Change nothing else.\n\nLine:\n${scorecardLine(lines, { decisions: decisions.length, unclear: unclear(decisions, reqs).length }, blocks)}`)
+      `${HEAD(I.runFolder)}\n\nWhen ${I.efficiencyNotes} already has a line holding ' ${I.runID} ', change nothing. Otherwise append the line after 'Line:' as one new line to ${I.efficiencyNotes}. Create the file when it is absent; keep every line it already has unchanged. Change nothing else.\n\nLine:\n${scorecardLine(lines, { decisions: decisions.length, unclear: unclear(decisions, reqs).length }, blocks)}`)
   }
   return text
 }
@@ -1569,5 +1569,5 @@ if (finished) {
   await step('save finished', 'Build',
     `${HEAD(I.runFolder)}\n\nWrite ${I.runFolder}/finished.json holding exactly ${JSON.stringify({ finished: true, tasks: accepted, blocked: blocks })}. Write the text as given; change nothing else.`)
 }
-const endOfRun = await saveEndOfRun(blocks, [...accepted, ...saved.tasks.map((t) => t.contract).filter(Boolean)])
+const endOfRun = await saveEndOfRun(blocks, [...accepted, ...saved.tasks.map((t) => t.contract).filter(Boolean)], finished)
 return { runID: I.runID, finished, tasks: results, blocked: blocks, turnCaps: TURN_CAPS, endOfRun }

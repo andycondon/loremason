@@ -114,7 +114,8 @@ async function agent(prompt, opts) {
   if (L === 'read run log') return { ok: true, problem: '', lines: (FS[RF + '/run-log.jsonl'] || []).slice() }
   if (L === 'add scorecard to efficiency notes') {
     var ep = prompt.match(/one new line to (\S+)\./)[1]
-    FS[ep] = (FS[ep] || []).concat([prompt.split('Line:\n')[1]])
+    var runID = prompt.match(/already has a line holding ' (\S+) '/)[1]
+    if (!(FS[ep] || []).some(function (l) { return l.indexOf(' ' + runID + ' ') >= 0 })) FS[ep] = (FS[ep] || []).concat([prompt.split('Line:\n')[1]])
     return { ok: true, problem: '' }
   }
   if (L === 'save end-of-run list') { FS[RF + '/end-of-run.md'] = prompt.slice(prompt.indexOf('\nText:\n') + 7); return { ok: true, problem: '' } }
