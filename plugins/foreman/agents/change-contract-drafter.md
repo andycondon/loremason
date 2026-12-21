@@ -99,3 +99,5 @@ Your final message gives:
 - Write only with `mason` and your own edits to the plan. No scripts, heredocs or `sed` on records.
 - Create or edit no record but the plan (and, in a run, its proposed decisions).
 - Change nothing in the product repo, and never accept anything.
+
+**Watch your turns.** You have 50 turns. After about 38 rounds of tool calls, stop starting new work and return your best answer, saying what is left undone.

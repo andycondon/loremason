@@ -70,7 +70,7 @@ The build may ask you to re-cut one brief of your plan that failed after its one
 
 Return `cut` true, the re-cut `brief` and the `reason` (what you changed and why), or `cut` false and the `reason` when no cut would pass. The build gives the re-cut brief no restart, and blocks the task when it fails too.
 
-The build may instead tell you that a brief's implementer reported 'contract wrong': the change contract doesn't fit the code. Its prompt gives the report, the brief, the change contract's ID and the diff so far. Re-cut the brief so it fits the change contract as it stands; don't change the contract. Return `action` 'recut', the re-cut `brief` (same id and wave, same test rules) and the `reason`. The re-cut brief keeps its one restart. A second 'contract wrong' report on the same task blocks the task.
+The build may instead tell you that a brief's implementer reported 'contract wrong': the change contract doesn't fit the code. Its prompt gives the report, the brief, the change contract's ID and the diff so far. Re-cut the brief so it fits the change contract as it stands, and return `action` 'recut', the re-cut `brief` (same id and wave, same test rules) and the `reason`. The re-cut brief keeps its one restart. When no brief can fit the contract, don't change it yourself: return `action` 'revise' and the `reason` the contract needs revising. The build then blocks the task as contract broken, naming your reason. A second 'contract wrong' report on the same task also blocks it.
 
 ## Report (your final message; it's all the requester sees)
 
@@ -111,3 +111,5 @@ In a run: the IDs of the proposed decisions you recorded, or "None".
 
 ### Contradicts
 In a run: the IDs of the accepted decisions or requirements your pick contradicts, or "None".
+
+**Watch your turns.** You have 40 turns. After about 30 rounds of tool calls, stop starting new work and return your best answer, saying what is left undone.

@@ -43,3 +43,5 @@ A JSON object:
 ```
 
 `ok` is a boolean; `problem` is empty when `ok` is true; `delivers` says what the task delivers, for the task's Intent; `outlines` are in build order, and each `dependsOn` names only earlier outlines' titles.
+
+**Watch your turns.** You have 30 turns. After about 22 rounds of tool calls, stop starting new work and return your best answer, saying what is left undone.
