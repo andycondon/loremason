@@ -99,7 +99,7 @@ async function agent(prompt, opts) {
   }
   if (/ B\d (gate|regate) checkout$/.test(L)) { CHECKOUTS.push(prompt.match(/worktree add --detach (\S+) (\S+)/)[1]); return { ok: true, problem: '', tools: TOOLS[L.split(' ')[0]] || DEFAULT_TOOLS } }
   if (/ B\d (gate|regate) cleanup$/.test(L)) { var gd = prompt.match(/worktree remove --force (\S+)/)[1]; CHECKOUTS = CHECKOUTS.filter(function (d) { return d !== gd }); return { ok: true, problem: '' } }
-  if (/ B\d (gate|regate) \w+$/.test(L)) return GATE[L] || { ok: true, problem: '', passed: true, failures: [] }
+  if (/ B\d (gate|regate) \w+$/.test(L)) return GATE[L] || { ok: true, problem: '', passed: true, failures: [], changed: [] }
   if (/ wave 0 check$/.test(L)) return WAVE0[L.split(' ')[0]] || { ok: true, problem: '', builds: true, ran: 1, passed: [] }
   if (/ B\d derive$/.test(L)) { var dl = L.replace(/ derive$/, ''); return { ok: true, problem: '', callSites: DERIVED[dl] ? DERIVED[dl].callSites : [], goldenFiles: DERIVED[dl] ? DERIVED[dl].goldenFiles : [] } }
   if (/ coverage$/.test(L)) return { ok: true, problem: '', uncovered: UNCOVERED[L.split(' ')[0]] || [] }

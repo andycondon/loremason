@@ -547,6 +547,30 @@ var TESTS = {
     eq('gatePassed', o.gatePassed, true)
     eq('steps', o.gate.map(function (x) { return x.step + ':' + x.result }), ['format:passed', 'bounds:passed', 'build:passed', 'check:passed', 'api:passed', 'test:passed'])
   },
+  'an exported change the bounds don\'t name fails the gate at the api step': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    PLANS.task_A = [brief('B0', 0, ['f0']), { id: 'B1', wave: 1, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [{ name: 'Foo', op: 'add' }], helperFiles: [], packages: [], files: ['f1'] } }]
+    GATE['task_A B1 gate api'] = { ok: true, problem: '', passed: true, failures: [], changed: [{ name: 'example.com/p.Bar', file: 'f1' }] }
+    await runOnce()
+    var o = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
+    eq('gatePassed', o.gatePassed, false)
+    eq('problem', o.problem.indexOf('example.com/p.Bar (f1)') >= 0, true)
+    eq('no test', has('task_A B1 gate test'), false)
+  },
+  'an exported change the bounds name, or one in another brief\'s file, passes the api step': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    PLANS.task_A = [brief('B0', 0, ['f0']), { id: 'B1', wave: 1, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [{ name: 'Foo', op: 'add' }], helperFiles: [], packages: [], files: ['f1'] } }]
+    GATE['task_A B1 gate api'] = { ok: true, problem: '', passed: true, failures: [], changed: [{ name: 'example.com/p.Foo', file: 'f1' }, { name: 'example.com/p.Qux', file: 'f9' }] }
+    await runOnce()
+    eq('gatePassed', FS[tf('task_A', 1) + '/waves/briefs/B1/output.json'].gatePassed, true)
+  },
+  'the api step diffs the tables from the wave\'s start': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    await runOnce()
+    var pr = PROMPTS['task_A B1 gate api']
+    eq('start', pr.indexOf('--detach /ws/.worktrees/R-gate-task_A-B1-start c0') >= 0, true)
+    eq('diff', pr.indexOf('mason symbols diff') >= 0, true)
+  },
   'the gate runs on a throwaway checkout of the brief\'s last commit and removes it': async function () {
     PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
     await runOnce()

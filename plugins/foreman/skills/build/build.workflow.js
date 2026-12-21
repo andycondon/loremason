@@ -50,6 +50,7 @@ const S = {
   }, ['briefs', 'gaps']),
   impl: obj({ commits: STRS, departures: STRS, choices: STRS, decisions: STRS, contradicts: STRS, contractWrong: STR }, ['commits', 'departures', 'choices']),
   gateCheckout: obj({ tools: { type: 'array', items: { type: 'object', properties: { name: STR, role: STR, command: STR }, required: ['name', 'role', 'command'] } } }, ['tools']),
+  apiStep: obj({ passed: { type: 'boolean' }, failures: { type: 'array', items: { type: 'object', properties: { files: STRS, text: STR }, required: ['files', 'text'] } }, changed: { type: 'array', items: { type: 'object', properties: { name: STR, file: STR }, required: ['name', 'file'] } } }, ['passed', 'failures', 'changed']),
   gateStep: obj({ passed: { type: 'boolean' }, failures: { type: 'array', items: { type: 'object', properties: { files: STRS, text: STR }, required: ['files', 'text'] } } }, ['passed', 'failures']),
   slow: obj({ summary: STR }, ['summary']),
   reviewBrief: obj({ brief: STR }, ['brief']),
@@ -442,15 +443,15 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
   const assignCommits = (commits, waveBriefs) => {
     const byBrief = {}
     const unassigned = []
-    const put = (bid, hash, stray, foreign = []) => { (byBrief[bid] = byBrief[bid] || []).push({ hash, stray, foreign }) }
+    const put = (bid, hash, stray, foreign = [], files = []) => { (byBrief[bid] = byBrief[bid] || []).push({ hash, stray, foreign, files }) }
     for (const c of commits) {
       if (c.brief) {
         const owner = waveBriefs.find((b) => b.id === c.brief)
-        if (owner) { const fs = filesOf(owner); put(c.brief, c.hash, false, c.files.filter((f) => !fs.includes(f))) } else unassigned.push(c.hash)
+        if (owner) { const fs = filesOf(owner); put(c.brief, c.hash, false, c.files.filter((f) => !fs.includes(f)), c.files) } else unassigned.push(c.hash)
         continue
       }
       const owners = waveBriefs.filter((b) => { const fs = filesOf(b); return c.files.every((f) => fs.includes(f)) })
-      if (owners.length === 1) put(owners[0].id, c.hash, true); else unassigned.push(c.hash)
+      if (owners.length === 1) put(owners[0].id, c.hash, true, [], c.files); else unassigned.push(c.hash)
     }
     return { byBrief, unassigned }
   }
@@ -499,6 +500,8 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
       : `${H('waves')}\n\nImplement this step brief of task ${id}, in ${I.worktree}, on branch ${I.branch}. Commit locally as you go.\n\n${b.brief}`) + `\n\n${tail}`
   }
 
+  // whether a bounds symbol names a symbol-table name: the name itself, or the name after a package path ('.') or a directory ('/')
+  const namedBy = (symbols, n) => symbols.some((y) => n === y.name || n.endsWith('.' + y.name) || n.endsWith('/' + y.name))
   // a brief's gate, on a throwaway checkout of its last commit (never the shared worktree, where other briefs may still be writing): the steps of GATE_STEPS in order, stopping at the first that fails, and the checkout removed when the gate ends
   const runGate = async (b, w, commit, waveStart, mine, waveBriefs, tag) => {
     const dir = `${I.worktree}-gate-${id}-${b.id}`
@@ -527,6 +530,19 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
           const foreign = mine.filter((c) => c.foreign && c.foreign.length)
           const problem = strays.length ? strays.map((c) => `commit ${c.hash} has no Brief line`).join('; ')
             : foreign.length ? foreign.map((c) => `commit ${c.hash} touches files outside ${b.id}'s bounds: ${c.foreign.join(', ')}`).join('; ') : ''
+          ok = result(name, problem ? 'failed' : 'passed', problem)
+        } else if (name === 'api' && tool('api')) {
+          const cmd = tool('api').command
+          const touched = [...new Set(mine.flatMap((c) => c.files || []))]
+          const r = await step(`${id} ${b.id} ${tag} api`, 'Build',
+            `${H('waves')}\n\nThe api step compares exported symbols at the wave's start with those in the gate checkout. Run these in order, and never in ${I.worktree}:\n1. Run git -C ${I.worktree} worktree add --detach ${dir}-start ${waveStart}, run this command there with sh -c, saving its stdout to ${dir}-start.json, then run git -C ${I.worktree} worktree remove --force ${dir}-start: ${cmd}\n2. Run the same command in ${dir} with sh -c, saving its stdout to ${dir}.json.\n3. Run mason symbols diff ${dir}-start.json ${dir}.json\n4. Delete both json files.\nReturn passed (true when every command exited 0), failures (each with files and text, when a command failed) and changed: each exported (public) symbol the diff lists as added, removed, or changed with a different signature (not one whose source hash alone changed), with name as the diff gives it and file, the repository path of the file declaring it (for a removed one, in the start checkout).`, S.apiStep)
+          let problem = ''
+          if (!good(r)) problem = `api failed${r && r.problem ? ': ' + r.problem : ''}`
+          else if (!r.passed) problem = `api failed: ${r.failures.map((f) => f.text).join('; ')}`
+          else {
+            const unnamed = r.changed.filter((c) => touched.includes(c.file) && !namedBy(b.bounds.symbols, c.name))
+            if (unnamed.length) problem = `api failed: exported symbols the bounds don't name: ${unnamed.map((c) => `${c.name} (${c.file})`).join(', ')}`
+          }
           ok = result(name, problem ? 'failed' : 'passed', problem)
         } else if (name === 'test' && w === 0) {
           // wave 0 passes only when its tests build and all fail
