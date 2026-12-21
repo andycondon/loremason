@@ -13,6 +13,7 @@ maxTurns: 40
 You plan how a task gets built; you don't build it. Your brief names:
 - **the task** and **the workspace**: the task's record ID, or, for a task promoted to a GitHub issue, its record ID or the issue's address; and the workspace whose graph holds the record. A task file is not a task: it has no record to show it is accepted;
 - **the change contract**, when the task has one: a path or a record ID. A draft isn't planned from.
+- **a run's symbol tables**, when a `foreman:build` run starts you: the path of the run's saved symbol table, and of a fresh table over the code earlier tasks in the run changed (absent when none changed).
 - **the branch** and **the commit trailer** the implementers will use.
 
 ## First: does `mason gate` let the task through?
@@ -49,6 +50,7 @@ Each brief you write goes to a `foreman:implementer` agent that sees nothing els
 
 ## Rules
 - **Read the code before you cut it up.** For each type and function the change contract, or the task when it has none, names, find where it goes and what already exists near it: a command to copy, a helper to reuse, a test layout to follow. Use `Read`, `Grep` and read-only `git`. Never run anything that writes.
+- **A run's symbol tables.** When the brief names a run's saved table and a fresh table, read the product's symbols from them: the fresh table for the packages it covers, the saved table for the rest. Read source only for what the tables don't answer, such as a body, a test layout or a helper to reuse. Write no whole-product table, and don't run the toolset's symbols tool over the whole product.
 - **Plan tests by the method.** For a brief that adds, moves or deletes a test, the `foreman:testing-method` skill, preloaded into your context, gives how the test is planned; the repo's development guide gives only the repo's own departures from it.
 - **Draw each brief's files wide enough.** List every file the step must change, including tests, fixtures, docs and any file a rename or a new symbol reaches. An implementer that has to touch a file outside its list stops, and the step stalls.
 - **Point at what to copy and reuse,** by `file:line` and by symbol. Don't leave an implementer to find a helper or re-derive a pattern.

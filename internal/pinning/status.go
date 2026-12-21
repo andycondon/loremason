@@ -16,7 +16,7 @@ type ResultKind int
 
 const (
 	Changed          ResultKind = iota // the status was set
-	Already                            // already in the status: no write, trail unchanged
+	Already                            // already in the status, set by the same actor: no write, trail unchanged
 	NotFound                           // no record by that name
 	NamesRevision                      // a reference with a revision, such as task_x@r2
 	NotCovered                         // a sub-record, or a type with no status_set_field
@@ -140,15 +140,18 @@ type Judge func(*Plan) (added diag.List, changed []string, err error)
 
 // SetStatus plans setting one status, to, on the records names give,
 // writing the trail beside it. covered is the types that have a status set
-// field (registry.StatusSetTypes), for the NotCovered reason. It checks each name in this order: a name that
-// carries a revision (task_x@r2) is NamesRevision, as Result.About refuses
-// one; a name Lookup can't find is NotFound; a
-// sub-record or a type with no status_set_field is NotCovered; a status in
-// force on a record that would take its status from another, or from its
-// type's StatusFrom.Otherwise, is TakesItsStatus (a requirement under a PRD
-// can only be rejected, deprecated or superseded on its own); a file in
-// broken is HasErrors; a record already in to is Already. Names that lead
-// to one node are taken once, at the first, and so is a name with no record.
+// field (registry.StatusSetTypes), for the NotCovered reason. It checks each
+// name in this order: a name that carries a revision (task_x@r2) is
+// NamesRevision, as Result.About refuses one; a name Lookup can't find is
+// NotFound; a sub-record or a type with no status_set_field is NotCovered; a
+// status in force on a record that would take its status from another, or
+// from its type's StatusFrom.Otherwise, is TakesItsStatus (a requirement
+// under a PRD can only be rejected, deprecated or superseded on its own); a
+// file in broken is HasErrors; a record already in to whose trail in force
+// names the same actor (none, when trail.Actor is empty) is Already; one in
+// to whose trail names another actor is Changed, and its trail is rewritten
+// with the given session and actor. Names that lead to one node are taken
+// once, at the first, and so is a name with no record.
 //
 // The rest are judged as one batch, in rounds. The plan sets them all, and
 // judge says what it adds. Then, in order:
@@ -179,7 +182,7 @@ func SetStatus(g *graph.Graph, names []string, to string, trail Trail, covered [
 				return from, TakesItsStatus
 			case broken[n.File.Path]:
 				return from, HasErrors
-			case n.Status() == to:
+			case n.Status() == to && sameActor(n, trail.Actor):
 				return from, Already
 			}
 			return from, Changed
@@ -191,6 +194,13 @@ func SetStatus(g *graph.Graph, names []string, to string, trail Trail, covered [
 			return refreshed
 		},
 	})
+}
+
+// sameActor reports whether the actor of n's trail in force, or "" when it
+// has none, is actor.
+func sameActor(n *graph.Node, actor string) bool {
+	s, _ := n.StatusSet()
+	return s.Actor == actor
 }
 
 // fieldSetter is what differs between setting a status and setting a

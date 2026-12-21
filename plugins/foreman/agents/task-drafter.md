@@ -16,6 +16,12 @@ If the brief has no account of the work, or no initiative slug, draft nothing an
 
 Your brief holds what the person said, in their own words where they matter, plus the initiative slug and the records to link. If it holds only a summary, say so in your report: the person's wording is lost and the draft rests on someone else's reading.
 
+## In a run
+
+When the brief says it is a run, it holds an outline (a title, what the task delivers, the requirements it implements and its dependencies) and not the person's words. Read each listed requirement with `mason show`; its text is what was said. Take the Intent from what the task delivers and the requirements, and the Value from the requirements and the PRD, and invent nothing. Pass `--implements <requirement>` to `mason new task` for each listed requirement. Don't stop for a split: the outline is one outcome, and if it isn't, say so in your report and still draft it.
+
+When the brief says to apply review findings to a named proposed task in place, don't run `mason new`: edit that task's file, changing only what the findings name, then run `mason sync` and `mason validate`, and report the task ID and what changed.
+
 ## Cohesion first
 
 Before anything else, check whether the work holds more than one outcome. If it does, draft nothing. Report "the scope isn't cohesive", name each outcome, and propose a split: one title plus a one-line intent per task. Then stop.

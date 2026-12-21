@@ -272,7 +272,7 @@ func TestSetStatusNames(t *testing.T) {
 	w := testws.New(t, map[string]string{
 		"task/task_aaaaa1.md":   statusTask("task_aaaaa1", "proposed", "aliases: [first]\n"),
 		"task/task_aaaaa2.md":   statusTask("task_aaaaa2", "proposed", ""),
-		"task/task_aaaaa3.md":   statusTask("task_aaaaa3", "accepted", "status_set: {status: accepted, session: old}\n"),
+		"task/task_aaaaa3.md":   statusTask("task_aaaaa3", "accepted", "status_set: {status: accepted, session: old, actor: ann}\n"),
 		"finding/fnd_bbbbbb.md": "---\nid: fnd_bbbbbb\ntitle: F\ncreated: 2026-11-22\n---\n\nBody.\n",
 	})
 	sync(t, w)
@@ -303,12 +303,40 @@ func TestSetStatusNames(t *testing.T) {
 }
 
 func TestSetStatusAlreadyWritesNothing(t *testing.T) {
-	w := testws.New(t, map[string]string{"task/task_aaaaa1.md": statusTask("task_aaaaa1", "accepted", "status_set: {status: accepted, session: old}\n")})
+	w := testws.New(t, map[string]string{"task/task_aaaaa1.md": statusTask("task_aaaaa1", "accepted", "status_set: {status: accepted, session: old, actor: ann}\n")})
 	sp := setStatus(t, w, []string{"task_aaaaa1"}, "accepted")
 	wantResults(t, sp, Already)
 	if !sp.Empty() || len(sp.edits) != 0 {
 		t.Error("plan not empty")
 	}
+}
+
+func TestSetStatusSetsAgainWhenTheActorDiffers(t *testing.T) {
+	w := testws.New(t, map[string]string{"task/task_aaaaa1.md": statusTask("task_aaaaa1", "accepted", "status_set: {status: accepted, session: s0, actor: run:r1}\n")})
+	setWith := func(trail Trail) *StatusPlan {
+		res := checked(t, w)
+		sp, err := SetStatus(res.Graph, []string{"task_aaaaa1"}, "accepted", trail, coretypes.Registry().StatusSetTypes(), res.Broken(), judgeFrom(t, w, res))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sp
+	}
+	same := setWith(Trail{"s2", "run:r1"})
+	wantResults(t, same, Already)
+	if !same.Empty() {
+		t.Error("same actor: plan not empty")
+	}
+	person := setWith(Trail{"s2", ""})
+	wantResults(t, person, Changed)
+	if err := Apply(w.Root, person.Plan); err != nil {
+		t.Fatal(err)
+	}
+	res := checked(t, w)
+	n, _ := res.Graph.Lookup("task_aaaaa1")
+	if s, _ := n.StatusSet(); s.Actor != "" || s.Session != "s2" {
+		t.Errorf("trail = %+v, want no actor in s2", s)
+	}
+	wantResults(t, setWith(Trail{"s2", ""}), Already)
 }
 
 func TestSetStatusHasErrors(t *testing.T) {

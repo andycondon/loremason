@@ -1,0 +1,306 @@
+export const meta = {
+  name: 'foreman-build',
+  description: 'Build a product from an accepted PRD: write and accept its tasks, then plan, build, test, review and fix each task in build order',
+  phases: [
+    { title: 'Write tasks', detail: 'split the PRD into tasks in build order, draft, review and accept them, save the symbol table' },
+    { title: 'Build', detail: 'per task: plan, waves, slow tests, review, fix' },
+  ],
+}
+
+const I = args
+const ACTOR = 'run:' + I.runID
+const SKILL = (name) => `${I.pluginRoot}/skills/${name}/SKILL.md`
+
+const HEAD = (stageFolder) => `Run context:
+- PRD: ${I.prd}
+- product: ${I.product}, its folder ${I.productFolder}
+- workspace: ${I.workspace}
+- run: ${I.runID}, its folder ${I.runFolder}
+- base commit: ${I.baseCommit}
+- stage folder: ${stageFolder}
+Run mason with LOREMASON_WORKSPACE=${I.workspace}. The run asks the person nothing.`
+
+const OK = { ok: { type: 'boolean' }, problem: { type: 'string' } }
+const obj = (props, required) => ({ type: 'object', properties: { ...OK, ...props }, required: ['ok', 'problem', ...(required || [])] })
+const STR = { type: 'string' }
+const STRS = { type: 'array', items: STR }
+
+const S = {
+  step: obj({}),
+  outlines: obj({
+    initiative: STR,
+    outlines: { type: 'array', items: { type: 'object', properties: { title: STR, delivers: STR, requirements: STRS, dependsOn: STRS }, required: ['title', 'delivers', 'requirements'] } },
+  }, ['initiative', 'outlines']),
+  draft: obj({ task: STR }, ['task']),
+  taskReview: obj({ verdict: STR, findings: STRS }, ['verdict', 'findings']),
+  accept: obj({ accepted: { type: 'boolean' } }, ['accepted']),
+  finish: obj({ tasks: STRS, symbolsCommand: STR }, ['tasks', 'symbolsCommand']),
+  fresh: obj({ taskStart: STR, branch: STR, trailer: STR }, ['taskStart', 'branch', 'trailer']),
+  plan: obj({
+    briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, brief: STR }, required: ['id', 'wave', 'title', 'brief'] } },
+    gaps: STRS,
+  }, ['briefs', 'gaps']),
+  impl: obj({ commits: STRS, departures: STRS }, ['commits', 'departures']),
+  slow: obj({ summary: STR }, ['summary']),
+  reviewBrief: obj({ brief: STR }, ['brief']),
+  review: obj({ verdict: STR, findings: STRS }, ['verdict', 'findings']),
+  contractState: obj({ state: STR, plan: STR, priorRounds: { type: 'number' }, lastReport: STR }, ['state', 'plan', 'priorRounds', 'lastReport']),
+  contractDraft: obj({ noSymbols: { type: 'boolean' }, plan: STR }, ['noSymbols', 'plan']),
+  recheck: obj({ holds: { type: 'boolean' }, why: STR }, ['holds', 'why']),
+  precheck: obj({ passed: { type: 'boolean' }, report: STR }, ['passed', 'report']),
+  contractBrief: obj({ brief: STR }, ['brief']),
+  contractReview: obj({ verdict: STR, report: STR }, ['verdict', 'report']),
+}
+
+async function A(prompt, opts) {
+  try { return await agent(prompt, opts) } catch (e) { log(`${opts && opts.label}: agent failed: ${e.message}`); return null }
+}
+
+// A run step: a plain agent that runs commands.
+function step(label, phase, prompt, schema) {
+  return A(prompt, { label, phase, schema: schema || S.step, model: 'sonnet', effort: 'low' })
+}
+
+// record writes a stage's input.json and output.json; stage agents can't write, so a run step does.
+function record(stageFolder, input, output, phase) {
+  return step('record ' + stageFolder.split('/').slice(-2).join('/'), phase,
+    `${HEAD(stageFolder)}\n\nRun mkdir -p ${stageFolder}. Then write ${stageFolder}/input.json and ${stageFolder}/output.json, each holding exactly the JSON below, pretty-printed (two-space indent). Write the text as given; change nothing else. Then check each file with jq -S . against the JSON given, and return ok false, naming the file, when they differ.\n\ninput.json:\n${JSON.stringify(input === undefined ? null : input)}\n\noutput.json:\n${JSON.stringify(output === undefined ? null : output)}`)
+}
+
+const good = (r) => r && r.ok
+
+// ---- write-tasks ----
+const WT = `${I.runFolder}/write-tasks`
+const accepted = []
+let symbolsCommand = ''
+
+async function writeTasks() {
+  const pre = await A(`${HEAD(WT)}\n\nSplit the PRD into task outlines in build order.`,
+    { label: 'pre-planner', phase: 'Write tasks', agentType: 'foreman:pre-planner', schema: S.outlines })
+  if (!good(pre)) {
+    await record(WT, { prd: I.prd }, pre || { ok: false, problem: 'pre-planner failed' }, 'Write tasks')
+    log('write-tasks: no outlines' + (pre ? ': ' + pre.problem : ''))
+    return
+  }
+  const stage = { outlines: pre.outlines, tasks: [] }
+  for (const o of pre.outlines) {
+    const entry = { title: o.title, task: null, reviews: [], accepted: false }
+    stage.tasks.push(entry)
+    const outline = `Outline:\n- title: ${o.title}\n- delivers: ${o.delivers || ''}\n- requirements to read with mason show: ${(o.requirements || []).join(', ')}\n- depends on: ${(o.dependsOn || []).join(', ') || 'nothing'}`
+    const d = await A(`${HEAD(WT)}\n\nDraft one task from this outline, written as proposed. This is a run: the outline and the requirements' text below are what was said, so take the task's Intent and Value from them, invent nothing, and link every listed requirement with mason new task --implements <requirement>.\n${outline}\nPRD: ${I.prd}\nInitiative slug: ${pre.initiative}`,
+      { label: 'draft ' + o.title, phase: 'Write tasks', agentType: 'foreman:task-drafter', schema: S.draft })
+    if (!good(d) || !d.task) { log(`write-tasks: no draft for "${o.title}"`); continue }
+    entry.task = d.task
+    let ready = false
+    let findings = []
+    for (let n = 1; n <= 3; n++) {
+      if (n > 1) {
+        const f = await A(`${HEAD(WT)}\n\nTask ${entry.task} is proposed. Run mode: apply findings to proposed task ${entry.task} in place, changing only what they name:\n${findings.join('\n')}`,
+          { label: `revise ${entry.task}`, phase: 'Write tasks', agentType: 'foreman:task-drafter', schema: S.draft })
+        if (!good(f)) { log(`write-tasks: ${entry.task} not revised`); break }
+      }
+      const r = await A(`${HEAD(WT)}\n\nReview task ${entry.task}.`,
+        { label: `review ${entry.task} (${n})`, phase: 'Write tasks', agentType: 'foreman:task-reviewer', schema: S.taskReview })
+      if (!good(r)) { log(`write-tasks: review of ${entry.task} failed`); break }
+      entry.reviews.push({ verdict: r.verdict, findings: r.findings })
+      if (r.verdict === 'ready') { ready = true; break }
+      findings = r.findings
+    }
+    if (!ready) { log(`write-tasks: ${entry.task} not ready after review; left unaccepted`); continue }
+    const acc = await step('accept ' + entry.task, 'Write tasks',
+      `${HEAD(WT)}\n\nRun mason show ${entry.task}. Only if its status is proposed, run mason status accepted --by ${ACTOR} ${entry.task}, then confirm with mason show. Return accepted true when the task is accepted by this run.`, S.accept)
+    if (good(acc) && acc.accepted) { entry.accepted = true; accepted.push(entry.task) }
+    else log(`write-tasks: ${entry.task} not accepted by the run`)
+  }
+  const fin = await step('save tasks and symbols', 'Write tasks',
+    `${HEAD(WT)}\n\nDo these in order.
+1. Write ${WT}/tasks.json holding exactly ${JSON.stringify({ tasks: accepted })}.
+2. Pick one tracked file in ${I.productFolder} that a toolset covers (try git ls-files; use the first that works). Run mason toolset ${I.product} <that file> and take the command of the tool in its tools list named symbols.
+3. Run that command once with sh -c in ${I.productFolder}, saving its stdout to ${WT}/symbols.json.
+If the toolset has no symbols tool, say so in problem and return an empty symbolsCommand with ok true.
+Return tasks (the task IDs, as written in step 1) and symbolsCommand (the command, with ./... as it was run).`, S.finish)
+  if (good(fin)) symbolsCommand = fin.symbolsCommand || ''
+  if (!symbolsCommand) log('write-tasks: no symbols tool; no fresh tables')
+  stage.symbolsCommand = symbolsCommand
+  await record(WT, { prd: I.prd, product: I.product }, stage, 'Write tasks')
+}
+
+// ---- per task ----
+async function buildTask(id, pos) {
+  const nn = String(pos).padStart(2, '0')
+  const TF = `${I.runFolder}/tasks/${nn}-${id}`
+  const stages = {}
+  const done = async (name, input, out) => {
+    stages[name] = !!good(out)
+    await record(`${TF}/${name}`, input, out || { ok: false, problem: `${name} agent failed` }, 'Build')
+    if (!good(out)) log(`${id}: ${name} failed${out ? ': ' + out.problem : ''}`)
+    return good(out)
+  }
+  const H = (name) => HEAD(`${TF}/${name}`)
+
+  // contract: draft, review and accept (or re-check) the task's change contract
+  async function contract() {
+    const CF = `${TF}/contract`
+    const CH = HEAD(CF)
+    const st = await step(`${id} contract state`, 'Build',
+      `${CH}\n\nRead mason show ${id} (the plans in by derived_from, each with its status) and run mason gate ${id}. Return state:
+- none: no plan derived from the task is in force (there is none, or all are dropped);
+- proposed: a plan derived from the task is proposed;
+- recheck: gate exits 1 saying the accepted change contract's link needs a re-check because the task was revised;
+- ready: gate exits 0 and the task has an accepted change contract.
+Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, the number of this draft's review rounds already recorded, counted as the 'Count the rounds' section of ${SKILL('review-change-contract')} counts them (round records on the plan's current revision, observed after its latest re-draft record), else 0. Return lastReport: for proposed with priorRounds above 0, the body of the latest of those round records, word for word, else empty.`, S.contractState)
+    if (!good(st)) { await record(CF, { task: id }, st || { ok: false, problem: 'state step failed' }, 'Build'); log(`${id}: contract state failed`); return false }
+    if (st.state === 'ready') return true
+    const info = { task: id, state: st.state, plan: st.plan, rounds: 0, verdicts: [] }
+    const finish = async (ok, extra) => {
+      const out = { ok, problem: ok ? '' : (extra || 'contract not accepted'), ...info }
+      await record(CF, { task: id, state: st.state }, out, 'Build')
+      if (!ok) log(`${id}: contract: ${out.problem}`)
+      return ok
+    }
+    const brief = (mode) => `${CH}\n\nDraft a change contract in mode ${mode}.\n- task: ${id}\n- workspace: ${I.workspace}\n- product: ${I.product}, its folder ${I.productFolder}\n- initiative slug: the initiative the task is part_of (read it with mason show ${id})\nReturn noSymbols true when your report is the ### No symbols one; plan is the plan's ID.`
+    let plan = st.plan
+    let prior = 0
+    if (st.state === 'none') {
+      const d = await A(brief('new'), { label: `${id} draft contract`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
+      if (!good(d)) return finish(false, 'drafter failed' + (d ? ': ' + d.problem : ''))
+      if (d.noSymbols) { info.noSymbols = true; return finish(true) }
+      plan = d.plan
+    } else if (st.state === 'recheck') {
+      const j = await A(`${CH}\n\nTask ${id} was revised since its accepted change contract ${st.plan} was linked. Read mason recheck ${st.plan} ${id}, the plan and the task, and judge whether the contract still holds for the revised task: its change table, examples and tests still cover every scenario and match the task's intent. Return holds and why (a sentence for the record).`,
+        { label: `${id} recheck judge`, phase: 'Build', model: 'opus', schema: S.recheck })
+      if (!good(j)) return finish(false, 'recheck judgement failed')
+      if (j.holds) {
+        const r = await step(`${id} recheck`, 'Build', `${CH}\n\nRun mason recheck ${st.plan} ${id} -m ${JSON.stringify(j.why)} and confirm mason gate ${id} now exits 0.`)
+        info.rechecked = true
+        return finish(!!good(r), good(r) ? '' : 'recheck not recorded')
+      }
+      const rv = await step(`${id} reopen contract`, 'Build', `${CH}\n\nRun mason status proposed --by ${ACTOR} ${st.plan} (a plan's status doesn't seal it, so mason revise isn't needed), then confirm with mason show ${st.plan}.`)
+      if (!good(rv)) return finish(false, 'could not reopen the contract')
+      const d = await A(brief(`revise ${st.plan}`), { label: `${id} revise contract`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
+      if (!good(d)) return finish(false, 'drafter failed' + (d ? ': ' + d.problem : ''))
+      plan = d.plan || st.plan
+      const rd = await step(`${id} record re-draft`, 'Build',
+        `${CH}\n\nThe plan ${plan} was re-drafted. Write the re-draft evidence record exactly as the 'After the drafter' section of ${SKILL('draft-change-contract')} says for a re-draft (its title form, count and body). Then run mason sync and mason validate and fix what they report about the evidence record.`)
+      if (!good(rd)) return finish(false, 're-draft not recorded')
+    } else {
+      prior = st.priorRounds || 0
+    }
+    info.plan = plan
+    if (prior >= 3) return finish(false, 'three review rounds already used')
+    let report = st.state === 'proposed' ? (st.lastReport || '') : ''
+    if (prior > 0 && !/Verdict:\s*(ready|not reproduced)\s*$/i.test(report.trim())) {
+      const f = await A(`${CH}\n\nApply the last review round's fixes, resuming a run.\n- task: ${id}\n- workspace: ${I.workspace}\n- mode: fix ${plan}\n- report, word for word:\n${report}\nReturn plan (its ID) and noSymbols false.`,
+        { label: `${id} resume fix contract`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
+      if (!good(f)) return finish(false, 'resume fix step failed')
+    }
+    for (let n = prior + 1; n <= 3; n++) {
+      info.rounds = n
+      const pc = await step(`${id} pre-round check ${n}`, 'Build',
+        `${CH}\n\nDo the pre-round check, the 'Check the contract before the round' section of ${SKILL('review-change-contract')}, for plan ${plan}. Use a scratch clone of ${I.productFolder}; change nothing in the product folder. Return passed true when both checks pass (or when the check can't run and that section says to go on to the round). When it fails, passed is false and report is that section's failure report, word for word. The report is empty when passed.`, S.precheck)
+      if (!good(pc)) return finish(false, 'pre-round check step failed')
+      let verdict
+      if (!pc.passed) { report = pc.report; verdict = 'needs changes' }
+      else {
+        const rb = await step(`${id} contract review brief ${n}`, 'Build',
+          `${CH}\n\nBuild the reviewer's brief for round ${n} of plan ${plan}, word for word as the 'Run a round' section of ${SKILL('review-change-contract')} gives it, filled in: the plan ${plan}, task ${id}, the task's accepted decisions (its 'Gather the decisions' section), product ${I.product} at ${I.productFolder}, the round number${n > 1 ? ', and the previous round\'s report word for word with which of its fixes the drafter applied (previous report:\n' + report + ')' : ''}. Paste in the text of ${SKILL('testing-method')}, word for word. Return the whole brief in brief.`, S.contractBrief)
+        if (!good(rb)) return finish(false, 'review brief step failed')
+        const rv = await A(rb.brief, { label: `${id} contract review ${n}`, phase: 'Build', model: 'opus', agentType: 'loremason:reviewer', schema: S.contractReview })
+        if (!good(rv)) return finish(false, 'reviewer failed')
+        report = rv.report
+        const m = rv.report.match(/^Verdict:\s*(.+)$/gmi)
+        const last = m ? m[m.length - 1].replace(/^Verdict:\s*/i, '').trim().toLowerCase() : ''
+        verdict = last === 'ready' && rv.verdict === 'ready' ? 'ready' : (last === rv.verdict ? rv.verdict : 'needs changes')
+      }
+      info.verdicts.push(verdict)
+      const sv = await step(`${id} save contract round ${n}`, 'Build',
+        `${CH}\n\nRun mason show ${plan} and take its current (last) revision <rev>. Write this round's evidence record as the 'After each round' section of ${SKILL('review-change-contract')} says (its title form and count), about ${plan}, with this report in its body word for word, once. Then run mason sync and mason validate and fix what they report about the evidence record.\n\nReport:\n${report}`)
+      if (!good(sv)) return finish(false, 'round not saved')
+      if (verdict === 'ready') {
+        const acc = await step(`${id} accept contract`, 'Build',
+          `${CH}\n\nRun mason show ${plan}. Only if its status is proposed, run mason status accepted --by ${ACTOR} ${plan}, then confirm with mason show and mason gate ${id}. Return ok false if the plan isn't accepted.`)
+        return finish(!!good(acc), good(acc) ? '' : 'accept failed')
+      }
+      if (n < 3) {
+        const f = await A(`${CH}\n\nApply this review round's fixes.\n- task: ${id}\n- workspace: ${I.workspace}\n- mode: fix ${plan}\n- report, word for word:\n${report}\nReturn plan (its ID) and noSymbols false.`,
+          { label: `${id} fix contract ${n}`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
+        if (!good(f)) return finish(false, 'fix step failed')
+      }
+    }
+    return finish(false, 'not ready after three rounds; left unaccepted')
+  }
+
+  // contract stage comes before plan
+  if (!await contract()) { stages.contract = false; return { id, stages } }
+  stages.contract = true
+
+  // plan
+  const fresh = await step(`${id} plan setup`, 'Build',
+    `${H('plan')}\n\nDo these in order.
+1. taskStart: run git rev-parse HEAD in ${I.productFolder}.
+2. branch: the branch checked out there (git branch --show-current).
+3. trailer: the commit trailer lines ${I.product}'s development guide asks commits to end with, or the word none.
+4. Fresh table: run git diff --name-only ${I.baseCommit}..HEAD in ${I.productFolder}. Keep the files a toolset covers (mason toolset ${I.product} <files>). For each package folder holding such files, run this symbols command with ./<dir> in place of ./... and merge the outputs into ${TF}/plan/fresh-symbols.json (make the folder first): ${symbolsCommand || '(none: skip this step)'}
+   If nothing changed, or the command is none, write no file.
+Return taskStart, branch, trailer.`, S.fresh)
+  const freshPath = `${TF}/plan/fresh-symbols.json`
+  let plan = null
+  let planPrompt = null
+  if (good(fresh)) {
+    planPrompt = `${H('plan')}\n\nPlan task ${id}.
+- task: ${id}
+- workspace: ${I.workspace}
+- branch: ${fresh.branch}
+- commit trailer: ${fresh.trailer}
+- saved symbol table: ${WT}/symbols.json
+- fresh symbol table: ${freshPath} (absent when no code changed)
+Return the briefs in order, each with its id, wave, title and full text.`
+    plan = await A(planPrompt,
+      { label: `${id} plan`, phase: 'Build', agentType: 'foreman:planner', schema: S.plan })
+  } else plan = { ok: false, problem: 'plan setup failed' }
+  if (!await done('plan', { task: id, branch: good(fresh) ? fresh.branch : null, trailer: good(fresh) ? fresh.trailer : null, savedTable: `${WT}/symbols.json`, freshTable: freshPath, setup: fresh, brief: planPrompt }, plan)) return { id, stages }
+
+  // waves
+  const briefs = [...plan.briefs].sort((a, b) => a.wave - b.wave)
+  const wavesOut = { ok: true, problem: '', briefs: [] }
+  for (const b of briefs) {
+    const r = await A(`${H('waves')}\n\nImplement this step brief of task ${id}, in ${I.productFolder}, on branch ${fresh.branch}. Commit locally as you go.\n\n${b.brief}`,
+      { label: `${id} ${b.id}`, phase: 'Build', agentType: 'foreman:implementer', schema: S.impl })
+    wavesOut.briefs.push({ id: b.id, result: r })
+    if (!good(r)) { wavesOut.ok = false; wavesOut.problem = `brief ${b.id} failed${r ? ': ' + r.problem : ''}`; break }
+  }
+  if (!await done('waves', { briefs: briefs.map((b) => ({ id: b.id, wave: b.wave, title: b.title, brief: b.brief })) }, wavesOut)) return { id, stages }
+
+  // slow tests
+  const slow = await step(`${id} slow tests`, 'Build',
+    `${H('slow-tests')}\n\nRun ${I.product}'s slow tests in ${I.productFolder}, as its development guide names them. Put a short result in summary; ok is false when they fail.`, S.slow)
+  await done('slow-tests', { productFolder: I.productFolder }, slow)
+
+  // review
+  const rb = await step(`${id} review brief`, 'Build',
+    `${H('review')}\n\nBuild the brief for a reviewer of task ${id}'s change, which is ${fresh.taskStart}..HEAD in ${I.productFolder}. Read ${SKILL('review-change')}. Write the brief as its step 2 says, with:
+- Intent: the task's Intent and Acceptance criteria from mason show ${id};
+- What to read: the change ${fresh.taskStart}..HEAD in ${I.productFolder}, and its development guide;
+- the checklist, word for word from that step;
+- the text of the foreman:testing-method skill (${SKILL('testing-method')}), pasted in word for word.
+Return the whole brief in brief.`, S.reviewBrief)
+  let rv = null
+  if (good(rb)) {
+    rv = await A(rb.brief, { label: `${id} review`, phase: 'Build', agentType: 'loremason:reviewer', schema: S.review })
+  } else rv = { ok: false, problem: 'review brief failed' }
+  await done('review', { change: fresh.taskStart + '..HEAD', brief: good(rb) ? rb.brief : null }, rv)
+
+  // fix
+  let fx = good(rv) ? { ok: true, skipped: 'nothing to fix' } : { ok: false, problem: 'no review to fix from' }
+  if (good(rv) && rv.findings.length > 0) {
+    fx = await A(`${H('fix')}\n\nApply these review findings to task ${id}'s change in ${I.productFolder}, on branch ${fresh.branch}, with one commit:\n${rv.findings.join('\n')}`,
+      { label: `${id} fix`, phase: 'Build', agentType: 'foreman:implementer', schema: S.impl })
+  }
+  await done('fix', { findings: good(rv) ? rv.findings : [] }, fx)
+  return { id, stages }
+}
+
+await writeTasks()
+const results = []
+for (let i = 0; i < accepted.length; i++) results.push(await buildTask(accepted[i], i + 1))
+return { runID: I.runID, tasks: results }
