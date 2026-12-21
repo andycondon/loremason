@@ -71,6 +71,37 @@ var TESTS = {
     eq('no new drafts', CALLS.filter(function (c) { return /^(pre-planner|draft |accept )/.test(c) }), [])
     eq('commits once each', GIT.filter(function (c) { return / B\d$/.test(c) }).length, 6)
   },
+  'a proposed task is refused before any of its stages, with its reason': async function () {
+    STATUS.task_B = 'proposed'
+    var r = await runOnce()
+    eq('no stage call', CALLS.filter(function (c) { return /^task_B (contract|plan|B1)/.test(c) }), [])
+    eq('one block', r.blocked.length, 1)
+    eq('reason', r.blocked[0].task === 'task_B' && /task_B is proposed, not accepted/.test(r.blocked[0].reason), true)
+    eq('others built', GIT.filter(function (c) { return / B\d$/.test(c) }), ['task_A B1', 'task_A B2', 'task_C B1', 'task_C B2'])
+  },
+  'a task accepted by the person or by the run is built': async function () {
+    STATUS.task_A = 'accepted'
+    var r = await runOnce()
+    eq('finished', r.finished, true)
+    eq('all built', GIT.filter(function (c) { return / B1$/.test(c) }), ['task_A B1', 'task_B B1', 'task_C B1'])
+  },
+  'a task naming no product is blocked and unrelated tasks carry on': async function () {
+    NOPRODUCT.task_B = true
+    var r = await runOnce()
+    eq('reason', r.blocked.length === 1 && /task_B names no product/.test(r.blocked[0].reason), true)
+    eq('task_C built', has('task_C B1'), true)
+    eq('task_B not built', has('task_B plan'), false)
+    eq('finished', r.finished, true)
+  },
+  'a block stops its dependents and nothing else': async function () {
+    DEPS = { C: ['B'] }
+    STATUS.task_B = 'proposed'
+    var r = await runOnce()
+    eq('blocked', r.blocked.map(function (b) { return b.task }), ['task_B', 'task_C'])
+    eq('reason', r.blocked[1].reason, 'task_C depends on blocked task task_B')
+    eq('no task_C plan', has('task_C plan'), false)
+    eq('task_A built', has('task_A B1'), true)
+  },
 }
 
 async function runAll() {

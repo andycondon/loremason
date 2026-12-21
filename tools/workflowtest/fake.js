@@ -5,9 +5,9 @@
 var ARGS = { prd: 'prd_x', product: 'p', productFolder: '/p', workspace: '/ws', runID: 'R', runFolder: '/ws/.loremason/runs/R', baseCommit: 'c0', worktree: '/ws/.worktrees/R', branch: 'R', pluginRoot: '/pl' }
 var RF = ARGS.runFolder
 var STAGE_NAMES = ['contract', 'plan', 'waves', 'slow-tests', 'review', 'fix']
-var FS, GIT, CALLS, FAIL, PLANS, REVIEWED, LOG
+var FS, GIT, CALLS, FAIL, PLANS, REVIEWED, LOG, STATUS, NOPRODUCT, DEPS
 
-function reset() { FS = {}; GIT = ['base']; CALLS = []; FAIL = {}; PLANS = {}; REVIEWED = {}; LOG = [] }
+function reset() { FS = {}; GIT = ['base']; CALLS = []; FAIL = {}; PLANS = {}; REVIEWED = {}; LOG = []; STATUS = {}; NOPRODUCT = {}; DEPS = {} }
 function head() { return 'c' + (GIT.length - 1) }
 function log(s) { LOG.push(s) }
 function tf(id, pos) { return RF + '/tasks/' + String(pos).padStart(2, '0') + '-' + id }
@@ -27,7 +27,7 @@ function savedStages(TF) {
 function resume() {
   var WT = RF + '/write-tasks'
   var o = FS[WT + '/output.json'], t = FS[WT + '/tasks.json']
-  var w = { saved: !!(o && o.ok && t), tasksSaved: !!t, tasks: t ? t.tasks : [], symbolsCommand: o && o.ok ? o.symbolsCommand || '' : '' }
+  var w = { saved: !!(o && o.ok && t), tasksSaved: !!t, tasks: t ? t.tasks : [], symbolsCommand: o && o.ok ? o.symbolsCommand || '' : '', dependsOn: t && t.dependsOn || {} }
   var tasks = (t ? t.tasks : []).map(function (id, i) {
     var TF = tf(id, i + 1), saved = savedStages(TF), hasPlan = saved.indexOf('plan') >= 0
     var pin = FS[TF + '/plan/input.json']
@@ -53,12 +53,13 @@ async function agent(prompt, opts) {
     return { ok: true, problem: '' }
   }
   if (L === 'resume state') return resume()
-  if (L === 'pre-planner') return { ok: true, problem: '', initiative: 'x', outlines: ['A', 'B', 'C'].map(function (t) { return { title: t, delivers: t, requirements: [] } }) }
+  if (L === 'pre-planner') return { ok: true, problem: '', initiative: 'x', outlines: ['A', 'B', 'C'].map(function (t) { return { title: t, delivers: t, requirements: [], dependsOn: (DEPS[t] || []) } }) }
   if (L.indexOf('draft ') === 0) return { ok: true, problem: '', task: 'task_' + L.slice(6) }
   if (L.indexOf('review task_') === 0) return { ok: true, problem: '', verdict: 'ready', findings: [] }
   if (L.indexOf('accept ') === 0) return { ok: true, problem: '', accepted: true }
   if (L === 'save tasks') { FS[RF + '/write-tasks/tasks.json'] = JSON.parse(prompt.match(/holding exactly (\{.*\})\./)[1]); return { ok: true, problem: '' } }
   if (L === 'save symbols') return { ok: true, problem: '', tasks: [], symbolsCommand: '' }
+  if (/ task check$/.test(L)) { var cid = L.split(' ')[0]; return { ok: true, problem: '', status: STATUS[cid] || 'accepted', namesProduct: !NOPRODUCT[cid] } }
   if (/ contract/.test(L)) return { ok: true, problem: '', state: 'none', plan: '', priorRounds: 0, lastReport: '', noSymbols: true }
   if (/ plan setup$/.test(L)) return { ok: true, problem: '', taskStart: head(), trailer: 'none' }
   if (/ plan$/.test(L)) { var id = L.split(' ')[0]; return { ok: true, problem: '', gaps: [], briefs: PLANS[id] || [{ id: 'B1', wave: 1, title: 't1', brief: 'do 1' }, { id: 'B2', wave: 2, title: 't2', brief: 'do 2' }] } }

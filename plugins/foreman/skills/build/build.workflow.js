@@ -47,10 +47,11 @@ const S = {
   review: obj({ verdict: STR, findings: STRS }, ['verdict', 'findings']),
   contractState: obj({ state: STR, plan: STR, priorRounds: { type: 'number' }, lastReport: STR }, ['state', 'plan', 'priorRounds', 'lastReport']),
   contractDraft: obj({ noSymbols: { type: 'boolean' }, plan: STR }, ['noSymbols', 'plan']),
+  taskCheck: obj({ status: STR, namesProduct: { type: 'boolean' } }, ['status', 'namesProduct']),
   recheck: obj({ holds: { type: 'boolean' }, why: STR }, ['holds', 'why']),
   precheck: obj({ passed: { type: 'boolean' }, report: STR }, ['passed', 'report']),
   resume: obj({
-    writeTasks: { type: 'object', properties: { saved: { type: 'boolean' }, tasksSaved: { type: 'boolean' }, tasks: STRS, symbolsCommand: STR }, required: ['saved', 'tasksSaved', 'tasks', 'symbolsCommand'] },
+    writeTasks: { type: 'object', properties: { saved: { type: 'boolean' }, tasksSaved: { type: 'boolean' }, tasks: STRS, dependsOn: { type: 'object' }, symbolsCommand: STR }, required: ['saved', 'tasksSaved', 'tasks', 'symbolsCommand'] },
     tasks: { type: 'array', items: { type: 'object', properties: { id: STR, saved: STRS, taskStart: STR, trailer: STR, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR }, required: ['id', 'wave', 'title'] } }, passed: STRS, reviewFindings: STRS }, required: ['id', 'saved', 'taskStart', 'trailer', 'briefs', 'passed', 'reviewFindings'] } },
   }, ['writeTasks', 'tasks']),
   contractBrief: obj({ brief: STR }, ['brief']),
@@ -82,6 +83,8 @@ const WT = `${I.runFolder}/write-tasks`
 const accepted = []
 let symbolsCommand = ''
 let writeTasksOK = false
+// task ID -> the IDs of the tasks it depends on
+let dependsOn = {}
 
 async function writeTasks() {
   const pre = await A(`${HEAD(WT)}\n\nSplit the PRD into task outlines in build order.`,
@@ -121,8 +124,14 @@ async function writeTasks() {
     if (good(acc) && acc.accepted) { entry.accepted = true; accepted.push(entry.task) }
     else log(`write-tasks: ${entry.task} not accepted by the run`)
   }
+  const byTitle = {}
+  for (const e of stage.tasks) if (e.task) byTitle[e.title] = e.task
+  for (const o of pre.outlines) {
+    const tid = byTitle[o.title]
+    if (tid) dependsOn[tid] = (o.dependsOn || []).map((t) => byTitle[t]).filter(Boolean)
+  }
   const st = await step('save tasks', 'Write tasks',
-    `${HEAD(WT)}\n\nWrite ${WT}/tasks.json holding exactly ${JSON.stringify({ tasks: accepted })}. Write the text as given; change nothing else.`)
+    `${HEAD(WT)}\n\nWrite ${WT}/tasks.json holding exactly ${JSON.stringify({ tasks: accepted, dependsOn })}. Write the text as given; change nothing else.`)
   stage.tasksSaved = !!good(st)
   if (!good(st)) {
     stage.ok = false
@@ -155,6 +164,7 @@ Return tasks (the task IDs: ${JSON.stringify(accepted)}) and symbolsCommand (the
 function resumeState() {
   return step('resume state', 'Write tasks',
     `${HEAD(I.runFolder)}\n\nRead what the run folder holds, using jq, and change nothing.
+- writeTasks.dependsOn is tasks.json's .dependsOn, or {} when absent.
 - writeTasks.tasksSaved is true when ${WT}/tasks.json exists, and tasks is then its .tasks (else []). writeTasks.saved is true only when tasksSaved and ${WT}/output.json exists with .ok true; symbolsCommand is then output.json's .symbolsCommand (empty when absent), else ''.
 - For each task ID at 1-based position p in those tasks, its folder is ${I.runFolder}/tasks/<p as two digits>-<ID>. Return one entry per task:
   - saved: the names, in the order ${STAGES.join(', ')}, of the stages whose <stage>/output.json exists with .ok true, except that plan counts only when plan/input.json also has a non-empty .setup.taskStart;
@@ -170,6 +180,26 @@ async function buildTask(id, pos, s) {
   if (s.saved.includes('fix') && s.saved.length === STAGES.length) {
     log(`${id}: finished; not built again`)
     return { id, stages: { fix: true }, skipped: 'finished' }
+  }
+  // the task check: before any stage, refuse a task that isn't accepted and block one that names no product
+  {
+    const tc = await step(`${id} task check`, 'Build',
+      `${HEAD(`${I.runFolder}/tasks/${String(pos).padStart(2, '0')}-${id}/check`)}\n\nRun mason show ${id} and return status as its first line gives it. Return namesProduct true when the task's content names a product, as the 'Find the product repo' section of ${SKILL('draft-change-contract')} defines a reference to one, or when ${WT}/output.json's .tasks has an entry whose .task is ${id} (a task the run wrote builds for the run's product), else false. Change nothing.`, S.taskCheck)
+    const CK = `${I.runFolder}/tasks/${String(pos).padStart(2, '0')}-${id}`
+    if (!good(tc)) {
+      await record(`${CK}/check`, { task: id }, tc || { ok: false, problem: 'task check step failed' }, 'Build')
+      log(`${id}: task check failed`)
+      return { id, stages: {} }
+    }
+    const reason = tc.status !== 'accepted'
+      ? `${id} is ${tc.status}, not accepted: the build refuses a task accepted neither by the person nor by the run`
+      : !tc.namesProduct ? `${id} names no product` : ''
+    if (reason) {
+      const blocked = { task: id, reason, lastVerdict: '', openFindings: [] }
+      await record(`${CK}/block`, { task: id }, { ok: true, problem: '', blocked: true, reason, lastVerdict: '', openFindings: [] }, 'Build')
+      log(`${id}: blocked: ${reason}`)
+      return { id, stages: {}, blocked }
+    }
   }
   // the task starts at its first stage whose output isn't saved; later stages' saved output is ignored, so a stage is redone by deleting its output
   let start = 0
@@ -400,11 +430,13 @@ if (!good(saved)) {
 }
 if (saved.writeTasks.saved) {
   accepted.push(...saved.writeTasks.tasks)
+  dependsOn = saved.writeTasks.dependsOn || {}
   symbolsCommand = saved.writeTasks.symbolsCommand || ''
   writeTasksOK = true
   log('write-tasks: output saved; not run again')
 } else if (saved.writeTasks.tasksSaved) {
   accepted.push(...saved.writeTasks.tasks)
+  dependsOn = saved.writeTasks.dependsOn || {}
   log('write-tasks: tasks saved; saving the symbol table again')
   await saveSymbols({ tasks: accepted })
 } else await writeTasks()
@@ -413,16 +445,32 @@ if (!writeTasksOK) {
   return { runID: I.runID, finished: false, problem: 'write-tasks not saved' }
 }
 const results = []
+const blockedBy = {}
+const blocks = []
 for (let i = 0; i < accepted.length; i++) {
-  const s = saved.tasks.find((t) => t.id === accepted[i]) || { id: accepted[i], saved: [], taskStart: '', trailer: '', briefs: [], passed: [], reviewFindings: [] }
-  const r = await buildTask(accepted[i], i + 1, s)
+  const id = accepted[i]
+  const dep = (dependsOn[id] || []).find((d) => blockedBy[d])
+  if (dep) {
+    const reason = `${id} depends on blocked task ${dep}`
+    const tf = `${I.runFolder}/tasks/${String(i + 1).padStart(2, '0')}-${id}`
+    await record(`${tf}/block`, { task: id }, { ok: true, problem: '', blocked: true, reason, lastVerdict: '', openFindings: [] }, 'Build')
+    log(`${id}: blocked: ${reason}`)
+    const blocked = { task: id, reason, lastVerdict: '', openFindings: [] }
+    blockedBy[id] = reason
+    blocks.push(blocked)
+    results.push({ id, stages: {}, blocked })
+    continue
+  }
+  const s = saved.tasks.find((t) => t.id === id) || { id, saved: [], taskStart: '', trailer: '', briefs: [], passed: [], reviewFindings: [] }
+  const r = await buildTask(id, i + 1, s)
   results.push(r)
+  if (r.blocked) { blockedBy[id] = r.blocked.reason; blocks.push(r.blocked); continue }
   // stop at the first task that doesn't finish, so no later task commits ahead of it and a re-run resumes there
   if (!(r.stages && r.stages.fix === true)) break
 }
-const finished = writeTasksOK && results.length === accepted.length && results.every((r) => r.stages && r.stages.fix === true)
+const finished = writeTasksOK && results.length === accepted.length && results.every((r) => r.blocked || (r.stages && r.stages.fix === true))
 if (finished) {
   await step('save finished', 'Build',
-    `${HEAD(I.runFolder)}\n\nWrite ${I.runFolder}/finished.json holding exactly ${JSON.stringify({ finished: true, tasks: accepted })}. Write the text as given; change nothing else.`)
+    `${HEAD(I.runFolder)}\n\nWrite ${I.runFolder}/finished.json holding exactly ${JSON.stringify({ finished: true, tasks: accepted, blocked: blocks })}. Write the text as given; change nothing else.`)
 }
-return { runID: I.runID, finished, tasks: results }
+return { runID: I.runID, finished, tasks: results, blocked: blocks }
