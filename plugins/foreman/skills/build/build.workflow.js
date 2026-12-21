@@ -46,7 +46,7 @@ const S = {
   reviewBrief: obj({ brief: STR }, ['brief']),
   review: obj({ verdict: STR, findings: STRS }, ['verdict', 'findings']),
   contractState: obj({ state: STR, plan: STR, priorRounds: { type: 'number' }, lastReport: STR }, ['state', 'plan', 'priorRounds', 'lastReport']),
-  contractDraft: obj({ noSymbols: { type: 'boolean' }, plan: STR }, ['noSymbols', 'plan']),
+  contractDraft: obj({ noSymbols: { type: 'boolean' }, plan: STR, decisions: STRS, contradicts: STRS }, ['noSymbols', 'plan', 'decisions', 'contradicts']),
   taskCheck: obj({ status: STR, namesProduct: { type: 'boolean' } }, ['status', 'namesProduct']),
   recheck: obj({ holds: { type: 'boolean' }, why: STR }, ['holds', 'why']),
   precheck: obj({ passed: { type: 'boolean' }, report: STR }, ['passed', 'report']),
@@ -55,7 +55,7 @@ const S = {
     tasks: { type: 'array', items: { type: 'object', properties: { id: STR, saved: STRS, taskStart: STR, trailer: STR, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR }, required: ['id', 'wave', 'title'] } }, passed: STRS, reviewFindings: STRS }, required: ['id', 'saved', 'taskStart', 'trailer', 'briefs', 'passed', 'reviewFindings'] } },
   }, ['writeTasks', 'tasks']),
   contractBrief: obj({ brief: STR }, ['brief']),
-  contractReview: obj({ verdict: STR, report: STR }, ['verdict', 'report']),
+  contractReview: obj({ verdict: STR, report: STR, block: STR, blockDetail: STR }, ['verdict', 'report', 'block', 'blockDetail']),
 }
 
 async function A(prompt, opts) {
@@ -259,12 +259,24 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
       if (!ok) log(`${id}: contract: ${out.problem}`)
       return ok
     }
-    const brief = (mode) => `${CH}\n\nDraft a change contract in mode ${mode}.\n- task: ${id}\n- workspace: ${I.workspace}\n- product: ${I.product}, its run worktree ${I.worktree}\n- initiative slug: the initiative the task is part_of (read it with mason show ${id})\nReturn noSymbols true when your report is the ### No symbols one; plan is the plan's ID.`
+    // a block: the contract and its task stop here; recorded in the contract stage's output and ${TF}/block
+    const blockWith = async (reason, lastVerdict, openFindings) => {
+      const blocked = { task: id, reason, lastVerdict, openFindings }
+      await record(CF, { task: id, state: st.state }, { ok: false, problem: reason, ...info, blocked: true, reason, lastVerdict, openFindings }, 'Build')
+      await record(`${TF}/block`, { task: id }, { ok: true, problem: '', blocked: true, reason, lastVerdict, openFindings }, 'Build')
+      log(`${id}: blocked: ${reason}`)
+      return { blocked }
+    }
+    const contradiction = (d) => (d.contradicts || []).length ? blockWith(`${id}: the change contract's pick contradicts ${d.contradicts.join(', ')}`, '', []) : null
+    const verdictOf = (r) => { const m = r.match(/^Verdict:\s*(.+)$/gmi); return m ? m[m.length - 1].replace(/^Verdict:\s*/i, '').trim().toLowerCase() : 'needs changes' }
+    const unsettled = (verdict, rep) => blockWith(`${plan} and ${id}: review didn't settle the change contract after the third round`, verdict, [rep])
+    const brief = (mode) => `${CH}\n\nDraft a change contract in mode ${mode}.\n- task: ${id}\n- workspace: ${I.workspace}\n- product: ${I.product}, its run worktree ${I.worktree}\n- initiative slug: the initiative the task is part_of (read it with mason show ${id})\nThis is a run from PRD ${I.prd}: do your In a run steps.\nReturn noSymbols true when your report is the ### No symbols one; plan is the plan's ID; decisions are the IDs of the decisions you recorded and contradicts the IDs your pick contradicts (empty when none).`
     let plan = st.plan
     let prior = 0
     if (st.state === 'none') {
       const d = await A(brief('new'), { label: `${id} draft contract`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
       if (!good(d)) return finish(false, 'drafter failed' + (d ? ': ' + d.problem : ''))
+      { const b = await contradiction(d); if (b) return b }
       if (d.noSymbols) { info.noSymbols = true; return finish(true) }
       plan = d.plan
     } else if (st.state === 'recheck') {
@@ -280,6 +292,7 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
       if (!good(rv)) return finish(false, 'could not reopen the contract')
       const d = await A(brief(`revise ${st.plan}`), { label: `${id} revise contract`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
       if (!good(d)) return finish(false, 'drafter failed' + (d ? ': ' + d.problem : ''))
+      { const b = await contradiction(d); if (b) return b }
       plan = d.plan || st.plan
       const rd = await step(`${id} record re-draft`, 'Build',
         `${CH}\n\nThe plan ${plan} was re-drafted. Write the re-draft evidence record exactly as the 'After the drafter' section of ${SKILL('draft-change-contract')} says for a re-draft (its title form, count and body). Then run mason sync and mason validate and fix what they report about the evidence record.`)
@@ -288,12 +301,13 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
       prior = st.priorRounds || 0
     }
     info.plan = plan
-    if (prior >= 3) return finish(false, 'three review rounds already used')
     let report = st.state === 'proposed' ? (st.lastReport || '') : ''
+    if (prior >= 3) return unsettled(verdictOf(report), report)
     if (prior > 0 && !/Verdict:\s*(ready|not reproduced)\s*$/i.test(report.trim())) {
-      const f = await A(`${CH}\n\nApply the last review round's fixes, resuming a run.\n- task: ${id}\n- workspace: ${I.workspace}\n- mode: fix ${plan}\n- report, word for word:\n${report}\nReturn plan (its ID) and noSymbols false.`,
+      const f = await A(`${CH}\n\nApply the last review round's fixes, resuming a run. This is a run from PRD ${I.prd}: do your In a run steps.\n- task: ${id}\n- workspace: ${I.workspace}\n- mode: fix ${plan}\n- report, word for word:\n${report}\nReturn plan (its ID), noSymbols false, decisions and contradicts.`,
         { label: `${id} resume fix contract`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
       if (!good(f)) return finish(false, 'resume fix step failed')
+      { const b = await contradiction(f); if (b) return b }
     }
     for (let n = prior + 1; n <= 3; n++) {
       info.rounds = n
@@ -301,14 +315,18 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
         `${CH}\n\nDo the pre-round check, the 'Check the contract before the round' section of ${SKILL('review-change-contract')}, for plan ${plan}. Use a scratch clone of ${I.worktree}; change nothing in the worktree. Return passed true when both checks pass (or when the check can't run and that section says to go on to the round). When it fails, passed is false and report is that section's failure report, word for word. The report is empty when passed.`, S.precheck)
       if (!good(pc)) return finish(false, 'pre-round check step failed')
       let verdict
+      if (!pc.passed && n === 3) return blockWith(`${plan} and ${id}: the change contract's examples don't build`, 'needs changes', [pc.report])
       if (!pc.passed) { report = pc.report; verdict = 'needs changes' }
       else {
         const rb = await step(`${id} contract review brief ${n}`, 'Build',
-          `${CH}\n\nBuild the reviewer's brief for round ${n} of plan ${plan}, word for word as the 'Run a round' section of ${SKILL('review-change-contract')} gives it, filled in: the plan ${plan}, task ${id}, the task's accepted decisions (its 'Gather the decisions' section), product ${I.product} at ${I.worktree}, the round number${n > 1 ? ', and the previous round\'s report word for word with which of its fixes the drafter applied (previous report:\n' + report + ')' : ''}. Paste in the text of ${SKILL('testing-method')}, word for word. Return the whole brief in brief.`, S.contractBrief)
+          `${CH}\n\nBuild the reviewer's brief for round ${n} of plan ${plan}, word for word as the 'Run a round' section of ${SKILL('review-change-contract')} gives it, including its 'In a run' bullet (this is a run from PRD ${I.prd}), filled in: the plan ${plan}, task ${id}, the task's accepted decisions (its 'Gather the decisions' section), product ${I.product} at ${I.worktree}, the round number${n > 1 ? ', and the previous round\'s report word for word with which of its fixes the drafter applied (previous report:\n' + report + ')' : ''}. Paste in the text of ${SKILL('testing-method')}, word for word. Return the whole brief in brief.`, S.contractBrief)
         if (!good(rb)) return finish(false, 'review brief step failed')
         const rv = await A(rb.brief, { label: `${id} contract review ${n}`, phase: 'Build', model: 'opus', agentType: 'loremason:reviewer', schema: S.contractReview })
         if (!good(rv)) return finish(false, 'reviewer failed')
         report = rv.report
+        if (rv.block === 'trace') return blockWith(`${plan} and ${id} don't trace to an accepted requirement: ${rv.blockDetail}`, rv.verdict, [rv.report])
+        if (rv.block === 'scope') return blockWith(`${plan} and ${id} go past the PRD's scope: ${rv.blockDetail}`, rv.verdict, [rv.report])
+        if (rv.block === 'interface') return blockWith(`${plan} changes a public interface the PRD doesn't call for: ${rv.blockDetail}`, rv.verdict, [rv.report])
         const m = rv.report.match(/^Verdict:\s*(.+)$/gmi)
         const last = m ? m[m.length - 1].replace(/^Verdict:\s*/i, '').trim().toLowerCase() : ''
         verdict = last === 'ready' && rv.verdict === 'ready' ? 'ready' : (last === rv.verdict ? rv.verdict : 'needs changes')
@@ -323,12 +341,13 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
         return finish(!!good(acc), good(acc) ? '' : 'accept failed')
       }
       if (n < 3) {
-        const f = await A(`${CH}\n\nApply this review round's fixes.\n- task: ${id}\n- workspace: ${I.workspace}\n- mode: fix ${plan}\n- report, word for word:\n${report}\nReturn plan (its ID) and noSymbols false.`,
+        const f = await A(`${CH}\n\nApply this review round's fixes. This is a run from PRD ${I.prd}: do your In a run steps.\n- task: ${id}\n- workspace: ${I.workspace}\n- mode: fix ${plan}\n- report, word for word:\n${report}\nReturn plan (its ID), noSymbols false, decisions and contradicts.`,
           { label: `${id} fix contract ${n}`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
         if (!good(f)) return finish(false, 'fix step failed')
+        { const b = await contradiction(f); if (b) return b }
       }
     }
-    return finish(false, 'not ready after three rounds; left unaccepted')
+    return unsettled(info.verdicts[info.verdicts.length - 1] || 'needs changes', report)
   }
 
   // contract stage comes before plan
@@ -336,7 +355,9 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
     stages.contract = true
     log(`${id}: contract saved; not run again`)
   } else {
-    if (!await contract()) { stages.contract = false; return { id, stages } }
+    const c = await contract()
+    if (c && c.blocked) { stages.contract = false; return { id, stages, blocked: c.blocked } }
+    if (!c) { stages.contract = false; return { id, stages } }
     stages.contract = true
   }
 

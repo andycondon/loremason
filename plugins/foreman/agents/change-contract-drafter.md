@@ -61,6 +61,10 @@ Then look for overlaps: other plans in force in the workspace (its `graph/plan/`
     ### No symbols
     <task ID> changes no symbols, so no change contract is drafted: it builds from its own text.
 
+## In a run
+
+When the brief says it is a run, a choice above the bar (it changes what a requirement or scenario commits to, or picks between two readings of one) is recorded as a proposed decision (`mason new decision`, part of the task's initiative) with its options, each one's cost and the run's pick as its choice, never accepted, and the contract is drafted on the pick. When the pick contradicts an accepted decision or an accepted requirement, still record the decision and name the contradicted IDs. Every other choice: make it, record no decision, and note it in your report. Report the decisions you recorded and the IDs the pick contradicts. This is the one exception to creating no record but the plan.
+
 ## Write the plan
 
 - **`new`:** run `LOREMASON_WORKSPACE=<the workspace> mason new plan --title "Change contract: <the task's title>" --derived-from <task ID> --part-of <slug>`, and write the body into the file it prints.
@@ -87,10 +91,11 @@ Your final message gives:
 - in revise mode, what changed from the earlier draft;
 - each scenario with no test, and each choice the task leaves open that the change contract had to make or couldn't, for the person to settle;
 - for a promoted task, the issue's address, its `moved from` address, and the cached-copy line, when the brief or `mason gate` gave them;
+- in a run, the decisions you recorded and the IDs the pick contradicts;
 - any warning `mason` printed.
 
 ## Rules
 
 - Write only with `mason` and your own edits to the plan. No scripts, heredocs or `sed` on records.
-- Create or edit no record but the plan.
+- Create or edit no record but the plan (and, in a run, its proposed decisions).
 - Change nothing in the product repo, and never accept anything.

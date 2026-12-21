@@ -135,7 +135,66 @@ var TESTS = {
     eq('no task_B or task_C plan', has('task_B plan') || has('task_C plan'), false)
     eq('task_A built', has('task_A B1'), true)
   },
+  'a change contract with a public interface change the PRD doesn\'t call for is blocked with its task': async function () {
+    withDraft('task_B')
+    CONTRACT['task_B contract review 1'] = reviewOf('interface', 'adds an exported flag')
+    var r = await runOnce()
+    eq('blocked', r.blocked.length === 1 && r.blocked[0].task === 'task_B' && /plan_task_B changes a public interface the PRD doesn't call for: adds an exported flag/.test(r.blocked[0].reason), true)
+    eq('no plan call', has('task_B plan'), false)
+    eq('block saved', FS[tf('task_B', 2) + '/block/output.json'].blocked, true)
+    eq('contract stage blocked', FS[tf('task_B', 2) + '/contract/output.json'].blocked, true)
+    eq('built', has('task_A B1') && has('task_C B1'), true)
+  },
+  'a change contract past the PRD\'s scope is blocked': async function () {
+    withDraft('task_B')
+    CONTRACT['task_B contract review 1'] = reviewOf('scope', 'adds a cache')
+    var r = await runOnce()
+    eq('reason', r.blocked.length === 1 && /plan_task_B and task_B go past the PRD's scope: adds a cache/.test(r.blocked[0].reason), true)
+    eq('no plan call', has('task_B plan'), false)
+  },
+  'a change contract on no accepted requirement is blocked': async function () {
+    withDraft('task_B')
+    CONTRACT['task_B contract review 1'] = reviewOf('trace', 'scenario 3')
+    var r = await runOnce()
+    eq('reason', r.blocked.length === 1 && /plan_task_B and task_B don't trace to an accepted requirement: scenario 3/.test(r.blocked[0].reason), true)
+    eq('no plan call', has('task_B plan'), false)
+  },
+  'examples that still don\'t build before round three block the contract and its task': async function () {
+    withDraft('task_B')
+    ;[1, 2, 3].forEach(function (n) { CONTRACT['task_B pre-round check ' + n] = { ok: true, problem: '', passed: false, report: 'build failed ' + n } })
+    DEPS = { C: ['B'] }
+    var r = await runOnce()
+    eq('blocked', r.blocked.map(function (b) { return b.task }), ['task_B', 'task_C'])
+    eq('reason', /examples don't build/.test(r.blocked[0].reason), true)
+    eq('verdict', r.blocked[0].lastVerdict, 'needs changes')
+    eq('findings', r.blocked[0].openFindings, ['build failed 3'])
+    eq('no review call', CALLS.filter(function (c) { return /task_B contract review \d$/.test(c) }), [])
+    eq('no plan call', has('task_B plan'), false)
+  },
+  'review not settled after round three blocks the contract, keeping its last verdict and report': async function () {
+    withDraft('task_B')
+    ;[1, 2, 3].forEach(function (n) { CONTRACT['task_B contract review ' + n] = { ok: true, problem: '', verdict: 'needs changes', report: 'round ' + n + '\nVerdict: needs changes', block: '', blockDetail: '' } })
+    var r = await runOnce()
+    eq('reason', r.blocked.length === 1 && /plan_task_B and task_B: review didn't settle the change contract after the third round/.test(r.blocked[0].reason), true)
+    eq('verdict', r.blocked[0].lastVerdict, 'needs changes')
+    eq('report', r.blocked[0].openFindings, ['round 3\nVerdict: needs changes'])
+    eq('no plan call', has('task_B plan'), false)
+  },
+  'a contract pick contradicting an accepted record blocks the task': async function () {
+    withDraft('task_B')
+    CONTRACT['task_B draft contract'] = { ok: true, problem: '', noSymbols: false, plan: 'plan_task_B', decisions: ['dec_n'], contradicts: ['dec_x'] }
+    var r = await runOnce()
+    eq('reason', r.blocked.length === 1 && r.blocked[0].reason === "task_B: the change contract's pick contradicts dec_x", true)
+    eq('no review', has('task_B contract review 1'), false)
+    eq('task_A built', has('task_A B1'), true)
+  },
 }
+
+function withDraft(id) {
+  CONTRACT[id + ' contract state'] = { ok: true, problem: '', state: 'none', plan: '', priorRounds: 0, lastReport: '' }
+  CONTRACT[id + ' draft contract'] = { ok: true, problem: '', noSymbols: false, plan: 'plan_' + id, decisions: [], contradicts: [] }
+}
+function reviewOf(block, detail) { return { ok: true, problem: '', verdict: 'needs changes', report: 'Block: ' + block + ' — ' + detail + '\nVerdict: needs changes', block: block, blockDetail: detail } }
 
 async function runAll() {
   var names = Object.keys(TESTS)
