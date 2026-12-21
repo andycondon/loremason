@@ -28,6 +28,7 @@ internal/suggest/   "did you mean"
 internal/observe/   what the core knows of records tracked elsewhere, through a provider; the core reads tracked content only through it
 internal/observe/observetest/ an in-memory stand-in provider for tests
 internal/textdiff/  a line diff
+internal/symbols/   the shared symbol table format and its check (Parse); holds no language's code
 internal/testws/    workspaces for tests
 internal/testws/coretypes/ the core's types alone, for core tests
 schema/             the core's types: types.yaml and one JSON Schema per record type, embedded
