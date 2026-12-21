@@ -82,6 +82,8 @@ const S = {
     writeTasks: { type: 'object', properties: { saved: { type: 'boolean' }, tasksSaved: { type: 'boolean' }, tasks: STRS, dependsOn: { type: 'object' }, blocked: { type: 'array', items: { type: 'object' } }, symbolsCommand: STR }, required: ['saved', 'tasksSaved', 'tasks', 'symbolsCommand'] },
     tasks: { type: 'array', items: { type: 'object', properties: { id: STR, block: { type: 'object' }, saved: STRS, taskStart: STR, trailer: STR, contract: STR, measure: { type: ['object', 'null'] }, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, model: STR, test: STR, bounds: BOUNDS, derived: { type: 'object', properties: { callSites: STRS, goldenFiles: STRS } } }, required: ['id', 'wave', 'title', 'model', 'test', 'bounds'] } }, passed: STRS, implemented: { type: 'array', items: { type: 'object', properties: { id: STR, waveStart: STR, result: { type: 'object' } }, required: ['id', 'waveStart', 'result'] } }, failed: { type: 'array', items: { type: 'object', properties: { id: STR, waveStart: STR, restarts: { type: 'number' }, recuts: { type: 'number' }, problem: STR, gate: { type: 'array', items: { type: 'object' } }, commits: STRS, result: { type: ['object', 'null'] } }, required: ['id', 'waveStart', 'restarts', 'problem', 'gate', 'commits'] } }, contractWrong: { type: 'number' }, contractActions: STRS, rounds: { type: 'array', items: { type: 'object', properties: { n: { type: 'number' }, saved: STRS, slow: { type: ['object', 'null'] }, review: { type: ['object', 'null'] }, fixPlan: { type: 'array', items: { type: 'object', properties: { ...BRIEF.properties, derived: { type: 'object', properties: { callSites: STRS, goldenFiles: STRS } }, inline: { type: 'boolean' } }, required: BRIEF.required } }, fixWaves: { type: 'object', properties: { passed: STRS, implemented: { type: 'array', items: { type: 'object' } }, failed: { type: 'array', items: { type: 'object' } } }, required: ['passed', 'implemented', 'failed'] } }, required: ['n', 'saved', 'fixWaves'] } } }, required: ['id', 'saved', 'taskStart', 'trailer', 'contract', 'briefs', 'passed', 'rounds'] } },
   }, ['writeTasks', 'tasks']),
+  readDecisions: obj({ decisions: { type: 'array', items: { type: 'object', properties: { id: STR, task: STR, title: STR, status: STR, options: STRS, against: STRS }, required: ['id', 'task', 'title', 'status', 'options', 'against'] } }, requirements: STRS }, ['decisions', 'requirements']),
+  readAcceptances: obj({ acceptances: { type: 'array', items: { type: 'object', properties: { id: STR, type: STR, title: STR }, required: ['id', 'type', 'title'] } } }, ['acceptances']),
   contractBrief: obj({ brief: STR }, ['brief']),
   contractReview: obj({ verdict: STR, report: STR, block: STR, blockDetail: STR }, ['verdict', 'report', 'block', 'blockDetail']),
 }
@@ -132,7 +134,7 @@ function latest(lines) {
 const STRAYS_OVER = 2
 const REASON_CLASSES = ['not accepted', 'names no product', 'depends on blocked task', 'contradicts', 'trace', 'past the PRD', 'public interface', "review didn't settle", "examples don't build", 'unbuildable', 'contract broken', 'full test suite fails', 'findings still open']
 const reasonClass = (reason) => REASON_CLASSES.find((c) => String(reason).toLowerCase().includes(c.toLowerCase())) || 'other'
-function scorecard(lines) {
+function scorecard(lines, counts) {
   const ls = latest(lines)
   const briefs = ls.filter((l) => l.kind === 'brief')
   const firstTry = briefs.filter((l) => l.ended === 'gate passed' && l.restarts === 0 && l.recuts === 0).length
@@ -149,17 +151,43 @@ function scorecard(lines) {
     firstTryShare: `${firstTry} of ${briefs.length}`,
     roundsPerTask: ls.filter((l) => l.kind === 'task').map((l) => ({ task: l.task, rounds: (l.rounds || []).length })),
     blockedByReason: byReason,
-    decisionsRecorded: 0,
-    requirementsUnclear: 0,
+    decisionsRecorded: (counts && counts.decisions) || 0,
+    requirementsUnclear: (counts && counts.unclear) || 0,
   }
 }
 // the briefs whose gate accepted more than STRAYS_OVER strays
 const plansOff = (lines) => latest(lines).filter((l) => l.kind === 'brief' && (l.acceptedStrays || []).length > STRAYS_OVER).map((l) => ({ task: l.task, round: l.round, id: l.id, strays: l.acceptedStrays }))
 // every deferred (low severity) finding of every task's review rounds
 const leftForNextBuild = (lines) => latest(lines).filter((l) => l.kind === 'task').flatMap((l) => (l.rounds || []).flatMap((r) => (r.deferred || []).map((finding) => ({ task: l.task, round: r.n, finding }))))
+// a requirement is marked unclear when more than this many of the run's decisions count against it, or when any decision contradicts it; the threshold is a starting one, retuned from the run logs
+const UNCLEAR_OVER = 2
+// each requirement with more than UNCLEAR_OVER decisions against it, or contradicted: { requirement, against, contradicted }
+function unclear(decisions, contradicted) {
+  const ids = [...new Set([...decisions.flatMap((d) => d.against || []), ...(contradicted || [])])]
+  return ids.map((r) => ({ requirement: r, against: decisions.filter((d) => (d.against || []).includes(r)).length, contradicted: (contradicted || []).includes(r) }))
+    .filter((u) => u.against > UNCLEAR_OVER || u.contradicted)
+}
+// the run's decision IDs grouped by task, from the latest write-tasks and task lines
+function decisionIdsByTask(lines) {
+  const by = new Map()
+  const add = (task, ids) => { if (!by.has(task)) by.set(task, new Set()); for (const i of ids || []) by.get(task).add(i) }
+  for (const l of latest(lines)) {
+    if (l.kind === 'write-tasks') for (const d of l.decisions || []) add(d.task, d.ids)
+    else if (l.kind === 'task') add(l.task, l.decisions)
+  }
+  return [...by.entries()].map(([task, ids]) => ({ task, ids: [...ids] })).filter((e) => e.ids.length)
+}
+// every ID any line's contradicts names
+const contradictedIds = (lines) => [...new Set(latest(lines).flatMap((l) => (Array.isArray(l.contradicts) ? l.contradicts : [])))]
+// the tasks and change contracts the run may have accepted: the write-tasks line's accepted tasks and every task line's contract
+const acceptanceCandidates = (lines) => [...new Set(latest(lines).flatMap((l) => l.kind === 'write-tasks' ? (l.tasks || []) : l.kind === 'task' && l.contract ? [l.contract] : []))]
+const decisionItems = (decisions) => {
+  const tasks = [...new Set(decisions.map((d) => d.task))]
+  return tasks.flatMap((t) => [`### ${t}`, ...decisions.filter((d) => d.task === t).flatMap((d) => [`- ${d.id}: ${d.title} (${d.status})`, ...(d.options || []).map((o) => `  - ${o}`)])])
+}
 // the end-of-run list, as Markdown: the scorecard first, then each part, an empty part showing None.
 function endOfRunList(lines, blocks, extra) {
-  const sc = scorecard(lines)
+  const sc = scorecard(lines, { decisions: ((extra && extra.decisions) || []).length, unclear: ((extra && extra.unclear) || []).length })
   const section = (name, items) => `## ${name}\n\n${items.length ? items.join('\n') : 'None.'}\n`
   const ex = { decisions: [], acceptances: [], unclear: [], ...(extra || {}) }
   const scoreItems = [
@@ -174,18 +202,35 @@ function endOfRunList(lines, blocks, extra) {
   return [
     `# End of run ${I.runID}\n`,
     section('Scorecard', scoreItems),
-    section('Decisions by task', ex.decisions.map((d) => `- ${typeof d === 'string' ? d : JSON.stringify(d)}`)),
-    section('Accepted only by the run', ex.acceptances.map((a) => `- ${typeof a === 'string' ? a : JSON.stringify(a)}`)),
+    section('Decisions by task', decisionItems(ex.decisions)),
+    section('Accepted only by the run', ex.acceptances.map((a) => `- ${a.id} (${a.type}): ${a.title}`)),
     section('Blocked tasks', blockItems),
     section('Left for the next build', leftForNextBuild(lines).map((x) => `- ${x.task} (round ${x.round}): ${x.finding}`)),
-    section('Requirements marked unclear', ex.unclear.map((u) => `- ${typeof u === 'string' ? u : JSON.stringify(u)}`)),
+    section('Requirements marked unclear', ex.unclear.map((u) => `- ${u.requirement}: ${u.against} decision${u.against === 1 ? '' : 's'} against it${u.contradicted ? ', contradicted by a decision' : ''}`)),
     section('Briefs whose plan was off', plansOff(lines).map((p) => `- ${p.task} brief ${p.id}: accepted strays ${p.strays.join(', ')}`)),
   ].join('\n')
 }
 // saveEndOfRun writes the list to the run folder's end-of-run.md, from the whole run log and the blocks found so far; it returns the text
 async function saveEndOfRun(blocks) {
   const lines = await saveRunLog()
-  const text = endOfRunList(lines, blocks, { decisions: [], acceptances: [], unclear: [] })
+  const groups = decisionIdsByTask(lines)
+  const contradicted = contradictedIds(lines)
+  let decisions = [], reqs = []
+  if (groups.length || contradicted.length) {
+    const rd = await step('read decisions', 'Build',
+      `${HEAD(I.runFolder)}\n\nRun mason show on each decision ID below and on each ID under 'Contradicted'. Change nothing. Return decisions: one for each decision ID, with its task (the task it is grouped under), its title, its status as the first line of mason show gives it, options (the bullets of its Options section, word for word, each holding the option and its cost; empty when it has none) and against (the IDs of the records of type requirement among its links out). Return requirements: the IDs under 'Contradicted' that are records of type requirement.\n\nDecision IDs by task:\n${groups.map((g) => `${g.task}: ${g.ids.join(' ')}`).join('\n')}\n\nContradicted:\n${contradicted.join(' ') || 'none'}`, S.readDecisions)
+    if (good(rd)) { decisions = rd.decisions; reqs = rd.requirements }
+    else log('read decisions failed: the list gives no decisions')
+  }
+  const candidates = acceptanceCandidates(lines)
+  let acceptances = []
+  if (candidates.length) {
+    const ra = await step('read acceptances', 'Build',
+      `${HEAD(I.runFolder)}\n\nRun mason show on each ID below. Change nothing. Return acceptances: those whose status is accepted and whose 'set by' line ends with ', actor ${ACTOR}' (a status a person set since names someone else, so leave it out), each with its ID, its type and its title.\n\nIDs:\n${candidates.join('\n')}`, S.readAcceptances)
+    if (good(ra)) acceptances = ra.acceptances
+    else log('read acceptances failed: the list gives no acceptances')
+  }
+  const text = endOfRunList(lines, blocks, { decisions, acceptances, unclear: unclear(decisions, reqs) })
   await step('save end-of-run list', 'Build',
     `${HEAD(I.runFolder)}\n\nWrite ${I.runFolder}/end-of-run.md holding exactly the text after the line 'Text:'. Change nothing else.\n\nText:\n${text}`)
   return text

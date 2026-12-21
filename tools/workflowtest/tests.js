@@ -1322,9 +1322,49 @@ var TESTS = {
     await runOnce()
     var md = FS[RF + '/end-of-run.md']
     eq('first section', md.match(/^## .*$/m)[0], '## Scorecard')
-    ;['Decisions by task', 'Accepted only by the run', 'Blocked tasks', 'Left for the next build', 'Requirements marked unclear', 'Briefs whose plan was off'].forEach(function (n) {
+    ;['Decisions by task', 'Blocked tasks', 'Left for the next build', 'Requirements marked unclear', 'Briefs whose plan was off'].forEach(function (n) {
       eq(n, md.split('## ' + n + '\n\n')[1].split('\n')[0], 'None.')
     })
+  },
+  'decisions are grouped under the task that raised them, with their options, still proposed': async function () {
+    DECS['task_A plan'] = ['dec_1']
+    DECS['task_B plan'] = ['dec_2']
+    DECISIONS.dec_1 = { title: 'first pick', options: ['option a: costs x', 'option b: costs y'] }
+    DECISIONS.dec_2 = { title: 'second pick', options: ['option c: costs z'] }
+    await runOnce()
+    var sec = FS[RF + '/end-of-run.md'].split('## Decisions by task\n\n')[1].split('\n## ')[0]
+    eq('grouped', sec, '### task_A\n- dec_1: first pick (proposed)\n  - option a: costs x\n  - option b: costs y\n### task_B\n- dec_2: second pick (proposed)\n  - option c: costs z\n')
+  },
+  'only the acceptances the run alone made are listed': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    SETBY.task_B = 'person'
+    await runOnce()
+    var sec = FS[RF + '/end-of-run.md'].split('## Accepted only by the run\n\n')[1].split('\n## ')[0]
+    eq('listed', sec.split('\n').filter(function (x) { return x }).map(function (x) { return x.split(' ')[1] }), ['task_A', 'task_C', 'plan_a'])
+  },
+  'a requirement with three decisions against it is marked unclear': async function () {
+    DECS['task_A plan'] = ['dec_1', 'dec_2', 'dec_3']
+    ;['dec_1', 'dec_2', 'dec_3'].forEach(function (d) { DECISIONS[d] = { against: ['req_1'] } })
+    await runOnce()
+    var md = FS[RF + '/end-of-run.md']
+    eq('marked', md.split('## Requirements marked unclear\n\n')[1].split('\n')[0], '- req_1: 3 decisions against it')
+    eq('scorecard decisions', md.indexOf('- Decisions recorded: 3') >= 0, true)
+    eq('scorecard unclear', md.indexOf('- Requirements marked unclear: 1') >= 0, true)
+  },
+  'a requirement with two decisions against it is not marked': async function () {
+    DECS['task_A plan'] = ['dec_1', 'dec_2']
+    ;['dec_1', 'dec_2'].forEach(function (d) { DECISIONS[d] = { against: ['req_1'] } })
+    await runOnce()
+    var md = FS[RF + '/end-of-run.md']
+    eq('not marked', md.split('## Requirements marked unclear\n\n')[1].split('\n')[0], 'None.')
+    eq('scorecard unclear', md.indexOf('- Requirements marked unclear: 0') >= 0, true)
+  },
+  'a requirement that one decision contradicts is marked unclear': async function () {
+    REQS.req_2 = true
+    CONTRA['task_A B1'] = ['req_2']
+    await runOnce()
+    var md = FS[RF + '/end-of-run.md']
+    eq('marked', md.split('## Requirements marked unclear\n\n')[1].split('\n')[0], '- req_2: 0 decisions against it, contradicted by a decision')
   },
   'a re-run appends its lines and keeps the first pass lines': async function () {
     FAIL['task_B wave 2 commits'] = true
