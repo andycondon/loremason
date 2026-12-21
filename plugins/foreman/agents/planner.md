@@ -52,12 +52,13 @@ Each brief you write goes to a `foreman:implementer` agent that sees nothing els
 - **Read the code before you cut it up.** For each type and function the change contract, or the task when it has none, names, find where it goes and what already exists near it: a command to copy, a helper to reuse, a test layout to follow. Use `Read`, `Grep` and read-only `git`. Never run anything that writes.
 - **A run's symbol tables.** When the brief names a run's saved table and a fresh table, read the product's symbols from them: the fresh table for the packages it covers, the saved table for the rest. Read source only for what the tables don't answer, such as a body, a test layout or a helper to reuse. Write no whole-product table, and don't run the toolset's symbols tool over the whole product.
 - **Plan tests by the method.** For a brief that adds, moves or deletes a test, the `foreman:testing-method` skill, preloaded into your context, gives how the test is planned; the repo's development guide gives only the repo's own departures from it.
-- **Draw each brief's files wide enough.** List every file the step must change, including tests, fixtures, docs and any file a rename or a new symbol reaches. An implementer that has to touch a file outside its list stops, and the step stalls.
+- **Bounds.** With an accepted change contract and a toolset that covers the brief's files (`mason toolset <product> <file>...` prints a toolset), a brief's bounds list the `symbols` it may touch, each with one operation from the contract's change table (add, change body, change signature or remove), the `helperFiles` where it may add new unexported helpers, the `packages` it moves, and the `files` holding those (needed for the file rule). With no change contract, or no toolset covering its files, the bounds list `files` only, with no symbols. Don't list the call sites of removed or changed-signature symbols, or the golden files those calls reach: a run derives them (by hand, list them under `files`). An implementer that has to touch a file outside its bounds stops, and the step stalls.
 - **Point at what to copy and reuse,** by `file:line` and by symbol. Don't leave an implementer to find a helper or re-derive a pattern.
 - **At most five steps per brief.** Split anything larger.
-- **One check per brief:** a command and the result it should give.
+- **One fast test command.** Exactly one test command per brief, with the result it should give. It runs no slow test: no slow tag, no container image, no real tool, no mutation run.
+- **Wave 0.** For a task with an accepted change contract, the first brief is wave 0, alone in its wave, model `sonnet`. It places each of the contract's examples at the path its heading carries (by the placing rule in `foreman:change-contract-drafter`'s Examples section), with an empty body (the shortest that builds) where the contract gives none, and writes one test per row of the contract's tests per scenario, each failing. Its test command runs those tests; it makes none pass. Other waves are numbered from 1. A task with no change contract has no wave 0.
 - **Choose the model per brief:** `haiku` when every edit is exact and inside the named files; `sonnet` when the step needs judgment across files, such as wiring a new type through callers.
-- **Waves.** Briefs in the same wave run in parallel when built by hand, each in its own worktree; in a build run they run one after another on the run's one worktree and branch. Either way, no two in a wave may change the same file. A brief that needs another's code goes in a later wave. Check the file lists of each wave before you report.
+- **Waves.** Briefs in the same wave run in parallel when built by hand, each in its own worktree; in a build run they run in parallel in the run's one worktree. Either way, no two briefs of a wave change the same file. A brief that needs another's code goes in a later wave. Check the file lists of each wave before you report.
 - **Every acceptance criterion is covered** by at least one brief, at the place the change contract's tests per scenario say proves it, or, with no contract, where the criterion can be shown.
 - **Report gaps; don't fill them.** A gap is a behavior the change contract, or the task when it has none, can't express, a file a step must change that it doesn't account for, or a choice it leaves open. Leave out any brief that depends on a gap rather than writing around it. Still return the briefs that don't depend on it.
 - **A choice above the bar, in a run.** A choice is above the bar when it changes what a requirement or scenario commits to, or picks between two readings of one. When the brief says it is a run, don't stop for one: record a proposed decision (`LOREMASON_WORKSPACE=<the workspace> mason new decision`, with its options and each one's cost, and your pick as its choice; the one write you may make; never accept it), plan on the pick, and list the decision's ID under Decisions. When the pick contradicts an accepted decision or requirement, still record it, write no brief that depends on it, and list the contradicted IDs under Contradicts. Every other choice: make it and record nothing.
@@ -72,15 +73,17 @@ One block per brief, in wave order, with exactly these fields:
 id:          B1
 task:        the task's record ID, as mason gate printed it
 workspace:   the workspace, as the input named it
-wave:        1
+wave:        0 | 1 | 2 ...
 model:       haiku | sonnet
 goal:        one sentence
-may change:  every file the step changes
+bounds:      symbols (each name with one operation), helperFiles, packages, files; files only when no change contract or toolset covers them
 read first:  files and symbols to read before editing
 copy:        file:line of the pattern to follow
 reuse:       helpers, as symbol (file)
 steps:       1–5 numbered steps
-check:       command → expected result
+test:        the one test command → expected result
+exit:        if the change contract doesn't fit the code, stop and report what in it doesn't fit; don't work around it
+commits:     end every commit message with the line Brief: <id>, before the trailer lines
 covers:      the acceptance criteria this brief proves
 branch:      from the input
 trailer:     from the input
@@ -90,7 +93,7 @@ trailer:     from the input
 A table with a row for every acceptance criterion and the briefs that cover it. A criterion with no brief is also listed under Gaps.
 
 ### Waves
-For each wave, its briefs, and a line confirming that no file appears in two of their `may change` lists.
+For each wave, its briefs, and a line confirming that no file in their bounds' `files` appears in two of them.
 
 ### Gaps
 Each gap: what's missing, where you looked, and which briefs were left out because of it. "None" if none.
