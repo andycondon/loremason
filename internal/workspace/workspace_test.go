@@ -505,7 +505,7 @@ func TestAProductFolderWithSpacesAroundItIsRefused(t *testing.T) {
 }
 
 func TestLoadReadsEachProductsToolsets(t *testing.T) {
-	root := newWorkspace(t, "version: 1\nproducts:\n  iot: ../iot\ntoolsets:\n  iot:\n    - toolset: go\n      paths: [server, cmd/tool]\n      commands:\n        test: make test\n      fixers:\n        - {name: tidy, run: make tidy}\n")
+	root := newWorkspace(t, "version: 1\nproducts:\n  iot: ../iot\ntoolsets:\n  iot:\n    - toolset: go\n      paths: [server, cmd/tool]\n      commands:\n        test: make test\n      fixers:\n        - {name: tidy, run: make tidy}\n      measure: go test -run Mutate ./...\n")
 	w, err := Find(root, "")
 	require.NoError(t, err)
 	assert.Equal(t, []ToolsetUse{{
@@ -513,6 +513,7 @@ func TestLoadReadsEachProductsToolsets(t *testing.T) {
 		Paths:    []string{"server", "cmd/tool"},
 		Commands: map[string]string{"test": "make test"},
 		Fixers:   []FixerUse{{Name: "tidy", Run: "make tidy"}},
+		Measure:  "go test -run Mutate ./...",
 	}}, w.Config.Toolsets["iot"])
 
 	t.Run("dot covers the whole checkout", func(t *testing.T) {
@@ -545,6 +546,8 @@ func TestLoadReadsEachProductsToolsets(t *testing.T) {
 		"fixer with empty name":      {head + "    - {toolset: go, paths: ['.'], fixers: [{name: '', run: x}]}\n", "toolsets.iot[0].fixers[0]"},
 		"fixer with empty run":       {head + "    - {toolset: go, paths: ['.'], fixers: [{name: a, run: ''}]}\n", "toolsets.iot[0].fixers[0]"},
 		"two fixers with one name":   {head + "    - {toolset: go, paths: ['.'], fixers: [{name: a, run: x}, {name: a, run: y}]}\n", "toolsets.iot[0].fixers[1]"},
+		"blank measure":              {head + "    - {toolset: go, paths: ['.'], measure: '  '}\n", "toolsets.iot[0].measure"},
+		"measure without ./...":      {head + "    - {toolset: go, paths: ['.'], measure: 'go test ./x'}\n", "toolsets.iot[0].measure"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := Find(newWorkspace(t, c.config), "")
@@ -553,6 +556,13 @@ func TestLoadReadsEachProductsToolsets(t *testing.T) {
 			assert.Contains(t, err.Error(), c.key)
 		})
 	}
+}
+
+func TestConfigRefusesASecondMeasure(t *testing.T) {
+	root := newWorkspace(t, "version: 1\nproducts:\n  iot: ../iot\ntoolsets:\n  iot:\n    - {toolset: go, paths: [a], measure: 'm ./...'}\n    - {toolset: other, paths: [b], measure: 'n ./...'}\n")
+	_, err := Find(root, "")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "toolsets.iot[1].measure: iot lists a slow measurement already, at [0]; a product lists one")
 }
 
 func TestFindFromNamesTheSettingForABadOverride(t *testing.T) {

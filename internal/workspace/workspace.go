@@ -64,6 +64,7 @@ type ToolsetUse struct {
 	Paths    []string          `yaml:"paths"`              // the folders or files it covers inside the product's checkout, slash-separated; . is the whole checkout
 	Commands map[string]string `yaml:"commands,omitempty"` // by tool name, the command this product runs instead of the toolset's
 	Fixers   []FixerUse        `yaml:"fixers,omitempty"`   // fixers this product runs besides the toolset's
+	Measure  string            `yaml:"measure,omitempty"`  // the slow measurement this product runs before each task's plan, once per package folder the task's change contract touches, with ./<folder> in place of ./...
 }
 
 // FixerUse is a fixer a product runs besides its toolset's.
@@ -121,7 +122,8 @@ func checkProducts(products map[string]string) error {
 // entry, in the toolsets setting: a product not under products, an entry with
 // no toolset or a padded name, a toolset listed twice for one product, missing paths, a path
 // that isn't a clean relative path inside the checkout, an empty command or a
-// bad fixer. Commands are checked in sorted name order so the same fault is
+// bad fixer, a blank slow measurement, one with no ./..., or a second one for
+// the same product. Commands are checked in sorted name order so the same fault is
 // named on every run.
 func checkToolsets(toolsets map[string][]ToolsetUse, products map[string]string) error {
 	for _, id := range slices.Sorted(maps.Keys(toolsets)) {
@@ -129,6 +131,7 @@ func checkToolsets(toolsets map[string][]ToolsetUse, products map[string]string)
 			return fmt.Errorf("toolsets.%s: %s isn't under products; add its checkout folder there first", id, id)
 		}
 		seen := map[string]bool{}
+		measureAt := -1
 		for i, use := range toolsets[id] {
 			if err := checkToolsetName(fmt.Sprintf("toolsets.%s[%d].toolset", id, i), use.Toolset, "name a toolset foreman ships"); err != nil {
 				return err
@@ -165,6 +168,17 @@ func checkToolsets(toolsets map[string][]ToolsetUse, products map[string]string)
 					return fmt.Errorf("toolsets.%s[%d].fixers[%d]: a fixer named %s is listed already; give each fixer its own name", id, i, j, f.Name)
 				}
 				fixers[f.Name] = true
+			}
+			if use.Measure != "" {
+				switch {
+				case strings.TrimSpace(use.Measure) == "":
+					return fmt.Errorf("toolsets.%s[%d].measure is empty; give the command, or remove the key", id, i)
+				case !strings.Contains(use.Measure, "./..."):
+					return fmt.Errorf("toolsets.%s[%d].measure has no ./...; write it for the whole checkout with ./..., and the build runs it with ./<folder> on each package the change contract touches", id, i)
+				case measureAt >= 0:
+					return fmt.Errorf("toolsets.%s[%d].measure: %s lists a slow measurement already, at [%d]; a product lists one", id, i, id, measureAt)
+				}
+				measureAt = i
 			}
 		}
 	}
