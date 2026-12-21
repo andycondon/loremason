@@ -502,13 +502,34 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
 
   // whether a bounds symbol names a symbol-table name: the name itself, or the name after a package path ('.') or a directory ('/')
   const namedBy = (symbols, n) => symbols.some((y) => n === y.name || n.endsWith('.' + y.name) || n.endsWith('/' + y.name))
+  // sorts a command step's failures for one brief: a failure naming no file, or any of the brief's own files, is counted; one whose files are all other wave briefs' files is deferred (the brief is gated again on the wave's final commit); any other (it names files, none the brief's own, not all other briefs') is logged only, left to the wave's full test suite
+  const sortFailures = (failures, own, others) => {
+    const sorted = { counted: [], deferred: [], logged: [] }
+    for (const f of failures) {
+      const files = f.files || []
+      if (!files.length || files.some((x) => own.includes(x))) sorted.counted.push(f)
+      else if (files.every((x) => others.includes(x))) sorted.deferred.push(f)
+      else sorted.logged.push(f)
+    }
+    return sorted
+  }
   // a brief's gate, on a throwaway checkout of its last commit (never the shared worktree, where other briefs may still be writing): the steps of GATE_STEPS in order, stopping at the first that fails, and the checkout removed when the gate ends
   const runGate = async (b, w, commit, waveStart, mine, waveBriefs, tag) => {
     const dir = `${I.worktree}-gate-${id}-${b.id}`
     const steps = []
+    const own = [...filesOf(b), ...mine.flatMap((c) => c.files || [])]
+    const others = waveBriefs.filter((o) => o.id !== b.id).flatMap(filesOf)
+    let deferredAny = false
+    // the problem a command step's failures leave once the uncounted ones are logged and set aside; empty when none is counted
+    const judge = (name, failures) => {
+      const sorted = sortFailures(failures.length ? failures : [{ files: [], text: 'no failure reported' }], own, others)
+      for (const f of [...sorted.deferred, ...sorted.logged]) log(`${id}: brief ${b.id} ${tag} ${name}: not counted: ${f.text}`)
+      if (sorted.deferred.length) deferredAny = true
+      return sorted.counted.length ? `${name} failed: ${sorted.counted.map((f) => f.text).join('; ')}` : ''
+    }
     const co = await step(`${id} ${b.id} ${tag} checkout`, 'Build',
       `${H('waves')}\n\nRun exactly this command: git -C ${I.worktree} worktree add --detach ${dir} ${commit}\nThen run mason toolset ${I.product} ${filesOf(b).join(' ')} and return each entry of its tools list as {name, role, command} in tools (an empty list when its toolset is null). Change nothing else.`, S.gateCheckout)
-    if (!good(co)) return { ok: false, problem: `gate checkout failed${co && co.problem ? ': ' + co.problem : ''}`, steps }
+    if (!good(co)) return { ok: false, problem: `gate checkout failed${co && co.problem ? ': ' + co.problem : ''}`, steps, regate: false }
     const tool = (name) => co.tools.find((t) => t.name === name && t.role === 'gate')
     const result = (name, result, problem) => {
       steps.push({ step: name, result, problem })
@@ -519,8 +540,8 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
       const r = await step(`${id} ${b.id} ${tag} ${name}`, 'Build',
         `${H('waves')}\n\nIn ${dir}, a throwaway checkout of commit ${commit} (never in ${I.worktree}, where other briefs may still be writing), run this command with sh -c: ${cmd}\nReturn passed (true when it exits 0) and failures, one per failure it reports, each with files (the repository-relative paths it names, empty when none) and text (one or two lines). Change nothing.`, S.gateStep)
       if (!good(r)) return result(name, 'failed', `${name} failed${r && r.problem ? ': ' + r.problem : ''}`)
-      if (!r.passed) return result(name, 'failed', `${name} failed: ${r.failures.map((f) => f.text).join('; ')}`)
-      return result(name, 'passed', '')
+      const problem = r.passed ? '' : judge(name, r.failures)
+      return result(name, problem ? 'failed' : 'passed', problem)
     }
     try {
       for (const name of GATE_STEPS) {
@@ -538,7 +559,7 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
             `${H('waves')}\n\nThe api step compares exported symbols at the wave's start with those in the gate checkout. Run these in order, and never in ${I.worktree}:\n1. Run git -C ${I.worktree} worktree add --detach ${dir}-start ${waveStart}, run this command there with sh -c, saving its stdout to ${dir}-start.json, then run git -C ${I.worktree} worktree remove --force ${dir}-start: ${cmd}\n2. Run the same command in ${dir} with sh -c, saving its stdout to ${dir}.json.\n3. Run mason symbols diff ${dir}-start.json ${dir}.json\n4. Delete both json files.\nReturn passed (true when every command exited 0), failures (each with files and text, when a command failed) and changed: each exported (public) symbol the diff lists as added, removed, or changed with a different signature (not one whose source hash alone changed), with name as the diff gives it and file, the repository path of the file declaring it (for a removed one, in the start checkout).`, S.apiStep)
           let problem = ''
           if (!good(r)) problem = `api failed${r && r.problem ? ': ' + r.problem : ''}`
-          else if (!r.passed) problem = `api failed: ${r.failures.map((f) => f.text).join('; ')}`
+          else if (!r.passed) problem = judge(name, r.failures)
           else {
             const unnamed = r.changed.filter((c) => touched.includes(c.file) && !namedBy(b.bounds.symbols, c.name))
             if (unnamed.length) problem = `api failed: exported symbols the bounds don't name: ${unnamed.map((c) => `${c.name} (${c.file})`).join(', ')}`
@@ -567,7 +588,8 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
         `${H('waves')}\n\nRun exactly this command: git -C ${I.worktree} worktree remove --force ${dir}\nChange nothing else.`)
     }
     const failed = steps.find((x) => x.result === 'failed')
-    return failed ? { ok: false, problem: failed.problem, steps } : { ok: true, problem: '', steps }
+    const regate = tag === 'gate' && deferredAny
+    return failed ? { ok: false, problem: failed.problem, steps, regate } : { ok: true, problem: '', steps, regate }
   }
 
   // contract stage comes before plan
@@ -704,7 +726,21 @@ Return the briefs in order, each with its id, wave, title, full text, model, tes
       const r = problem ? { ...r0, ok: false, problem } : r0
       await record(`${TF}/waves/briefs/${b.id}`, { id: b.id, wave: b.wave, title: b.title }, { ok: !!good(r), problem: good(r) ? '' : (r ? r.problem : 'implementer failed'), gatePassed: !!good(r), gate: gate ? gate.steps : [], gateCommit, commits: mine.map((c) => c.hash), stray: strays.map((c) => c.hash), foreign: foreign.map((c) => c.hash), result: r }, 'Build')
       wavesOut.briefs.push({ id: b.id, result: r })
-      verdicts.push({ b, r })
+      verdicts.push({ b, r, mine, regate: !!(gate && gate.ok && gate.regate), gate, gateCommit, strays, foreign })
+    }
+    // a brief that had failures deferred is gated again on the wave's final commit, once every brief of the wave has written
+    const regates = verdicts.filter((x) => !x.skipped && good(x.r) && x.regate)
+    if (regates.length) {
+      const final = await step(`${id} wave ${w} final`, 'Build', `${H('waves')}\n\nRun git rev-parse HEAD in ${I.worktree} and return it as head. Change nothing.`, obj({ head: STR }, ['head']))
+      for (const x of regates) {
+        const rg = good(final) ? await runGate(x.b, w, final.head, start.head, x.mine, waveBriefs, 'regate') : { ok: false, problem: `wave final step failed${final && final.problem ? ': ' + final.problem : ''}`, steps: [] }
+        if (rg.ok) continue
+        const problem = `regate on the wave's final commit: ${rg.problem}`
+        x.r = { ...x.r, ok: false, problem }
+        const entry = wavesOut.briefs.find((e) => e.id === x.b.id)
+        if (entry) entry.result = x.r
+        await record(`${TF}/waves/briefs/${x.b.id}`, { id: x.b.id, wave: x.b.wave, title: x.b.title }, { ok: false, problem, gatePassed: false, gate: x.gate ? x.gate.steps : [], regate: rg.steps, gateCommit: x.gateCommit, commits: x.mine.map((c) => c.hash), stray: x.strays.map((c) => c.hash), foreign: x.foreign.map((c) => c.hash), result: x.r }, 'Build')
+      }
     }
     const failed = verdicts.filter((x) => !good(x.r))
     const picked = verdicts.find((x) => good(x.r) && (x.r.contradicts || []).length)

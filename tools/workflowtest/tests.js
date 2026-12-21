@@ -547,6 +547,42 @@ var TESTS = {
     eq('gatePassed', o.gatePassed, true)
     eq('steps', o.gate.map(function (x) { return x.step + ':' + x.result }), ['format:passed', 'bounds:passed', 'build:passed', 'check:passed', 'api:passed', 'test:passed'])
   },
+  'a failure that names only another brief\'s files is not counted, and the brief is gated again on the wave\'s final commit': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
+    GATE['task_A B1 gate test'] = { ok: true, problem: '', passed: false, failures: [{ files: ['f2'], text: 'TestTwo fails in f2' }] }
+    var r = await runOnce()
+    eq('B1 gatePassed', FS[tf('task_A', 1) + '/waves/briefs/B1/output.json'].gatePassed, true)
+    eq('regate checkout', has('task_A B1 regate checkout'), true)
+    eq('final commit', PROMPTS['task_A B1 regate checkout'].indexOf('--detach /ws/.worktrees/R-gate-task_A-B1 c2') >= 0, true)
+    eq('logged', LOG.filter(function (l) { return l.indexOf('task_A: brief B1 gate test: not counted: TestTwo fails in f2') >= 0 }).length, 1)
+    eq('finished', r.finished, true)
+  },
+  'a failure that also names the brief\'s own file is counted': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
+    GATE['task_A B1 gate test'] = { ok: true, problem: '', passed: false, failures: [{ files: ['f1', 'f2'], text: 'TestBoth fails' }] }
+    await runOnce()
+    var o = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
+    eq('gatePassed', o.gatePassed, false)
+    eq('problem', o.problem.indexOf('TestBoth fails') >= 0, true)
+    eq('no regate', has('task_A B1 regate checkout'), false)
+  },
+  'a failing step that names no file counts against the brief': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
+    GATE['task_A B1 gate build'] = { ok: true, problem: '', passed: false, failures: [] }
+    await runOnce()
+    eq('gatePassed', FS[tf('task_A', 1) + '/waves/briefs/B1/output.json'].gatePassed, false)
+    eq('no check', has('task_A B1 gate check'), false)
+  },
+  'a brief failing its regate fails': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
+    GATE['task_A B1 gate test'] = { ok: true, problem: '', passed: false, failures: [{ files: ['f2'], text: 'TestTwo fails in f2' }] }
+    GATE['task_A B1 regate test'] = { ok: true, problem: '', passed: false, failures: [{ files: ['f1'], text: 'TestOne fails' }] }
+    var r = await runOnce()
+    var o = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
+    eq('gatePassed', o.gatePassed, false)
+    eq('problem', o.problem.indexOf("regate on the wave's final commit") === 0, true)
+    eq('finished', r.finished, false)
+  },
   'an exported change the bounds don\'t name fails the gate at the api step': async function () {
     CONTRACTOF.task_A = 'plan_a'
     PLANS.task_A = [brief('B0', 0, ['f0']), { id: 'B1', wave: 1, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [{ name: 'Foo', op: 'add' }], helperFiles: [], packages: [], files: ['f1'] } }]

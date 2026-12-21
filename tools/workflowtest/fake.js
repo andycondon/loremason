@@ -87,6 +87,7 @@ async function agent(prompt, opts) {
   if (/ contract/.test(L)) return { ok: true, problem: '', state: 'none', plan: '', priorRounds: 0, lastReport: '', noSymbols: true }
   if (/ plan setup$/.test(L)) return { ok: true, problem: '', taskStart: head(), trailer: 'none', contract: CONTRACTOF[L.split(' ')[0]] || '' }
   if (/ wave \d+ start$/.test(L)) return { ok: true, problem: '', head: head() }
+  if (/ wave \d+ final$/.test(L)) return { ok: true, problem: '', head: head() }
   if (/ wave \d+ commits$/.test(L)) {
     var tid = L.split(' ')[0], from = parseInt(prompt.match(/ c(\d+)\.\.HEAD in/)[1])
     var cs = []
