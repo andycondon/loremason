@@ -265,7 +265,7 @@ func TestWhereNextUpTakesOnlyTasks(t *testing.T) {
 	}
 }
 
-func TestWhereNotesAndOverviewBodyHaveLFAndAreTrimmed(t *testing.T) {
+func TestWhereNotesHaveLFAndAreTrimmed(t *testing.T) {
 	body := "\r\n\r\nFirst.\r\n\r\nSecond.\r\n\r\n"
 	w := newWS(t, map[string]string{
 		"initiative/" + iniA + ".md": "---\nid: " + iniA + "\ntitle: A\nslug: alpha\nstatus: active\ncreated: 2026-11-22\n---\n" + body,
@@ -274,13 +274,6 @@ func TestWhereNotesAndOverviewBodyHaveLFAndAreTrimmed(t *testing.T) {
 	want := "First.\n\nSecond."
 	if got := where(t, x, "alpha").Notes; got != want {
 		t.Errorf("notes = %q, want %q", got, want)
-	}
-	o, err := x.Overview("alpha")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if o.Body != want {
-		t.Errorf("body = %q, want %q", o.Body, want)
 	}
 }
 
@@ -949,10 +942,7 @@ func TestOverviewHoldsWhatTheREADMEShows(t *testing.T) {
 	w := newWS(t, map[string]string{
 		"initiative/" + iniA + ".md": record(iniA, "Make it robust",
 			"slug: alpha", "status: active", "purpose: it should cope",
-			"goals:", "  - First goal", "  - Second goal",
-			"involves:", "  - {to: who_k1m2n3, role: decides}", "  - {to: who_k4m5n6, role: consulted}"),
-		"actor/who_k1m2n3.md":        record("who_k1m2n3", "Zed", "kind: person"),
-		"actor/who_k4m5n6.md":        record("who_k4m5n6", "Ann", "kind: person"),
+			"goals:", "  - First goal", "  - Second goal"),
 		"prd/prd_p1p1p1.md":          withList(record("prd_p1p1p1", "The PRD", "status: leaning", "part_of: "+iniA)),
 		"task/task_t3t3t3.md":        task("task_t3t3t3", "Same title", iniA, "progress: done"),
 		"task/task_t1t1t1.md":        task("task_t1t1t1", "Same title", iniA, "progress: in_progress"),
@@ -968,14 +958,11 @@ func TestOverviewHoldsWhatTheREADMEShows(t *testing.T) {
 	if o.Initiative.ID != iniA || o.Initiative.Title != "Make it robust" || o.Slug != "alpha" || o.Purpose != "it should cope" {
 		t.Errorf("header = %+v", o)
 	}
-	if o.Initiative.Path != "graph/initiative/"+iniA+".md" || !strings.Contains(o.Body, "Body of "+iniA) {
-		t.Errorf("path %q, body %q", o.Initiative.Path, o.Body)
+	if o.Initiative.Path != "graph/initiative/"+iniA+".md" {
+		t.Errorf("path %q", o.Initiative.Path)
 	}
 	if !reflect.DeepEqual(o.Goals, []string{"First goal", "Second goal"}) {
 		t.Errorf("goals = %v", o.Goals)
-	}
-	if len(o.People) != 2 || o.People[0].Title != "Zed" || o.People[0].Role != "decides" || o.People[1].Title != "Ann" || o.People[1].Role != "consulted" {
-		t.Errorf("people = %+v, want the record's order, not sorted", o.People)
 	}
 	if len(o.PRDs) != 1 || o.PRDs[0].Path != "graph/prd/prd_p1p1p1.md" || o.PRDs[0].Status != "leaning" || o.PRDs[0].Progress != "" {
 		t.Errorf("prds = %+v", o.PRDs)
@@ -1110,7 +1097,7 @@ func TestOverviewOfAnUnknownSlug(t *testing.T) {
 func TestOverviewWithNoGoalsHasAnEmptyList(t *testing.T) {
 	w := newWS(t, map[string]string{"initiative/" + iniA + ".md": initiative(iniA, "alpha")})
 	o, err := open(t, w).Overview("alpha")
-	if err != nil || o.Goals == nil || len(o.Goals) != 0 || len(o.People) != 0 {
+	if err != nil || o.Goals == nil || len(o.Goals) != 0 {
 		t.Errorf("Overview = %+v, %v", o, err)
 	}
 }

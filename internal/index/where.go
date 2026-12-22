@@ -64,24 +64,12 @@ type Overview struct {
 	Initiative Summary
 	Slug       string
 	Purpose    string
-	Body       string // the initiative's body, trimmed (see trimBody); "" when it has none
 	Goals      []string
-	People     []Person    // in the order the record lists them
 	Ideas      []PageEntry // the initiative's ideas
 	PRDs       []PageEntry
-	// Requirements are the members of the spec's requirement type
-	// (registry.Spec), each with the status it holds (a PRD's); none
-	// without a spec.
-	Requirements []PageEntry
-	Tasks        []PageEntry
-	Tracked      []Tracked   // member tasks in force with a tracking link, by title (see sortByTitle)
-	Findings     []PageEntry // findings produced in the initiative's activities; not members, and with no status
-}
-
-// Person is someone an initiative involves, and their role in it.
-type Person struct {
-	Summary
-	Role string // "" when the link names none
+	Tasks      []PageEntry
+	Tracked    []Tracked   // member tasks in force with a tracking link, by title (see sortByTitle)
+	Findings   []PageEntry // findings produced in the initiative's activities; not members, and with no status
 }
 
 // PageEntry is a member record listed on an initiative's page, by title (see
@@ -554,29 +542,20 @@ func (x *Index) Overview(slug string) (*Overview, error) {
 	}
 	o := &Overview{Slug: slug}
 	var goals string
-	if err := x.db.QueryRow(`SELECT `+summaryCols+`, n.body, i.purpose, i.goals
+	if err := x.db.QueryRow(`SELECT `+summaryCols+`, i.purpose, i.goals
 		FROM nodes n JOIN initiatives i ON i.id = n.id WHERE n.id = ?`, id).Scan(
 		&o.Initiative.ID, &o.Initiative.Type, &o.Initiative.Title, &o.Initiative.Status, &o.Initiative.Path,
-		&o.Body, &o.Purpose, &goals); err != nil {
+		&o.Purpose, &goals); err != nil {
 		return nil, err
 	}
-	o.Body = trimBody(o.Body)
 	if err := json.Unmarshal([]byte(goals), &o.Goals); err != nil {
 		return nil, fmt.Errorf("%s: goals: %w", id, err)
-	}
-	if o.People, err = x.people(id); err != nil {
-		return nil, err
 	}
 	for _, list := range []struct {
 		typ string
 		to  *[]PageEntry
 	}{{"idea", &o.Ideas}, {"prd", &o.PRDs}, {"task", &o.Tasks}} {
 		if *list.to, err = x.entries(id, list.typ); err != nil {
-			return nil, err
-		}
-	}
-	if sp := x.reg.Spec; sp != nil {
-		if o.Requirements, err = x.entries(id, sp.Requirement); err != nil {
 			return nil, err
 		}
 	}
@@ -629,26 +608,6 @@ func (x *Index) findings(ini string) ([]PageEntry, error) {
 	}
 	sortByTitle(out)
 	return out, nil
-}
-
-// people returns the actors the initiative involves, in the order its record
-// lists them: the links were stored in that order.
-func (x *Index) people(ini string) ([]Person, error) {
-	rows, err := x.db.Query(`SELECT `+summaryCols+`, e.role FROM edges e JOIN nodes n ON n.id = e.dst
-		WHERE e.src = ? AND e.name = 'involves' ORDER BY e.rowid`, ini)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Person
-	for rows.Next() {
-		var p Person
-		if err := rows.Scan(&p.ID, &p.Type, &p.Title, &p.Status, &p.Path, &p.Role); err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
 }
 
 // entries returns the initiative's members of one type that are in force, by
