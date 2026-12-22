@@ -40,7 +40,9 @@ var runSteps = []runStep{
 	{"save-review", saveReviewStep},
 	{"finish-task", finishTaskStep},
 	{"stop-task", stopTaskStep},
+	{"log-pass", logPassStep},
 	{"status", statusStep},
+	{"end", endStep},
 }
 
 // runCmd is `run`: it keeps a build run's state (packs/foreman/buildrun).
@@ -56,7 +58,7 @@ func runCmd(m Mason) *cli.Command {
 			"`start` makes a run, or takes up the unfinished one of the PRD and product.\n" +
 			"The others act on the run folder --run names. `save-tasks` reads from standard\n" +
 			"input {\"tasks\": [IDs], \"suite\": command, \"slowTests\": command}, `save-plan` a plan, `save-review` a code review,\n" +
-			"`finish-task` an array of open items, or nothing, and `check-wave` an array of\n" +
+			"`finish-task` and `stop-task` an array of open items, or nothing, and `check-wave` an array of\n" +
 			"{\"brief\": ID, \"planMisfit\": words} for briefs whose plan didn't fit, or nothing.\n" +
 			"Run `mason run <step> --help` for a step's flags.",
 		Args: []string{"step"},
@@ -175,8 +177,8 @@ func saveReviewStep(m Mason, fs *flag.FlagSet) func(*cli.Env) error {
 
 func finishTaskStep(m Mason, fs *flag.FlagSet) func(*cli.Env) error {
 	return taskStep(fs, "finish-task", func(run *buildrun.Run, id buildrun.RecordID) (*buildrun.TaskState, error) {
-		var open []buildrun.OpenItem
-		if err := input(m, "an array of open items", &open); err != nil && !errors.Is(err, errNoInput) {
+		open, err := openItems(m)
+		if err != nil {
 			return nil, err
 		}
 		return run.FinishTask(m.Git, id, open)
@@ -194,7 +196,11 @@ func stopTaskStep(m Mason, fs *flag.FlagSet) func(*cli.Env) error {
 		if err := needFlags("stop-task", "reason", *reason); err != nil {
 			return nil, err
 		}
-		return run.StopTask(m.Git, id, buildrun.StopReason(*reason), *detail)
+		open, err := openItems(m)
+		if err != nil {
+			return nil, err
+		}
+		return run.StopTask(m.Git, id, buildrun.StopReason(*reason), *detail, open)
 	})
 }
 
@@ -258,10 +264,11 @@ type taskCheckReport struct {
 
 func checkTaskStep(m Mason, fs *flag.FlagSet) func(*cli.Env) error {
 	on := taskFlags(fs, "check-task")
-	limit := fs.Duration("slow-limit", 20*time.Minute, "how long the slow tests may run, as a `duration` such as 20m")
+	suite := fs.Duration("suite-limit", 20*time.Minute, "how long the full test suite may run, as a `duration` such as 20m")
+	slow := fs.Duration("slow-limit", 20*time.Minute, "how long the slow tests may run, as a `duration` such as 20m")
 	return func(env *cli.Env) error {
-		if *limit <= 0 {
-			return cli.Usagef("--slow-limit must be a time, such as 20m")
+		if *suite <= 0 || *slow <= 0 {
+			return cli.Usagef("--suite-limit and --slow-limit must each be a time, such as 20m")
 		}
 		run, id, err := on()
 		if err != nil {
@@ -269,15 +276,65 @@ func checkTaskStep(m Mason, fs *flag.FlagSet) func(*cli.Env) error {
 		}
 		ctx, stop := untilInterrupted()
 		defer stop()
-		t, slow, err := run.CheckTask(ctx, checker(m), id, *limit)
+		t, result, err := run.CheckTask(ctx, checker(m), id, buildrun.Limits{Suite: *suite, Slow: *slow})
 		if err != nil {
 			return err
 		}
-		return printJSON(env, taskCheckReport{t.Report(), t.Suite, slow})
+		return printJSON(env, taskCheckReport{t.Report(), t.Suite, result})
+	}
+}
+
+func logPassStep(m Mason, fs *flag.FlagSet) func(*cli.Env) error {
+	load := runFlag(fs)
+	folder := fs.String("transcripts", "", "the `folder` the host keeps the pass's agent transcripts in")
+	return func(env *cli.Env) error {
+		if err := needFlags("log-pass", "transcripts", *folder); err != nil {
+			return err
+		}
+		run, err := load("log-pass")
+		if err != nil {
+			return err
+		}
+		abs, err := filepath.Abs(*folder)
+		if err != nil {
+			return err
+		}
+		if err := run.LogPass(buildrun.Path(abs)); err != nil {
+			return err
+		}
+		return printJSON(env, map[string][]buildrun.Path{"passes": run.Passes})
+	}
+}
+
+func endStep(m Mason, fs *flag.FlagSet) func(*cli.Env) error {
+	load := runFlag(fs)
+	return func(env *cli.Env) error {
+		run, err := load("end")
+		if err != nil {
+			return err
+		}
+		records, err := run.Records(m.Types())
+		if err != nil {
+			return err
+		}
+		ending, err := run.End(records, m.Now())
+		if err != nil {
+			return err
+		}
+		return printJSON(env, ending)
 	}
 }
 
 // ---- what the steps share ----
+
+// openItems reads the open items on standard input, which may be empty.
+func openItems(m Mason) ([]buildrun.OpenItem, error) {
+	var open []buildrun.OpenItem
+	if err := input(m, "an array of open items", &open); err != nil && !errors.Is(err, errNoInput) {
+		return nil, err
+	}
+	return open, nil
+}
 
 func checker(m Mason) buildrun.Checker { return buildrun.Checker{Git: m.Git, Shell: m.Shell} }
 

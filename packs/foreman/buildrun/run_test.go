@@ -143,7 +143,7 @@ func TestAStoppedTaskLeavesACleanWorktree(t *testing.T) {
 	f.git.Write(run.Worktree, "done.go", "changed")
 	f.git.Write(run.Worktree, "new.go", "new")
 
-	_, err := run.StopTask(f.git, taskA, buildrun.CodeBroken, "it broke")
+	_, err := run.StopTask(f.git, taskA, buildrun.CodeBroken, "it broke", nil)
 	require.NoError(t, err)
 
 	head, err := f.git.Head(run.Worktree)
@@ -160,7 +160,7 @@ func TestARefusedStopThrowsNothingAway(t *testing.T) {
 	f := newFixture(t, nil)
 	run := f.started(taskA)
 	f.git.Write(run.Worktree, "new.go", "new")
-	_, err := run.StopTask(f.git, taskA, buildrun.CodeBroken, "")
+	_, err := run.StopTask(f.git, taskA, buildrun.CodeBroken, "", nil)
 	assert.ErrorContains(t, err, "is waiting: it can't stop")
 	_, there := f.git.Read(run.Worktree, "new.go")
 	assert.True(t, there)
@@ -172,7 +172,7 @@ func TestAStoppedTaskIsTriedAgainFromItsSavedPlan(t *testing.T) {
 	f.begin(run, taskA)
 	_, err := run.SavePlan(f.ws.Load(), taskA, plan())
 	require.NoError(t, err)
-	_, err = run.StopTask(f.git, taskA, buildrun.StepFailedTwice, "")
+	_, err = run.StopTask(f.git, taskA, buildrun.StepFailedTwice, "", nil)
 	require.NoError(t, err)
 
 	again := task(t, f.start(), taskA)
@@ -217,7 +217,7 @@ func TestStartingAgainThrowsAwayOnlyWhatACutOffPassLeft(t *testing.T) {
 			run := f.started(taskA)
 			f.begin(run, taskA)
 			if c.stopped {
-				_, err := run.StopTask(f.git, taskA, buildrun.CodeBroken, "")
+				_, err := run.StopTask(f.git, taskA, buildrun.CodeBroken, "", nil)
 				require.NoError(t, err)
 			}
 			f.git.Write(run.Worktree, "left.go", "x")
@@ -260,4 +260,55 @@ func TestFinishingThrowsAwayUncommittedChanges(t *testing.T) {
 	require.NoError(t, err)
 	_, there = f.git.Read(run.Worktree, "left.go")
 	assert.False(t, there)
+}
+
+// ---- additions ----
+
+func TestBeginningATaskAlreadyPlanningChangesNothing(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.started(taskA)
+	f.begin(run, taskA)
+	start := task(t, run, taskA).StartCommit
+	f.git.Write(run.Worktree, "a", "1")
+	f.git.Commit(run.Worktree, "more")
+	f.begin(run, taskA)
+	assert.Equal(t, start, task(t, f.reload(run), taskA).StartCommit)
+}
+
+func TestStartingAgainRemovesTheCheckoutsAKilledCheckLeft(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.start()
+	head, err := f.git.Head(run.Worktree)
+	require.NoError(t, err)
+	left := buildrun.Path(string(run.Worktree) + "-check-1")
+	require.NoError(t, f.git.AddCheckout(run.ProductFolder, left, head))
+	unknown := string(run.Worktree) + "-check-2"
+	other := string(run.Worktree) + "0-check-1"
+	require.NoError(t, os.MkdirAll(unknown, 0o755))
+	require.NoError(t, os.MkdirAll(other, 0o755))
+	f.start()
+	assert.NoDirExists(t, string(left))
+	assert.NoDirExists(t, unknown)
+	assert.DirExists(t, other, "another run's")
+}
+
+func TestOpenItemsAreChecked(t *testing.T) {
+	bad := []buildrun.OpenItem{{From: "rumour", Severity: buildrun.Low, Text: "x"}}
+	p := plan()
+	p.Open = bad
+	assert.ErrorContains(t, stateIn(t, buildrun.Planning).SavePlan(p, scenarios), "`from` is \"rumour\"")
+	assert.ErrorContains(t, stateIn(t, buildrun.InReview).SaveReview(buildrun.CodeReview{Open: bad}), "`from` is \"rumour\"")
+
+	f := newFixture(t, nil)
+	run := f.started(taskA)
+	f.begin(run, taskA)
+	_, err := run.StopTask(f.git, taskA, buildrun.CodeBroken, "", bad)
+	assert.ErrorContains(t, err, "`from` is")
+	assert.Equal(t, buildrun.Planning, task(t, run, taskA).Status)
+
+	left := []buildrun.OpenItem{{From: buildrun.FromSlowTests, Severity: buildrun.High, Text: "slow broke"}}
+	_, err = run.StopTask(f.git, taskA, buildrun.CodeBroken, "", left)
+	require.NoError(t, err)
+	assert.Equal(t, left, task(t, f.reload(run), taskA).OpenItems)
+	assert.Empty(t, task(t, f.start(), taskA).OpenItems, "the task is taken up again")
 }

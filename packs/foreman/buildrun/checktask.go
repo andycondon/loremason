@@ -16,11 +16,17 @@ type SlowResult struct {
 	Output  string `json:"output"`
 }
 
+// Limits are how long a task's tests may run.
+type Limits struct {
+	Suite, Slow time.Duration
+}
+
 // CheckTask runs the run's full test suite on a clean checkout of the
-// branch's head and records the result. When it passes and the run has slow
-// tests, it runs those too, stopping them at limit. It refuses a task whose
+// branch's head and records the result; a suite stopped at its limit has
+// failed. When it passes and the run has slow tests, it runs those too,
+// stopping them at their limit. It refuses a task whose
 // plan's briefs don't all have a final result.
-func (r *Run) CheckTask(ctx context.Context, with Checker, id RecordID, limit time.Duration) (*TaskState, SlowResult, error) {
+func (r *Run) CheckTask(ctx context.Context, with Checker, id RecordID, limit Limits) (*TaskState, SlowResult, error) {
 	var slow SlowResult
 	t, err := r.Task(id)
 	if err != nil {
@@ -42,12 +48,17 @@ func (r *Run) CheckTask(ctx context.Context, with Checker, id RecordID, limit ti
 	}
 	defer co.remove()
 
-	out, err := with.Shell.run(ctx, co.product, r.Suite)
+	suiteCtx, cancelSuite := context.WithTimeout(ctx, limit.Suite)
+	defer cancelSuite()
+	out, err := with.Shell.run(suiteCtx, co.product, r.Suite)
 	if ctx.Err() != nil {
 		return nil, slow, fmt.Errorf("stopped while running the full test suite: %w", ctx.Err())
 	}
 	suite := SuiteResult{Commit: head, Passed: err == nil}
-	if err != nil {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		suite.Failure = fmt.Sprintf("the full test suite was stopped at its limit of %s:\n%s", limit.Suite, tail(out))
+	case err != nil:
 		suite.Failure = failureOf("the full test suite", out, err)
 	}
 	if err := t.RecordSuite(suite); err != nil {
@@ -60,7 +71,7 @@ func (r *Run) CheckTask(ctx context.Context, with Checker, id RecordID, limit ti
 		return t, slow, nil
 	}
 
-	limited, cancel := context.WithTimeout(ctx, limit)
+	limited, cancel := context.WithTimeout(ctx, limit.Slow)
 	defer cancel()
 	out, err = with.Shell.run(limited, co.product, r.SlowTests)
 	if ctx.Err() != nil {

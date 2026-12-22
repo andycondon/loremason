@@ -49,6 +49,9 @@ type Run struct {
 	// "" when it names none. SaveTasks sets them.
 	Suite     Command `json:"suite"`
 	SlowTests Command `json:"slowTests,omitempty"`
+	// Passes are the folders the host keeps the transcripts of each pass's
+	// agents in; a pass is one start of the workflow.
+	Passes []Path `json:"passes,omitempty"`
 
 	// Tasks are the run's tasks, by ID. Their build order comes from their
 	// blockers (Order), not from here.
@@ -150,15 +153,20 @@ type TaskState struct {
 	Review      *CodeReview   `json:"review,omitempty"`
 	OpenItems   []OpenItem    `json:"openItems,omitempty"`
 	Stopped     *Halt         `json:"stop,omitempty"` // why it stopped, while it is stopped
+	// Retried and Stops are what the run's stats need that a resume would
+	// otherwise lose: the briefs a check has ever failed, and how many times
+	// the task has stopped.
+	Retried []BriefID `json:"retried,omitempty"`
+	Stops   int       `json:"stops,omitempty"`
 }
 
 // Plan is a task's reviewed design: what changes, the test of each scenario,
-// and the briefs that build it.
+// the briefs that build it, and what it and its review left open.
 type Plan struct {
 	Symbols []Symbol       `json:"symbols"`
 	Tests   []ScenarioTest `json:"tests"`
 	Briefs  []Brief        `json:"briefs"`
-	Gaps    []string       `json:"gaps"`
+	Open    []OpenItem     `json:"open"`
 }
 
 // Symbol is a symbol a plan changes, and the files that call it.
@@ -227,10 +235,11 @@ type Halt struct {
 }
 
 // CodeReview is the code review of a built task: how many findings it had,
-// and the briefs that fix them.
+// the briefs that fix them, and what it left open.
 type CodeReview struct {
-	Findings int     `json:"findings"`
-	Fixes    []Brief `json:"fixes"`
+	Findings int        `json:"findings"`
+	Fixes    []Brief    `json:"fixes"`
+	Open     []OpenItem `json:"open"`
 }
 
 // SuiteResult is a run of the full test suite on a commit.

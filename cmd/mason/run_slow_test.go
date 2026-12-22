@@ -118,7 +118,37 @@ toolsets:
 	// The second try is the last, so the task is built.
 	require.NoError(t, json.Unmarshal(call("", append([]string{"check-wave"}, on...)...), &checked))
 	assert.Equal(t, "in_review", checked.Status)
-	require.NoError(t, json.Unmarshal(call("", append([]string{"check-task", "--slow-limit", "300ms"}, on...)...), &checked))
+	require.NoError(t, json.Unmarshal(call("", append([]string{"check-task", "--suite-limit", "1m", "--slow-limit", "300ms"}, on...)...), &checked))
 	assert.True(t, checked.Suite.Passed)
 	assert.Equal(t, struct{ Ran, Passed, Stopped bool }{Ran: true, Stopped: true}, checked.SlowTests)
+}
+
+// A run started from a linked worktree leaves its stats in the main checkout,
+// where git ignores them.
+func TestRunStatsAreIgnoredInTheMainCheckout(t *testing.T) {
+	const prd = "prd_aaaaaa"
+	w := newWorkspace(t, map[string]string{
+		"prd/" + prd + ".md": "---\nid: " + prd + "\ntitle: P\nstatus: accepted\ncreated: 2026-11-22\n---\n\nText.\n",
+	})
+	require.NoError(t, os.WriteFile(filepath.Join(w.Root, ".loremason", "config.yaml"), []byte("version: "+testws.Version+"\nproducts:\n  app: .\n"), 0o644))
+	slowtest.Git(t, w.Root, "init", "-q")
+	slowtest.Git(t, w.Root, "add", "-A")
+	slowtest.Git(t, w.Root, "commit", "-q", "-m", "one")
+	linked := filepath.Join(t.TempDir(), "linked")
+	slowtest.Git(t, w.Root, "worktree", "add", "-q", "-b", "other", linked)
+	t.Chdir(linked)
+	t.Setenv("LOREMASON_WORKSPACE", linked)
+
+	code, out, errOut := mason("run", "start", "--prd", prd, "--product", "app")
+	require.Equal(t, 0, code, errOut)
+	var run struct{ RunFolder string }
+	require.NoError(t, json.Unmarshal([]byte(out), &run))
+	code, _, errOut = mason("run", "log-pass", "--run", run.RunFolder, "--transcripts", t.TempDir())
+	require.Equal(t, 0, code, errOut)
+	code, _, errOut = mason("run", "end", "--run", run.RunFolder)
+	require.Equal(t, 0, code, errOut)
+
+	assert.FileExists(t, filepath.Join(w.Root, ".loremason", "build-stats.jsonl"))
+	assert.NoFileExists(t, filepath.Join(linked, ".loremason", "build-stats.jsonl"))
+	slowtest.Git(t, w.Root, "check-ignore", "-q", ".loremason/build-stats.jsonl")
 }

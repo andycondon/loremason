@@ -20,7 +20,7 @@ Its value:
 workspace/
 ├── .loremason/
 │   ├── config.yaml        # the workspace's settings: the loremason version, allowed files, review command
-│   ├── .gitignore         # ignores index.db and lock
+│   ├── .gitignore         # ignores index.db, lock, cache/, build-stats.jsonl and runs/
 │   ├── index.db           # the SQLite index, rebuilt from graph/
 │   └── lock               # the write lock, held by commands that write
 ├── graph/

@@ -1,0 +1,149 @@
+package buildrun
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/andycondon/loremason/internal/graph"
+)
+
+// words are what a person reads for a stop reason or an open item's source.
+var words = map[string]string{
+	string(ContradictsAccepted): "it contradicts an accepted record",
+	string(PastScope):           "it goes past the PRD's scope",
+	string(PublicInterface):     "it changes a public interface the PRD doesn't call for",
+	string(CodeBroken):          "the code is broken",
+	string(StepFailedTwice):     "a step failed twice",
+	string(FromPlan):            "plan",
+	string(FromPlanReview):      "plan review",
+	string(FromBrief):           "brief",
+	string(FromPlanMisfit):      "plan misfit",
+	string(FromCodeReview):      "code review",
+	string(FromSlowTests):       "slow tests",
+}
+
+// endList writes, as Markdown for a person, how the run's tasks stand, which
+// stopped and why, what they hold back, and what each task left open.
+func (r *Run) endList(records *graph.Graph) (string, error) {
+	blockers := r.BlockersOf(records)
+	tasks, err := r.InOrder(blockers)
+	if err != nil {
+		return "", err
+	}
+	held, err := r.HeldBack(blockers)
+	if err != nil {
+		return "", err
+	}
+	name := func(id RecordID) string {
+		if n := records.Node(string(id)); n != nil {
+			if title := n.Fields.Text("title"); title != "" {
+				return fmt.Sprintf("%s (%s)", title, id)
+			}
+		}
+		return string(id)
+	}
+
+	finished, stopped, notBuilt := r.count()
+	var b strings.Builder
+	fmt.Fprintf(&b, "# End of run %s\n\n%d of %d tasks finished, %d stopped, %d not built.\n", r.ID, finished, len(r.Tasks), stopped, notBuilt)
+
+	if stopped > 0 {
+		b.WriteString("\n## Stopped\n\n")
+		for _, t := range tasks {
+			if t.Status != Stopped || t.Stopped == nil {
+				continue
+			}
+			fmt.Fprintf(&b, "- %s: %s, while %s.", name(t.Task), words[string(t.Stopped.Reason)], during(t.Stopped.During))
+			if d := oneLine(t.Stopped.Detail); d != "" {
+				fmt.Fprintf(&b, " %s", d)
+			}
+			b.WriteString("\n")
+		}
+	}
+	if len(held) > 0 {
+		b.WriteString("\n## Held back\n\n")
+		for _, h := range held {
+			by := make([]string, len(h.By))
+			for i, id := range h.By {
+				by[i] = name(id)
+			}
+			fmt.Fprintf(&b, "- %s: waiting on %s\n", name(h.Task), strings.Join(by, ", "))
+		}
+	}
+
+	var open strings.Builder
+	for _, t := range tasks {
+		if items := t.leftOpen(); len(items) > 0 {
+			fmt.Fprintf(&open, "\n### %s\n\n", name(t.Task))
+			for _, item := range items {
+				fmt.Fprintf(&open, "- %s\n", item)
+			}
+		}
+	}
+	switch {
+	case open.Len() > 0:
+		b.WriteString("\n## Left open\n" + open.String())
+	case stopped == 0:
+		b.WriteString("\nNothing was left open.\n")
+	}
+	return b.String(), nil
+}
+
+func during(s Status) string {
+	if s == InReview {
+		return "in review"
+	}
+	return string(s)
+}
+
+// leftOpen lists what the task left open, a line each, saying where it came
+// from: its plan's items, the briefs that failed for good, the reports that
+// the plan didn't fit, its code review's items, then its own.
+func (t *TaskState) leftOpen() []string {
+	var lines []string
+	items := func(open []OpenItem) {
+		for _, o := range open {
+			lines = append(lines, fmt.Sprintf("%s, %s: %s", words[string(o.From)], o.Severity, oneLine(o.Text)))
+		}
+	}
+	if t.Plan != nil {
+		items(t.Plan.Open)
+	}
+	for _, r := range t.Briefs {
+		if r.Final() && !r.Passed {
+			lines = append(lines, fmt.Sprintf("%s: %s failed twice: %s", words[string(FromBrief)], r.Brief, firstLine(r.Failure)))
+		}
+	}
+	for _, r := range t.Briefs {
+		if r.PlanMisfit != "" {
+			lines = append(lines, fmt.Sprintf("%s: %s: %s", words[string(FromPlanMisfit)], r.Brief, oneLine(r.PlanMisfit)))
+		}
+	}
+	if t.Review != nil {
+		items(t.Review.Open)
+	}
+	items(t.OpenItems)
+	return lines
+}
+
+// oneLine joins text onto one line.
+func oneLine(text string) string { return strings.Join(strings.Fields(text), " ") }
+
+// firstLine is the first line of why a brief failed. A line that only
+// introduces the output, such as "test failed:", takes the next one with it.
+func firstLine(failure string) string {
+	var first string
+	for _, line := range strings.Split(failure, "\n") {
+		if line = strings.TrimSpace(line); line == "" {
+			continue
+		}
+		if first != "" {
+			return first + " " + line
+		}
+		if !strings.HasSuffix(line, ":") {
+			return line
+		}
+		first = line
+	}
+	return first
+}
