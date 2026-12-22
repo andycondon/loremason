@@ -1059,16 +1059,23 @@ func TestOverviewNamesTheFirstOfABOMLinesSelectedParts(t *testing.T) {
 		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
 		"part/part_a1a1a1.md":        record("part_a1a1a1", "Buffer", "lifecycle: active"),
 		"part/part_b1b1b1.md":        record("part_b1b1b1", "Quad buffer", "lifecycle: active"),
+		"part/part_c1c1c1.md":        record("part_c1c1c1", "Slow buffer", "lifecycle: active"),
 		"bom-line/bom_a1a1a1.md": record("bom_a1a1a1", "Level shifter", "status: need", "quantity: 2", "part_of: "+iniA,
 			`candidates:
+  - {id: c3, title: Too slow, part: part_c1c1c1, status: set_aside}
   - {id: c2, title: Quad version, part: part_b1b1b1, status: selected}
   - {id: c1, title: Fits and in stock, part: part_a1a1a1, status: selected}`),
+		"bom-line/bom_b2b2b2.md": record("bom_b2b2b2", "Search box", "status: decide", "quantity: 1", "part_of: "+iniA,
+			`candidates:
+  - {id: c1, title: Not chosen yet, part: part_a1a1a1, status: candidate}`),
 	})
 	o, err := open(t, w).Overview("alpha")
 	require.NoError(t, err)
-	require.Len(t, o.BOM, 1)
-	assert.Equal(t, "2", o.BOM[0].Quantity)
-	assert.Equal(t, &Summary{ID: "part_b1b1b1", Type: "part", Title: "Quad buffer", Status: "active", Path: "graph/part/part_b1b1b1.md"}, o.BOM[0].Part)
+	require.Len(t, o.BOM, 2)
+	assert.Equal(t, "bom_b2b2b2", o.BOM[0].ID)
+	assert.Nil(t, o.BOM[0].Part, "no candidate is selected")
+	assert.Equal(t, "2", o.BOM[1].Quantity)
+	assert.Equal(t, &Summary{ID: "part_b1b1b1", Type: "part", Title: "Quad buffer", Status: "active", Path: "graph/part/part_b1b1b1.md"}, o.BOM[1].Part)
 }
 
 // entryIDs returns the IDs of the entries, in order.
