@@ -198,6 +198,17 @@ func TestREADMEShowsAStatusForPRDsAndNoneForIdeasAndFindings(t *testing.T) {
 	assert.Contains(t, got, "/fnd_f1f1f1.md))\n")
 }
 
+func TestREADMETrimsThePurposeAndIndentsAGoalsLaterLines(t *testing.T) {
+	got := readme(t, &index.Overview{
+		Initiative: summary("initiative", iniA, "Alpha", ""),
+		Slug:       "alpha",
+		Purpose:    "\n\nMake search fast.\n\n",
+		Goals:      []string{"First line\nsecond line\n", "Another goal"},
+	})
+	assert.Contains(t, got, "run `mason sync`.*\n\nMake search fast.\n\n## Goals\n")
+	assert.Contains(t, got, "\n- First line\n  second line\n- Another goal\n")
+}
+
 func TestREADMELeavesOutTheBodyPeopleAndOtherRecords(t *testing.T) {
 	w := workspace(t, map[string]string{
 		"actor/" + andy + ".md":      "---\nid: " + andy + "\ntitle: Andy Example\nkind: person\ncreated: 2026-11-22\n---\n",
