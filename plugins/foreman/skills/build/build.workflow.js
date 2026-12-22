@@ -711,7 +711,7 @@ async function buildTaskIn(id, pos, s, T) {
     return { id, stages, blocked }
   }
 
-  // contract: draft, review and accept (or re-check) the task's change contract
+  // contract: draft, review and accept (or re-check) the task's change contract; rev, the change contract's revision after a 'contract wrong' report, is reviewed and settles the same way
   async function contract(rev) {
     const CF = rev ? `${TF}/revision/contract` : `${TF}/contract`
     const CH = HEAD(CF)
@@ -722,7 +722,7 @@ async function buildTaskIn(id, pos, s, T) {
 - proposed: a plan derived from the task is proposed;
 - recheck: gate exits 1 saying the accepted change contract's link needs a re-check because the task was revised;
 - ready: gate exits 0 and the task has an accepted change contract.
-Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, the number of this draft's review rounds already recorded, counted as the 'Count the rounds' section of ${SKILL('review-change-contract')} counts them (round records on the plan's current revision, observed after its latest re-draft record), else 0. Return lastReport: for proposed with priorRounds above 0, the body of the latest of those round records, word for word, else empty.`, S.contractState)
+Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, the number of this draft's review rounds already recorded, counted as the 'Count the rounds' section of ${SKILL('review-change-contract')} counts them (round records on the plan's current revision, observed after its latest re-draft record), else 0. Return lastReport: for proposed with priorRounds above 0, the body of the latest of those round records, word for word, else empty. Return lastRound: for proposed with priorRounds above 0, the JSON in ${CF}/round-<priorRounds>/output.json, parsed, when that file exists, else null.`, S.contractState)
     if (!good(st)) { await record(CF, { task: id }, st || { ok: false, problem: 'state step failed' }, 'Build'); log(`${id}: contract state failed`); return false }
     if (st.state === 'ready' && (!rev || rev.state !== REVISION_STATE.sent)) return true
     const info = { task: id, state: st.state, plan: st.plan, rounds: 0, verdicts: [], decisions: [] }
@@ -754,7 +754,7 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
         `${CH}\n\nRun mason show ${plan}. Only if its status is proposed, run mason status accepted --by ${ACTOR} ${plan}, then confirm with mason show and mason gate ${id}. Return ok false if the plan isn't accepted.`)
       return finish(!!good(acc), good(acc) ? '' : 'accept failed')
     }
-    const unsettled = (verdict, rep) => blockWith(`${plan} and ${id}: review didn't settle the change contract after the third round`, verdict, [rep], 'review not settled')
+    const unsettled = (verdict, rep, why) => blockWith(`${plan} and ${id}: review didn't settle the change contract after the third round${why ? ': ' + why : ''}`, verdict, [rep], 'review not settled')
     const brief = (mode) => `${CH}\n\nDraft a change contract in mode ${mode}.\n- task: ${id}\n- workspace: ${I.workspace}\n- product: ${I.product}, its run worktree ${I.worktree}\n- initiative slug: the initiative the task is part_of (read it with mason show ${id})\nThis is a run from PRD ${I.prd}: do your In a run steps.\nReturn noSymbols true when your report is the ### No symbols one; plan is the plan's ID; decisions are the IDs of the decisions you recorded and contradicts the IDs your pick contradicts (empty when none).`
     let plan = st.plan
     let prior = 0
@@ -818,26 +818,64 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
     T.contract = plan
     let report = st.state === 'proposed' ? (st.lastReport || '') : ''
     const lastVerdict = verdictOf(report)
-    // a round that ended ready or not reproduced was saved but not accepted: accept it, whatever the round
-    if (prior > 0 && (lastVerdict === 'ready' || lastVerdict === 'not reproduced')) return acceptPlan()
-    if (prior >= 3) return unsettled(lastVerdict, report)
+    // a revision's review has its own name, so its settled line doesn't replace the first draft's
+    const WHAT = rev ? 'change contract revision review' : 'change contract review'
+    const checkPrompt = `${CH}\n\nDo the pre-round check, the 'Check the contract before the round' section of ${SKILL('review-change-contract')}, for plan ${plan}. Use a scratch clone of ${I.worktree}; change nothing in the worktree. Return passed true when both checks pass (or when the check can't run and that section says to go on to the round). When it fails, passed is false and report is that section's failure report, word for word. The report is empty when passed.`
+    const fixPrompt = (resuming) => `${CH}\n\nApply ${resuming ? "the last review round's fixes, resuming a run" : "this review round's fixes"}. This is a run from PRD ${I.prd}: do your In a run steps.\n- task: ${id}\n- workspace: ${I.workspace}\n- mode: fix ${plan}\n- report, word for word:\n${report}\nA fix whose text to paste in already stands in the plan in place of the text it replaces is applied (a pass the host stopped may have applied it): don't paste it again, and don't list it in left.\nReturn plan (its ID), noSymbols false, decisions, contradicts, and left: each paste-in fix you couldn't apply because the text it replaces isn't in the plan, with why (not a finding with no fix, nor one marked Contradicts).`
+    // a round's result, saved beside its evidence record so a re-run settles it as this pass would; fixed is true once round 3's fixes are applied
+    const saveRound = (n, verdict, findings, fixed) => record(`${CF}/round-${n}`, { task: id, plan }, { ok: true, problem: '', verdict, findings, report, fixed }, 'Build')
+    // the settled line is logged before the accept, so a run stopped after the accept, which finds the contract ready, still lists its low findings
+    const settleAccept = async (n, left) => {
+      await settledLine(id, WHAT, n, left)
+      return acceptPlan()
+    }
+    // round 3's paste-in fixes: the drafter applies them unless the saved round says it has, the examples build once more, then the run accepts the plan
+    const applyAndAccept = async (verdict, findings, left, fixed) => {
+      const notApplied = async (ended, leftFixes, why) => {
+        await fixesLine(id, WHAT, 3, ended, leftFixes)
+        return blockWith(`${plan} and ${id}: round 3's paste-in fixes were not applied: ${why}`, verdict, [report], 'review not settled')
+      }
+      if (!fixed) {
+        const f = await A(fixPrompt(false), { label: `${LP} fix contract 3`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
+        if (!good(f)) return notApplied(`failed: ${f ? f.problem : 'fix step failed'}`, [], 'the step that applies them failed')
+        { const b = await contradiction(f, `${LP} fix contract 3`); if (b) return b }
+        if ((f.left || []).length) return notApplied('left', f.left, `the drafter left ${f.left.join('; ')}`)
+        const sr = await saveRound(3, verdict, findings, true)
+        if (!good(sr)) return finish(false, 'round 3 fixes not saved')
+      }
+      const pc = await step(`${LP} post-fix check`, 'Build', checkPrompt, S.precheck)
+      if (!good(pc)) return finish(false, 'post-fix check step failed')
+      await fixesLine(id, WHAT, 3, 'applied', [], !!pc.passed)
+      if (!pc.passed) return blockWith(`${plan} and ${id}: the change contract's examples don't build`, verdict, [pc.report], 'examples do not build')
+      return settleAccept(3, left)
+    }
+    // a round this run saved for the report the state step read settles as it would have at the round's end; a round saved by hand settles by its report alone, as before
+    const sameText = (a, b) => String(a || '').replace(/\s+/g, ' ').trim() === String(b || '').replace(/\s+/g, ' ').trim()
+    const saved = prior > 0 && st.lastRound && sameText(st.lastRound.report, report) ? st.lastRound : null
+    if (prior > 0 && (lastVerdict === 'ready' || lastVerdict === 'not reproduced')) return settleAccept(prior, saved ? (saved.findings || []).filter((f) => f.low) : [])
+    if (saved) {
+      const sr = settle(prior, saved.verdict, saved.findings || [])
+      if (sr.action === 'ready') return settleAccept(prior, sr.left)
+      if (sr.action === 'apply') return applyAndAccept(saved.verdict, saved.findings, sr.left, !!saved.fixed)
+      if (sr.action === 'block') return unsettled(saved.verdict, report, sr.why)
+    } else if (prior >= 3) return unsettled(lastVerdict, report, '')
     if (prior > 0) {
-      const f = await A(`${CH}\n\nApply the last review round's fixes, resuming a run. This is a run from PRD ${I.prd}: do your In a run steps.\n- task: ${id}\n- workspace: ${I.workspace}\n- mode: fix ${plan}\n- report, word for word:\n${report}\nReturn plan (its ID), noSymbols false, decisions and contradicts.`,
-        { label: `${LP} resume fix contract`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
+      const f = await A(fixPrompt(true), { label: `${LP} resume fix contract`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
       if (!good(f)) return finish(false, 'resume fix step failed')
       { const b = await contradiction(f, `${LP} resume fix contract`); if (b) return b }
+      await fixesLine(id, WHAT, prior, 'applied', f.left)
     }
     for (let n = prior + 1; n <= 3; n++) {
       info.rounds = n
-      const pc = await step(`${LP} pre-round check ${n}`, 'Build',
-        `${CH}\n\nDo the pre-round check, the 'Check the contract before the round' section of ${SKILL('review-change-contract')}, for plan ${plan}. Use a scratch clone of ${I.worktree}; change nothing in the worktree. Return passed true when both checks pass (or when the check can't run and that section says to go on to the round). When it fails, passed is false and report is that section's failure report, word for word. The report is empty when passed.`, S.precheck)
+      const pc = await step(`${LP} pre-round check ${n}`, 'Build', checkPrompt, S.precheck)
       if (!good(pc)) return finish(false, 'pre-round check step failed')
       let verdict
+      let findings = []
       if (!pc.passed && n === 3) return blockWith(`${plan} and ${id}: the change contract's examples don't build`, 'needs changes', [pc.report], 'examples do not build')
       if (!pc.passed) { report = pc.report; verdict = 'needs changes' }
       else {
         const rb = await step(`${LP} contract review brief ${n}`, 'Build',
-          `${CH}\n\nBuild the reviewer's brief for round ${n} of plan ${plan}, word for word as the 'Run a round' section of ${SKILL('review-change-contract')} gives it, including its 'In a run' bullet (this is a run from PRD ${I.prd}), filled in: the plan ${plan}, task ${id}, the task's accepted decisions (its 'Gather the decisions' section), product ${I.product} at ${I.worktree}, the round number${n > 1 ? ', and the previous round\'s report word for word with which of its fixes the drafter applied (previous report:\n' + report + ')' : ''}. Paste in the text of ${SKILL('testing-method')}, word for word. Return the whole brief in brief.`, S.contractBrief)
+          `${CH}\n\nBuild the reviewer's brief for round ${n} of plan ${plan}, word for word as the 'Run a round' section of ${SKILL('review-change-contract')} gives it, including its 'In a run' bullet (this is a run from PRD ${I.prd}), filled in: the plan ${plan}, task ${id}, the task's accepted decisions (its 'Gather the decisions' section), product ${I.product} at ${I.worktree}, the round number${n > 1 ? ', and the previous round\'s report word for word with which of its fixes the drafter applied (previous report:\n' + report + ')' : ''}. Paste in the text of ${SKILL('testing-method')}, word for word. Add this to the brief, word for word: ${findingsAsk(n)} Return the whole brief in brief.`, S.contractBrief)
         if (!good(rb)) return finish(false, 'review brief step failed')
         const rv = await A(rb.brief, { label: `${LP} contract review ${n}`, phase: 'Build', model: 'opus', agentType: 'loremason:reviewer', schema: S.contractReview })
         if (!good(rv)) return finish(false, 'reviewer failed')
@@ -851,21 +889,28 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
         if (blk) return blockWith(`${plan} and ${id}: the review's block "${blk}" is not one of trace, scope or interface`, rv.verdict, [rv.report], 'other')
         const last = verdictLine(rv.report)
         verdict = last === 'ready' && rv.verdict === 'ready' ? 'ready' : (last === rv.verdict ? rv.verdict : 'needs changes')
+        findings = rv.findings || []
       }
       info.verdicts.push(verdict)
       if (rev) { logLine({ kind: 'contract-round', task: id, what: `revision round ${n}`, examplesBuilt: !!pc.passed, verdict }); await flushLog() }
+      // the round's result is saved before its evidence record, so a run stopped after the record finds it
+      const rs = await saveRound(n, verdict, findings, false)
+      if (!good(rs)) return finish(false, 'round not saved')
       const sv = await step(`${LP} save contract round ${n}`, 'Build',
         `${CH}\n\nRun mason show ${plan} and take its current (last) revision <rev>. Write this round's evidence record as the 'After each round' section of ${SKILL('review-change-contract')} says (its title form and count), about ${plan}, with this report in its body word for word, once. Then run mason sync and mason validate and fix what they report about the evidence record.\n\nReport:\n${report}`)
       if (!good(sv)) return finish(false, 'round not saved')
-      if (verdict === 'ready') return acceptPlan()
-      if (n < 3) {
-        const f = await A(`${CH}\n\nApply this review round's fixes. This is a run from PRD ${I.prd}: do your In a run steps.\n- task: ${id}\n- workspace: ${I.workspace}\n- mode: fix ${plan}\n- report, word for word:\n${report}\nReturn plan (its ID), noSymbols false, decisions and contradicts.`,
-          { label: `${LP} fix contract ${n}`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
-        if (!good(f)) return finish(false, 'fix step failed')
-        { const b = await contradiction(f, `${LP} fix contract ${n}`); if (b) return b }
-      }
+      // a failed pre-round check gives no findings: it goes to the drafter like any round 1 or 2 not ready
+      const sr = pc.passed ? settle(n, verdict, findings) : { action: 'next', why: '', left: [] }
+      await reviewLine(id, WHAT, n, verdict, findings, sr.action)
+      if (sr.action === 'ready') return settleAccept(n, sr.left)
+      if (sr.action === 'apply') return applyAndAccept(verdict, findings, sr.left, false)
+      if (sr.action === 'block') return unsettled(verdict, report, sr.why)
+      const f = await A(fixPrompt(false), { label: `${LP} fix contract ${n}`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
+      if (!good(f)) return finish(false, 'fix step failed')
+      { const b = await contradiction(f, `${LP} fix contract ${n}`); if (b) return b }
+      await fixesLine(id, WHAT, n, 'applied', f.left)
     }
-    return unsettled(info.verdicts[info.verdicts.length - 1] || 'needs changes', report)
+    return unsettled(info.verdicts[info.verdicts.length - 1] || 'needs changes', report, '')
   }
 
 const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
@@ -1755,7 +1800,7 @@ Run no slow test and no slow measurement yourself. ${BRIEF_RULES}`
 - the checklist, word for word from that step;
 - the text of the foreman:testing-method skill (${SKILL('testing-method')}), pasted in word for word;
 - the slow step's result for this round: ${slow.summary} (${slow.passed ? 'passed' : slow.stopped ? 'stopped at the time limit' : 'failed'});
-- this definition: a finding that changes no behaviour, test, type or interface (wording, naming, comment style) is low severity; the reviewer returns it in deferred, not in findings.
+- this definition: ${LOW_SEVERITY}; the reviewer returns it in deferred, not in findings.
 Return the whole brief in brief.`, S.reviewBrief)
       const given = good(rb) ? reviewerPrompt(rb.brief, drift) : null
       let r
