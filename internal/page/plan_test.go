@@ -498,6 +498,30 @@ func TestPlanLeavesPagesAloneWhileARecordCannotBeLoaded(t *testing.T) {
 	}
 }
 
+func TestPlanKeepsALeftOverPageWhileTheRecordsHaveAnError(t *testing.T) {
+	w := workspace(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"task/task_t1t1t1.md":        task("task_t1t1t1", "Its initiative is gone", iniB),
+	})
+	syncPages(t, w)
+	write(t, w, "initiatives/gone/README.md", Marker+"\nold\n")
+	write(t, w, "initiatives/notes/README.md", "# hand-written, no initiative\n")
+
+	p := plan(t, w)
+	if got := paths(p.Kept); got != "initiatives/gone/README.md" {
+		t.Errorf("kept: %+v", p.Kept)
+	}
+	if len(p.Actions) != 0 {
+		t.Errorf("actions: %+v", p.Actions)
+	}
+	if err := p.Apply(w.Root); err != nil {
+		t.Fatal(err)
+	}
+	if !exists(w, "initiatives/gone/README.md") {
+		t.Error("the left over page was deleted")
+	}
+}
+
 // ---- Apply ----
 
 func TestApplyIsSafeWhenSeveralRunAtOnce(t *testing.T) {

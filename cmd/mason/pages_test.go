@@ -100,8 +100,9 @@ func TestPagesKeepsThePageOfABrokenRecord(t *testing.T) {
 	before := initiativesOnDisk(t, w)[page.Path("one")]
 	w.Write("initiative/ini_a1a1a1.md", "---\nid: [\n---\n")
 
-	code, _, errOut := mason("pages")
+	code, out, errOut := mason("pages")
 	assert.Equal(t, 0, code)
+	assert.Equal(t, "initiatives/one/README.md: kept, since the records have errors; fix what `mason validate` reports, then run `mason pages`\n", out)
 	assert.Equal(t, before, initiativesOnDisk(t, w)[page.Path("one")])
 	assert.Contains(t, errOut, "run mason validate")
 }

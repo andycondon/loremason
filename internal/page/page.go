@@ -1,5 +1,5 @@
-// Package page renders the generated pages of a workspace, checks them
-// against what is on disk, and plans what `mason pages` writes. Today there is
+// Package page renders the generated pages of a workspace, compares them
+// with what is on disk, and plans what `mason pages` writes. Today there is
 // one kind: each initiative's README, a read-only snapshot of the records,
 // committed so that browsing on GitHub still works. Nothing reads a page back
 // except to compare it with the page the records give, so a render takes no

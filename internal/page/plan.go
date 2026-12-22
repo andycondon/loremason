@@ -64,6 +64,7 @@ func (a Action) String() string { return a.Path + ": " + a.What }
 type Changes struct {
 	Actions []Action
 	Skipped []Action // pages left alone, each with the reason
+	Kept    []Action // left over pages not deleted, since the records have errors
 
 	changes []change
 }
@@ -95,9 +96,9 @@ var kebab = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 //   - A page that isn't a regular file (README.md is a folder, or the
 //     initiative's folder is a file) is skipped.
 //   - A generated page whose initiative is gone, or has another slug, is
-//     deleted. When the index had problems loading records, an
-//     initiative may be missing only because its record is broken, so no
-//     page is deleted.
+//     deleted. While the records have any error, an initiative may be missing
+//     only because its record is broken, so the page is kept, and listed in
+//     Kept.
 //   - Two initiatives with one slug get no page, and are skipped. A generated
 //     page already there is left as it is.
 //   - The attributes file must hold one line, `<slug>/README.md
@@ -155,10 +156,8 @@ func Plan(root string, x *index.Index) (*Changes, error) {
 			generated[slug] = true
 		}
 	}
-	if x.Problems() == 0 {
-		if err := p.orphans(root, slugs); err != nil {
-			return nil, err
-		}
+	if err := p.orphans(root, slugs, x.Problems() > 0); err != nil {
+		return nil, err
 	}
 	if err := p.attributes(root, generated, kept, x.Problems() > 0); err != nil {
 		return nil, err
@@ -177,7 +176,7 @@ func (p *Changes) write(path string, data []byte, what string) {
 
 // attributes plans the changes to AttributesPath: one owned line for each
 // generated page (or kept duplicate), no other owned line, and no old wide
-// line. Every other line stays as it is. While records can't be loaded, no
+// line. Every other line stays as it is. While the records have any error, no
 // line is removed, since a page may be missing only because its record is
 // broken.
 func (p *Changes) attributes(root string, generated, kept map[string]bool, problemsLoading bool) error {
@@ -233,8 +232,8 @@ func (p *Changes) attributes(root string, generated, kept map[string]bool, probl
 }
 
 // orphans plans deleting the generated pages under initiatives/ that no
-// initiative owns. A page without the marker isn't ours, so it stays.
-func (p *Changes) orphans(root string, slugs map[string][]string) error {
+// initiative owns, or with problems, keeping them. A page without the marker isn't ours, so it stays.
+func (p *Changes) orphans(root string, slugs map[string][]string, problems bool) error {
 	found, err := filepath.Glob(filepath.Join(root, "initiatives", "*", "README.md"))
 	if err != nil {
 		return err
@@ -257,6 +256,10 @@ func (p *Changes) orphans(root string, slugs map[string][]string) error {
 			return err
 		}
 		if !hasMarker(data) {
+			continue
+		}
+		if problems {
+			p.Kept = append(p.Kept, Action{rel, "kept, since the records have errors; fix what `mason validate` reports, then run `mason pages`"})
 			continue
 		}
 		p.Actions = append(p.Actions, Action{rel, fmt.Sprintf("delete the page, since no initiative has the slug `%s`", slug)})

@@ -33,8 +33,9 @@ var pagesCmd = &cli.Command{
 }
 
 // writePages writes and deletes the pages as the records say, or with dryRun
-// only plans it, and prints each page it skipped and each change. A skipped
-// page fails the command, after the other pages are done.
+// only plans it, and prints each page it skipped or kept and each change. A
+// skipped page fails the command, after the other pages are done; a kept one
+// doesn't.
 func writePages(env *cli.Env, w *workspace.Workspace, dryRun bool) error {
 	x, _, err := openGraph(env, w)
 	if err != nil {
@@ -47,6 +48,9 @@ func writePages(env *cli.Env, w *workspace.Workspace, dryRun bool) error {
 	}
 	for _, s := range plan.Skipped {
 		fmt.Fprintln(env.Stdout, s)
+	}
+	for _, k := range plan.Kept {
+		fmt.Fprintln(env.Stdout, k)
 	}
 	if !dryRun {
 		if err := plan.Apply(w.Root); err != nil {
@@ -63,7 +67,7 @@ func writePages(env *cli.Env, w *workspace.Workspace, dryRun bool) error {
 	if len(plan.Skipped) > 0 {
 		return cli.ErrFailed
 	}
-	if plan.Empty() {
+	if plan.Empty() && len(plan.Kept) == 0 {
 		fmt.Fprintln(env.Stdout, "nothing to do")
 	}
 	return nil
