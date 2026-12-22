@@ -5,6 +5,7 @@
 # it says so and exits 0, so a machine without one still passes make check.
 # Some shells (jsc) exit 0 on an unhandled promise rejection, so the script
 # fails unless the output ends with the marker the tests print when all pass.
+# Setting WORKFLOWTEST_ONLY runs only the tests whose names match it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 src=plugins/foreman/skills/build/build.workflow.js
@@ -14,6 +15,8 @@ out="$(mktemp -d)/all.js"
   echo 'async function main(args, agent, log) {'
   sed 's/^export const meta/const meta/' "$src"
   echo '}'
+  # WORKFLOWTEST_ONLY, when set, is a JavaScript regular expression: only the tests whose names match it run
+  printf 'var ONLY = "%s"\n' "$(printf '%s' "${WORKFLOWTEST_ONLY:-}" | sed 's/[\\"]/\\&/g')"
   cat tools/workflowtest/fake.js tools/workflowtest/tests.js
 } > "$out"
 run() {

@@ -6,6 +6,21 @@ function eq(name, got, want) {
 }
 function has(c) { return CALLS.indexOf(c) >= 0 }
 function brief(id, wave, files) { return { id: id, wave: wave, title: 't', brief: 'do ' + id, model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: files } } }
+// a brief bounded by symbols, each given as [name, op]
+function symBrief(id, wave, symbols, files) { var b = brief(id, wave, files); b.bounds.symbols = symbols.map(function (y) { return { name: y[0], op: y[1] } }); return b }
+// the latest run log line of task_A's brief in a round, and task_A's first planning line
+function lineOf(id, round) { return latestLog('brief').filter(function (l) { return l.task === 'task_A' && l.id === id && l.round === (round || 0) }).pop() || {} }
+function planLineOf() { return latestLog('planner').filter(function (l) { return l.task === 'task_A' && l.what === 'plan' })[0] || {} }
+function symbolsOf(id, round) { return ((lineOf(id, round).bounds || {}).symbols || []).map(function (y) { return y.name + ' (' + y.op + ')' }) }
+// the files on a prompt's 'Derived from your bounds' line, or '' when it has none
+function derivedOf(label) { var m = (PROMPTS[label] || '').match(/Derived from your bounds \(call sites and golden files your changes reach; you may change them too\): (.*)/); return m ? m[1] : '' }
+// task_A with a change contract whose wave 1 brief B1 fails its gate and its restart and is re-cut
+function recutCase(first, recut) {
+  CONTRACTOF.task_A = 'plan_a'
+  PLANS.task_A = [brief('B0', 0, ['f0']), symBrief('B1', 1, first, ['f1'])]
+  GATE['task_A B1 gate test'] = [gateFails('TestOne fails'), gateFails('TestOne fails'), { ok: true, problem: '', passed: true, failures: [], changed: [] }]
+  RECUT['task_A B1 recut'] = { ok: true, problem: '', cut: true, reason: 'split it', brief: symBrief('B1', 1, recut, ['f1']) }
+}
 var FIX = DEFAULT_TOOLS.concat([{ name: 'tidy', role: 'fixer', command: 'run-tidy' }])
 var A1 = ['base', 'task_A B1', 'task_A B2']
 
@@ -18,6 +33,14 @@ function latestLog(kind) {
 }
 function endOfRun() { return FS[RF + '/end-of-run.md'] || '' }
 function wellFormed(l) { return typeof l.ended === 'string' && l.ended !== '' && !!l.cost && typeof l.cost.model === 'string' && l.cost.agents >= 1 }
+
+// the named brief's output and the drift on the latest run log line of task_A's brief
+function outOf(id) { return FS[tf('task_A', 1) + '/waves/briefs/' + id + '/output.json'] || {} }
+function driftOf(id) { var l = latestLog('brief').filter(function (x) { return x.task === 'task_A' && x.id === id }).pop() || {}; return l.drift || {} }
+// the row for a brief in the reviewer's prompt, or '' when it has none
+function rowOf(label, id) { return (PROMPTS[label] || '').split('\n').filter(function (l) { return l.indexOf('- brief ' + id + ' (') === 0 })[0] || '' }
+function apiChanged(changed) { return { ok: true, problem: '', passed: true, failures: [], changed: changed } }
+function gateFails(text) { return { ok: true, problem: '', passed: false, failures: [{ files: ['f2'], text: text }], changed: [] } }
 
 var TESTS = {
   'a reviewer that sets ok false with findings sends them to a fix round, not a stopped run': async function () {
@@ -145,7 +168,7 @@ var TESTS = {
     var p = PROMPTS['task_A B1']
     eq('symbols', has('task_A coverage') && p.indexOf('- Foo (add)\n- Bar (change signature)') >= 0, true)
     eq('helper', p.indexOf('Files where you may add new unexported helpers: x/h.go') >= 0, true)
-    eq('package', p.indexOf('Packages you may move: x/pkg') >= 0, true)
+    eq('package', p.indexOf('Packages you may move (both folders of each move, source and destination): x/pkg') >= 0, true)
     eq('files', p.indexOf('Files you may change: x/a.go') >= 0, true)
   },
   'a symbol with an operation outside the four fails the plan': async function () {
@@ -164,14 +187,141 @@ var TESTS = {
     eq('no symbols', PROMPTS['task_A B1'].indexOf('Foo') < 0, true)
     eq('saved bounds', FS[tf('task_A', 1) + '/plan/output.json'].briefs[0].bounds, { symbols: [], helperFiles: [], packages: [], files: ['f1'] })
   },
-  'a brief no toolset covers is bounded by files alone': async function () {
+  'a brief no toolset covers keeps its symbols, helper files and packages': async function () {
     CONTRACTOF.task_A = 'plan_a'
     UNCOVERED.task_A = ['B2']
-    var withSym = function (f) { return { symbols: [{ name: 'Foo', op: 'add' }], helperFiles: [], packages: [], files: [f] } }
-    PLANS.task_A = [{ id: 'B1', wave: 0, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: withSym('f1') }, { id: 'B2', wave: 2, title: 't', brief: 'do 2', model: 'sonnet', test: 't', bounds: withSym('f2') }]
+    var bounds = { symbols: [{ name: 'Foo', op: 'add' }], helperFiles: ['h2'], packages: ['p2'], files: ['f2'] }
+    PLANS.task_A = [brief('B0', 0, ['f0']), { id: 'B2', wave: 1, title: 't', brief: 'do 2', model: 'sonnet', test: 't', bounds: bounds }]
     await runOnce()
-    eq('B1 keeps symbols', PROMPTS['task_A B1'].indexOf('- Foo (add)') >= 0, true)
-    eq('B2 files only', PROMPTS['task_A B2'].indexOf('Bounds (files only): the files you may change: f2') >= 0, true)
+    eq('line bounds', lineOf('B2').bounds, bounds)
+    var p = PROMPTS['task_A B2']
+    eq('symbol', p.indexOf('- Foo (add)') >= 0, true)
+    eq('helper', p.indexOf('Files where you may add new unexported helpers: h2') >= 0, true)
+    eq('not files only', p.indexOf('Bounds (files only)') < 0, true)
+    eq('planner told', PROMPTS['task_A plan'].indexOf('bounded by symbols whether or not a toolset covers its files') >= 0, true)
+  },
+  'a brief no toolset covers that re-signs a symbol gets call sites worked out from the code': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    UNCOVERED.task_A = ['B1']
+    PLANS.task_A = [brief('B0', 0, ['f0']), symBrief('B1', 1, [['Foo', 'change signature']], ['f1'])]
+    DERIVED['task_A B1'] = { callSites: ['c.go'], goldenFiles: [] }
+    await runOnce()
+    var d = PROMPTS['task_A B1 derive'] || ''
+    eq('symbol', d.indexOf('- Foo (change signature)') >= 0, true)
+    eq('uncovered', d.indexOf('No listed toolset covers its files') >= 0, true)
+    eq('from the code', d.indexOf('from the code itself') >= 0, true)
+    eq('derived', derivedOf('task_A B1'), 'c.go')
+  },
+  'a brief no toolset covers that removes a symbol gets call sites worked out from the code': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    UNCOVERED.task_A = ['B1']
+    PLANS.task_A = [brief('B0', 0, ['f0']), symBrief('B1', 1, [['Foo', 'remove']], ['f1'])]
+    DERIVED['task_A B1'] = { callSites: ['c.go'], goldenFiles: [] }
+    await runOnce()
+    var d = PROMPTS['task_A B1 derive'] || ''
+    eq('symbol', d.indexOf('- Foo (remove)') >= 0, true)
+    eq('uncovered', d.indexOf('No listed toolset covers its files') >= 0, true)
+    eq('from the code', d.indexOf('from the code itself') >= 0, true)
+    eq('derived', derivedOf('task_A B1'), 'c.go')
+  },
+  'a brief mixing covered and uncovered files is told to take callers from a table and work out the rest from the code': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    PLANS.task_A = [brief('B0', 0, ['f0']), symBrief('B1', 1, [['p.Foo', 'remove'], ['build.bar', 'remove']], ['p/a.go', 'w/b.js'])]
+    DERIVED['task_A B1'] = { callSites: ['p/c.go', 'w/c.js'], goldenFiles: [] }
+    await runOnce()
+    var d = PROMPTS['task_A B1 derive'] || ''
+    eq('symbols', d.indexOf('- p.Foo (remove)\n- build.bar (remove)') >= 0, true)
+    eq('rest from the code', d.indexOf('work out the callers of a symbol neither table holds (one in a file no listed toolset covers) from the code itself') >= 0, true)
+    eq('derived', derivedOf('task_A B1'), 'p/c.go, w/c.js')
+  },
+  'a brief whose files hold no symbols is bounded by its files': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    UNCOVERED.task_A = ['B2']
+    PLANS.task_A = [brief('B0', 0, ['f0']), brief('B2', 1, ['plugins/x/agents/a.md'])]
+    await runOnce()
+    eq('line bounds', lineOf('B2').bounds, { symbols: [], helperFiles: [], packages: [], files: ['plugins/x/agents/a.md'] })
+    eq('files only', (PROMPTS['task_A B2'] || '').indexOf('Bounds (files only)') >= 0, true)
+    eq('no derive call', has('task_A B2 derive'), false)
+  },
+  'an uncovered brief that only adds a symbol and changes another\'s body gets no call sites': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    UNCOVERED.task_A = ['B2']
+    PLANS.task_A = [brief('B0', 0, ['f0']), symBrief('B2', 1, [['Foo', 'add'], ['Bar', 'change body']], ['f2'])]
+    await runOnce()
+    eq('no derive call', has('task_A B2 derive'), false)
+    eq('files', PROMPTS['task_A B2'].indexOf('Files you may change: f2') >= 0, true)
+    eq('no derived line', PROMPTS['task_A B2'].indexOf('Derived from your bounds') < 0, true)
+  },
+  'a failed coverage step keeps each brief\'s symbols, logs why and works out call sites from the code': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    FAIL['task_A coverage'] = true
+    PLANS.task_A = [brief('B0', 0, ['f0']), symBrief('B1', 1, [['Foo', 'remove']], ['f1'])]
+    DERIVED['task_A B1'] = { callSites: ['c.go'], goldenFiles: [] }
+    await runOnce()
+    eq('log', LOG.indexOf('task_A: coverage step failed; the briefs\' coverage could not be found, so they keep their symbols and their call sites are worked out from the code') >= 0, true)
+    eq('planner line', (planLineOf().coverage || {}).notFound, 'the coverage step failed: failed: task_A coverage')
+    eq('symbols kept', symbolsOf('B1'), ['Foo (remove)'])
+    eq('derive told', (PROMPTS['task_A B1 derive'] || '').indexOf('Its coverage could not be found') >= 0, true)
+    eq('derived', derivedOf('task_A B1'), 'c.go')
+  },
+  'a brief whose coverage command fails keeps its symbols, and the log and its plan\'s line say why': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    var why = 'mason: file: ./f1 isn\'t in clean form; write f1'
+    COVUNKNOWN.task_A = [{ id: 'B1', why: why }]
+    PLANS.task_A = [brief('B0', 0, ['f0']), symBrief('B1', 1, [['Foo', 'remove']], ['./f1'])]
+    DERIVED['task_A B1'] = { callSites: ['c.go'], goldenFiles: [] }
+    await runOnce()
+    eq('log', LOG.indexOf('task_A: brief B1: its coverage could not be found (' + why + '); it keeps its symbols and its call sites are worked out from the code') >= 0, true)
+    eq('planner line', (planLineOf().coverage || {}).unknown, [{ id: 'B1', why: why }])
+    eq('derive told', (PROMPTS['task_A B1 derive'] || '').indexOf('Its coverage could not be found (mason: file: ./f1') >= 0, true)
+    eq('derived', derivedOf('task_A B1'), 'c.go')
+  },
+  'an uncovered fix brief that removes a symbol keeps its symbols and gets its call sites': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    PLANS.task_A = [brief('B0', 0, ['f0'])]
+    CHOICES['task_A review 1 findings'] = ['f-one']
+    FIXPLANS['task_A fix plan 1'] = [symBrief('F1', 1, [['Foo', 'remove']], ['fx1'])]
+    UNCOVERED.task_A = ['F1']
+    DERIVED['task_A F1'] = { callSites: ['c.go'], goldenFiles: [] }
+    await runOnce()
+    eq('symbols kept', symbolsOf('F1', 1), ['Foo (remove)'])
+    eq('derived', derivedOf('task_A fix 1 F1'), 'c.go')
+  },
+  'a re-cut that removes a symbol the first cut didn\'t gets that symbol\'s call sites': async function () {
+    recutCase([], [['Foo', 'remove']])
+    DERIVED['task_A B1 recut'] = { callSites: ['c.go'], goldenFiles: [] }
+    await runOnce()
+    eq('derive ran', has('task_A B1 recut derive'), true)
+    eq('from the code', (PROMPTS['task_A B1 recut derive'] || '').indexOf('from the code itself') >= 0, true)
+    eq('symbol bounds', (PROMPTS['task_A B1 recut implement'] || '').indexOf('Bounds: the symbols you may touch') >= 0, true)
+    eq('derived', derivedOf('task_A B1 recut implement'), 'c.go')
+    eq('line symbols', symbolsOf('B1'), ['Foo (remove)'])
+  },
+  'a re-cut that keeps the first cut\'s removed symbol derives nothing again': async function () {
+    recutCase([['Foo', 'remove']], [['Foo', 'remove']])
+    DERIVED['task_A B1'] = { callSites: ['c.go'], goldenFiles: [] }
+    await runOnce()
+    eq('no derive call', has('task_A B1 recut derive'), false)
+    eq('first call sites kept', derivedOf('task_A B1 recut implement'), 'c.go')
+  },
+  'a failed re-cut derive keeps the first cut\'s call sites and still builds the re-cut': async function () {
+    recutCase([['Bar', 'remove']], [['Foo', 'remove']])
+    DERIVED['task_A B1'] = { callSites: ['b.go'], goldenFiles: [] }
+    FAIL['task_A B1 recut derive'] = true
+    await runOnce()
+    eq('log', LOG.indexOf('task_A: brief B1 re-cut derive step failed; it keeps the first cut\'s call sites') >= 0, true)
+    eq('derived', derivedOf('task_A B1 recut implement'), 'b.go')
+    eq('gatePassed', outOf('B1').gatePassed, true)
+  },
+  'a re-cut of a task with no change contract derives nothing': async function () {
+    recutCase([], [['Foo', 'remove']])
+    delete CONTRACTOF.task_A
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    await runOnce()
+    eq('re-cut built', has('task_A B1 recut implement'), true)
+    eq('no derive call', has('task_A B1 recut derive'), false)
+    eq('files only', PROMPTS['task_A B1 recut implement'].indexOf('Bounds (files only): the files you may change: f1') >= 0, true)
+    eq('line bounds', lineOf('B1').bounds, { symbols: [], helperFiles: [], packages: [], files: ['f1'] })
   },
   'every implementer prompt holds one test command, the contract-wrong exit and the brief line': async function () {
     await runOnce()
@@ -181,6 +331,7 @@ var TESTS = {
       eq(L + ' contract wrong', p.indexOf("Contract wrong: if the change contract doesn't fit the code, stop. Don't work around it. Commit what passes and return contractWrong saying what in the change contract doesn't fit.") >= 0, true)
       eq(L + ' brief line', p.indexOf('end every commit message with the line Brief: ' + L.split(' ')[1] + ', before the trailer lines.') >= 0, true)
     })
+    eq('departures', PROMPTS['task_A B1'].indexOf("listed in your report's departures") >= 0, true)
   },
   'a brief returning contractWrong that the planner can\'t re-cut is not passed and the task blocks as contract broken': async function () {
     CWRONG['task_A B1'] = 'the signature differs'
@@ -262,39 +413,177 @@ var TESTS = {
     FILES['task_A B1'] = ['c.go']
     await runOnce()
     var out = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
-    eq('stray', out.stray, ['c2'])
-    eq('gate', out.gatePassed, false)
+    eq('noBriefLine', out.drift.noBriefLine, ['c2'])
+    eq('gate', out.gatePassed, true)
   },
-  'a commit that names a brief but holds a file of another brief fails that brief': async function () {
+  'a change to a file outside its bounds passes the gate and is listed on the brief\'s line': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
+    FILES['task_A B1'] = ['f1', 'h1']
+    var r = await runOnce()
+    eq('gate', outOf('B1').gatePassed, true)
+    eq('no restart', has('task_A B1 restart'), false)
+    eq('finished', r.finished, true)
+    eq('files', driftOf('B1').files, ['h1'])
+    eq('othersFiles', driftOf('B1').othersFiles, [])
+  },
+  'a change to a file another brief of the wave owns passes the gate and is listed on the brief\'s line': async function () {
     PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
     FILES['task_A B2'] = ['f1', 'f2']
     var r = await runOnce()
-    eq('task blocked as unbuildable', r.blocked.map(function (b) { return b.task }), ['task_A'])
-    var out = FS[tf('task_A', 1) + '/waves/briefs/B2/output.json']
-    eq('gate', out.gatePassed, false)
-    eq('problem', out.problem.indexOf('touches f1, owned by another brief of the wave') >= 0, true)
-    eq('failed at bounds', has('task_A B2 gate build'), false)
+    eq('gate', outOf('B2').gatePassed, true)
     eq('no restart', has('task_A B2 restart'), false)
-    eq('no planner', has('task_A B2 recut'), false)
+    eq('no re-cut', has('task_A B2 recut'), false)
+    eq('no block', r.blocked, [])
+    eq('files', driftOf('B2').files, ['f1'])
+    eq('othersFiles', driftOf('B2').othersFiles, [{ file: 'f1', brief: 'B1' }])
   },
-  'a change outside the bounds that no other brief owns is accepted and logged': async function () {
-    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
-    FILES['task_A B1'] = ['f1', 'h1']
-    var r = await runOnce()
-    var out = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
-    eq('gate', out.gatePassed, true)
-    eq('accepted', out.acceptedStrays, ['h1'])
-    eq('log', LOG.filter(function (l) { return l === 'task_A: brief B1 stray: h1 is outside its bounds; accepted' }).length, 1)
-    eq('finished', r.finished, true)
-  },
-  'an accepted stray that changes an exported symbol fails at the api step': async function () {
+  'an exported symbol the bounds don\'t name, added, removed or re-signed, passes the gate and is listed on the brief\'s line': async function () {
     PLANS.task_A = [brief('B1', 1, ['f1'])]
-    FILES['task_A B1'] = ['f1', 'h1']
-    GATE['task_A B1 gate api'] = { ok: true, problem: '', passed: true, failures: [], changed: [{ name: 'example.com/p.Pub', file: 'h1' }] }
+    GATE['task_A B1 gate api'] = apiChanged([{ name: 'example.com/p.Add', file: 'f1', how: 'added' }, { name: 'example.com/p.Rem', file: 'f1', how: 'removed' }, { name: 'example.com/p.Sig', file: 'f1', how: 'signature' }, { name: 'example.com/p.Other', file: 'zz', how: 'added' }])
     await runOnce()
-    var out = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
-    eq('gate', out.gatePassed, false)
-    eq('problem', out.problem.indexOf('example.com/p.Pub (h1)') >= 0, true)
+    eq('gate', outOf('B1').gatePassed, true)
+    eq('no restart', has('task_A B1 restart'), false)
+    eq('symbols', driftOf('B1').symbols, [{ name: 'example.com/p.Add', file: 'f1', how: 'added', op: '' }, { name: 'example.com/p.Rem', file: 'f1', how: 'removed', op: '' }, { name: 'example.com/p.Sig', file: 'f1', how: 'signature', op: '' }])
+    reset()
+    CONTRACTOF.task_A = 'plan_a'
+    PLANS.task_A = [brief('B0', 0, ['f0']), { id: 'B1', wave: 1, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: ['p/old'], files: ['f1'] } }]
+    FILES['task_A B1'] = ['f1', 'p/old/foo.go']
+    GATE['task_A B1 gate api'] = apiChanged([{ name: 'example.com/p/old.Gone', file: 'p/old/foo.go', how: 'removed' }])
+    await runOnce()
+    eq('package gate', outOf('B1').gatePassed, true)
+    eq('package symbols', driftOf('B1').symbols, [])
+  },
+  'a package move whose bounds name both folders lists neither end as drift': async function () {
+    var setup = function (packages) {
+      CONTRACTOF.task_A = 'plan_a'
+      PLANS.task_A = [brief('B0', 0, ['f0']), { id: 'B1', wave: 1, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: packages, files: ['f1'] } }]
+      FILES['task_A B1'] = ['f1', 'p/old/foo.go', 'p/new/foo.go']
+      GATE['task_A B1 gate api'] = apiChanged([{ name: 'example.com/p/old.Gone', file: 'p/old/foo.go', how: 'removed' }, { name: 'example.com/p/new.Gone', file: 'p/new/foo.go', how: 'added' }])
+    }
+    setup(['p/old', 'p/new'])
+    await runOnce()
+    eq('gate', outOf('B1').gatePassed, true)
+    eq('symbols', driftOf('B1').symbols, [])
+    reset()
+    setup(['p/old'])
+    await runOnce()
+    eq('unnamed destination', driftOf('B1').symbols, [{ name: 'example.com/p/new.Gone', file: 'p/new/foo.go', how: 'added', op: '' }])
+  },
+  'a named symbol changed beyond its operation passes the gate and is listed on the brief\'s line': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    PLANS.task_A = [brief('B0', 0, ['f0']), { id: 'B1', wave: 1, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [{ name: 'p.Foo', op: 'change body' }, { name: 'p.Bar', op: 'change signature' }], helperFiles: [], packages: [], files: ['f1'] } }]
+    GATE['task_A B1 gate api'] = apiChanged([{ name: 'example.com/p.Foo', file: 'f1', how: 'signature' }, { name: 'example.com/p.Bar', file: 'f1', how: 'signature' }])
+    await runOnce()
+    eq('gate', outOf('B1').gatePassed, true)
+    eq('symbols', driftOf('B1').symbols, [{ name: 'example.com/p.Foo', file: 'f1', how: 'signature', op: 'change body' }])
+    eq('api prompt', (PROMPTS['task_A B1 gate api'] || '').indexOf("'signature' for one it lists as changed in its signature ('signature' or 'signature and source')") >= 0, true)
+  },
+  'a commit with no Brief line passes its brief\'s gate and is listed on its line': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
+    BRIEFLINE['task_A B2'] = ''
+    var r = await runOnce()
+    eq('gate', outOf('B2').gatePassed, true)
+    eq('no restart', has('task_A B2 restart'), false)
+    eq('no block', r.blocked, [])
+    eq('noBriefLine', driftOf('B2').noBriefLine, ['c' + GIT.indexOf('task_A B2')])
+  },
+  'a commit with no Brief line and no single owner is listed on the lines of the briefs owning its files': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
+    BRIEFLINE['task_A B2'] = ''
+    FILES['task_A B2'] = ['f1', 'f2']
+    await runOnce()
+    var h = 'c' + GIT.indexOf('task_A B2')
+    ;['B1', 'B2'].forEach(function (id) {
+      eq(id + ' noBriefLine', driftOf(id).noBriefLine, [h])
+      eq(id + ' not in commits', (outOf(id).commits || []).indexOf(h), -1)
+    })
+  },
+  'a fixer\'s change to an exported signature the bounds don\'t name passes the gate and is listed on the brief\'s line': async function () {
+    TOOLS.task_A = FIX
+    PLANS.task_A = [brief('B1', 1, ['p/a'])]
+    FIXED['task_A B1 gate fixers'] = ['p/b']
+    GATE['task_A B1 gate api'] = apiChanged([{ name: 'example.com/p.Pub', file: 'p/b', how: 'signature' }])
+    await runOnce()
+    eq('gate', outOf('B1').gatePassed, true)
+    eq('no restart', has('task_A B1 restart'), false)
+    eq('symbols', driftOf('B1').symbols, [{ name: 'example.com/p.Pub', file: 'p/b', how: 'signature', op: '' }])
+  },
+  'a brief with a change to another brief\'s file whose build fails takes its restart, not a block': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
+    FILES['task_A B2'] = ['f1', 'f2']
+    BRIEFLINE['task_A B2 restart'] = 'B2'
+    FILES['task_A B2 restart'] = ['f2']
+    GATE['task_A B2 gate build'] = [gateFails('build broke in f2'), apiChanged([])]
+    var r = await runOnce()
+    eq('restart', has('task_A B2 restart'), true)
+    eq('no block', r.blocked, [])
+    var lines = runLog('brief').filter(function (l) { return l.task === 'task_A' && l.id === 'B2' })
+    eq('has lines', lines.length > 0, true)
+    lines.forEach(function (l) { eq('othersFiles', (l.drift || {}).othersFiles, [{ file: 'f1', brief: 'B1' }]) })
+  },
+  'a brief with a commit with no Brief line whose tests fail after its restart goes to the planner\'s re-cut, not a block': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
+    BRIEFLINE['task_A B2'] = ''
+    BRIEFLINE['task_A B2 restart'] = 'B2'
+    FILES['task_A B2 restart'] = ['f2']
+    GATE['task_A B2 gate test'] = [gateFails('TestTwo fails in f2'), gateFails('TestTwo fails in f2')]
+    var r = await runOnce()
+    eq('re-cut', has('task_A B2 recut'), true)
+    eq('restart before re-cut', CALLS.indexOf('task_A B2 restart') >= 0 && CALLS.indexOf('task_A B2 restart') < CALLS.indexOf('task_A B2 recut'), true)
+    eq('noBriefLine', driftOf('B2').noBriefLine, ['c' + GIT.indexOf('task_A B2')])
+  },
+  'a symbol comparison that can\'t run passes the gate, and the brief\'s line and the reviewer\'s prompt say why': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    GATE['task_A B1 gate api'] = gateFails('symbols command failed')
+    await runOnce()
+    eq('gate', outOf('B1').gatePassed, true)
+    eq('no restart', has('task_A B1 restart'), false)
+    eq('line', String(driftOf('B1').symbolsNotChecked).indexOf('symbols command failed') >= 0, true)
+    var row = rowOf('task_A review 1', 'B1')
+    eq('reviewer prompt', row.indexOf('symbols not checked: ') >= 0 && row.indexOf('symbols command failed') >= 0, true)
+  },
+  'a brief whose toolset has no symbol comparison passes its gate and its line says its symbols weren\'t checked': async function () {
+    TOOLS.task_A = DEFAULT_TOOLS.filter(function (t) { return t.name !== 'api' })
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    await runOnce()
+    eq('gate', outOf('B1').gatePassed, true)
+    eq('line', driftOf('B1').symbolsNotChecked, 'no toolset gives its files a symbol comparison')
+    reset()
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    GATE['task_A B1 gate api'] = { ok: true, problem: '', passed: false, failures: [], changed: [] }
+    await runOnce()
+    eq('unnamed failure gate', outOf('B1').gatePassed, true)
+    eq('unnamed failure line', driftOf('B1').symbolsNotChecked, 'the symbol comparison failed and named no failure')
+  },
+  'the reviewer is given each brief\'s drift, fix briefs\' included, beside its commits': async function () {
+    FILES['task_A B1'] = ['f1', 'h1']
+    CHOICES['task_A review 1 findings'] = ['f-one']
+    FILES['task_A fix 1 F1'] = ['fx1', 'h2']
+    await runOnce()
+    var has3 = function (row, a, b, c) { return row.indexOf(a) >= 0 && row.indexOf(b) >= 0 && row.indexOf(c) >= 0 }
+    eq('B1 row', has3(rowOf('task_A review 2', 'B1'), '(waves; ', 'commits c' + GIT.indexOf('task_A B1'), 'h1'), true)
+    eq('F1 row', has3(rowOf('task_A review 2', 'F1'), '(fix round 1; ', 'commits c' + GIT.indexOf('task_A fix 1 F1'), 'h2'), true)
+    eq('no drift', rowOf('task_A review 2', 'B2').indexOf('no drift') >= 0, true)
+    eq('not left to the brief writer', (PROMPTS['task_A review brief 2'] || '').indexOf('- brief B1 ('), -1)
+  },
+  'a run stopped before the review gives the reviewer the drift of briefs gated in an earlier pass': async function () {
+    var setup = function () {
+      PLANS.task_A = [brief('B1', 1, ['f1'])]
+      FILES['task_A B1'] = ['f1', 'h1']
+    }
+    setup()
+    await stoppedAt('task_A review brief 1')
+    await runOnce()
+    var read = CALLS.indexOf('read run log')
+    eq('log read before the review brief', read >= 0 && read < CALLS.indexOf('task_A review brief 1'), true)
+    eq('not built again', has('task_A B1'), false)
+    eq('row', rowOf('task_A review 1', 'B1').indexOf('h1') >= 0, true)
+    reset()
+    setup()
+    await stoppedAt('task_A review brief 1')
+    FAIL['read run log'] = true
+    await runOnce()
+    eq('partial', (PROMPTS['task_A review 1'] || '').indexOf("- the run log couldn't be read back") >= 0, true)
   },
   'fixers run on the gate checkout before the first gate step': async function () {
     TOOLS.task_A = FIX
@@ -328,18 +617,8 @@ var TESTS = {
     await runOnce()
     var out = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
     eq('gate', out.gatePassed, true)
-    eq('strays', out.acceptedStrays, [])
+    eq('files', out.drift.files, [])
     eq('no stray log', LOG.filter(function (l) { return l.indexOf('stray') >= 0 }).length, 0)
-  },
-  'a fixer\'s change to an exported symbol the bounds don\'t name fails the gate': async function () {
-    TOOLS.task_A = FIX
-    PLANS.task_A = [brief('B1', 1, ['p/a'])]
-    FIXED['task_A B1 gate fixers'] = ['p/b']
-    GATE['task_A B1 gate api'] = { ok: true, problem: '', passed: true, failures: [], changed: [{ name: 'example.com/p.Baz', file: 'p/b' }] }
-    await runOnce()
-    var out = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
-    eq('gate', out.gatePassed, false)
-    eq('problem', out.problem.indexOf('example.com/p.Baz (p/b)') >= 0, true)
   },
   'an empty cherry-pick of a fixer commit is nothing to commit, and the gate carries on': async function () {
     TOOLS.task_A = FIX
@@ -378,22 +657,14 @@ var TESTS = {
     eq('before add', c.indexOf('rm -rf') < c.indexOf('worktree add'), true)
     eq('api start', PROMPTS['task_A B1 gate api'].indexOf('worktree remove --force /ws/.worktrees/R-gate-task_A-B1-start ') >= 0, true)
   },
-  'a regate does not log the brief\'s accepted strays again': async function () {
-    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
-    FILES['task_A B1'] = ['f1', 'h1']
-    GATE['task_A B1 gate test'] = { ok: true, problem: '', passed: false, failures: [{ files: ['f2'], text: 'TestTwo fails in f2' }] }
-    await runOnce()
-    eq('regate ran', has('task_A B1 regate checkout'), true)
-    eq('stray logged once', LOG.filter(function (l) { return l.indexOf('task_A: brief B1') === 0 && l.indexOf('h1') >= 0 && l.indexOf('stray') >= 0 }).length, 1)
-  },
   'a bounds symbol names an exported symbol by package and name, not by name alone': async function () {
     CONTRACTOF.task_A = 'plan_a'
     PLANS.task_A = [brief('B0', 0, ['f0']), { id: 'B1', wave: 1, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [{ name: 'p.Foo', op: 'add' }], helperFiles: [], packages: [], files: ['f1'] } }]
-    GATE['task_A B1 gate api'] = { ok: true, problem: '', passed: true, failures: [], changed: [{ name: 'example.com/zp.Foo', file: 'f1' }, { name: 'example.com/p.T.Foo', file: 'f1' }] }
+    GATE['task_A B1 gate api'] = { ok: true, problem: '', passed: true, failures: [], changed: [{ name: 'example.com/zp.Foo', file: 'f1', how: 'added' }, { name: 'example.com/p.T.Foo', file: 'f1', how: 'added' }] }
     await runOnce()
     var o = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
-    eq('gatePassed', o.gatePassed, false)
-    eq('problem', o.problem.indexOf('example.com/zp.Foo (f1)') >= 0 && o.problem.indexOf('example.com/p.T.Foo (f1)') >= 0, true)
+    eq('gatePassed', o.gatePassed, true)
+    eq('symbols', driftOf('B1').symbols, [{ name: 'example.com/zp.Foo', file: 'f1', how: 'added', op: '' }, { name: 'example.com/p.T.Foo', file: 'f1', how: 'added', op: '' }])
   },
   'a regate runs no fixers': async function () {
     TOOLS.task_A = FIX
@@ -402,6 +673,18 @@ var TESTS = {
     await runOnce()
     eq('regate checkout', has('task_A B1 regate checkout'), true)
     eq('regate fixers', has('task_A B1 regate fixers'), false)
+  },
+  'a regate keeps the first gate\'s drift and runs no symbol comparison': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
+    FILES['task_A B1'] = ['f1', 'h1']
+    GATE['task_A B1 gate api'] = apiChanged([{ name: 'example.com/p.Pub', file: 'f1', how: 'added' }])
+    GATE['task_A B1 gate test'] = { ok: true, problem: '', passed: false, failures: [{ files: ['f2'], text: 'TestTwo fails in f2' }] }
+    await runOnce()
+    eq('regate ran', has('task_A B1 regate checkout'), true)
+    eq('no api on regate', has('task_A B1 regate api'), false)
+    eq('gate', outOf('B1').gatePassed, true)
+    eq('files', driftOf('B1').files, ['h1'])
+    eq('symbols', driftOf('B1').symbols, [{ name: 'example.com/p.Pub', file: 'f1', how: 'added', op: '' }])
   },
   'a wave 0 that builds but runs no tests fails with its own message': async function () {
     CONTRACTOF.task_A = 'plan_a'
@@ -705,11 +988,13 @@ var TESTS = {
     eq('task_A built', has('task_A B1'), true)
   },
   'a task still failing review after the third round is blocked with its last verdict and open findings': async function () {
-    REVIEWS.task_B = [1, 2, 3].map(function (n) { return { verdict: 'needs changes', findings: ['f' + n] } })
+    REVIEWS.task_B = [{ verdict: 'needs changes', findings: ['f1'] }, { verdict: 'needs changes', findings: ['f2'] }, { verdict: 'needs changes', findings: [findingOf('f3', false, '')] }]
     var r = await runOnce()
-    eq('blocked', r.blocked.length === 1 && r.blocked[0].task === 'task_B' && /review didn't settle it after the third round/.test(r.blocked[0].reason), true)
+    eq('blocked', r.blocked.length === 1 && r.blocked[0].task === 'task_B' && r.blocked[0].reason === "task_B: review didn't settle it after the third round: a finding above low severity has no paste-in fix", true)
     eq('verdict', r.blocked[0].lastVerdict, 'needs changes')
-    eq('findings', r.blocked[0].openFindings, ['f3'])
+    eq('findings', r.blocked[0].openFindings, ['f3 (no fix: no text to paste)'])
+    eq('listed', part('Blocked tasks').indexOf("- task_B: task_B: review didn't settle it after the third round: a finding above low severity has no paste-in fix (last review verdict: needs changes)\n  - f3 (no fix: no text to paste)") >= 0, true)
+    eq('no fixes pasted', has('apply fixes task_B'), false)
     eq('two revisions', CALLS.filter(function (c) { return c === 'revise task_B' }).length, 2)
     eq('task_A built', has('task_A B1'), true)
   },
@@ -1020,21 +1305,6 @@ var TESTS = {
     eq('re-cut built', has('task_A B1 recut implement'), true)
     eq('not blocked', r.blocked, [])
   },
-  'a commit with no Brief line goes to the one brief owning its files and fails that brief': async function () {
-    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
-    BRIEFLINE['task_A B2'] = ''
-    var r = await runOnce()
-    var o1 = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json'], o2 = FS[tf('task_A', 1) + '/waves/briefs/B2/output.json']
-    eq('B2 commits, no restart on top', o2.commits, ['c' + GIT.indexOf('task_A B2')])
-    eq('no restart', has('task_A B2 restart'), false)
-    eq('no planner', has('task_A B2 recut'), false)
-    eq('reason names the commit', r.blocked[0].reason.indexOf("task_A: unbuildable: brief B2 left a committed change a new implementer can't undo") === 0, true)
-    eq('B2 stray', o2.stray, ['c' + GIT.indexOf('task_A B2')])
-    eq('B2 failed', o2.gatePassed, false)
-    eq('B2 problem', o2.problem.indexOf('has no Brief line') >= 0, true)
-    eq('B1 passed', o1.gatePassed, true)
-    eq('task blocked', r.blocked.map(function (b) { return b.task }), ['task_A'])
-  },
   'a commit with no Brief line and no single owner, or naming no brief of the wave, is logged and unassigned': async function () {
     PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
     BRIEFLINE['task_A B1'] = ''; FILES['task_A B1'] = ['f1', 'f2']; BRIEFLINE['task_A B2'] = 'B9'
@@ -1051,17 +1321,18 @@ var TESTS = {
     eq('gatePassed', o.gatePassed, false)
     eq('problem', o.problem.indexOf('f1 is not formatted') >= 0, true)
     eq('format logged, once for the brief and once for its restart', LOG.filter(function (l) { return l.indexOf('task_A: brief B1 gate format: failed') === 0 }).length, 2)
-    ;['build', 'check', 'api', 'test'].forEach(function (n) { eq('no ' + n, has('task_A B1 gate ' + n), false) })
+    ;['build', 'check', 'test'].forEach(function (n) { eq('no ' + n, has('task_A B1 gate ' + n), false) })
+    eq('api ran', has('task_A B1 gate api'), true)
     eq('no build log', LOG.filter(function (l) { return l.indexOf('task_A: brief B1 gate build') === 0 }).length, 0)
   },
   'a brief that passes every step passes its gate, the steps run in order': async function () {
     PLANS.task_A = [brief('B1', 1, ['f1'])]
     await runOnce()
     var o = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
-    eq('calls', CALLS.filter(function (c) { return /^task_A B1 gate (format|build|check|api|test)$/.test(c) }).map(function (c) { return c.split(' ')[3] }), ['format', 'build', 'check', 'api', 'test'])
-    eq('log', LOG.filter(function (l) { return l.indexOf('task_A: brief B1 gate ') === 0 }).map(function (l) { return l.split(' ')[4].replace(':', '') }), ['format', 'bounds', 'build', 'check', 'api', 'test'])
+    eq('calls', CALLS.filter(function (c) { return /^task_A B1 gate (format|build|check|api|test)$/.test(c) }).map(function (c) { return c.split(' ')[3] }), ['format', 'build', 'check', 'test', 'api'])
+    eq('log', LOG.filter(function (l) { return l.indexOf('task_A: brief B1 gate ') === 0 }).map(function (l) { return l.split(' ')[4].replace(':', '') }), ['format', 'build', 'check', 'test', 'api'])
     eq('gatePassed', o.gatePassed, true)
-    eq('steps', o.gate.map(function (x) { return x.step + ':' + x.result }), ['format:passed', 'bounds:passed', 'build:passed', 'check:passed', 'api:passed', 'test:passed'])
+    eq('steps', o.gate.map(function (x) { return x.step + ':' + x.result }), ['format:passed', 'build:passed', 'check:passed', 'test:passed'])
   },
   'a failure that names only another brief\'s files is not counted, and the brief is gated again on the wave\'s final commit': async function () {
     PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
@@ -1098,16 +1369,6 @@ var TESTS = {
     eq('gatePassed', o.gatePassed, false)
     eq('problem', o.problem.indexOf("regate on the wave's final commit") === 0, true)
     eq('finished', r.finished, false)
-  },
-  'an exported change the bounds don\'t name fails the gate at the api step': async function () {
-    CONTRACTOF.task_A = 'plan_a'
-    PLANS.task_A = [brief('B0', 0, ['f0']), { id: 'B1', wave: 1, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [{ name: 'p.Foo', op: 'add' }], helperFiles: [], packages: [], files: ['f1'] } }]
-    GATE['task_A B1 gate api'] = { ok: true, problem: '', passed: true, failures: [], changed: [{ name: 'example.com/p.Bar', file: 'f1' }] }
-    await runOnce()
-    var o = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
-    eq('gatePassed', o.gatePassed, false)
-    eq('problem', o.problem.indexOf('example.com/p.Bar (f1)') >= 0, true)
-    eq('no test', has('task_A B1 gate test'), false)
   },
   'an exported change the bounds name, or one in another brief\'s file, passes the api step': async function () {
     CONTRACTOF.task_A = 'plan_a'
@@ -1346,7 +1607,7 @@ var TESTS = {
     eq('usage', runLog('usage').length, 1)
     eq('write-tasks', runLog('write-tasks').length, 1)
     eq('tasks', runLog('task').map(function (l) { return l.task }), ['task_A', 'task_B', 'task_C'])
-    eq('every line well formed', all.filter(function (l) { return l.kind !== 'usage' && (!wellFormed(l) || l.run !== 'R') }).length, 0)
+    eq('every line well formed', all.filter(function (l) { return ['usage', 'review-round', 'review-fixes', 'review-settled'].indexOf(l.kind) < 0 && (!wellFormed(l) || l.run !== 'R') }).length, 0)
     eq('task ended', runLog('task').map(function (l) { return l.ended }), ['finished', 'finished', 'finished'])
   },
   'a brief that hits its turn cap and restarts has a line saying what it did': async function () {
@@ -1415,7 +1676,7 @@ var TESTS = {
     FILES['task_A B1'] = ['f1', 'h1', 'h2', 'h3']
     await runOnce()
     var md = FS[RF + '/end-of-run.md']
-    eq('listed', md.split('## Briefs whose plan was off')[1].indexOf('task_A brief B1: accepted strays h1, h2, h3') >= 0, true)
+    eq('listed', md.split('## Briefs whose plan was off')[1].indexOf('task_A brief B1: files outside its bounds h1, h2, h3') >= 0, true)
   },
   'a brief whose gate accepted 2 strays is not marked': async function () {
     PLANS.task_A = [brief('B1', 1, ['f1'])]
@@ -1585,10 +1846,10 @@ var TESTS = {
     eq('more lines', after.length > n, true)
     eq('finished task not logged again', runLog('task').filter(function (x) { return x.task === 'task_A' }).length, 1)
   },
-  'a flush only appends; the log is read back once, for the end-of-run list': async function () {
+  'a flush only appends; the log is read back before each review brief and once for the end-of-run list': async function () {
     await runOnce()
     eq('flushes ask for no read-back', PROMPTS['save run log'].indexOf('jq') < 0, true)
-    eq('read once', CALLS.filter(function (c) { return c === 'read run log' }).length, 1)
+    eq('read once', CALLS.filter(function (c) { return c === 'read run log' }).length, 4)
     eq('list made from the file', md().indexOf('## Scorecard') >= 0, true)
   },
   'an implementer decision is in the log once its brief is saved': async function () {
@@ -1622,7 +1883,7 @@ var TESTS = {
   },
   'a re-run logs the write-tasks line the host stop lost, with its decisions': async function () {
     DECS['draft A'] = ['dec_w']
-    await stoppedAt('save run log')
+    await stoppedWhen(function (p, o) { return o.label === 'save run log' && p.indexOf('"kind":"write-tasks"') >= 0 })
     eq('tasks saved', !!FS[RF + '/write-tasks/tasks.json'], true)
     eq('no line yet', runLog('write-tasks').length, 0)
     await runOnce()
@@ -1650,6 +1911,368 @@ var TESTS = {
   },
 }
 
+// task_A has the change contract plan_a, and its wave 1 brief B2 reports 'contract wrong', which the planner finds no re-cut can fit. The revision starts from the accepted plan_a, its drafter returns it, its first review is ready, and the re-plan gives B2 again.
+function sendBack() {
+  CONTRACTOF.task_A = 'plan_a'
+  PLANS.task_A = [brief('B1', 0, ['t1']), brief('B2', 1, ['f2'])]
+  CWRONG['task_A B2'] = 'Foo takes a context'
+  MISFIT['task_A B2 misfit recut'] = { ok: true, problem: '', action: 'revise', reason: 'the contract gives Foo no context' }
+  CONTRACT['task_A revision contract state'] = { ok: true, problem: '', state: 'ready', plan: 'plan_a', priorRounds: 0, lastReport: '' }
+  CONTRACT['task_A revise contract after report'] = { ok: true, problem: '', noSymbols: false, plan: 'plan_a', decisions: [], contradicts: [] }
+  CONTRACT['task_A revision contract review 1'] = { ok: true, problem: '', verdict: 'ready', report: 'Verdict: ready', block: '', blockDetail: '' }
+  HOOKS['task_A revision plan'] = function () { PLANS.task_A = [Object.assign(brief('B2', 1, ['f2']), { brief: 'do B2 to the revision' })] }
+}
+
+var REVISION_TESTS = {
+  'the reviewer can tell a sent-back brief\'s row from its rebuild against the revised contract': async function () {
+    sendBack()
+    FILES['task_A B2'] = ['f2', 'h9']
+    await runOnce()
+    var rows = (PROMPTS['task_A review 1'] || '').split('\n').filter(function (l) { return l.indexOf('- brief B2 (') === 0 })
+    eq('two rows', rows.length, 2)
+    eq('sent back', rows.filter(function (r) { return r.indexOf('; ended: contract wrong') >= 0 && r.indexOf('change contract revision') < 0 }).length, 1)
+    eq('rebuilt', rows.filter(function (r) { return r.indexOf('- brief B2 (waves, change contract revision; commits ') === 0 }).length, 1)
+  },
+  'an empty revision re-plan stops the task': async function () {
+    sendBack()
+    HOOKS['task_A revision plan'] = function () { PLANS.task_A = [] }
+    var r = await runOnce()
+    eq('no re-planned brief built', CALLS.some(function (c) { return /^task_A revision B\d/.test(c) }), false)
+    eq('plan not ok', latestLog('planner').filter(function (l) { return l.what === 'revision plan' }).map(function (l) { return l.ended !== 'ok' }), [true])
+    eq('not finished', r.finished, false)
+  },
+  'a revision re-plan that leaves out an unbuilt brief stops the task': async function () {
+    sendBack()
+    PLANS.task_A = [brief('B1', 0, ['t1']), brief('B2', 1, ['f2']), brief('B3', 2, ['f3'])]
+    var r = await runOnce()
+    eq('B2 not built', has('task_A revision B2'), false)
+    eq('names B3', latestLog('planner').filter(function (l) { return l.what === 'revision plan' }).map(function (l) { return l.ended.indexOf('B3') >= 0 }), [true])
+    eq('not finished', r.finished, false)
+  },
+  'a revision re-plan with two wave 0 briefs stops the task': async function () {
+    sendBack()
+    HOOKS['task_A revision plan'] = function () { PLANS.task_A = [brief('B4', 0, ['t4']), brief('B5', 0, ['t5']), brief('B2', 1, ['f2'])] }
+    var r = await runOnce()
+    eq('wave 0 briefs not built', has('task_A revision B4') || has('task_A revision B5'), false)
+    eq('names wave 0', latestLog('planner').filter(function (l) { return l.what === 'revision plan' }).map(function (l) { return l.ended.indexOf('wave 0') >= 0 }), [true])
+    eq('not finished', r.finished, false)
+  },
+  'a contract wrong report no re-cut can fit sends the change contract back to its drafter with the report': async function () {
+    sendBack()
+    var r = await runOnce()
+    eq('sent back once', runLog('contract-sent-back').map(function (l) { return [l.task, l.round, l.id, l.plan, l.report, l.why] }), [['task_A', 0, 'B2', 'plan_a', 'Foo takes a context', 'the contract gives Foo no context']])
+    var reopen = CALLS.indexOf('task_A reopen contract after report')
+    eq('reopened before the drafter', reopen >= 0 && reopen < CALLS.indexOf('task_A revise contract after report'), true)
+    eq('set back to proposed', PROMPTS['task_A reopen contract after report'].indexOf('mason status proposed --by run:R plan_a') >= 0, true)
+    eq('drafter in revise mode', PROMPTS['task_A revise contract after report'].indexOf('Draft a change contract in mode revise plan_a.') >= 0, true)
+    eq('drafter given the report', PROMPTS['task_A revise contract after report'].indexOf("its 'contract wrong' report: Foo takes a context") >= 0, true)
+    eq('drafter agent', OPTS['task_A revise contract after report'].agentType, 'foreman:change-contract-drafter')
+    eq('saved', FS[tf('task_A', 1) + '/contract-wrong/output.json'].actions, ['revise'])
+    eq('not blocked as contract broken', latestLog('task').filter(function (l) { return l.task === 'task_A' }).map(function (l) { return l.class }), [''])
+    eq('no block', r.blocked, [])
+  },
+  'a fix brief\'s contract wrong report no re-cut can fit sends the change contract back, and the round builds the re-planned briefs': async function () {
+    sendBack()
+    delete CWRONG['task_A B2']
+    CHOICES['task_A review 1 findings'] = ['Foo leaks']
+    CWRONG['task_A fix 1 F1'] = 'Foo takes a context'
+    MISFIT['task_A fix 1 F1 misfit recut'] = { ok: true, problem: '', action: 'revise', reason: 'the contract gives Foo no context' }
+    HOOKS['task_A revision plan'] = function () { PLANS.task_A = [brief('F1', 1, ['fx1'])] }
+    var r = await runOnce()
+    eq('sent back from the round', runLog('contract-sent-back').map(function (l) { return [l.id, l.round] }), [['F1', 1]])
+    eq('re-planned fix brief built', has('task_A revision F1'), true)
+    eq('no block', r.blocked, [])
+  },
+  'a sent-back change contract has its examples built before each review round and is accepted by the run': async function () {
+    sendBack()
+    CONTRACT['task_A revision contract review 1'] = { ok: true, problem: '', verdict: 'needs changes', report: 'Verdict: needs changes', block: '', blockDetail: '' }
+    CONTRACT['task_A revision contract review 2'] = { ok: true, problem: '', verdict: 'ready', report: 'Verdict: ready', block: '', blockDetail: '' }
+    SETBY.plan_a = 'act_person'
+    HOOKS['task_A revision accept contract'] = function () { delete SETBY.plan_a }
+    await runOnce()
+    eq('rounds logged', runLog('contract-round').map(function (l) { return [l.task, l.what, l.examplesBuilt, l.verdict] }), [['task_A', 'revision round 1', true, 'needs changes'], ['task_A', 'revision round 2', true, 'ready']])
+    eq('examples built before each review', [1, 2].every(function (n) { var c = CALLS.indexOf('task_A revision pre-round check ' + n); return c >= 0 && c < CALLS.indexOf('task_A revision contract review ' + n) }), true)
+    eq('accepted by the run', has('task_A revision accept contract'), true)
+    eq('listed', part('Accepted only by the run').indexOf('plan_a') >= 0, true)
+  },
+  'after the revision passes, the planner re-plans the affected briefs and they are built against it': async function () {
+    sendBack()
+    var r = await runOnce()
+    var accept = CALLS.indexOf('task_A revision accept contract')
+    eq('re-planned after acceptance', accept >= 0 && CALLS.indexOf('task_A revision plan') > accept, true)
+    eq('planner agent', OPTS['task_A revision plan'].agentType, 'foreman:planner')
+    eq('re-plan prompt names the revision', PROMPTS['task_A revision plan'].indexOf('Re-plan task task_A against its revised change contract plan_a') >= 0, true)
+    eq('re-plan prompt gives the report', PROMPTS['task_A revision plan'].indexOf('The report: Foo takes a context') >= 0, true)
+    eq('planner line', latestLog('planner').filter(function (l) { return l.what === 'revision plan' }).map(function (l) { return l.briefs }), [['B2']])
+    eq('built against the revision', latestLog('brief').filter(function (l) { return l.revision }).map(function (l) { return [l.id, l.ended] }), [['B2', 'gate passed']])
+    eq('first-pass lines not marked as revision', latestLog('brief').filter(function (l) { return !l.revision }).every(function (l) { return l.what === undefined }), true)
+    eq('not blocked', part('Blocked tasks'), 'None.')
+    eq('finished', r.finished, true)
+  },
+  'no re-planned brief is built before the revision passes its review': async function () {
+    sendBack()
+    delete CONTRACT['task_A revision contract review 1']
+    await stoppedAt('task_A revision contract review 2')
+    eq('not re-planned', has('task_A revision plan'), false)
+    eq('no re-planned brief built', CALLS.some(function (c) { return /^task_A revision B\d/.test(c) }), false)
+    eq('no re-planned brief logged', runLog('brief').filter(function (l) { return l.revision }), [])
+  },
+  'a re-planned brief whose report used no restart takes its restart when it fails its gate': async function () {
+    sendBack()
+    GATE['task_A revision B2 gate test'] = [
+      { ok: true, problem: '', passed: false, failures: [{ files: ['f2'], text: 'TestFoo fails' }] },
+      { ok: true, problem: '', passed: true, failures: [], changed: [] }
+    ]
+    var r = await runOnce()
+    eq('the report used no restart', has('task_A B2 restart'), false)
+    eq('restart taken', has('task_A revision B2 restart'), true)
+    eq('logged', latestLog('brief').filter(function (l) { return l.revision }).map(function (l) { return [l.id, l.restarts, l.recuts, l.ended] }), [['B2', 1, 0, 'gate passed']])
+    eq('no block', r.blocked, [])
+  },
+  'a revision whose examples still don\'t build after the third round blocks the task': async function () {
+    sendBack()
+    delete CONTRACT['task_A revision contract review 1']
+    ;[1, 2, 3].forEach(function (n) { CONTRACT['task_A revision pre-round check ' + n] = { ok: true, problem: '', passed: false, report: 'x/a.go:3: undefined: Ctx' } })
+    var r = await runOnce()
+    var a = r.blocked.find(function (b) { return b.task === 'task_A' })
+    eq('reason', a && a.reason, "plan_a and task_A: the change contract's examples don't build")
+    eq('class', a && a.class, 'examples do not build')
+    eq('listed', part('Blocked tasks').indexOf("- task_A: plan_a and task_A: the change contract's examples don't build") >= 0, true)
+    eq('not re-planned', has('task_A revision plan'), false)
+  },
+  'a revision whose review hasn\'t settled after the third round blocks the task': async function () {
+    sendBack()
+    delete CONTRACT['task_A revision contract review 1']
+    var r = await runOnce()
+    var a = r.blocked.find(function (b) { return b.task === 'task_A' })
+    eq('reason', a && a.reason, "plan_a and task_A: review didn't settle the change contract after the third round")
+    eq('class', a && a.class, 'review not settled')
+    eq('listed', part('Blocked tasks').indexOf("- task_A: plan_a and task_A: review didn't settle the change contract after the third round") >= 0, true)
+    eq('not re-planned', has('task_A revision plan'), false)
+  },
+  'a drafter that fails on the sent-back contract blocks the task, naming its failure': async function () {
+    sendBack()
+    FAIL['task_A revise contract after report'] = true
+    var r = await runOnce()
+    var a = r.blocked.find(function (b) { return b.task === 'task_A' })
+    eq('reason', a && a.reason, "task_A: the change contract's revision failed: the drafter failed: failed: task_A revise contract after report")
+    eq('listed', part('Blocked tasks').indexOf("- task_A: task_A: the change contract's revision failed: the drafter failed") >= 0, true)
+    eq('not re-planned', has('task_A revision plan'), false)
+  },
+  'a drafter that returns no revision blocks the task': async function () {
+    sendBack()
+    CONTRACT['task_A revise contract after report'] = { ok: true, problem: '', noSymbols: true, plan: '', decisions: [], contradicts: [] }
+    var r = await runOnce()
+    var a = r.blocked.find(function (b) { return b.task === 'task_A' })
+    eq('reason', a && a.reason, "task_A: the change contract's revision failed: the drafter returned no revision")
+    eq('not re-planned', has('task_A revision plan'), false)
+  },
+  'a revision that picks above the bar is recorded as a proposed decision and built on': async function () {
+    sendBack()
+    CONTRACT['task_A revise contract after report'] = { ok: true, problem: '', noSymbols: false, plan: 'plan_a', decisions: ['dec_r1'], contradicts: [] }
+    DECISIONS.dec_r1 = { title: 'Foo takes a context', options: ['take a context: a signature change (the pick)', 'keep Foo: a wrapper'] }
+    var r = await runOnce()
+    var d = part('Decisions by task')
+    eq('decision listed', d.indexOf('- dec_r1: Foo takes a context (proposed)') >= 0, true)
+    eq('options listed', d.indexOf('  - take a context: a signature change (the pick)') >= 0 && d.indexOf('  - keep Foo: a wrapper') >= 0, true)
+    eq('built', latestLog('brief').some(function (l) { return l.revision && l.id === 'B2' && l.ended === 'gate passed' }), true)
+    eq('no block', r.blocked, [])
+  },
+  'a revision whose pick contradicts an accepted record blocks the task, naming it': async function () {
+    sendBack()
+    CONTRACT['task_A revise contract after report'] = { ok: true, problem: '', noSymbols: false, plan: 'plan_a', decisions: [], contradicts: ['dec_acc'] }
+    var r = await runOnce()
+    var a = r.blocked.find(function (b) { return b.task === 'task_A' })
+    eq('reason', a && a.reason, "task_A: the change contract's pick contradicts dec_acc")
+    eq('class', a && a.class, 'contradicts')
+    eq('listed', part('Blocked tasks').indexOf("- task_A: task_A: the change contract's pick contradicts dec_acc") >= 0, true)
+    eq('not re-planned', has('task_A revision plan'), false)
+  },
+  'a second contract wrong report after the revision blocks the task as contract broken': async function () {
+    sendBack()
+    CWRONG['task_A revision B2'] = 'Foo takes two contexts'
+    var r = await runOnce()
+    var a = r.blocked.find(function (b) { return b.task === 'task_A' })
+    eq('reason', a && a.reason, "task_A: contract broken: a second 'contract wrong' report, from brief B2: Foo takes two contexts")
+    eq('listed', part('Blocked tasks').indexOf("- task_A: task_A: contract broken: a second 'contract wrong' report, from brief B2: Foo takes two contexts") >= 0, true)
+    eq('sent back once', runLog('contract-sent-back').length, 1)
+    eq('drafted once', CALLS.filter(function (c) { return c === 'task_A revise contract after report' }).length, 1)
+  },
+  'a second contract wrong report after a re-cut doesn\'t send the change contract back': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    PLANS.task_A = [brief('B1', 0, ['t1']), brief('B2', 1, ['f2'])]
+    CWRONG['task_A B2'] = 'Foo takes a context'
+    CWRONG['task_A B2 recut implement'] = 'Foo still takes a context'
+    var r = await runOnce()
+    var a = r.blocked.find(function (b) { return b.task === 'task_A' })
+    eq('class', a && a.class, 'contract broken')
+    eq('listed', part('Blocked tasks').indexOf("- task_A: task_A: contract broken: a second 'contract wrong' report, from brief B2") >= 0, true)
+    eq('not sent back', runLog('contract-sent-back'), [])
+    eq('no drafter', has('task_A revise contract after report'), false)
+  },
+  'a planner that fails on a contract wrong report doesn\'t send the change contract back': async function () {
+    sendBack()
+    FAIL['task_A B2 misfit recut'] = true
+    var r = await runOnce()
+    var a = r.blocked.find(function (b) { return b.task === 'task_A' })
+    eq('reason', a && a.reason, "task_A: contract broken: brief B2 reported 'contract wrong' (Foo takes a context); the planner could not re-cut it: the planner failed: failed: task_A B2 misfit recut")
+    eq('class', a && a.class, 'contract broken')
+    eq('not sent back', runLog('contract-sent-back'), [])
+    eq('no drafter', has('task_A revise contract after report'), false)
+  },
+  'a planner that gives neither a usable re-cut nor a finding that none can fit doesn\'t send the change contract back': async function () {
+    sendBack()
+    MISFIT['task_A B2 misfit recut'] = { ok: true, problem: '', action: 'recut', reason: 'unsure' }
+    var r = await runOnce()
+    var a = r.blocked.find(function (b) { return b.task === 'task_A' })
+    eq('reason', a && a.reason, "task_A: contract broken: brief B2 reported 'contract wrong' (Foo takes a context); the planner could not re-cut it: unsure")
+    eq('not sent back', runLog('contract-sent-back'), [])
+    eq('no drafter', has('task_A revise contract after report'), false)
+  },
+  'a run stopped during the revision carries it on, with one revision': async function () {
+    sendBack()
+    await stoppedAt('task_A revision contract review brief 1')
+    eq('saved as drafted', FS[tf('task_A', 1) + '/contract-wrong/output.json'].revision.state, 'drafted')
+    CONTRACT['task_A revision contract state'] = { ok: true, problem: '', state: 'proposed', plan: 'plan_a', priorRounds: 0, lastReport: '' }
+    var r = await runOnce()
+    eq('resume asks for the revision', PROMPTS['resume state'].indexOf('revision/waves/briefs/') >= 0, true)
+    eq('planner not asked again', has('task_A B2 misfit recut'), false)
+    eq('not reopened again', has('task_A reopen contract after report'), false)
+    eq('not drafted again', has('task_A revise contract after report'), false)
+    eq('re-draft not recorded again', has('task_A revision record re-draft'), false)
+    eq('revision carried on', has('task_A revision contract review 1'), true)
+    eq('re-planned once it passes', CALLS.indexOf('task_A revision plan') > CALLS.indexOf('task_A revision accept contract'), true)
+    eq('re-planned brief built', has('task_A revision B2'), true)
+    eq('re-planned brief given its revised text', PROMPTS['task_A revision B2'].indexOf('do B2 to the revision') >= 0, true)
+    eq('one revision', runLog('contract-sent-back').length, 1)
+    eq('not blocked', part('Blocked tasks'), 'None.')
+    eq('no block', r.blocked, [])
+  },
+  'a run stopped after the sent-back revision is drafted records its re-draft once and drafts it once': async function () {
+    sendBack()
+    await stoppedAt('task_A revision record re-draft')
+    var saved = FS[tf('task_A', 1) + '/contract-wrong/output.json'].revision
+    eq('saved as drafted', [saved.state, !!saved.redrafted], ['drafted', false])
+    CONTRACT['task_A revision contract state'] = { ok: true, problem: '', state: 'proposed', plan: 'plan_a', priorRounds: 0, lastReport: '' }
+    var r = await runOnce()
+    eq('not drafted again', has('task_A revise contract after report'), false)
+    eq('not reopened again', has('task_A reopen contract after report'), false)
+    eq('re-draft recorded once', CALLS.filter(function (c) { return c === 'task_A revision record re-draft' }).length, 1)
+    eq('one revision', runLog('contract-sent-back').length, 1)
+    eq('re-planned brief built', has('task_A revision B2'), true)
+    eq('no block', r.blocked, [])
+  },
+  'a drafter that returns a different plan for the sent-back contract blocks the task': async function () {
+    sendBack()
+    CONTRACT['task_A revise contract after report'] = { ok: true, problem: '', noSymbols: false, plan: 'plan_b', decisions: [], contradicts: [] }
+    var r = await runOnce()
+    var a = r.blocked.find(function (b) { return b.task === 'task_A' })
+    eq('reason', a && a.reason, "task_A: the change contract's revision failed: the drafter returned plan_b, not plan_a")
+    eq('no re-draft record', has('task_A revision record re-draft'), false)
+    eq('not accepted', has('task_A revision accept contract'), false)
+    eq('not re-planned', has('task_A revision plan'), false)
+    eq('no re-planned brief built', has('task_A revision B2'), false)
+  },
+  'a run stopped with the revision sent carries it on, with one revision': async function () {
+    sendBack()
+    await stoppedAt('task_A revise contract after report')
+    eq('saved as sent', FS[tf('task_A', 1) + '/contract-wrong/output.json'].revision.state, 'sent')
+    CONTRACT['task_A revision contract state'] = { ok: true, problem: '', state: 'proposed', plan: 'plan_a', priorRounds: 0, lastReport: '' }
+    var r = await runOnce()
+    eq('one revision', runLog('contract-sent-back').length, 1)
+    eq('re-planned brief built', has('task_A revision B2'), true)
+    eq('built against the revision', latestLog('brief').filter(function (l) { return l.revision }).map(function (l) { return [l.id, l.ended] }), [['B2', 'gate passed']])
+    eq('not blocked', part('Blocked tasks'), 'None.')
+    eq('no block', r.blocked, [])
+  },
+  'a run stopped with the revision accepted carries it on, with one revision': async function () {
+    sendBack()
+    await stoppedAt('task_A revision plan')
+    eq('saved as accepted', FS[tf('task_A', 1) + '/contract-wrong/output.json'].revision.state, 'accepted')
+    var r = await runOnce()
+    eq('one revision', runLog('contract-sent-back').length, 1)
+    eq('re-planned brief built', has('task_A revision B2'), true)
+    eq('built against the revision', latestLog('brief').filter(function (l) { return l.revision }).map(function (l) { return [l.id, l.ended] }), [['B2', 'gate passed']])
+    eq('not blocked', part('Blocked tasks'), 'None.')
+    eq('no block', r.blocked, [])
+    eq('not reviewed again', has('task_A revision contract review 1'), false)
+  },
+  'a run stopped with the revision replanned carries it on, with one revision': async function () {
+    sendBack()
+    await stoppedAt('task_A revision B2')
+    eq('saved as replanned', FS[tf('task_A', 1) + '/contract-wrong/output.json'].revision.state, 'replanned')
+    var r = await runOnce()
+    eq('one revision', runLog('contract-sent-back').length, 1)
+    eq('re-planned brief built', has('task_A revision B2'), true)
+    eq('built against the revision', latestLog('brief').filter(function (l) { return l.revision }).map(function (l) { return [l.id, l.ended] }), [['B2', 'gate passed']])
+    eq('not blocked', part('Blocked tasks'), 'None.')
+    eq('no block', r.blocked, [])
+    eq('not re-planned again', has('task_A revision plan'), false)
+  },
+  'two contract wrong reports in one wave send the change contract back once and don\'t block the task': async function () {
+    sendBack()
+    PLANS.task_A = [brief('B1', 0, ['t1']), brief('B2', 1, ['f2']), brief('B3', 1, ['f3'])]
+    CWRONG['task_A B3'] = 'Foo takes a context'
+    HOOKS['task_A revision plan'] = function () { PLANS.task_A = [brief('B2', 1, ['f2']), brief('B3', 1, ['f3'])] }
+    var r = await runOnce()
+    eq('sent back by B2', runLog('contract-sent-back').map(function (l) { return l.id }), ['B2'])
+    eq('B3 not re-cut', has('task_A B3 misfit recut'), false)
+    eq('drafter ran', has('task_A revise contract after report'), true)
+    var cw = FS[tf('task_A', 1) + '/contract-wrong/output.json']
+    eq('counted once', [cw.count, cw.actions], [1, ['revise']])
+    var p = PROMPTS['task_A revision plan']
+    eq('B3 not built', p.indexOf('- B3 (wave 1): ') >= 0 && p.indexOf('- B3 (wave 1, built)') < 0, true)
+    eq('B3 built against the revision', has('task_A revision B3'), true)
+    eq('no block', r.blocked, [])
+    eq('finished', r.finished, true)
+  },
+  'a pick in the wave that sends the change contract back blocks the task, naming what it contradicts': async function () {
+    sendBack()
+    PLANS.task_A = [brief('B1', 0, ['t1']), brief('B2', 1, ['f2']), brief('B3', 1, ['f3'])]
+    CONTRA['task_A B3'] = ['dec_acc']
+    HOOKS['task_A revision plan'] = function () { PLANS.task_A = [brief('B2', 1, ['f2'])] }
+    var r = await runOnce()
+    var a = r.blocked.find(function (b) { return b.task === 'task_A' })
+    eq('reason', a && a.reason, "task_A: the run's pick contradicts dec_acc")
+    eq('class', a && a.class, 'contradicts')
+    eq('listed', part('Blocked tasks').indexOf("- task_A: task_A: the run's pick contradicts dec_acc") >= 0, true)
+    eq('not reopened', has('task_A reopen contract after report'), false)
+    eq('not drafted', has('task_A revise contract after report'), false)
+    eq('not built against a revision', has('task_A revision B2'), false)
+    var r2 = await runOnce()
+    var a2 = r2.blocked.find(function (b) { return b.task === 'task_A' })
+    eq('still blocked', a2 && a2.reason, "task_A: the run's pick contradicts dec_acc")
+    eq('not drafted on the re-run', has('task_A revise contract after report'), false)
+  },
+  'a brief whose regate is pending when the change contract is sent back counts as not built': async function () {
+    regatePendingSendBack()
+    var r = await runOnce()
+    eq('no regate', has('task_A B3 regate checkout'), false)
+    var p = PROMPTS['task_A revision plan']
+    eq('B3 not built', p.indexOf('- B3 (wave 1): ') >= 0 && p.indexOf('- B3 (wave 1, built)') < 0, true)
+    eq('logged', latestLog('brief').filter(function (l) { return !l.revision && l.id === 'B3' }).map(function (l) { return l.ended }), ['not built: the change contract was sent back before its regate'])
+    eq('saved', FS[tf('task_A', 1) + '/waves/briefs/B3/output.json'].gatePassed, false)
+    eq('B3 built against the revision', has('task_A revision B3'), true)
+    eq('no block', r.blocked, [])
+  },
+  'a run started again after a send-back counts a regate-pending brief as not built': async function () {
+    regatePendingSendBack()
+    await stoppedAt('task_A revision plan')
+    await runOnce()
+    var p = PROMPTS['task_A revision plan']
+    eq('B3 not built', p.indexOf('- B3 (wave 1): ') >= 0 && p.indexOf('- B3 (wave 1, built)') < 0, true)
+    eq('B3 built against the revision', has('task_A revision B3'), true)
+  },
+}
+
+// as sendBack, with a brief B3 before B2 whose failure on B2's file leaves its regate pending
+function regatePendingSendBack() {
+  sendBack()
+  PLANS.task_A = [brief('B1', 0, ['t1']), brief('B3', 1, ['f3']), brief('B2', 1, ['f2'])]
+  GATE['task_A B3 gate test'] = { ok: true, problem: '', passed: false, failures: [{ files: ['f2'], text: 'TestBar fails' }] }
+  HOOKS['task_A revision plan'] = function () { PLANS.task_A = [brief('B3', 1, ['f3']), brief('B2', 1, ['f2'])] }
+}
+
 function md() { return FS[RF + '/end-of-run.md'] || '' }
 function part(name) { var s = md().split('## ' + name + '\n\n')[1]; return s ? s.split('\n## ')[0].trim() : '' }
 // runs main with an agent that never returns at label: the host stopped the run there
@@ -1658,8 +2281,8 @@ async function stoppedAt(label) {
   var reached = new Promise(function (res) { hit = res })
   var ag = function (p, o) { if (o.label === label) { hit(); return new Promise(function () {}) } return agent(p, o) }
   CALLS = []; REVIEWED = {}
-  main(ARGS, ag, log)
-  await reached
+  var done = main(ARGS, ag, log)
+  await Promise.race([reached, done.then(function () { FAILED.push('stoppedAt: the run ended without reaching ' + label) })])
   for (var i = 0; i < 50; i++) await null
 }
 function withDraft(id) {
@@ -1668,12 +2291,429 @@ function withDraft(id) {
 }
 function reviewOf(block, detail) { return { ok: true, problem: '', verdict: 'needs changes', report: 'Block: ' + block + ' — ' + detail + '\nVerdict: needs changes', block: block, blockDetail: detail } }
 
+// a review finding: low or above low severity, with the text to paste in or, when fix is empty, why none can be given
+function findingOf(text, low, fix) { return { text: text, low: low, fix: fix || '', why: fix ? '' : 'no text to paste', needsDecision: false, contradicts: [] } }
+// a change contract review round's result: its findings, each with its fix, in the report, which ends with the verdict line
+function roundOf(verdict, findings) { return { ok: true, problem: '', verdict: verdict, report: findings.map(function (f) { return f.text + (f.fix ? ': paste ' + f.fix : '') }).concat(['Verdict: ' + verdict]).join('\n'), block: '', blockDetail: '', findings: findings } }
+// task_B's task review: two rounds each with a finding above low severity and its fix, then the third round's findings
+function taskRounds(third) { REVIEWS.task_B = [{ verdict: 'needs changes', findings: [findingOf('t1', false, 'p1')] }, { verdict: 'needs changes', findings: [findingOf('t2', false, 'p2')] }, { verdict: 'needs changes', findings: third }] }
+// task_B's change contract: drafted, two review rounds each with a finding above low severity and its fix, then the third round's findings
+function contractRounds(third) {
+  withDraft('task_B')
+  CONTRACT['task_B contract review 1'] = roundOf('needs changes', [findingOf('c1', false, 'p1')])
+  CONTRACT['task_B contract review 2'] = roundOf('needs changes', [findingOf('c2', false, 'p2')])
+  CONTRACT['task_B contract review 3'] = roundOf('needs changes', third)
+}
+// on the next run, task_B's contract state is its proposed plan with n rounds saved, the last read back from the round record the stopped run saved
+function resumeAt(n) {
+  HOOKS['task_B contract state'] = function () {
+    var saved = FS[tf('task_B', 2) + '/contract/round-' + n + '/output.json']
+    CONTRACT['task_B contract state'] = { ok: true, problem: '', state: 'proposed', plan: 'plan_task_B', priorRounds: n, lastReport: saved.report, lastRound: saved }
+  }
+}
+// a test whose task_B task review (record 'task') or change contract review ('contract') finds the block, with one low-severity finding besides
+function blockBesidesLow(record, block) {
+  return async function () {
+    var low = findingOf('wording', true, 'w')
+    if (record === 'task') REVIEWS.task_B = [{ verdict: 'needs changes', findings: [low], block: block, blockDetail: 'd' }]
+    else { withDraft('task_B'); CONTRACT['task_B contract review 1'] = Object.assign(reviewOf(block, 'd'), { findings: [low] }) }
+    var r = await runOnce()
+    var b = r.blocked.find(function (x) { return x.task === 'task_B' })
+    eq('blocked for ' + block, b && b.class, block === 'interface' ? 'public interface' : block)
+    eq('not accepted', has(record === 'task' ? 'accept task_B' : 'task_B accept contract'), false)
+    eq('listed', part('Blocked tasks').indexOf('- task_B: ') >= 0, true)
+  }
+}
+// runs main with an agent that never returns at the first call stop picks: the host stopped the run there; a run that ends without such a call fails the test
+async function stoppedWhen(stop) {
+  var hit, reached = new Promise(function (res) { hit = res })
+  CALLS = []; REVIEWED = {}
+  var done = main(ARGS, function (p, o) { if (stop(p, o)) { hit(); return new Promise(function () {}) } return agent(p, o) }, log)
+  await Promise.race([reached, done.then(function () { FAILED.push('stoppedWhen: the run ended without reaching its stop') })])
+  for (var i = 0; i < 50; i++) await null
+}
+// task_B's block in a run's result, or undefined
+function blockedB(r) { return r.blocked.find(function (x) { return x.task === 'task_B' }) }
+// task_B's run log lines of a kind, only those whose what is the one given when one is
+function linesOf(kind, what) { return runLog(kind).filter(function (l) { return l.task === 'task_B' && (!what || l.what === what) }) }
+
+var SETTLE_TESTS = {
+  'a task review with only low-severity findings in round 1 accepts the task and lists them': async function () {
+    REVIEWS.task_B = [{ verdict: 'needs changes', findings: [findingOf('t-wording', true, 'w')] }]
+    await runOnce()
+    eq('accepted', has('accept task_B'), true)
+    eq('no further round', has('revise task_B') || has('review task_B (2)'), false)
+    eq('listed', part('Left for the next build').indexOf('- task_B (task review, round 1): t-wording') >= 0, true)
+  },
+  'a task review with only low-severity findings in round 3 accepts the task and lists them': async function () {
+    taskRounds([findingOf('t-wording', true, 'w')])
+    await runOnce()
+    eq('accepted', has('accept task_B'), true)
+    eq('no fixes pasted', has('apply fixes task_B'), false)
+    eq('listed', part('Left for the next build').indexOf('- task_B (task review, round 3): t-wording') >= 0, true)
+  },
+  'a change contract review with only low-severity findings in round 1 accepts it and lists them': async function () {
+    withDraft('task_B')
+    CONTRACT['task_B contract review 1'] = roundOf('needs changes', [findingOf('c-wording', true, 'w')])
+    await runOnce()
+    eq('accepted', has('task_B accept contract'), true)
+    eq('no further round', has('task_B fix contract 1') || has('task_B pre-round check 2'), false)
+    eq('listed', part('Left for the next build').indexOf('- task_B (change contract review, round 1): c-wording') >= 0, true)
+  },
+  'a change contract review with only low-severity findings in round 3 accepts it and lists them': async function () {
+    contractRounds([findingOf('c-wording', true, 'w')])
+    await runOnce()
+    eq('accepted', has('task_B accept contract'), true)
+    eq('no fixes pasted', has('task_B fix contract 3'), false)
+    eq('listed', part('Left for the next build').indexOf('- task_B (change contract review, round 3): c-wording') >= 0, true)
+  },
+  'a finding above low severity sends the task and the change contract to another round, as the run log shows': async function () {
+    REVIEWS.task_B = [{ verdict: 'needs changes', findings: [findingOf('t1', false, 'p1')] }]
+    withDraft('task_B')
+    CONTRACT['task_B contract review 1'] = roundOf('needs changes', [findingOf('c1', false, 'p1')])
+    CONTRACT['task_B contract review 2'] = roundOf('ready', [])
+    await runOnce()
+    eq('rounds', linesOf('review-round').map(function (l) { return [l.what, l.settled] }), [['task review round 1', 'next'], ['task review round 2', 'ready'], ['change contract review round 1', 'next'], ['change contract review round 2', 'ready']])
+    eq('fixes', linesOf('review-fixes').map(function (l) { return [l.what, l.ended] }), [['task review round 1', 'applied'], ['change contract review round 1', 'applied']])
+  },
+  'a low-severity finding fixed in an earlier round is not listed as open': async function () {
+    REVIEWS.task_B = [{ verdict: 'needs changes', findings: [findingOf('t1', false, 'p1'), findingOf('t-low-1', true, 'w1')] }, { verdict: 'needs changes', findings: [findingOf('t-low-2', true, 'w2')] }]
+    withDraft('task_B')
+    CONTRACT['task_B contract review 1'] = roundOf('needs changes', [findingOf('c1', false, 'p1'), findingOf('c-low-1', true, 'w1')])
+    CONTRACT['task_B contract review 2'] = roundOf('needs changes', [findingOf('c-low-2', true, 'w2')])
+    await runOnce()
+    var left = part('Left for the next build')
+    eq('accepted', has('accept task_B') && has('task_B accept contract'), true)
+    eq('last rounds listed', left.indexOf('- task_B (task review, round 2): t-low-2') >= 0 && left.indexOf('- task_B (change contract review, round 2): c-low-2') >= 0, true)
+    eq('earlier lows not listed', left.indexOf('t-low-1') < 0 && left.indexOf('c-low-1') < 0, true)
+  },
+  'the task and change contract reviews define low severity in the code review\'s words': async function () {
+    withDraft('task_B')
+    CONTRACT['task_B contract review 1'] = roundOf('ready', [])
+    await runOnce()
+    var def = 'a finding that changes no behaviour, test, type or interface (wording, naming, comment style) is low severity'
+    eq('code review', PROMPTS['task_B review brief 1'].indexOf(def) >= 0, true)
+    eq('task review', PROMPTS['review task_B (1)'].indexOf(def) >= 0, true)
+    eq('change contract review', PROMPTS['task_B contract review brief 1'].indexOf(def) >= 0, true)
+  },
+  'the third review round asks each finding for its paste-in fix or why none can be given': async function () {
+    taskRounds([findingOf('t3', false, 'p3')])
+    contractRounds([findingOf('c3', false, 'p3')])
+    await runOnce()
+    var last = 'This is the third and last round: give each finding the exact text to paste in, or say in why why none can be given.'
+    eq('task review round 3', PROMPTS['review task_B (3)'].indexOf(last) >= 0, true)
+    eq('change contract review round 3', PROMPTS['task_B contract review brief 3'].indexOf(last) >= 0, true)
+    eq('not before round 3', PROMPTS['review task_B (2)'].indexOf(last) < 0 && PROMPTS['task_B contract review brief 2'].indexOf(last) < 0, true)
+  },
+  'a task\'s third-round paste-in fixes are applied and the run accepts it': async function () {
+    taskRounds([findingOf('t3', false, 'p3')])
+    var r = await runOnce()
+    eq('fixes pasted', PROMPTS['apply fixes task_B'].indexOf('t3 (fix: p3)') >= 0, true)
+    eq('no fourth round', has('review task_B (4)'), false)
+    eq('accepted', has('accept task_B'), true)
+    eq('acceptance listed', part('Accepted only by the run').indexOf('- task_B (task)') >= 0, true)
+    eq('no block', blockedB(r), undefined)
+  },
+  'a change contract\'s third-round paste-in fixes are applied and the run accepts it': async function () {
+    contractRounds([findingOf('c3', false, 'p3')])
+    var r = await runOnce()
+    eq('fixes pasted', PROMPTS['task_B fix contract 3'].indexOf('c3 (fix: p3)') >= 0, true)
+    eq('no fourth round', has('task_B pre-round check 4') || has('task_B contract review 4'), false)
+    eq('accepted', has('task_B accept contract'), true)
+    eq('acceptance listed', part('Accepted only by the run').indexOf('- plan_task_B (plan)') >= 0, true)
+    eq('no block', blockedB(r), undefined)
+  },
+  'a change contract revision\'s third-round paste-in fixes are applied and the run accepts it, listing its low findings': async function () {
+    sendBack()
+    CONTRACT['task_A revision contract review 1'] = roundOf('needs changes', [findingOf('r1', false, 'p1')])
+    CONTRACT['task_A revision contract review 2'] = roundOf('needs changes', [findingOf('r2', false, 'p2')])
+    CONTRACT['task_A revision contract review 3'] = roundOf('needs changes', [findingOf('r3', false, 'p3'), findingOf('r-low', true, '')])
+    var r = await runOnce()
+    var fix = CALLS.indexOf('task_A revision fix contract 3'), check = CALLS.indexOf('task_A revision post-fix check'), acc = CALLS.indexOf('task_A revision accept contract')
+    eq('fixes pasted', (PROMPTS['task_A revision fix contract 3'] || '').indexOf('r3 (fix: p3)') >= 0, true)
+    eq('built after the fixes, then accepted', fix >= 0 && fix < check && check < acc, true)
+    eq('no fourth round', has('task_A revision pre-round check 4') || has('task_A revision contract review 4'), false)
+    eq('re-planned', has('task_A revision plan'), true)
+    eq('listed', part('Left for the next build').indexOf('- task_A (change contract revision review, round 3): r-low') >= 0, true)
+    eq('no block', r.blocked.find(function (b) { return b.task === 'task_A' }), undefined)
+  },
+  'a change contract\'s examples are built once more after the third round\'s fixes and before it is accepted': async function () {
+    contractRounds([findingOf('c3', false, 'p3')])
+    await runOnce()
+    var fix = CALLS.indexOf('task_B fix contract 3'), check = CALLS.indexOf('task_B post-fix check'), acc = CALLS.indexOf('task_B accept contract')
+    eq('built between', fix >= 0 && fix < check && check < acc, true)
+    eq('logged', linesOf('review-fixes', 'change contract review round 3').map(function (l) { return [l.ended, l.examplesBuilt] }), [['applied', true]])
+  },
+  'examples that don\'t build after the third round\'s fixes block the change contract': async function () {
+    contractRounds([findingOf('c3', false, 'p3')])
+    CONTRACT['task_B post-fix check'] = { ok: true, problem: '', passed: false, report: 'x/a.go:3: undefined: Ctx' }
+    var r = await runOnce()
+    var b = blockedB(r)
+    eq('reason', b && b.reason, "plan_task_B and task_B: the change contract's examples don't build")
+    eq('class', b && b.class, 'examples do not build')
+    eq('not accepted', has('task_B accept contract'), false)
+    eq('listed', part('Blocked tasks').indexOf("- task_B: plan_task_B and task_B: the change contract's examples don't build") >= 0, true)
+  },
+  'a third-round fix that needs a decision blocks the change contract': async function () {
+    contractRounds([Object.assign(findingOf('c3', false, 'p3'), { needsDecision: true })])
+    var r = await runOnce()
+    var b = blockedB(r)
+    eq('reason', b && b.reason, "plan_task_B and task_B: review didn't settle the change contract after the third round: a fix needs a decision")
+    eq('verdict', b && b.lastVerdict, 'needs changes')
+    eq('open findings', b && b.openFindings, ['c3: paste p3\nVerdict: needs changes'])
+    eq('no fixes applied', has('task_B fix contract 3'), false)
+    eq('listed', part('Blocked tasks').indexOf("a fix needs a decision (last review verdict: needs changes)\n  - c3: paste p3") >= 0, true)
+  },
+  'a third-round fix that contradicts an accepted record blocks the task': async function () {
+    taskRounds([Object.assign(findingOf('t3', false, 'p3'), { contradicts: ['dec_y'] })])
+    var r = await runOnce()
+    var b = blockedB(r)
+    eq('reason', b && b.reason, "task_B: review didn't settle it after the third round: a fix contradicts dec_y")
+    eq('verdict', b && b.lastVerdict, 'needs changes')
+    eq('open findings', b && b.openFindings, ['t3 (fix: p3)'])
+    eq('no fixes applied', has('apply fixes task_B'), false)
+    eq('listed', part('Blocked tasks').indexOf("- task_B: task_B: review didn't settle it after the third round: a fix contradicts dec_y (last review verdict: needs changes)\n  - t3 (fix: p3)") >= 0, true)
+  },
+  'a low-severity finding with no paste-in fix doesn\'t block the third round': async function () {
+    contractRounds([findingOf('c3', false, 'p3'), findingOf('c-low', true, '')])
+    var r = await runOnce()
+    eq('accepted', has('task_B accept contract'), true)
+    eq('no block', blockedB(r), undefined)
+    eq('listed', part('Left for the next build').indexOf('- task_B (change contract review, round 3): c-low') >= 0, true)
+  },
+  'a task trace block stands with only low-severity findings besides': blockBesidesLow('task', 'trace'),
+  'a task scope block stands with only low-severity findings besides': blockBesidesLow('task', 'scope'),
+  'a change contract trace block stands with only low-severity findings besides': blockBesidesLow('contract', 'trace'),
+  'a change contract scope block stands with only low-severity findings besides': blockBesidesLow('contract', 'scope'),
+  'a change contract public interface block stands with only low-severity findings besides': blockBesidesLow('contract', 'interface'),
+  'a third-round apply step that fails blocks the change contract': async function () {
+    contractRounds([findingOf('c3', false, 'p3')])
+    FAIL['task_B fix contract 3'] = true
+    var r = await runOnce()
+    var b = blockedB(r)
+    eq('reason', b && b.reason, "plan_task_B and task_B: round 3's paste-in fixes were not applied: the step that applies them failed")
+    eq('logged', linesOf('review-fixes', 'change contract review round 3').map(function (l) { return l.ended }), ['failed: failed: task_B fix contract 3'])
+    eq('not accepted', has('task_B accept contract'), false)
+    eq('listed', part('Blocked tasks').indexOf("- task_B: plan_task_B and task_B: round 3's paste-in fixes were not applied") >= 0, true)
+  },
+  'a paste-in fix the drafter couldn\'t apply blocks the task': async function () {
+    taskRounds([findingOf('t3', false, 'p3')])
+    CONTRACT['apply fixes task_B'] = { ok: true, problem: '', task: 'task_B', decisions: [], contradicts: [], left: ['p3: its text is not in the task'] }
+    var r = await runOnce()
+    var b = blockedB(r)
+    eq('reason', b && b.reason, "task_B: round 3's paste-in fixes were not applied: the drafter left p3: its text is not in the task")
+    eq('logged', linesOf('review-fixes', 'task review round 3').map(function (l) { return [l.ended, l.left] }), [['left', ['p3: its text is not in the task']]])
+    eq('not accepted', has('accept task_B'), false)
+    eq('listed', part('Blocked tasks').indexOf("- task_B: task_B: round 3's paste-in fixes were not applied") >= 0, true)
+  },
+  'a run stopped after a change contract\'s third round applies its fixes when started again': async function () {
+    contractRounds([findingOf('c3', false, 'p3')])
+    await stoppedAt('task_B fix contract 3')
+    resumeAt(3)
+    await runOnce()
+    eq('applied in this pass', CALLS.filter(function (c) { return c === 'task_B fix contract 3' }).length, 1)
+    eq('logged', linesOf('review-fixes', 'change contract review round 3').map(function (l) { return l.ended }), ['applied'])
+    eq('no fourth round', has('task_B pre-round check 4') || has('task_B contract review 4'), false)
+    eq('accepted', has('task_B accept contract'), true)
+  },
+  'a run stopped after a change contract\'s low-only round 1 accepts it when started again': async function () {
+    withDraft('task_B')
+    CONTRACT['task_B contract review 1'] = roundOf('needs changes', [findingOf('c-wording', true, 'w')])
+    await stoppedAt('task_B accept contract')
+    resumeAt(1)
+    await runOnce()
+    eq('no further round', has('task_B fix contract 1') || has('task_B resume fix contract') || has('task_B pre-round check 2'), false)
+    eq('accepted', has('task_B accept contract'), true)
+    eq('listed', part('Left for the next build').indexOf('- task_B (change contract review, round 1): c-wording') >= 0, true)
+  },
+  'a run stopped after a change contract\'s low-only round 2 accepts it when started again': async function () {
+    withDraft('task_B')
+    CONTRACT['task_B contract review 1'] = roundOf('needs changes', [findingOf('c1', false, 'p1')])
+    CONTRACT['task_B contract review 2'] = roundOf('needs changes', [findingOf('c-wording', true, 'w')])
+    await stoppedAt('task_B accept contract')
+    resumeAt(2)
+    await runOnce()
+    eq('no further round', has('task_B fix contract 2') || has('task_B resume fix contract') || has('task_B pre-round check 3'), false)
+    eq('accepted', has('task_B accept contract'), true)
+    eq('listed', part('Left for the next build').indexOf('- task_B (change contract review, round 2): c-wording') >= 0, true)
+  },
+  'a run stopped after a change contract\'s third-round fixes were applied doesn\'t apply them twice': async function () {
+    contractRounds([findingOf('c3', false, 'p3')])
+    await stoppedAt('task_B accept contract')
+    resumeAt(3)
+    await runOnce()
+    eq('saved as applied', FS[tf('task_B', 2) + '/contract/round-3/output.json'].fixed, true)
+    eq('not applied again', has('task_B fix contract 3'), false)
+    eq('no fourth round', has('task_B pre-round check 4') || has('task_B contract review 4'), false)
+    eq('accepted', has('task_B accept contract'), true)
+  },
+  'a run started again still blocks a third round it can\'t settle': async function () {
+    contractRounds([findingOf('c3', false, '')])
+    await stoppedAt('record 02-task_B/contract')
+    resumeAt(3)
+    var r = await runOnce()
+    var b = blockedB(r)
+    eq('reason', b && b.reason, "plan_task_B and task_B: review didn't settle the change contract after the third round: a finding above low severity has no paste-in fix")
+    eq('verdict', b && b.lastVerdict, 'needs changes')
+    eq('open findings', b && b.openFindings, ['c3\nVerdict: needs changes'])
+    eq('not accepted', has('task_B accept contract'), false)
+    eq('listed', part('Blocked tasks').indexOf("a finding above low severity has no paste-in fix (last review verdict: needs changes)\n  - c3") >= 0, true)
+  },
+  'a run started again still blocks a saved third round marked not reproduced that it can\'t settle': async function () {
+    contractRounds([])
+    CONTRACT['task_B contract review 3'] = roundOf('not reproduced', [findingOf('c3', false, '')])
+    await stoppedAt('record 02-task_B/contract')
+    resumeAt(3)
+    var r = await runOnce()
+    var b = blockedB(r)
+    eq('reason', b && b.reason, "plan_task_B and task_B: review didn't settle the change contract after the third round: a finding above low severity has no paste-in fix")
+    eq('not accepted', has('task_B accept contract'), false)
+  },
+  'a run stopped after a third round marked not reproduced applies its fixes when started again': async function () {
+    contractRounds([])
+    CONTRACT['task_B contract review 3'] = roundOf('not reproduced', [findingOf('c3', false, 'p3')])
+    await stoppedAt('task_B fix contract 3')
+    resumeAt(3)
+    await runOnce()
+    eq('applied', has('task_B fix contract 3'), true)
+    eq('built', has('task_B post-fix check'), true)
+    eq('accepted', has('task_B accept contract'), true)
+  },
+  'a run stopped after a round 1 marked not reproduced runs the next round when started again': async function () {
+    withDraft('task_B')
+    CONTRACT['task_B contract review 1'] = roundOf('not reproduced', [findingOf('c1', false, 'p1')])
+    CONTRACT['task_B contract review 2'] = roundOf('ready', [])
+    await stoppedAt('task_B fix contract 1')
+    resumeAt(1)
+    await runOnce()
+    eq('fixed', has('task_B resume fix contract'), true)
+    eq('next round', has('task_B contract review 2'), true)
+    eq('accepted', has('task_B accept contract'), true)
+  },
+  'the change contract state step types the saved round it reads back': async function () {
+    withDraft('task_B')
+    CONTRACT['task_B contract review 1'] = roundOf('ready', [])
+    await runOnce()
+    var lr = OPTS['task_B contract state'].schema.properties.lastRound
+    eq('type', lr.type, ['object', 'null'])
+    eq('required', lr.required, ['verdict', 'findings', 'report', 'fixed'])
+    eq('findings', lr.properties.findings.items.required.indexOf('low') >= 0, true)
+  },
+  'a change contract\'s third-round drafter applies the structured paste-in fixes, not the report\'s prose': async function () {
+    contractRounds([findingOf('c3', false, 'p3'), findingOf('c-low', true, '')])
+    CONTRACT['task_B contract review 3'].report = 'c-prose: paste other (Contradicts dec_z)\nVerdict: needs changes'
+    await runOnce()
+    var p = PROMPTS['task_B fix contract 3'] || ''
+    eq('structured fix given', p.indexOf('1. c3 (fix: p3)') >= 0, true)
+    eq('prose not given', p.indexOf('c-prose') < 0, true)
+    eq('low with no fix not given', p.indexOf('c-low') < 0, true)
+    eq('accepted', has('task_B accept contract'), true)
+  },
+  'a task\'s low-severity finding with no paste-in fix doesn\'t block the third round': async function () {
+    taskRounds([findingOf('t3', false, 'p3'), findingOf('t-low', true, '')])
+    var r = await runOnce()
+    eq('accepted', has('accept task_B'), true)
+    eq('no block', blockedB(r), undefined)
+    eq('listed', part('Left for the next build').indexOf('- task_B (task review, round 3): t-low') >= 0, true)
+    eq('not pasted', (PROMPTS['apply fixes task_B'] || '').indexOf('t-low') < 0, true)
+  },
+  'a third-round apply step that fails blocks the task': async function () {
+    taskRounds([findingOf('t3', false, 'p3')])
+    FAIL['apply fixes task_B'] = true
+    var r = await runOnce()
+    var b = blockedB(r)
+    eq('reason', b && b.reason, "task_B: round 3's paste-in fixes were not applied: the step that applies them failed")
+    eq('logged', linesOf('review-fixes', 'task review round 3').map(function (l) { return l.ended }), ['failed: failed: apply fixes task_B'])
+    eq('not accepted', has('accept task_B'), false)
+    eq('listed', part('Blocked tasks').indexOf("- task_B: task_B: round 3's paste-in fixes were not applied") >= 0, true)
+  },
+  'a paste-in fix the drafter couldn\'t apply blocks the change contract': async function () {
+    contractRounds([findingOf('c3', false, 'p3')])
+    CONTRACT['task_B fix contract 3'] = { ok: true, problem: '', noSymbols: false, plan: 'plan_task_B', decisions: [], contradicts: [], left: ['p3: its text is not in the plan'] }
+    var r = await runOnce()
+    var b = blockedB(r)
+    eq('reason', b && b.reason, "plan_task_B and task_B: round 3's paste-in fixes were not applied: the drafter left p3: its text is not in the plan")
+    eq('logged', linesOf('review-fixes', 'change contract review round 3').map(function (l) { return [l.ended, l.left] }), [['left', ['p3: its text is not in the plan']]])
+    eq('not built', has('task_B post-fix check'), false)
+    eq('not accepted', has('task_B accept contract'), false)
+  },
+  'a low-severity finding\'s third-round fix that needs a decision blocks the task': async function () {
+    taskRounds([findingOf('t3', false, 'p3'), Object.assign(findingOf('t-low', true, 'w'), { needsDecision: true })])
+    var r = await runOnce()
+    var b = blockedB(r)
+    eq('reason', b && b.reason, "task_B: review didn't settle it after the third round: a fix needs a decision")
+    eq('no fixes applied', has('apply fixes task_B'), false)
+    eq('not accepted', has('accept task_B'), false)
+  },
+  'the end-of-run list holds the low findings of both reviews across a stop': async function () {
+    REVIEWS.task_B = [{ verdict: 'needs changes', findings: [findingOf('t-wording', true, 'w')] }]
+    withDraft('task_B')
+    CONTRACT['task_B contract review 1'] = roundOf('needs changes', [findingOf('c-wording', true, 'w')])
+    await stoppedAt('task_B review brief 1')
+    await runOnce()
+    var left = part('Left for the next build')
+    eq('task review', left.indexOf('- task_B (task review, round 1): t-wording') >= 0, true)
+    eq('change contract review', left.indexOf('- task_B (change contract review, round 1): c-wording') >= 0, true)
+  },
+  'a run stopped after a change contract\'s third-round fixes but before they were saved tells the drafter not to paste them twice': async function () {
+    contractRounds([findingOf('c3', false, 'p3')])
+    var seen = 0
+    await stoppedWhen(function (p, o) { return o.label === 'record contract/round-3' && ++seen === 2 })
+    resumeAt(3)
+    await runOnce()
+    eq('told', PROMPTS['task_B fix contract 3'].indexOf("A fix whose text to paste in already stands in the plan in place of the text it replaces is applied") >= 0, true)
+    eq('accepted', has('task_B accept contract'), true)
+  },
+  'a run started again settles a saved round whose report the state step read back with other whitespace': async function () {
+    withDraft('task_B')
+    CONTRACT['task_B contract review 1'] = roundOf('needs changes', [findingOf('c1', false, 'p1')])
+    CONTRACT['task_B contract review 2'] = roundOf('needs changes', [findingOf('c-wording', true, 'w')])
+    await stoppedAt('task_B accept contract')
+    HOOKS['task_B contract state'] = function () {
+      var saved = FS[tf('task_B', 2) + '/contract/round-2/output.json']
+      CONTRACT['task_B contract state'] = { ok: true, problem: '', state: 'proposed', plan: 'plan_task_B', priorRounds: 2, lastReport: saved.report + '\n', lastRound: saved }
+    }
+    await runOnce()
+    eq('no further round', has('task_B resume fix contract') || has('task_B pre-round check 3'), false)
+    eq('accepted', has('task_B accept contract'), true)
+    eq('listed', part('Left for the next build').indexOf('- task_B (change contract review, round 2): c-wording') >= 0, true)
+  },
+  'a run stopped after a change contract\'s third round was recorded but before it was logged applies its fixes when started again': async function () {
+    contractRounds([findingOf('c3', false, 'p3')])
+    await stoppedWhen(function (p, o) { return o.label === 'save run log' && p.indexOf('"what":"change contract review round 3"') >= 0 })
+    resumeAt(3)
+    await runOnce()
+    eq('applied', has('task_B fix contract 3'), true)
+    eq('no fourth round', has('task_B pre-round check 4') || has('task_B contract review 4'), false)
+    eq('accepted', has('task_B accept contract'), true)
+  },
+  'a run stopped as a change contract was accepted still lists its low findings': async function () {
+    withDraft('task_B')
+    CONTRACT['task_B contract review 1'] = roundOf('needs changes', [findingOf('c-wording', true, 'w')])
+    await stoppedAt('task_B accept contract')
+    HOOKS['task_B contract state'] = function () { CONTRACT['task_B contract state'] = { ok: true, problem: '', state: 'ready', plan: 'plan_task_B', priorRounds: 0, lastReport: '' } }
+    await runOnce()
+    eq('no further round', has('task_B pre-round check 1') || has('task_B accept contract'), false)
+    eq('listed', part('Left for the next build').indexOf('- task_B (change contract review, round 1): c-wording') >= 0, true)
+  },
+  'a low-severity finding the run fixed in round 3 is not listed as open': async function () {
+    contractRounds([findingOf('c3', false, 'p3'), findingOf('c-low', true, 'w')])
+    await runOnce()
+    eq('accepted', has('task_B accept contract'), true)
+    eq('not listed', part('Left for the next build').indexOf('c-low') < 0, true)
+  },
+}
+// the settle tests run with TESTS, so a runAll that lists TESTS runs them too
+Object.assign(TESTS, SETTLE_TESTS)
+
 async function runAll() {
-  var names = Object.keys(TESTS)
+  var all = Object.assign({}, TESTS, REVISION_TESTS)
+  var names = Object.keys(all).filter(function (n) { return !ONLY || new RegExp(ONLY).test(n) })
+  if (!names.length) throw new Error('no workflow test matches ' + ONLY)
   for (var i = 0; i < names.length; i++) {
     reset()
     var before = FAILED.length
-    try { await TESTS[names[i]]() } catch (e) { FAILED.push(names[i] + ': threw ' + e.message) }
+    try { await all[names[i]]() } catch (e) { FAILED.push(names[i] + ': threw ' + e.message) }
     print((FAILED.length === before ? 'ok   ' : 'FAIL ') + names[i])
   }
   FAILED.forEach(function (f) { print(f) })

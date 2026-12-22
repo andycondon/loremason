@@ -7,10 +7,10 @@ var RF = ARGS.runFolder
 var STAGE_NAMES = ['contract', 'measure', 'plan', 'waves', 'rounds']
 var ACTOR_FAKE = 'run:R'
 var CHOICES = {}
-var FS, GIT, CALLS, FAIL, PLANS, REVIEWED, LOG, STATUS, NOPRODUCT, DEPS, REVIEWS, CONTRA, CONTRACT, PROMPTS, OPTS, CONTRACTOF, UNCOVERED, CWRONG, DERIVED, INFLIGHT, MAXINFLIGHT, BRIEFLINE, FILES, WAVE0, REPORTED, CHECKOUTS, GATE, TOOLS, FIXED, SUITE, EMPTYPICK, HOOKS, CUT, RECUT, MISFIT, MEASURE, MEASURERUN, SLOW, FIXPLANS, FIXPLANBY, SLOWCMD, DECISIONS, REQS, SETBY, DECS, USAGE
+var FS, GIT, CALLS, FAIL, PLANS, REVIEWED, LOG, STATUS, NOPRODUCT, DEPS, REVIEWS, CONTRA, CONTRACT, PROMPTS, OPTS, CONTRACTOF, UNCOVERED, CWRONG, DERIVED, INFLIGHT, MAXINFLIGHT, BRIEFLINE, FILES, WAVE0, REPORTED, CHECKOUTS, GATE, TOOLS, FIXED, SUITE, EMPTYPICK, HOOKS, CUT, RECUT, MISFIT, MEASURE, MEASURERUN, SLOW, FIXPLANS, FIXPLANBY, SLOWCMD, DECISIONS, REQS, SETBY, DECS, USAGE, COVUNKNOWN
 var DEFAULT_TOOLS = ['format', 'build', 'check', 'api', 'test'].map(function (n) { return { name: n, role: 'gate', command: 'run-' + n } })
 
-function reset() { FS = {}; GIT = ['base']; CALLS = []; FAIL = {}; PLANS = {}; REVIEWED = {}; LOG = []; STATUS = {}; NOPRODUCT = {}; DEPS = {}; REVIEWS = {}; CONTRA = {}; CONTRACT = {}; CHOICES = {}; PROMPTS = {}; OPTS = {}; CONTRACTOF = {}; UNCOVERED = {}; CWRONG = {}; DERIVED = {}; INFLIGHT = 0; MAXINFLIGHT = 0; BRIEFLINE = {}; FILES = {}; WAVE0 = {}; REPORTED = {}; CHECKOUTS = []; GATE = {}; TOOLS = {}; FIXED = {}; SUITE = {}; EMPTYPICK = {}; HOOKS = {}; CUT = {}; RECUT = {}; MISFIT = {}; MEASURE = {}; MEASURERUN = {}; SLOW = {}; FIXPLANS = {}; FIXPLANBY = {}; SLOWCMD = {}; DECISIONS = {}; REQS = {}; SETBY = {}; DECS = {}; USAGE = {} }
+function reset() { FS = {}; GIT = ['base']; CALLS = []; FAIL = {}; PLANS = {}; REVIEWED = {}; LOG = []; STATUS = {}; NOPRODUCT = {}; DEPS = {}; REVIEWS = {}; CONTRA = {}; CONTRACT = {}; CHOICES = {}; PROMPTS = {}; OPTS = {}; CONTRACTOF = {}; UNCOVERED = {}; CWRONG = {}; DERIVED = {}; INFLIGHT = 0; MAXINFLIGHT = 0; BRIEFLINE = {}; FILES = {}; WAVE0 = {}; REPORTED = {}; CHECKOUTS = []; GATE = {}; TOOLS = {}; FIXED = {}; SUITE = {}; EMPTYPICK = {}; HOOKS = {}; CUT = {}; RECUT = {}; MISFIT = {}; MEASURE = {}; MEASURERUN = {}; SLOW = {}; FIXPLANS = {}; FIXPLANBY = {}; SLOWCMD = {}; DECISIONS = {}; REQS = {}; SETBY = {}; DECS = {}; USAGE = {}; COVUNKNOWN = {} }
 function head() { return 'c' + (GIT.length - 1) }
 function planOf(id) {
   return PLANS[id] || [{ id: 'B1', wave: 1, title: 't1', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f1'] } }, { id: 'B2', wave: 2, title: 't2', brief: 'do 2', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f2'] } }]
@@ -63,6 +63,15 @@ function roundsOf(TF) {
   })
 }
 
+// a task's saved revision, as the resume prompt reads it: the contract-wrong record's revision, with the re-plan's briefs and the revision waves' briefs
+function revisionOf(TF) {
+  var r = (FS[TF + '/contract-wrong/output.json'] || {}).revision
+  if (!r) return null
+  var p = FS[TF + '/revision/plan/output.json']
+  var wv = waveState(TF + '/revision/waves/briefs/')
+  return Object.assign({}, r, { briefs: p && p.ok ? p.briefs : [], passed: wv.passed, implemented: wv.implemented, failed: wv.failed })
+}
+
 // resume reads the run folder as the prompt asks: a field the prompt doesn't name is left out, so a test catches a prompt that omits one
 function resume(prompt) {
   var asks = function (s) { return !prompt || prompt.indexOf(s) >= 0 }
@@ -79,6 +88,7 @@ function resume(prompt) {
       contract: hasPlan && asks('.setup.contract') ? (pin.setup.contract || '') : '',
       briefs: hasPlan ? FS[TF + '/plan/output.json'].briefs.map(function (b) { return { id: b.id, wave: b.wave, title: b.title, model: b.model, test: b.test, bounds: b.bounds, derived: b.derived } }) : [],
       contractWrong: (FS[TF + '/contract-wrong/output.json'] || {}).count || 0, contractActions: (FS[TF + '/contract-wrong/output.json'] || {}).actions || [],
+      revision: asks('revision/waves/briefs/') ? revisionOf(TF) : null,
       block: blockOf(TF, asks('openFindings, class}')), passed: passed, rounds: roundsOf(TF),
     }
   })
@@ -107,7 +117,8 @@ async function agent(prompt, opts) {
   if (L.indexOf('review task_') === 0) {
     var m = L.match(/^review (task_\w+) \((\d+)\)$/)
     var rr = (REVIEWS[m[1]] || [])[parseInt(m[2]) - 1] || {}
-    return { ok: true, problem: '', verdict: rr.verdict || 'ready', findings: rr.findings || [], block: rr.block || '', blockDetail: rr.blockDetail || '' }
+    var rf = (rr.findings || []).map(function (f) { return typeof f === 'string' ? { text: f, low: false, fix: 'paste ' + f, why: '', needsDecision: false, contradicts: [] } : f })
+    return { ok: true, problem: '', verdict: rr.verdict || 'ready', findings: rf, block: rr.block || '', blockDetail: rr.blockDetail || '' }
   }
   if (L.indexOf('accept ') === 0) return { ok: true, problem: '', accepted: true }
   // the run's usage, as run-usage.sh gives it: each label asked for that an agent ran under, with 2 turns and 100 output tokens unless USAGE names it (USAGE[label] false: not available); USAGE.notFound: no journal found; USAGE.fail: the step fails
@@ -158,6 +169,8 @@ async function agent(prompt, opts) {
   }
   if (/ task check$/.test(L)) { var cid = L.split(' ')[0]; return { ok: true, problem: '', status: STATUS[cid] || 'accepted', namesProduct: !NOPRODUCT[cid] } }
   if (CONTRACT[L]) return CONTRACT[L]
+  // the examples build after round 3's fixes unless a test says otherwise
+  if (/ post-fix check$/.test(L)) return { ok: true, problem: '', passed: true, report: '' }
   if (/ pre-round check \d$/.test(L)) return { ok: true, problem: '', passed: true, report: '' }
   if (/ contract review brief \d$/.test(L)) return { ok: true, problem: '', brief: 'brief' }
   if (/ contract review \d$/.test(L)) return { ok: true, problem: '', verdict: 'needs changes', report: 'Verdict: needs changes', block: '', blockDetail: '' }
@@ -187,8 +200,8 @@ async function agent(prompt, opts) {
   }
   if (/ [BF]\d (gate|regate) \w+$/.test(L)) return (Array.isArray(GATE[L]) ? GATE[L].shift() : GATE[L]) || { ok: true, problem: '', passed: true, failures: [], changed: [] }
   if (/ wave 0 check$/.test(L)) return WAVE0[L.split(' ')[0]] || { ok: true, problem: '', builds: true, ran: 1, passed: [] }
-  if (/ [BF]\d derive$/.test(L)) { var dl = L.replace(/ derive$/, ''); return { ok: true, problem: '', callSites: DERIVED[dl] ? DERIVED[dl].callSites : [], goldenFiles: DERIVED[dl] ? DERIVED[dl].goldenFiles : [] } }
-  if (/ (fix )?coverage( \d+)?$/.test(L)) return { ok: true, problem: '', uncovered: UNCOVERED[L.split(' ')[0]] || [] }
+  if (/ [BF]\d (recut )?derive$/.test(L)) { var dl = L.replace(/ derive$/, ''); return { ok: true, problem: '', callSites: DERIVED[dl] ? DERIVED[dl].callSites : [], goldenFiles: DERIVED[dl] ? DERIVED[dl].goldenFiles : [] } }
+  if (/ (fix )?coverage( \d+)?$/.test(L)) return { ok: true, problem: '', uncovered: UNCOVERED[L.split(' ')[0]] || [], unknown: COVUNKNOWN[L.split(' ')[0]] || [] }
   if (/ measure setup$/.test(L)) return MEASURE[L.split(' ')[0]] || { ok: true, problem: '', contract: '', folders: [], command: '' }
   if (/ measure run$/.test(L)) return MEASURERUN[L] || { ok: true, problem: '', summary: 'measured', stopped: false }
   if (/ plan$/.test(L)) { var id = L.split(' ')[0]; return { ok: true, problem: '', gaps: [], contradicts: CONTRA['plan ' + id] || [], decisions: DECS[L] || [], briefs: planOf(id) } }

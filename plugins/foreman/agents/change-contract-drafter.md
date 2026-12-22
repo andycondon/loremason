@@ -68,7 +68,7 @@ When the brief says it is a run, a choice above the bar (it changes what a requi
 ## Write the plan
 
 - **`new`:** run `LOREMASON_WORKSPACE=<the workspace> mason new plan --title "Change contract: <the task's title>" --derived-from <task ID> --part-of <slug>`, and write the body into the file it prints.
-- **`revise <plan>`:** draft first, then compare with the plan's body. If nothing would change, write nothing and say so. Otherwise edit that plan's body (and its title, if the task's title changed) in place: a proposed plan isn't sealed, so no `mason revise`. Write no second plan, and leave plans out of force as they are.
+- **`revise <plan>`:** draft first, then compare with the plan's body. If nothing would change, write nothing and say so. Otherwise edit that plan's body (and its title, if the task's title changed) in place: a proposed plan isn't sealed, so no `mason revise`. Write no second plan, and leave plans out of force as they are. When the brief says a brief's 'contract wrong' report sent the plan back, start from the plan's body rather than a fresh draft, and change what the report needs.
 
 The body has exactly three sections, in this order, and nothing before, between or after them: no diagrams, no prose describing a typed model, no list of files touched or overlaps, and no open questions or options weighed.
 
