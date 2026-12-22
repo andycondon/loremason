@@ -40,7 +40,9 @@
       "$ref": "common.json#/$defs/links"
     },
     "derived_from": {
-      "$ref": "common.json#/$defs/links"
+      "description": "empty; nothing links along it, and a task may still hold it as []",
+      "type": "array",
+      "maxItems": 0
     },
     "covers": {
       "$ref": "common.json#/$defs/links"

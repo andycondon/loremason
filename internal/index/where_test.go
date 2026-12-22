@@ -950,7 +950,6 @@ func TestOverviewHoldsWhatTheREADMEShows(t *testing.T) {
 			"involves:", "  - {to: who_k1m2n3, role: decides}", "  - {to: who_k4m5n6, role: consulted}"),
 		"actor/who_k1m2n3.md":        record("who_k1m2n3", "Zed", "kind: person"),
 		"actor/who_k4m5n6.md":        record("who_k4m5n6", "Ann", "kind: person"),
-		"tech-spec/ts_d1d1d1.md":     record("ts_d1d1d1", "The design", "status: accepted", "part_of: "+iniA),
 		"prd/prd_p1p1p1.md":          withList(record("prd_p1p1p1", "The PRD", "status: leaning", "part_of: "+iniA)),
 		"task/task_t3t3t3.md":        task("task_t3t3t3", "Same title", iniA, "progress: done"),
 		"task/task_t1t1t1.md":        task("task_t1t1t1", "Same title", iniA, "progress: in_progress"),
@@ -975,10 +974,7 @@ func TestOverviewHoldsWhatTheREADMEShows(t *testing.T) {
 	if len(o.People) != 2 || o.People[0].Title != "Zed" || o.People[0].Role != "decides" || o.People[1].Title != "Ann" || o.People[1].Role != "consulted" {
 		t.Errorf("people = %+v, want the record's order, not sorted", o.People)
 	}
-	if len(o.TechSpecs) != 1 || o.TechSpecs[0].ID != "ts_d1d1d1" || o.TechSpecs[0].Path != "graph/tech-spec/ts_d1d1d1.md" || o.TechSpecs[0].Status != "accepted" {
-		t.Errorf("tech specs = %+v", o.TechSpecs)
-	}
-	if len(o.PRDs) != 1 || o.PRDs[0].Status != "leaning" || o.PRDs[0].Progress != "" {
+	if len(o.PRDs) != 1 || o.PRDs[0].Path != "graph/prd/prd_p1p1p1.md" || o.PRDs[0].Status != "leaning" || o.PRDs[0].Progress != "" {
 		t.Errorf("prds = %+v", o.PRDs)
 	}
 	var tasks []string

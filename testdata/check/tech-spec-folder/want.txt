@@ -1,0 +1,2 @@
+graph/task/task_t1t1t1.md:8: error: `derived_from` has 1 item; it takes at most 0 items
+graph/tech-spec:1: error: no record type has the folder `tech-spec`

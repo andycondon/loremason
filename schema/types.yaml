@@ -11,7 +11,7 @@
 #                   former folder isn't a type's folder: mason new and Find don't know it. Neither
 #                   may be any type's prefix or folder, own or former. Optional.
 # revisable         Whether the record keeps a `revisions` list.
-# document          Marks a type as prose we wrote (finding, idea, tech spec, PRD, plan). Evidence can quote
+# document          Marks a type as prose we wrote (finding, idea, PRD, plan). Evidence can quote
 #                   any of them: an edge's `to` may name `document`. Loading checks that a document
 #                   is revisable with revisions left to git, has title and body in `meaning`, and has
 #                   generated_by (to activity) and attributed_to (to actor) edges and schema fields.
@@ -448,26 +448,6 @@ types:
       chooses: []
       criteria: []
 
-  tech_spec:
-    prefix: ts
-    formerly: {folder: design-doc, prefixes: [dd]}
-    layer: committing
-    document: true
-    closed: [rejected, deprecated, superseded]
-    revisable: true
-    revisions_inline: false
-    meaning: [title, body]
-    edges:
-      part_of: {to: [initiative], propagates: false}
-      generated_by: {to: [activity], propagates: false}
-      attributed_to: {to: [actor], propagates: false}
-      elaborates: {to: [prd, requirement], propagates: true}
-      relies_on: {to: [belief], propagates: true}
-    template: |
-      status: proposed
-      part_of: []
-      elaborates: []
-
   task:
     prefix: task
     layer: committing
@@ -489,7 +469,6 @@ types:
     edges:
       part_of: {to: [initiative], propagates: false}
       implements: {to: [requirement], propagates: true}
-      derived_from: {to: [tech_spec], propagates: true}
       covers: {to: [finding], propagates: true}
       generated_by: {to: [activity], propagates: false}
       blocked_by: {to: [any], propagates: false}
@@ -500,7 +479,6 @@ types:
       progress: todo
       part_of: []
       implements: []
-      derived_from: []
     body: |
       ## Intent
 

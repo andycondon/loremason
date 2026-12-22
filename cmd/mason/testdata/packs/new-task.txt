@@ -19,7 +19,6 @@ progress: todo
 part_of:
   - ini_a1b2c3
 implements: []
-derived_from: []
 generated_by: actv_b6kk4t
 created: <date>
 ---
