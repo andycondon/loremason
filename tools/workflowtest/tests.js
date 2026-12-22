@@ -2415,7 +2415,7 @@ var SETTLE_TESTS = {
   'a change contract\'s third-round paste-in fixes are applied and the run accepts it': async function () {
     contractRounds([findingOf('c3', false, 'p3')])
     var r = await runOnce()
-    eq('fixes pasted', PROMPTS['task_B fix contract 3'].indexOf('c3: paste p3') >= 0, true)
+    eq('fixes pasted', PROMPTS['task_B fix contract 3'].indexOf('c3 (fix: p3)') >= 0, true)
     eq('no fourth round', has('task_B pre-round check 4') || has('task_B contract review 4'), false)
     eq('accepted', has('task_B accept contract'), true)
     eq('acceptance listed', part('Accepted only by the run').indexOf('- plan_task_B (plan)') >= 0, true)
@@ -2428,7 +2428,7 @@ var SETTLE_TESTS = {
     CONTRACT['task_A revision contract review 3'] = roundOf('needs changes', [findingOf('r3', false, 'p3'), findingOf('r-low', true, '')])
     var r = await runOnce()
     var fix = CALLS.indexOf('task_A revision fix contract 3'), check = CALLS.indexOf('task_A revision post-fix check'), acc = CALLS.indexOf('task_A revision accept contract')
-    eq('fixes pasted', (PROMPTS['task_A revision fix contract 3'] || '').indexOf('r3: paste p3') >= 0, true)
+    eq('fixes pasted', (PROMPTS['task_A revision fix contract 3'] || '').indexOf('r3 (fix: p3)') >= 0, true)
     eq('built after the fixes, then accepted', fix >= 0 && fix < check && check < acc, true)
     eq('no fourth round', has('task_A revision pre-round check 4') || has('task_A revision contract review 4'), false)
     eq('re-planned', has('task_A revision plan'), true)
@@ -2596,6 +2596,16 @@ var SETTLE_TESTS = {
     eq('type', lr.type, ['object', 'null'])
     eq('required', lr.required, ['verdict', 'findings', 'report', 'fixed'])
     eq('findings', lr.properties.findings.items.required.indexOf('low') >= 0, true)
+  },
+  'a change contract\'s third-round drafter applies the structured paste-in fixes, not the report\'s prose': async function () {
+    contractRounds([findingOf('c3', false, 'p3'), findingOf('c-low', true, '')])
+    CONTRACT['task_B contract review 3'].report = 'c-prose: paste other (Contradicts dec_z)\nVerdict: needs changes'
+    await runOnce()
+    var p = PROMPTS['task_B fix contract 3'] || ''
+    eq('structured fix given', p.indexOf('1. c3 (fix: p3)') >= 0, true)
+    eq('prose not given', p.indexOf('c-prose') < 0, true)
+    eq('low with no fix not given', p.indexOf('c-low') < 0, true)
+    eq('accepted', has('task_B accept contract'), true)
   },
   'the end-of-run list holds the low findings of both reviews across a stop': async function () {
     REVIEWS.task_B = [{ verdict: 'needs changes', findings: [findingOf('t-wording', true, 'w')] }]
