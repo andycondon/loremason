@@ -42,7 +42,13 @@ added or removed here alone. */ -}}
 
 {{if .Tasks}}
 ## Tasks
-
+{{if .Order}}
+```mermaid
+flowchart LR
+{{range .Tasks}}  {{.ID}}["{{box .Title}}"]
+{{end}}{{range .Order}}  {{.After}} --> {{.Task}}
+{{end}}```
+{{end}}
 {{range .Tasks -}}
 - {{$.Record .Summary}}{{with $.Standing .}}: {{.}}{{end}}
 {{end}}{{end -}}

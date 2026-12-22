@@ -168,6 +168,73 @@ func TestREADMEListsAnOnlyPromotedTaskUnderTasks(t *testing.T) {
 	assert.NotContains(t, got, "Promoted tasks")
 }
 
+func TestREADMEDrawsWhichTaskWaitsOnWhich(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		records map[string]string
+		want    string // the Tasks section, up to the first task's line
+	}{
+		{"tasks that wait on each other", map[string]string{
+			"task/task_t1t1t1.md": task("task_t1t1t1", "Build the index", iniA),
+			"task/task_t2t2t2.md": task("task_t2t2t2", "Add the query box", iniA, "blocked_by: [task_t1t1t1]"),
+			"task/task_t3t3t3.md": task("task_t3t3t3", "Rank the results", iniA, "blocked_by: [task_t1t1t1]"),
+		}, "\n```mermaid\nflowchart LR\n" +
+			"  task_t2t2t2[\"Add the query box\"]\n  task_t1t1t1[\"Build the index\"]\n  task_t3t3t3[\"Rank the results\"]\n" +
+			"  task_t1t1t1 --> task_t2t2t2\n  task_t1t1t1 --> task_t3t3t3\n```\n\n"},
+		{"a promoted task in the order", map[string]string{
+			"artifact/art_a1a1a1.md": record("art_a1a1a1", "Issue", "kind: issue", "url: https://github.com/o/r/issues/1"),
+			"task/task_p1p1p1.md":    promoted("Connect the crawler"),
+			"task/task_t1t1t1.md":    task("task_t1t1t1", "Build the index", iniA, "blocked_by: [task_p1p1p1]"),
+		}, "\n```mermaid\nflowchart LR\n" +
+			"  task_t1t1t1[\"Build the index\"]\n  task_p1p1p1[\"Connect the crawler\"]\n" +
+			"  task_p1p1p1 --> task_t1t1t1\n```\n\n"},
+		{"no task waits on another", map[string]string{
+			"task/task_t1t1t1.md": task("task_t1t1t1", "Build the index", iniA),
+			"task/task_t2t2t2.md": task("task_t2t2t2", "Add the query box", iniA),
+		}, "\n"},
+		{"the only blockers aren't listed", map[string]string{
+			"initiative/" + iniB + ".md": initiative(iniB, "beta"),
+			"task/task_r1r1r1.md":        record("task_r1r1r1", "Rejected", "status: rejected", "part_of: "+iniA),
+			"task/task_t2t2t2.md":        task("task_t2t2t2", "Elsewhere", iniB),
+			"task/task_t1t1t1.md":        task("task_t1t1t1", "Build the index", iniA, "blocked_by: [task_r1r1r1, task_t2t2t2]"),
+		}, "\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			c.records["initiative/"+iniA+".md"] = initiative(iniA, "alpha")
+			got := readme(t, overview(t, workspace(t, c.records), "alpha"))
+			_, tasks, found := strings.Cut(got, "\n## Tasks\n")
+			require.True(t, found, got)
+			assert.True(t, strings.HasPrefix(tasks, c.want+"- "), tasks)
+			assert.Equal(t, strings.Contains(c.want, "mermaid"), strings.Contains(got, "mermaid"), got)
+		})
+	}
+}
+
+func TestREADMEWritesATitleAsTheTextOfItsBox(t *testing.T) {
+	for _, c := range []struct{ name, title, want string }{
+		{"quotes, brackets and backticks", "Fix the \"index\" [now] with `mason sync`", "Fix the 'index' #91;now#93; with 'mason sync'"},
+		{"characters Mermaid reads", "Style: a<b> & c; #1 100%", "Style#58; a#60;b#62; #38; c#59; #35;1 100#37;"},
+		{"letters and marks that are safe", "Prüfe pre-commit's blocked_by (v2.0), 日本", "Prüfe pre-commit's blocked_by (v2.0), 日本"},
+		{"several lines", "Build\n  the index", "Build the index"},
+		{"as long as a box shows", strings.Repeat("a", 60), strings.Repeat("a", 60)},
+		{"longer, cut at a word", strings.Repeat("word ", 12) + "more", strings.TrimSpace(strings.Repeat("word ", 12)) + "…"},
+		{"longer, with no space", strings.Repeat("é", 61), strings.Repeat("é", 60) + "…"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := readme(t, &index.Overview{
+				Initiative: summary("initiative", iniA, "Alpha", ""),
+				Slug:       "alpha",
+				Tasks: []index.PageEntry{
+					{Summary: summary("task", "task_t1t1t1", c.title, "accepted")},
+					{Summary: summary("task", "task_t2t2t2", "Next", "accepted")},
+				},
+				Order: []index.TaskOrder{{Task: "task_t2t2t2", After: "task_t1t1t1"}},
+			})
+			assert.Contains(t, got, "\n  task_t1t1t1[\""+c.want+"\"]\n")
+		})
+	}
+}
+
 // summary is a record of a type, with its file where the workspace keeps it.
 func summary(typ, id, title, status string) index.Summary {
 	return index.Summary{ID: id, Title: title, Status: status, Path: "graph/" + typ + "/" + id + ".md"}

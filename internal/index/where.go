@@ -68,6 +68,7 @@ type Overview struct {
 	Ideas      []PageEntry // the initiative's ideas
 	PRDs       []PageEntry
 	Tasks      []PageEntry // the initiative's tasks, promoted ones included
+	Order      []TaskOrder // which of Tasks waits on which other, by the ID waited on, then the ID waiting
 	Findings   []PageEntry // findings produced in the initiative's activities; not members, and with no status
 	BOM        []BOMLine   // the initiative's bill of materials: the lines still to decide first, each group by title (see byTitle)
 }
@@ -78,6 +79,13 @@ type PageEntry struct {
 	Summary
 	Progress string   // a task's progress; "" for a promoted task and for other records
 	Tracked  *Tracked // a promoted task's tracking link; nil for every other record
+}
+
+// TaskOrder is one listed task that comes after another: Task is blocked_by
+// After. Unlike Waiting, it covers tasks of any progress, and no blocker that
+// isn't listed.
+type TaskOrder struct {
+	Task, After string // IDs of two of an Overview's Tasks
 }
 
 // BOMLine is a line of an initiative's bill of materials, as its page lists
@@ -547,6 +555,9 @@ func (x *Index) Overview(slug string) (*Overview, error) {
 		o.Tasks = append(o.Tasks, PageEntry{Summary: t.Task, Tracked: &t})
 	}
 	sortByTitle(o.Tasks)
+	if o.Order, err = x.taskOrder(id, o.Tasks); err != nil {
+		return nil, err
+	}
 	if o.Findings, err = x.findings(id); err != nil {
 		return nil, err
 	}
@@ -554,6 +565,33 @@ func (x *Index) Overview(slug string) (*Overview, error) {
 		return nil, err
 	}
 	return o, nil
+}
+
+// taskOrder returns which of tasks, the initiative's listed tasks, waits on which
+// other of them, by the ID waited on, then the ID waiting. A blocked_by link to
+// any other record is left out.
+func (x *Index) taskOrder(ini string, tasks []PageEntry) ([]TaskOrder, error) {
+	listed := map[string]bool{}
+	for _, t := range tasks {
+		listed[t.ID] = true
+	}
+	rows, err := x.db.Query(`SELECT DISTINCT e.src, e.dst FROM edges e JOIN members m ON m.id = e.src
+		WHERE m.initiative = ? AND e.name = 'blocked_by' AND e.src != e.dst ORDER BY e.dst, e.src`, ini)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TaskOrder
+	for rows.Next() {
+		var o TaskOrder
+		if err := rows.Scan(&o.Task, &o.After); err != nil {
+			return nil, err
+		}
+		if listed[o.Task] && listed[o.After] {
+			out = append(out, o)
+		}
+	}
+	return out, rows.Err()
 }
 
 // trimBody returns a record's body with CRLF line endings made LF and the

@@ -25,6 +25,7 @@ import (
 	"path"
 	"strings"
 	"text/template"
+	"unicode"
 
 	"github.com/andycondon/loremason/internal/index" //nolint:depguard // a page renders the index's Overview and PageEntry types; turning this around is left for later
 	"github.com/andycondon/loremason/internal/mdlink"
@@ -54,13 +55,14 @@ var layoutText string
 var layout = template.Must(parse(layoutText))
 
 // parse parses the text of a page's layout, giving it the functions that
-// write Markdown.
+// write Markdown and Mermaid.
 func parse(text string) (*template.Template, error) {
 	return template.New("initiative").Funcs(template.FuncMap{
 		"marker": func() string { return Marker },
 		"text":   mdlink.Text,
 		"trim":   strings.TrimSpace,
 		"item":   item,
+		"box":    box,
 	}).Parse(text)
 }
 
@@ -117,4 +119,35 @@ func (v view) Standing(e index.PageEntry) string {
 		state += ", [issue](" + e.Tracked.URL + ")"
 	}
 	return state
+}
+
+// boxLength is how many characters of a title a box of the task order shows.
+const boxLength = 60
+
+// box writes a title as the text of a box in a Mermaid diagram, between double
+// quotes: on one line, and cut at a word when it is longer than boxLength. A
+// double quote or a backtick becomes a single quote, since some versions of
+// Mermaid read a label as Markdown and don't draw code. Any other character
+// that could mean something to Mermaid is written as its character code.
+func box(title string) string {
+	title = strings.Join(strings.Fields(title), " ")
+	if r := []rune(title); len(r) > boxLength {
+		title = string(r[:boxLength])
+		if i := strings.LastIndexByte(string(r[:boxLength+1]), ' '); i > 0 {
+			title = title[:i]
+		}
+		title += "…"
+	}
+	var b strings.Builder
+	for _, r := range title {
+		switch {
+		case r == '"' || r == '`':
+			b.WriteByte('\'')
+		case unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune(" -_.,/'()…", r):
+			b.WriteRune(r)
+		default:
+			fmt.Fprintf(&b, "#%d;", r)
+		}
+	}
+	return b.String()
 }

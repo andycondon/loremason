@@ -104,6 +104,13 @@ Find things.
 
 ## Tasks
 
+```mermaid
+flowchart LR
+  task_a1a1a1["Build the index"]
+  task_b2b2b2["Ship it"]
+  task_a1a1a1 --> task_b2b2b2
+```
+
 - Build the index ([task_a1a1a1](../../graph/task/task_a1a1a1.md)): in progress
 - Ship it ([task_b2b2b2](../../graph/task/task_b2b2b2.md)): blocked
 === graph/chain/chain_c1c1c1.md
