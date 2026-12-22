@@ -92,7 +92,7 @@ Dashed: schema only. Foreman is a package compiled into `mason`, not a binary of
 
 Later electrical commands land in `sparky`, so `mason --help` doesn't grow with each pack.
 
-**Issue state in `mason where`.** `where`, `show` and `find` show a promoted task's issue title and state through a provider interface. Foreman's provider is compiled into `mason`, and the core reaches it only through that interface.
+**Issue state in `mason where`.** `where`, `show` and `find` show a promoted task's issue title and state, and `pages` its state, through a provider interface. Foreman's provider is compiled into `mason`, and the core reaches it only through that interface.
 
 ## Build order
 
