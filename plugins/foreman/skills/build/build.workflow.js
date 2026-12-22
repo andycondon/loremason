@@ -79,7 +79,7 @@ const S = {
   misfit: obj({ action: STR, reason: STR, brief: BRIEF }, ['action', 'reason']),
   impl: obj({ commits: STRS, departures: STRS, choices: STRS, decisions: STRS, contradicts: STRS, contractWrong: STR }, ['commits', 'departures', 'choices']),
   gateCheckout: obj({ tools: { type: 'array', items: { type: 'object', properties: { name: STR, role: STR, command: STR }, required: ['name', 'role', 'command'] } } }, ['tools']),
-  apiStep: obj({ passed: { type: 'boolean' }, failures: { type: 'array', items: { type: 'object', properties: { files: STRS, text: STR }, required: ['files', 'text'] } }, changed: { type: 'array', items: { type: 'object', properties: { name: STR, file: STR }, required: ['name', 'file'] } } }, ['passed', 'failures', 'changed']),
+  apiStep: obj({ passed: { type: 'boolean' }, failures: { type: 'array', items: { type: 'object', properties: { files: STRS, text: STR }, required: ['files', 'text'] } }, changed: { type: 'array', items: { type: 'object', properties: { name: STR, file: STR, how: STR }, required: ['name', 'file', 'how'] } } }, ['passed', 'failures', 'changed']),
   gateStep: obj({ passed: { type: 'boolean' }, failures: { type: 'array', items: { type: 'object', properties: { files: STRS, text: STR }, required: ['files', 'text'] } } }, ['passed', 'failures']),
   suite: obj({ passed: { type: 'boolean' }, failures: { type: 'array', items: { type: 'object', properties: { files: STRS, text: STR }, required: ['files', 'text'] } } }, ['passed', 'failures']),
   slow: obj({ summary: STR, passed: { type: 'boolean' }, stopped: { type: 'boolean' } }, ['summary', 'passed', 'stopped']),
@@ -129,7 +129,7 @@ function record(stageFolder, input, output, phase) {
 
 const good = (r) => r && r.ok
 
-// The run log is appended to run-log.jsonl as the run goes: flushLog appends the lines made since the last flush, so a host stop loses at most the work since the last flush. A re-run adds its own lines after the earlier ones. Only readLog reads the file back, once, for the end-of-run list.
+// The run log is appended to run-log.jsonl as the run goes: flushLog appends the lines made since the last flush, so a host stop loses at most the work since the last flush. A re-run adds its own lines after the earlier ones. Only readLog reads the file back.
 let LOG_SAVED = 0
 let FLUSHING = Promise.resolve()
 async function flushNow() {
@@ -145,7 +145,7 @@ function flushLog() {
   FLUSHING = FLUSHING.then(() => flushNow())
   return FLUSHING
 }
-// readLog flushes, then reads the whole file back (all passes); the lines it could not save are added after them. When the read fails it falls back to this pass's lines.
+// readLog flushes, then reads the whole file back (all passes); the lines it could not save are added after them. When the read fails it falls back to this pass's lines, marked partial. It runs before each review brief, for the drift, and once for the end-of-run list.
 async function readLog() {
   await flushLog()
   const r = await step('read run log', 'Build',
@@ -153,8 +153,8 @@ async function readLog() {
     obj({ lines: { type: 'array', items: { type: 'object' } } }, ['lines']))
   const unsaved = RUN_LOG.slice(LOG_SAVED)
   if (good(r) && Array.isArray(r.lines)) return [...r.lines, ...unsaved]
-  log('read run log failed: the end-of-run list is made from this pass\'s lines only')
-  return [...RUN_LOG]
+  log('read run log failed: the lines read back are this pass\'s only')
+  return Object.assign([...RUN_LOG], { partial: true })
 }
 
 // the last line for each key (kind, task, round, id, what): a line a later pass wrote again replaces the earlier one
@@ -180,7 +180,7 @@ function mergeTasks(lines) {
 }
 // the log as the list reads it: the latest of each other line, and one merged line for each task
 const viewOf = (lines) => [...latest(lines.filter((l) => l.kind !== 'task')), ...mergeTasks(lines)]
-// a brief whose gate accepted more than this many strays has its plan marked off; the threshold starts at more than 2 and is retuned from the run logs
+// a brief whose distinct files outside its bounds, other wave briefs' files included, number more than this has its plan marked off; the threshold starts at more than 2 and is retuned from the run logs
 const STRAYS_OVER = 2
 // the classes of a block, typed when the block is made
 const BLOCK_CLASSES = ['not accepted', 'names no product', 'depends on blocked task', 'contradicts', 'trace', 'scope', 'public interface', 'review not settled', 'examples do not build', 'unbuildable', 'contract broken', 'full test suite fails', 'findings still open', 'other']
@@ -227,8 +227,11 @@ function plannerShare(ls) {
 }
 const turnsText = (t) => (t.available ? `median ${t.median}, longest ${t.longest} (${t.longestTask} ${t.longestBrief})${t.notAvailable ? `, not available for ${t.notAvailable}` : ''}` : 'not available')
 const shareText = (p) => (p.available ? `${p.percent}% (${p.planner} of ${p.total})` : 'not available')
-// the briefs whose gate accepted more than STRAYS_OVER strays
-const plansOff = (lines) => latest(lines).filter((l) => l.kind === 'brief' && (l.acceptedStrays || []).length > STRAYS_OVER).map((l) => ({ task: l.task, round: l.round, id: l.id, strays: l.acceptedStrays }))
+// the briefs whose distinct files outside their bounds, other wave briefs' files included, number more than STRAYS_OVER; symbol drift and commits with no Brief line aren't counted
+const plansOff = (lines) => {
+  const files = (l) => (l.drift && l.drift.files) || l.acceptedStrays || []
+  return latest(lines).filter((l) => l.kind === 'brief' && files(l).length > STRAYS_OVER).map((l) => ({ task: l.task, round: l.round, id: l.id, strays: files(l) }))
+}
 
 // the exported symbols a brief changed beyond its bounds, from the api step's changed list (each {name, file, how}, how being 'added', 'removed' or 'signature'), in the files it touched: one its bounds don't name (op ''), and one they name whose change doesn't match its operation (added needs add, removed needs remove, signature needs change signature; change body allows none); a change in a folder its bounds' packages name, or a folder below one, is not drift
 function symbolDrift(symbols, packages, changed, touched) {
@@ -335,7 +338,7 @@ function endOfRunList(lines, blocks, extra) {
     section('Blocked tasks', blockItems),
     section('Left for the next build', leftForNextBuild(lines).map((x) => `- ${x.task} (round ${x.round}): ${x.finding}`)),
     section('Requirements marked unclear', ex.unclear.map((u) => `- ${u.requirement}: ${u.against} decision${u.against === 1 ? '' : 's'} against it${u.contradicted ? ', contradicted by a decision' : ''}`)),
-    section('Briefs whose plan was off', plansOff(lines).map((p) => `- ${p.task} brief ${p.id}: accepted strays ${p.strays.join(', ')}`)),
+    section('Briefs whose plan was off', plansOff(lines).map((p) => `- ${p.task} brief ${p.id}: files outside its bounds ${p.strays.join(', ')}`)),
   ].join('\n')
 }
 // the scorecard as one line for the pipeline efficiency notes
@@ -415,8 +418,8 @@ const ROUNDS_TEXT = ['no', 'one', 'two', 'three', 'four', 'five'][ROUNDS] || Str
 // the wall-clock limit of the slow measurement and of the slow test step
 const SLOW_LIMIT = '60m'
 
-// the gate's steps in the order it runs them, stopping at the first that fails; bounds is the workflow's own check, the others run the toolset's gate command of the same name
-const GATE_STEPS = ['format', 'bounds', 'build', 'check', 'api', 'test']
+// the gate's steps, any of which can fail a brief; the api step's symbol comparison runs after them and only lists drift
+const GATE_STEPS = ['format', 'build', 'check', 'test']
 
 // ---- write-tasks ----
 const WT = `${I.runFolder}/write-tasks`
@@ -855,10 +858,11 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
   }
   // the files a brief may change: its bounds and what they reach
   const filesOf = (b) => [...b.bounds.files, ...b.bounds.helperFiles, ...((b.derived && b.derived.callSites) || []), ...((b.derived && b.derived.goldenFiles) || [])]
-  // a wave's commits by brief: a commit goes to the brief its Brief line names, marked outside with the files it touches beyond that brief's files; one with no Brief line goes, marked stray, to the one brief whose files hold all its files; any other is left unassigned
+  // a wave's commits by brief: a commit goes to the brief its Brief line names, marked outside with the files it touches beyond that brief's files; one with no Brief line goes, marked stray, to the one brief whose files hold all its files; any other is left unassigned and listed as loose against each brief owning one of its files, or against every brief of the wave when none does
   const assignCommits = (commits, waveBriefs) => {
     const byBrief = {}
     const unassigned = []
+    const loose = {}
     const put = (bid, hash, stray, outside = [], files = []) => { (byBrief[bid] = byBrief[bid] || []).push({ hash, stray, outside, files }) }
     for (const c of commits) {
       if (c.brief) {
@@ -867,9 +871,12 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
         continue
       }
       const owners = waveBriefs.filter((b) => { const fs = filesOf(b); return c.files.every((f) => fs.includes(f)) })
-      if (owners.length === 1) put(owners[0].id, c.hash, true, [], c.files); else unassigned.push(c.hash)
+      if (owners.length === 1) { put(owners[0].id, c.hash, true, [], c.files); continue }
+      unassigned.push(c.hash)
+      const touching = waveBriefs.filter((b) => { const fs = filesOf(b); return c.files.some((f) => fs.includes(f)) })
+      for (const b of (touching.length ? touching : waveBriefs)) (loose[b.id] = loose[b.id] || []).push(c.hash)
     }
-    return { byBrief, unassigned }
+    return { byBrief, unassigned, loose }
   }
   // in buildTaskIn: the files each other brief of b's wave owns, for fileDrift
   const othersOf = (b, waveBriefs) => waveBriefs.filter((o) => o.id !== b.id).map((o) => ({ id: o.id, files: filesOf(o) }))
@@ -877,11 +884,6 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
   // in buildTaskIn: a verdict's drift; a brief whose gate didn't run still lists its file drift
   const verdictDrift = (b, mine, loose, waveBriefs, gate) => (gate && gate.drift) || { ...fileDrift(mine, othersOf(b, waveBriefs), loose), symbols: [], symbolsNotChecked: 'the gate did not run' }
 
-  // the files a commit touches outside its brief's files that another brief of the wave owns
-  const ownedByOther = (b, c, waveBriefs) => {
-    const theirs = waveBriefs.filter((o) => o.id !== b.id).flatMap(filesOf)
-    return (c.outside || []).filter((f) => theirs.includes(f))
-  }
   // two briefs of a wave that would change the same file go to different waves: the later one moves to a new wave straight after, and is checked again there
   const splitWaves = (p) => {
     const sorted = [...p.briefs].sort((a, b) => a.wave - b.wave)
@@ -966,15 +968,13 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
     const dv = b.derived ? [...(b.derived.callSites || []), ...(b.derived.goldenFiles || [])] : []
     const derived = dv.length ? `\nDerived from your bounds (call sites and golden files your changes reach; you may change them too): ${dv.join(', ')}` : ''
     const commit = `\nCommit only your own files, with git commit --only -- <your files>, never a bare git commit: the briefs of your wave share this worktree and its index. Retry when the index is locked.`
-    const checks = `\nYour one test command replaces the repo's pre-commit test run; of the pre-commit checks run only format and lint on your own files. A failure that names only files outside your bounds is not yours to fix: report it, don't work around it.${b.wave === 0 ? ' This is wave 0: commit your tests even though they fail.' : ''}`
+    const checks = `\nYour one test command replaces the repo's pre-commit test run; of the pre-commit checks run only format and lint on your own files. A failure that names only files outside your bounds is not yours to fix: report it, don't work around it. Your bounds guide the work: a change the brief needs outside them, when the change contract fits the code, is made and listed in your report's departures.${b.wave === 0 ? ' This is wave 0: commit your tests even though they fail.' : ''}`
     const tail = `${bounds}${derived}\nThese lines override the brief's own bounds, test and wave fields.\nTest command (your one test command; run no other test and no slow test): ${b.test}${checks}${commit}\nContract wrong: if the change contract doesn't fit the code, stop. Don't work around it. Commit what passes and return contractWrong saying what in the change contract doesn't fit.\nCommits: end every commit message with the line Brief: ${b.id}, before the trailer lines.`
     return (planSaved && !b.inline
       ? `${HEAD(folder)}\n\nImplement step brief ${b.id} of task ${id}, in ${I.worktree}, on branch ${I.branch}. Commit locally as you go. Its text is the brief field of the entry whose id is ${b.id} in ${TF}/plan/output.json; read it with jq -r '.briefs[] | select(.id == "${b.id}") | .brief' ${TF}/plan/output.json and follow it as your whole brief.`
       : `${HEAD(folder)}\n\nImplement this step brief of task ${id}, in ${I.worktree}, on branch ${I.branch}. Commit locally as you go.\n\n${b.brief}`) + `\n\n${tail}`
   }
 
-  // whether a bounds symbol names a symbol-table name: the bounds write <package>.<Name> (the package's last path element, then the symbol's name, as the change contract does), so it matches the table's name exactly or after the rest of the package path
-  const namedBy = (symbols, n) => symbols.some((y) => n === y.name || n.endsWith('/' + y.name))
   // a file's folder, empty for a file at the repository's root
   const dirOf = (f) => (f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : '')
   // sorts a command step's failures for one brief: a failure naming no file, or any of the brief's own files (or a file in a folder holding one), is counted; one whose files are all other wave briefs' files is deferred (the brief is gated again on the wave's final commit); any other (it names files, none the brief's own, not all other briefs') is logged only, left to the wave's full test suite
@@ -1024,14 +1024,16 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
     const report = v.r && v.r.writtenBy === 'build' ? "Its report (written by the build from git, not by the implementer):" : 'Its report:'
     return `${implPrompt(b)}\n\nRestart: this brief's first attempt failed and you are its one restart, in a fresh context. Don't redo what is already committed; fix only what failed.\nWhat failed: ${v.r.problem}\nThe gate's output:\n${gateText(v)}\nThe first attempt's commits, on the branch: ${hashes}; read its diff with git -C ${I.worktree} diff ${waveStartHead}..HEAD -- ${filesOf(b).join(' ')}\n${report}\n${JSON.stringify(v.r)}`
   }
-  // a brief's gate, on a throwaway checkout of its last commit (never the shared worktree, where other briefs may still be writing): the steps of GATE_STEPS in order, stopping at the first that fails, and the checkout removed when the gate ends
-  const runGate = async (b, w, commit, waveStart, mine, strays, foreign, waveBriefs, tag) => {
+  // a brief's gate, on a throwaway checkout of its last commit (never the shared worktree, where other briefs may still be writing): the steps of GATE_STEPS in order, stopping at the first that fails, and the checkout removed when the gate ends. loose is assignCommits' loose for it ([] on a regate). The api step runs after GATE_STEPS on a gate (not a regate) whenever the checkout succeeded and the fixers didn't fail; it is not one of the gate's steps and is logged as `${id}: brief ${b.id} gate api: listed N symbols` or `... gate api: not checked: <why>`. Every return carries drift; on a failed checkout or fixers, symbolsNotChecked is 'the gate stopped before the symbol comparison'
+  const runGate = async (b, w, commit, waveStart, mine, loose, waveBriefs, tag) => {
+    const fd = fileDrift(mine, othersOf(b, waveBriefs), loose)
     const dir = `${I.worktree}-gate-${id}-${b.id}`
     const steps = []
     let own = [...filesOf(b), ...mine.flatMap((c) => c.files || [])]
     const others = waveBriefs.filter((o) => o.id !== b.id).flatMap(filesOf)
     let deferredAny = false
-    let acceptedStrays = []
+    let symbols = []
+    let symbolsNotChecked = tag === 'gate' ? 'the gate stopped before the symbol comparison' : ''
     let fixerCommit = ''
     let fixerKept = []
     let fixerDropped = []
@@ -1045,7 +1047,7 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
     }
     const co = await step(`${id} ${label}${b.id} ${tag} checkout`, 'Build',
       `${HEAD(folder)}\n\nRun these commands in order: git -C ${I.worktree} worktree remove --force ${dir} 2>/dev/null; git -C ${I.worktree} worktree prune; rm -rf ${dir} (they clear a checkout a stopped run left behind; they may print nothing), then git -C ${I.worktree} worktree add --detach ${dir} ${commit}\nThen run mason toolset ${I.product} ${filesOf(b).join(' ')} and return each entry of its tools list as {name, role, command} in tools (an empty list when its toolset is null). Change nothing else.`, S.gateCheckout)
-    if (!good(co)) return { ok: false, problem: `gate checkout failed${co && co.problem ? ': ' + co.problem : ''}`, steps, regate: false, acceptedStrays, fixerCommit, fixerKept, fixerDropped }
+    if (!good(co)) return { ok: false, problem: `gate checkout failed${co && co.problem ? ': ' + co.problem : ''}`, steps, regate: false, drift: { ...fd, symbols, symbolsNotChecked }, fixerCommit, fixerKept, fixerDropped }
     const tool = (name) => co.tools.find((t) => t.name === name && t.role === 'gate')
     const result = (name, result, problem) => {
       steps.push({ step: name, result, problem })
@@ -1089,29 +1091,7 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
       }
       for (const name of early ? [] : GATE_STEPS) {
         let ok
-        if (name === 'bounds') {
-          const other = foreign
-          const taken = new Set(other.flatMap((x) => x.files))
-          acceptedStrays = [...new Set(mine.flatMap((c) => c.outside || []).filter((f) => !taken.has(f)))].sort()
-          // the regate judges the same commits again: log their strays once
-          if (tag === 'gate') acceptedStrays.forEach((f) => log(`${id}: brief ${b.id} stray: ${f} is outside its bounds; accepted`))
-          const problem = strays.length ? strays.map((c) => `commit ${c.hash} has no Brief line`).join('; ')
-            : other.length ? other.map((x) => `commit ${x.c.hash} touches ${x.files.join(', ')}, owned by another brief of the wave`).join('; ') : ''
-          ok = result(name, problem ? 'failed' : 'passed', problem)
-        } else if (name === 'api' && tool('api')) {
-          const cmd = tool('api').command
-          const touched = [...new Set([...mine.flatMap((c) => c.files || []), ...fixerKept])]
-          const r = await step(`${id} ${label}${b.id} ${tag} api`, 'Build',
-            `${HEAD(folder)}\n\nThe api step compares exported symbols at the wave's start with those in the gate checkout. Run these in order, and never in ${I.worktree}:\n1. Run git -C ${I.worktree} worktree remove --force ${dir}-start 2>/dev/null; git -C ${I.worktree} worktree prune; rm -rf ${dir}-start (they clear one a stopped run left behind), then git -C ${I.worktree} worktree add --detach ${dir}-start ${waveStart}, run this command there with sh -c, saving its stdout to ${dir}-start.json, then run git -C ${I.worktree} worktree remove --force ${dir}-start: ${cmd}\n2. Run the same command in ${dir} with sh -c, saving its stdout to ${dir}.json.\n3. Run mason symbols diff ${dir}-start.json ${dir}.json\n4. Delete both json files.\nReturn passed (true when every command exited 0), failures (each with files and text, when a command failed) and changed: each exported (public) symbol the diff lists as added, removed, or changed with a different signature (not one whose source hash alone changed), with name as the diff gives it and file, the repository path of the file declaring it (for a removed one, in the start checkout).`, S.apiStep)
-          let problem = ''
-          if (!good(r)) problem = `api failed${r && r.problem ? ': ' + r.problem : ''}`
-          else if (!r.passed) problem = judge(name, r.failures)
-          else {
-            const unnamed = r.changed.filter((c) => touched.includes(c.file) && !namedBy(b.bounds.symbols, c.name))
-            if (unnamed.length) problem = `api failed: exported symbols the bounds don't name: ${unnamed.map((c) => `${c.name} (${c.file})`).join(', ')}`
-          }
-          ok = result(name, problem ? 'failed' : 'passed', problem)
-        } else if (name === 'test' && w === 0) {
+        if (name === 'test' && w === 0) {
           // wave 0 passes only when its tests build and all fail
           let problem = ''
           const w0 = await step(`${id} ${label}${b.id} wave 0 check`, 'Build',
@@ -1130,6 +1110,23 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
         }
         if (!ok) break
       }
+      // the symbol comparison only lists drift: it runs whether or not a step failed and never fails the gate
+      if (tag === 'gate' && !early) {
+        const cmd = tool('api') ? tool('api').command : ''
+        if (!cmd) symbolsNotChecked = 'no toolset gives its files a symbol comparison'
+        else {
+          const touched = [...new Set([...mine.flatMap((c) => c.files || []), ...fixerKept])]
+          const r = await step(`${id} ${label}${b.id} ${tag} api`, 'Build',
+            `${HEAD(folder)}\n\nThe api step compares exported symbols at the wave's start with those in the gate checkout. Run these in order, and never in ${I.worktree}:\n1. Run git -C ${I.worktree} worktree remove --force ${dir}-start 2>/dev/null; git -C ${I.worktree} worktree prune; rm -rf ${dir}-start (they clear one a stopped run left behind), then git -C ${I.worktree} worktree add --detach ${dir}-start ${waveStart}, run this command there with sh -c, saving its stdout to ${dir}-start.json, then run git -C ${I.worktree} worktree remove --force ${dir}-start: ${cmd}\n2. Run the same command in ${dir} with sh -c, saving its stdout to ${dir}.json.\n3. Run mason symbols diff ${dir}-start.json ${dir}.json\n4. Delete both json files.\nReturn passed (true when every command exited 0), failures (each with files and text, when a command failed) and changed: each exported (public) symbol the diff lists as added, removed, or changed with a different signature (not one whose source hash alone changed), with name as the diff gives it and file, the repository path of the file declaring it (for a removed one, in the start checkout), and how: 'added' or 'removed' for one the diff lists so, and 'signature' for one it lists as changed in its signature ('signature' or 'signature and source').`, S.apiStep)
+          if (!good(r)) symbolsNotChecked = `api failed${r && r.problem ? ': ' + r.problem : ''}`
+          else if (!r.passed) symbolsNotChecked = r.failures.map((f) => f.text).join('; ') || 'the symbol comparison failed and named no failure'
+          else {
+            symbols = symbolDrift(b.bounds.symbols, b.bounds.packages, r.changed, touched)
+            symbolsNotChecked = ''
+          }
+        }
+        log(`${id}: brief ${b.id} gate api: ${symbolsNotChecked ? 'not checked: ' + symbolsNotChecked : `listed ${symbols.length} symbols`}`)
+      }
     } finally {
       await step(`${id} ${label}${b.id} ${tag} cleanup`, 'Build',
         `${HEAD(folder)}\n\nRun exactly this command: git -C ${I.worktree} worktree remove --force ${dir}\nChange nothing else.`)
@@ -1137,13 +1134,14 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
     const failed = steps.find((x) => x.result === 'failed')
     const regate = tag === 'gate' && deferredAny
     const fixed = { fixerCommit, fixerKept, fixerDropped }
-    if (early) return { ok: false, problem: early, steps, regate: false, acceptedStrays, ...fixed }
-    return failed ? { ok: false, problem: failed.problem, steps, regate, acceptedStrays, ...fixed } : { ok: true, problem: '', steps, regate, acceptedStrays, ...fixed }
+    const drift = { ...fd, symbols, symbolsNotChecked }
+    if (early) return { ok: false, problem: early, steps, regate: false, drift, ...fixed }
+    return failed ? { ok: false, problem: failed.problem, steps, regate, drift, ...fixed } : { ok: true, problem: '', steps, regate, drift, ...fixed }
   }
   const waveNums = [...new Set(briefs.map((b) => b.wave))]
   let pick = null
   // a brief's verdict on one attempt, the first or its restart: the change contract fits, the gate passes, the report is ok; with no report (r0 null) the build's report from git stands in
-  const judgeBrief = async (b, r00, mine, w, start, waveBriefs, strays, foreign) => {
+  const judgeBrief = async (b, r00, mine, w, start, waveBriefs, loose) => {
     const r0 = r00 && r00.agentFailed ? null : r00
     const cw = r0 && r0.ok && r0.contractWrong ? r0.contractWrong : ''
     let problem = cw ? `contract wrong: ${cw}` : ''
@@ -1151,15 +1149,13 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
     let gateCommit = ''
     if (!problem && r0 && r0.ok) {
       gateCommit = mine.length ? mine[mine.length - 1].hash : start.head
-      gate = await runGate(b, w, gateCommit, start.head, mine, strays, foreign, waveBriefs, 'gate')
+      gate = await runGate(b, w, gateCommit, start.head, mine, loose || [], waveBriefs, 'gate')
       if (!gate.ok) problem = gate.problem
     }
     if (!r0) log(`${id}: brief ${b.id}: no report; fallback report written from git`)
     const r = problem ? { ...r0, ok: false, problem } : (r0 || fallbackReport(mine))
-    return { b, r, mine, regate: !!(good(r) && gate && gate.ok && gate.regate), gate, gateCommit, strays, foreign, restarts: 0, waveStart: start.head, contractWrong: !!cw, noReport: !r0, hitCap: hitCap(r00) }
+    return { b, r, mine, regate: !!(good(r) && gate && gate.ok && gate.regate), gate, gateCommit, drift: verdictDrift(b, mine, loose || [], waveBriefs, gate), restarts: 0, waveStart: start.head, contractWrong: !!cw, noReport: !r0, hitCap: hitCap(r00) }
   }
-  // the commits of a brief that fall outside what it may own: ones with no Brief line, and ones touching files another brief of the wave owns
-  const partsOf = (b, mine, waveBriefs) => ({ strays: mine.filter((c) => c.stray), foreign: mine.map((c) => ({ c, files: ownedByOther(b, c, waveBriefs) })).filter((y) => y.files.length) })
   // the task stops here: a brief failed after its restart and the planner could not cut one that passes
   const blockUnbuildable = async (b, v, why) => {
     const blocked = makeBlock(id, unbuildable(b, v, why), '', [], 'blocked', 'unbuildable')
@@ -1171,13 +1167,6 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
   const listWaveCommits = (label, w, start) => step(label, 'Build',
     `${HEAD(folder)}\n\nList the commits of wave ${w}: run git log --reverse --name-only --format='%x01%H%x02%B%x03' ${start.head}..HEAD in ${I.worktree}. For each commit return its hash, its brief (the value of the last line of its message that reads Brief: <id>, or an empty string when it has none) and the files it touches. Change nothing.`,
     obj({ commits: { type: 'array', items: { type: 'object', properties: { hash: STR, brief: STR, files: STRS }, required: ['hash', 'brief', 'files'] } } }, ['commits']))
-  // the task stops here: a brief's committed change (a commit with no Brief line, or one touching another brief's file) is what failed it, and no restart or re-cut can undo a commit
-  const blockCommitted = async (b, v) => {
-    const blocked = makeBlock(id, `${id}: unbuildable: brief ${b.id} left a committed change a new implementer can't undo: ${v.r.problem}`, '', [], 'blocked', 'unbuildable')
-    await recordBlock(`${TF}/block`, blocked)
-    log(`${id}: blocked: ${blocked.reason}`)
-    return { blocked }
-  }
   for (const w of waveNums) {
     const waveBriefs = briefs.filter((b) => b.wave === w)
     const built = waveBriefs.filter((b) => !resume.passed.includes(b.id))
@@ -1220,7 +1209,7 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
       return { b, r0 }
     }))
     // the wave's commits come from git, not from what the implementers reported
-    let assigned = { byBrief: {}, unassigned: [] }
+    let assigned = { byBrief: {}, unassigned: [], loose: {} }
     if (built.length) {
       const cs = await listWaveCommits(`${id} ${label}wave ${w} commits`, w, start)
       if (!good(cs)) { wavesOut.ok = false; wavesOut.problem = `wave ${w}: commits step failed${cs && cs.problem ? ': ' + cs.problem : ''}`; break }
@@ -1231,13 +1220,13 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
     const verdicts = []
     let sendBack = null
     // a brief's output record, from its verdict and, for a regate, what the regate changed
-    const briefOut = (x, extra) => ({ waveStart: x.waveStart, restarts: x.restarts, recuts: x.recuts || 0, ok: !!good(x.r), problem: good(x.r) ? '' : (x.r ? x.r.problem : 'implementer failed'), gatePassed: !!good(x.r), gate: x.gate ? x.gate.steps : [], gateCommit: x.gateCommit, commits: x.mine.map((c) => c.hash), stray: x.strays.map((c) => c.hash), foreign: x.foreign.map((y) => y.c.hash), acceptedStrays: x.gate ? x.gate.acceptedStrays || [] : [], fixerCommit: x.gate ? x.gate.fixerCommit || '' : '', fixerKept: x.gate ? x.gate.fixerKept || [] : [], fixerDropped: x.gate ? x.gate.fixerDropped || [] : [], result: x.r, ...extra })
+    const briefOut = (x, extra) => ({ waveStart: x.waveStart, restarts: x.restarts, recuts: x.recuts || 0, ok: !!good(x.r), problem: good(x.r) ? '' : (x.r ? x.r.problem : 'implementer failed'), gatePassed: !!good(x.r), gate: x.gate ? x.gate.steps : [], gateCommit: x.gateCommit, commits: x.mine.map((c) => c.hash), drift: x.drift, fixerCommit: x.gate ? x.gate.fixerCommit || '' : '', fixerKept: x.gate ? x.gate.fixerKept || [] : [], fixerDropped: x.gate ? x.gate.fixerDropped || [] : [], result: x.r, ...extra })
     // saveBrief saves a brief's output and keeps its run log line, a later save of the same brief replacing the earlier one
     // saveBrief records the brief's result and adds its run log line, with the decisions and contradictions it reported, flushed at once
     const saveBrief = async (x, extra) => {
       const e = extra || {}
       const o = briefOut(x, e)
-      logLine({ kind: 'brief', task: id, round, ...(revised ? { revision: true, what: 'revision' } : {}), id: x.b.id, wave: x.b.wave, title: x.b.title, model: modelOf(x.b), bounds: x.b.bounds, commits: o.commits, gate: o.gate, regate: e.regate || [], restarts: o.restarts, recuts: o.recuts, acceptedStrays: o.acceptedStrays, noReport: !!x.noReport, hitCap: hitCap(x.r) || !!x.hitCap, ended: e.regatePending ? 'regate pending' : good(x.r) ? 'gate passed' : o.problem, decisions: (x.r && x.r.decisions) || [], contradicts: (x.r && x.r.contradicts) || [], cost: { model: modelOf(x.b), agents: 1 + o.restarts + o.recuts } }, [`${id} ${label}${x.b.id}`, `${id} ${label}${x.b.id} restart`, `${id} ${label}${x.b.id} recut implement`])
+      logLine({ kind: 'brief', task: id, round, ...(revised ? { revision: true, what: 'revision' } : {}), id: x.b.id, wave: x.b.wave, title: x.b.title, model: modelOf(x.b), bounds: x.b.bounds, commits: o.commits, gate: o.gate, regate: e.regate || [], restarts: o.restarts, recuts: o.recuts, drift: o.drift, noReport: !!x.noReport, hitCap: hitCap(x.r) || !!x.hitCap, ended: e.regatePending ? 'regate pending' : good(x.r) ? 'gate passed' : o.problem, decisions: (x.r && x.r.decisions) || [], contradicts: (x.r && x.r.contradicts) || [], cost: { model: modelOf(x.b), agents: 1 + o.restarts + o.recuts } }, [`${id} ${label}${x.b.id}`, `${id} ${label}${x.b.id} restart`, `${id} ${label}${x.b.id} recut implement`])
       briefRs[x.b.id] = x.r
       const out = await record(`${folder}/briefs/${x.b.id}`, { id: x.b.id, wave: x.b.wave, title: x.b.title }, o, 'Build')
       await flushLog()
@@ -1258,8 +1247,7 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
       if (!good(cs3)) v3 = { ...v, r: { ...v.r, ok: false, problem: `re-cut: commits step failed${cs3 && cs3.problem ? ': ' + cs3.problem : ''}` } }
       else {
         const mine3 = assignCommits(cs3.commits, built).byBrief[b.id] || []
-        const p3 = partsOf(b2, mine3, waveBriefs)
-        v3 = await judgeBrief(b2, r2, mine3, w, start, waveBriefs, p3.strays, p3.foreign)
+        v3 = await judgeBrief(b2, r2, mine3, w, start, waveBriefs, assignCommits(cs3.commits, built).loose[b.id])
       }
       v3.noReport = !!(v3.noReport || v.noReport)
       v3.hitCap = !!(v3.hitCap || v.hitCap)
@@ -1347,15 +1335,15 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
       if (x.skipped) { verdicts.push(x); continue }
       const { b, r0 } = x
       const mine = assigned.byBrief[b.id] || []
-      const { strays, foreign } = partsOf(b, mine, waveBriefs)
       let v
+      const savedDrift = () => verdictDrift(b, mine, assigned.loose[b.id], waveBriefs, null)
       if (x.exhausted) {
-        v = { b, r: { ...(x.exhausted.result || {}), ok: false, problem: x.exhausted.problem }, mine, regate: false, gate: { steps: x.exhausted.gate || [] }, gateCommit: '', strays, foreign, restarts: 1, recuts: x.exhausted.recuts || 0, waveStart: start.head, contractWrong: false }
+        v = { b, r: { ...(x.exhausted.result || {}), ok: false, problem: x.exhausted.problem }, mine, regate: false, gate: { steps: x.exhausted.gate || [] }, gateCommit: '', drift: savedDrift(), restarts: 1, recuts: x.exhausted.recuts || 0, waveStart: start.head, contractWrong: false }
       }
-      else if (x.cwSaved) v = { b, r: { ...(x.cwSaved.result || {}), ok: false, problem: x.cwSaved.problem }, mine, regate: false, gate: { steps: x.cwSaved.gate || [] }, gateCommit: '', strays, foreign, restarts: x.cwSaved.restarts, recuts: x.cwSaved.recuts || 0, waveStart: start.head, contractWrong: true }
-      else if (x.saved) v = { b, r: { ...(x.saved.result || {}), ok: false, problem: x.saved.problem }, mine, regate: false, gate: { steps: x.saved.gate || [] }, gateCommit: '', strays, foreign, restarts: 0, waveStart: start.head, contractWrong: false }
+      else if (x.cwSaved) v = { b, r: { ...(x.cwSaved.result || {}), ok: false, problem: x.cwSaved.problem }, mine, regate: false, gate: { steps: x.cwSaved.gate || [] }, gateCommit: '', drift: savedDrift(), restarts: x.cwSaved.restarts, recuts: x.cwSaved.recuts || 0, waveStart: start.head, contractWrong: true }
+      else if (x.saved) v = { b, r: { ...(x.saved.result || {}), ok: false, problem: x.saved.problem }, mine, regate: false, gate: { steps: x.saved.gate || [] }, gateCommit: '', drift: savedDrift(), restarts: 0, waveStart: start.head, contractWrong: false }
       else {
-        v = await judgeBrief(b, r0, mine, w, start, waveBriefs, strays, foreign)
+        v = await judgeBrief(b, r0, mine, w, start, waveBriefs, assigned.loose[b.id])
         // a brief owed a regate is not recorded as passed: a re-run reads it as implemented and gates it again
         await saveBrief(v, v.regate ? { gatePassed: false, regatePending: true, implemented: true } : {})
       }
@@ -1382,7 +1370,6 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
       }
       // a brief that failed, other than by a wrong change contract, gets one restart: a new implementer in a fresh context, given the failure, the gate's output and the old diff
       if (!good(v.r) && !v.contractWrong && v.restarts === 0) {
-        if (v.strays.length || v.foreign.length) return blockCommitted(v.b, v)
         log(`${id}: brief ${b.id} restart: ${v.r.problem}`)
         // counted before the restart runs, so a stop during it gives no second restart on a re-run
         await saveBrief({ ...v, restarts: 1 })
@@ -1394,8 +1381,7 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
         else {
           const again = assignCommits(cs2.commits, built)
           const mine2 = again.byBrief[b.id] || []
-          const p2 = partsOf(v.b, mine2, waveBriefs)
-          v2 = await judgeBrief(v.b, r1, mine2, w, start, waveBriefs, p2.strays, p2.foreign)
+          v2 = await judgeBrief(v.b, r1, mine2, w, start, waveBriefs, again.loose[b.id])
           v2.restarts = 1
         }
         v2.noReport = !!(v2.noReport || v.noReport)
@@ -1411,7 +1397,6 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
       }
       // a brief that failed after its restart goes to the planner once; when no cut passes, the task blocks as unbuildable
       if (!good(v.r) && !v.contractWrong && v.restarts >= 1) {
-        if (v.strays.length || v.foreign.length) return blockCommitted(v.b, v)
         const rc = await recutAndBuild(v.b, v, w, start, waveBriefs, built)
         if (!rc.v) return blockUnbuildable(v.b, v, rc.why)
         v = rc.v
@@ -1446,7 +1431,7 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
     if (regates.length) {
       const final = await step(`${id} ${label}wave ${w} final`, 'Build', `${HEAD(folder)}\n\nRun git rev-parse HEAD in ${I.worktree} and return it as head. Change nothing.`, obj({ head: STR }, ['head']))
       for (const x of regates) {
-        const rg = good(final) ? await runGate(x.b, w, final.head, start.head, x.mine, x.strays, x.foreign, waveBriefs, 'regate') : { ok: false, problem: `wave final step failed${final && final.problem ? ': ' + final.problem : ''}`, steps: [] }
+        const rg = good(final) ? await runGate(x.b, w, final.head, start.head, x.mine, [], waveBriefs, 'regate') : { ok: false, problem: `wave final step failed${final && final.problem ? ': ' + final.problem : ''}`, steps: [] }
         if (rg.ok) {
           await saveBrief(x, { regate: rg.steps })
           continue
@@ -1680,6 +1665,7 @@ Run no slow test and no slow measurement yourself. ${BRIEF_RULES}`
 - What to read: the change ${taskStart}..HEAD in ${I.worktree}, and its development guide;
 - the checklist, word for word from that step;
 - the text of the foreman:testing-method skill (${SKILL('testing-method')}), pasted in word for word;
+- each brief's drift, to paste into the brief word for word, beside the change:\n${((ls) => driftText(ls, id) + (ls.partial ? "\n- the run log couldn't be read back: the rows above are this pass's briefs only" : ''))(await readLog())}
 - the slow step's result for this round: ${slow.summary} (${slow.passed ? 'passed' : slow.stopped ? 'stopped at the time limit' : 'failed'});
 - this definition: a finding that changes no behaviour, test, type or interface (wording, naming, comment style) is low severity; the reviewer returns it in deferred, not in findings.
 Return the whole brief in brief.`, S.reviewBrief)

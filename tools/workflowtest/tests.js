@@ -271,8 +271,8 @@ var TESTS = {
     FILES['task_A B1'] = ['c.go']
     await runOnce()
     var out = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
-    eq('stray', out.stray, ['c2'])
-    eq('gate', out.gatePassed, false)
+    eq('noBriefLine', out.drift.noBriefLine, ['c2'])
+    eq('gate', out.gatePassed, true)
   },
   'a change to a file outside its bounds passes the gate and is listed on the brief\'s line': async function () {
     PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
@@ -303,7 +303,8 @@ var TESTS = {
     eq('no restart', has('task_A B1 restart'), false)
     eq('symbols', driftOf('B1').symbols, [{ name: 'example.com/p.Add', file: 'f1', how: 'added', op: '' }, { name: 'example.com/p.Rem', file: 'f1', how: 'removed', op: '' }, { name: 'example.com/p.Sig', file: 'f1', how: 'signature', op: '' }])
     reset()
-    PLANS.task_A = [{ id: 'B1', wave: 1, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: ['p/old'], files: ['f1'] } }]
+    CONTRACTOF.task_A = 'plan_a'
+    PLANS.task_A = [brief('B0', 0, ['f0']), { id: 'B1', wave: 1, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: ['p/old'], files: ['f1'] } }]
     FILES['task_A B1'] = ['f1', 'p/old/foo.go']
     GATE['task_A B1 gate api'] = apiChanged([{ name: 'example.com/p/old.Gone', file: 'p/old/foo.go', how: 'removed' }])
     await runOnce()
@@ -425,16 +426,6 @@ var TESTS = {
     await runOnce()
     eq('partial', (PROMPTS['task_A review brief 1'] || '').indexOf("- the run log couldn't be read back") >= 0, true)
   },
-  'a change outside the bounds that no other brief owns is accepted and logged': async function () {
-    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
-    FILES['task_A B1'] = ['f1', 'h1']
-    var r = await runOnce()
-    var out = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
-    eq('gate', out.gatePassed, true)
-    eq('accepted', out.acceptedStrays, ['h1'])
-    eq('log', LOG.filter(function (l) { return l === 'task_A: brief B1 stray: h1 is outside its bounds; accepted' }).length, 1)
-    eq('finished', r.finished, true)
-  },
   'fixers run on the gate checkout before the first gate step': async function () {
     TOOLS.task_A = FIX
     PLANS.task_A = [brief('B1', 1, ['f1'])]
@@ -467,7 +458,7 @@ var TESTS = {
     await runOnce()
     var out = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
     eq('gate', out.gatePassed, true)
-    eq('strays', out.acceptedStrays, [])
+    eq('files', out.drift.files, [])
     eq('no stray log', LOG.filter(function (l) { return l.indexOf('stray') >= 0 }).length, 0)
   },
   'an empty cherry-pick of a fixer commit is nothing to commit, and the gate carries on': async function () {
@@ -507,22 +498,14 @@ var TESTS = {
     eq('before add', c.indexOf('rm -rf') < c.indexOf('worktree add'), true)
     eq('api start', PROMPTS['task_A B1 gate api'].indexOf('worktree remove --force /ws/.worktrees/R-gate-task_A-B1-start ') >= 0, true)
   },
-  'a regate does not log the brief\'s accepted strays again': async function () {
-    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
-    FILES['task_A B1'] = ['f1', 'h1']
-    GATE['task_A B1 gate test'] = { ok: true, problem: '', passed: false, failures: [{ files: ['f2'], text: 'TestTwo fails in f2' }] }
-    await runOnce()
-    eq('regate ran', has('task_A B1 regate checkout'), true)
-    eq('stray logged once', LOG.filter(function (l) { return l.indexOf('task_A: brief B1') === 0 && l.indexOf('h1') >= 0 && l.indexOf('stray') >= 0 }).length, 1)
-  },
   'a bounds symbol names an exported symbol by package and name, not by name alone': async function () {
     CONTRACTOF.task_A = 'plan_a'
     PLANS.task_A = [brief('B0', 0, ['f0']), { id: 'B1', wave: 1, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [{ name: 'p.Foo', op: 'add' }], helperFiles: [], packages: [], files: ['f1'] } }]
-    GATE['task_A B1 gate api'] = { ok: true, problem: '', passed: true, failures: [], changed: [{ name: 'example.com/zp.Foo', file: 'f1' }, { name: 'example.com/p.T.Foo', file: 'f1' }] }
+    GATE['task_A B1 gate api'] = { ok: true, problem: '', passed: true, failures: [], changed: [{ name: 'example.com/zp.Foo', file: 'f1', how: 'added' }, { name: 'example.com/p.T.Foo', file: 'f1', how: 'added' }] }
     await runOnce()
     var o = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
-    eq('gatePassed', o.gatePassed, false)
-    eq('problem', o.problem.indexOf('example.com/zp.Foo (f1)') >= 0 && o.problem.indexOf('example.com/p.T.Foo (f1)') >= 0, true)
+    eq('gatePassed', o.gatePassed, true)
+    eq('symbols', driftOf('B1').symbols, [{ name: 'example.com/zp.Foo', file: 'f1', how: 'added', op: '' }, { name: 'example.com/p.T.Foo', file: 'f1', how: 'added', op: '' }])
   },
   'a regate runs no fixers': async function () {
     TOOLS.task_A = FIX
@@ -1165,17 +1148,18 @@ var TESTS = {
     eq('gatePassed', o.gatePassed, false)
     eq('problem', o.problem.indexOf('f1 is not formatted') >= 0, true)
     eq('format logged, once for the brief and once for its restart', LOG.filter(function (l) { return l.indexOf('task_A: brief B1 gate format: failed') === 0 }).length, 2)
-    ;['build', 'check', 'api', 'test'].forEach(function (n) { eq('no ' + n, has('task_A B1 gate ' + n), false) })
+    ;['build', 'check', 'test'].forEach(function (n) { eq('no ' + n, has('task_A B1 gate ' + n), false) })
+    eq('api ran', has('task_A B1 gate api'), true)
     eq('no build log', LOG.filter(function (l) { return l.indexOf('task_A: brief B1 gate build') === 0 }).length, 0)
   },
   'a brief that passes every step passes its gate, the steps run in order': async function () {
     PLANS.task_A = [brief('B1', 1, ['f1'])]
     await runOnce()
     var o = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
-    eq('calls', CALLS.filter(function (c) { return /^task_A B1 gate (format|build|check|api|test)$/.test(c) }).map(function (c) { return c.split(' ')[3] }), ['format', 'build', 'check', 'api', 'test'])
-    eq('log', LOG.filter(function (l) { return l.indexOf('task_A: brief B1 gate ') === 0 }).map(function (l) { return l.split(' ')[4].replace(':', '') }), ['format', 'bounds', 'build', 'check', 'api', 'test'])
+    eq('calls', CALLS.filter(function (c) { return /^task_A B1 gate (format|build|check|api|test)$/.test(c) }).map(function (c) { return c.split(' ')[3] }), ['format', 'build', 'check', 'test', 'api'])
+    eq('log', LOG.filter(function (l) { return l.indexOf('task_A: brief B1 gate ') === 0 }).map(function (l) { return l.split(' ')[4].replace(':', '') }), ['format', 'build', 'check', 'test', 'api'])
     eq('gatePassed', o.gatePassed, true)
-    eq('steps', o.gate.map(function (x) { return x.step + ':' + x.result }), ['format:passed', 'bounds:passed', 'build:passed', 'check:passed', 'api:passed', 'test:passed'])
+    eq('steps', o.gate.map(function (x) { return x.step + ':' + x.result }), ['format:passed', 'build:passed', 'check:passed', 'test:passed'])
   },
   'a failure that names only another brief\'s files is not counted, and the brief is gated again on the wave\'s final commit': async function () {
     PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
@@ -1212,16 +1196,6 @@ var TESTS = {
     eq('gatePassed', o.gatePassed, false)
     eq('problem', o.problem.indexOf("regate on the wave's final commit") === 0, true)
     eq('finished', r.finished, false)
-  },
-  'an exported change the bounds don\'t name fails the gate at the api step': async function () {
-    CONTRACTOF.task_A = 'plan_a'
-    PLANS.task_A = [brief('B0', 0, ['f0']), { id: 'B1', wave: 1, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [{ name: 'p.Foo', op: 'add' }], helperFiles: [], packages: [], files: ['f1'] } }]
-    GATE['task_A B1 gate api'] = { ok: true, problem: '', passed: true, failures: [], changed: [{ name: 'example.com/p.Bar', file: 'f1' }] }
-    await runOnce()
-    var o = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
-    eq('gatePassed', o.gatePassed, false)
-    eq('problem', o.problem.indexOf('example.com/p.Bar (f1)') >= 0, true)
-    eq('no test', has('task_A B1 gate test'), false)
   },
   'an exported change the bounds name, or one in another brief\'s file, passes the api step': async function () {
     CONTRACTOF.task_A = 'plan_a'
@@ -1529,7 +1503,7 @@ var TESTS = {
     FILES['task_A B1'] = ['f1', 'h1', 'h2', 'h3']
     await runOnce()
     var md = FS[RF + '/end-of-run.md']
-    eq('listed', md.split('## Briefs whose plan was off')[1].indexOf('task_A brief B1: accepted strays h1, h2, h3') >= 0, true)
+    eq('listed', md.split('## Briefs whose plan was off')[1].indexOf('task_A brief B1: files outside its bounds h1, h2, h3') >= 0, true)
   },
   'a brief whose gate accepted 2 strays is not marked': async function () {
     PLANS.task_A = [brief('B1', 1, ['f1'])]
@@ -1699,10 +1673,10 @@ var TESTS = {
     eq('more lines', after.length > n, true)
     eq('finished task not logged again', runLog('task').filter(function (x) { return x.task === 'task_A' }).length, 1)
   },
-  'a flush only appends; the log is read back once, for the end-of-run list': async function () {
+  'a flush only appends; the log is read back before each review brief and once for the end-of-run list': async function () {
     await runOnce()
     eq('flushes ask for no read-back', PROMPTS['save run log'].indexOf('jq') < 0, true)
-    eq('read once', CALLS.filter(function (c) { return c === 'read run log' }).length, 1)
+    eq('read once', CALLS.filter(function (c) { return c === 'read run log' }).length, 4)
     eq('list made from the file', md().indexOf('## Scorecard') >= 0, true)
   },
   'an implementer decision is in the log once its brief is saved': async function () {
