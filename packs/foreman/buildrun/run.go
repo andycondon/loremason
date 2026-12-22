@@ -144,6 +144,9 @@ func (r *Run) takeUp(git Git) error {
 	if _, err := r.records(); err != nil {
 		return err
 	}
+	if err := r.removeCheckouts(git); err != nil {
+		return err
+	}
 	if _, err := os.Stat(string(r.Worktree)); errors.Is(err, fs.ErrNotExist) {
 		ok, err := git.BranchExists(r.ProductFolder, r.Branch)
 		if err != nil {
@@ -210,10 +213,15 @@ func (r *Run) head(git Git) (Commit, error) {
 
 // BeginTask moves a waiting task to planning, from the branch's head, and
 // saves it. It refuses while a task of the run that blocks it isn't finished.
+// A task already planning is left as it is, so a planner that died can be
+// started again.
 func (r *Run) BeginTask(git Git, blockers Blockers, id RecordID) (*TaskState, error) {
 	t, err := r.Task(id)
 	if err != nil {
 		return nil, err
+	}
+	if t.Status == Planning {
+		return t, nil
 	}
 	if b := r.unfinishedBlocker(blockers, id); b != nil && t.Status == Waiting {
 		return nil, t.refuse("begin planning", fmt.Sprintf("it is blocked by %s, which is %s", b.Task, b.Status))
@@ -267,10 +275,8 @@ func (r *Run) FinishTask(git Git, id RecordID, open []OpenItem) (*TaskState, err
 	if err != nil {
 		return nil, err
 	}
-	for _, o := range open {
-		if err := o.check(); err != nil {
-			return nil, err
-		}
+	if err := checkItems(open); err != nil {
+		return nil, err
 	}
 	head, err := r.head(git)
 	if err != nil {
@@ -286,26 +292,23 @@ func (r *Run) FinishTask(git Git, id RecordID, open []OpenItem) (*TaskState, err
 	return t, r.store().SaveTask(t)
 }
 
-func (o OpenItem) check() error {
-	sources := []Source{FromPlan, FromPlanReview, FromBrief, FromPlanMisfit, FromCodeReview, FromSlowTests}
-	severities := []Severity{High, Medium, Low}
-	switch {
-	case !slices.Contains(sources, o.From):
-		return fmt.Errorf("open item %q: `from` is %q; give one of %s", o.Text, o.From, joined(sources))
-	case !slices.Contains(severities, o.Severity):
-		return fmt.Errorf("open item %q: `severity` is %q; give one of %s", o.Text, o.Severity, joined(severities))
-	case strings.TrimSpace(o.Text) == "":
-		return errors.New("an open item has no text")
+// checkItems refuses open items with problems, naming each.
+func checkItems(items []OpenItem) error {
+	if problems := itemProblems(items); len(problems) > 0 {
+		return errors.New("open items:" + list(problems))
 	}
 	return nil
 }
 
-// StopTask stops a task, throws away the worktree's uncommitted changes and
-// saves it. Its commits stay on the run's branch. The changes go before the
+// StopTask stops a task, adding the items it leaves open, throws away the
+// worktree's uncommitted changes and saves it. Its commits stay on the run's branch. The changes go before the
 // state is saved, so a run cut off between the two stops the task again.
-func (r *Run) StopTask(git Git, id RecordID, reason StopReason, detail string) (*TaskState, error) {
+func (r *Run) StopTask(git Git, id RecordID, reason StopReason, detail string, open []OpenItem) (*TaskState, error) {
 	t, err := r.Task(id)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkItems(open); err != nil {
 		return nil, err
 	}
 	if err := r.onBranch(git); err != nil {
@@ -314,6 +317,7 @@ func (r *Run) StopTask(git Git, id RecordID, reason StopReason, detail string) (
 	if err := t.Stop(reason, detail); err != nil {
 		return nil, err
 	}
+	t.OpenItems = append(t.OpenItems, open...)
 	if err := git.Discard(r.Worktree); err != nil {
 		return nil, err
 	}

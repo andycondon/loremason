@@ -95,7 +95,7 @@ func (t *TaskState) SaveReview(r CodeReview) error {
 	if t.Plan != nil {
 		taken = t.Plan.Briefs
 	}
-	if problems := briefProblems(r.Fixes, taken); len(problems) > 0 {
+	if problems := append(briefProblems(r.Fixes, taken), itemProblems(r.Open)...); len(problems) > 0 {
 		return t.refuse("save the code review", list(problems))
 	}
 	t.Review = &r
@@ -159,9 +159,11 @@ func (t *TaskState) Resume() error {
 	if t.Stopped != nil {
 		was = t.Stopped.During
 	}
-	t.Stopped, t.Review, t.Suite = nil, nil, nil
+	// Open items are added as a task finishes or stops, so those here are of
+	// the stop that is being taken up.
+	t.Stopped, t.Review, t.Suite, t.OpenItems = nil, nil, nil, nil
 	if t.Plan == nil {
-		t.Status, t.Briefs, t.OpenItems = Planning, nil, nil
+		t.Status, t.Briefs = Planning, nil
 		return nil
 	}
 	t.Briefs = slices.DeleteFunc(t.Briefs, func(r BriefResult) bool {

@@ -118,7 +118,7 @@ toolsets:
 	// The second try is the last, so the task is built.
 	require.NoError(t, json.Unmarshal(call("", append([]string{"check-wave"}, on...)...), &checked))
 	assert.Equal(t, "in_review", checked.Status)
-	require.NoError(t, json.Unmarshal(call("", append([]string{"check-task", "--slow-limit", "300ms"}, on...)...), &checked))
+	require.NoError(t, json.Unmarshal(call("", append([]string{"check-task", "--suite-limit", "1m", "--slow-limit", "300ms"}, on...)...), &checked))
 	assert.True(t, checked.Suite.Passed)
 	assert.Equal(t, struct{ Ran, Passed, Stopped bool }{Ran: true, Stopped: true}, checked.SlowTests)
 }

@@ -294,6 +294,8 @@ func TestAnInterruptedCheckRecordsNothingAndLeavesNoCheckout(t *testing.T) {
 
 // ---- check-task ----
 
+func limits(d time.Duration) buildrun.Limits { return buildrun.Limits{Suite: d, Slow: d} }
+
 // built is a run whose task A has every brief built.
 func built(t *testing.T) *building {
 	t.Helper()
@@ -317,7 +319,7 @@ func TestCheckingATask(t *testing.T) {
 	}
 	b.shell.cmds["slow"] = fails("slow broke")
 
-	ts, slow, err := b.run.CheckTask(context.Background(), b.checker(), taskA, time.Minute)
+	ts, slow, err := b.run.CheckTask(context.Background(), b.checker(), taskA, limits(time.Minute))
 	require.NoError(t, err)
 	assert.Equal(t, &buildrun.SuiteResult{Commit: head, Passed: true}, ts.Suite)
 	assert.Equal(t, buildrun.SlowResult{Ran: true, Output: "slow broke"}, slow)
@@ -329,7 +331,7 @@ func TestCheckingATask(t *testing.T) {
 func TestSlowTestsPastTheirLimitAreStopped(t *testing.T) {
 	b := built(t)
 	b.run.SlowTests = "hang"
-	ts, slow, err := b.run.CheckTask(context.Background(), b.checker(), taskA, 10*time.Millisecond)
+	ts, slow, err := b.run.CheckTask(context.Background(), b.checker(), taskA, buildrun.Limits{Suite: time.Minute, Slow: 10 * time.Millisecond})
 	require.NoError(t, err)
 	assert.Equal(t, buildrun.SlowResult{Ran: true, Stopped: true}, slow)
 	assert.True(t, ts.Suite.Passed, "the suite's own result stands")
@@ -338,7 +340,7 @@ func TestSlowTestsPastTheirLimitAreStopped(t *testing.T) {
 func TestAFailingSuiteRunsNoSlowTests(t *testing.T) {
 	b := built(t)
 	b.shell.cmds["suite"] = fails("TestX")
-	ts, slow, err := b.run.CheckTask(context.Background(), b.checker(), taskA, time.Minute)
+	ts, slow, err := b.run.CheckTask(context.Background(), b.checker(), taskA, limits(time.Minute))
 	require.NoError(t, err)
 	assert.False(t, ts.Suite.Passed)
 	assert.Equal(t, "the full test suite failed:\nTestX", ts.Suite.Failure)
@@ -348,7 +350,17 @@ func TestAFailingSuiteRunsNoSlowTests(t *testing.T) {
 
 func TestATaskIsntCheckedUntilItsBriefsAreBuilt(t *testing.T) {
 	b := newBuilding(t, nil)
-	_, _, err := b.run.CheckTask(context.Background(), b.checker(), taskA, time.Minute)
+	_, _, err := b.run.CheckTask(context.Background(), b.checker(), taskA, limits(time.Minute))
 	assert.ErrorContains(t, err, "task_aaaaaa is building: it can't check the task: its briefs aren't all built")
 	assert.Empty(t, b.shell.ran)
+}
+
+func TestASuitePastItsLimitIsAFailedSuiteThatSaysSo(t *testing.T) {
+	b := built(t)
+	b.run.Suite = "hang"
+	ts, slow, err := b.run.CheckTask(context.Background(), b.checker(), taskA, buildrun.Limits{Suite: 10 * time.Millisecond, Slow: time.Minute})
+	require.NoError(t, err)
+	assert.False(t, ts.Suite.Passed)
+	assert.Contains(t, ts.Suite.Failure, "the full test suite was stopped at its limit of 10ms")
+	assert.False(t, slow.Ran)
 }

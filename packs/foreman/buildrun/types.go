@@ -153,12 +153,12 @@ type TaskState struct {
 }
 
 // Plan is a task's reviewed design: what changes, the test of each scenario,
-// and the briefs that build it.
+// the briefs that build it, and what it and its review left open.
 type Plan struct {
 	Symbols []Symbol       `json:"symbols"`
 	Tests   []ScenarioTest `json:"tests"`
 	Briefs  []Brief        `json:"briefs"`
-	Gaps    []string       `json:"gaps"`
+	Open    []OpenItem     `json:"open"`
 }
 
 // Symbol is a symbol a plan changes, and the files that call it.
@@ -227,10 +227,11 @@ type Halt struct {
 }
 
 // CodeReview is the code review of a built task: how many findings it had,
-// and the briefs that fix them.
+// the briefs that fix them, and what it left open.
 type CodeReview struct {
-	Findings int     `json:"findings"`
-	Fixes    []Brief `json:"fixes"`
+	Findings int        `json:"findings"`
+	Fixes    []Brief    `json:"fixes"`
+	Open     []OpenItem `json:"open"`
 }
 
 // SuiteResult is a run of the full test suite on a commit.

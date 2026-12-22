@@ -9,8 +9,8 @@ import (
 
 // Check returns every problem that keeps the plan from being built: no
 // briefs, two briefs with one ID, two briefs of a wave listing the same file,
-// a brief with no test command, a scenario with no test, and a symbol's op or
-// a test's layer that isn't one. scenarios are the names of the task's
+// a brief with no test command, a scenario with no test, a symbol's op or a
+// test's layer that isn't one, and an open item missing what it needs. scenarios are the names of the task's
 // scenarios, each of which needs a test.
 func (p *Plan) Check(scenarios []string) []string {
 	var problems []string
@@ -36,6 +36,26 @@ func (p *Plan) Check(scenarios []string) []string {
 	for _, s := range scenarios {
 		if !tested[scenarioName(s)] {
 			problems = append(problems, fmt.Sprintf("scenario %q has no test", scenarioName(s)))
+		}
+	}
+	return append(problems, itemProblems(p.Open)...)
+}
+
+// itemProblems are the problems of a list of open items: each needs a source
+// and a severity there are, and text.
+func itemProblems(items []OpenItem) []string {
+	sources := []Source{FromPlan, FromPlanReview, FromBrief, FromPlanMisfit, FromCodeReview, FromSlowTests}
+	severities := []Severity{High, Medium, Low}
+	var problems []string
+	for _, o := range items {
+		if !slices.Contains(sources, o.From) {
+			problems = append(problems, fmt.Sprintf("open item %q: `from` is %q; give one of %s", o.Text, o.From, joined(sources)))
+		}
+		if !slices.Contains(severities, o.Severity) {
+			problems = append(problems, fmt.Sprintf("open item %q: `severity` is %q; give one of %s", o.Text, o.Severity, joined(severities)))
+		}
+		if strings.TrimSpace(o.Text) == "" {
+			problems = append(problems, "an open item has no text")
 		}
 	}
 	return problems

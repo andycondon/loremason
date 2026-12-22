@@ -58,6 +58,11 @@ func TestRunCommandIsWired(t *testing.T) {
 	assert.Equal(t, "planning", ok("", append([]string{"begin-task"}, on...)...)["state"])
 	plan := `{"tests": [{"scenario": "One", "test": "TestOne", "layer": "domain"}], "briefs": [{"id": "b1", "wave": 1, "test": "go test"}]}`
 	building := ok(plan, append([]string{"save-plan"}, on...)...)
+	// What the workflow reads of each brief to start its implementer.
+	brief := building["remainingBriefs"].([]any)[0].(map[string]any)
+	for _, field := range []string{"id", "wave", "title", "model"} {
+		assert.Contains(t, brief, field)
+	}
 	assert.Equal(t, "building", building["status"])
 	assert.Len(t, building["remainingBriefs"], 1)
 	checked := ok("", append([]string{"check-wave"}, on...)...)
