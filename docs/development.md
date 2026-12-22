@@ -15,7 +15,7 @@ internal/words/     wording helpers shared across packages, check included
 internal/index/     a SQLite index of the graph, rebuilt when the files change, and the queries over it
 internal/vcs/       asks git about a workspace's files and finds the main checkout
 internal/pinning/  sync, revise, recheck and rehash: plan the changes, then apply them
-internal/page/     the generated initiative pages: render them from an embedded template, check them against disk, plan what `mason pages` writes and deletes
+internal/page/     the generated initiative pages: render them from an embedded template, compare them with what is on disk, plan what `mason pages` writes and deletes
 internal/fingerprint/ the fp1 method, pure functions
 internal/splice/   rewrite the header fields tools own; leave every other byte
 internal/record/    reading a record file (Parse; ParseFields for a template's fields; Map, Value and Path over the header)
