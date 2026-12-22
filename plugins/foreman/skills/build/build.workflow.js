@@ -1270,15 +1270,17 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
       const union = (a, c) => [...new Set([...a, ...(c || [])])]
       return { ...b2, derived: { callSites: union(d0.callSites, d.callSites), goldenFiles: union(d0.goldenFiles, d.goldenFiles) } }
     }
-    // builds a re-cut brief inline with a new implementer, judges it and records it; restarts and recuts are what the brief keeps
+    // builds a re-cut brief inline with a new implementer, its call sites derived again first, judges it against the wave's briefs with the re-cut in place of the first cut, and records it; restarts and recuts are what the brief keeps
     const buildCut = async (b, b2, v, w, start, waveBriefs, built, restarts, recuts) => {
-      const r2 = await A(implPrompt(b2), { label: `${id} ${label}${b.id} recut implement`, phase: 'Build', model: modelOf(b2), agentType: 'foreman:implementer', schema: S.impl })
+      const b3 = await recutDerive(b, b2)
+      const r2 = await A(implPrompt(b3), { label: `${id} ${label}${b.id} recut implement`, phase: 'Build', model: modelOf(b3), agentType: 'foreman:implementer', schema: S.impl })
       const cs3 = await listWaveCommits(`${id} ${label}${b.id} recut wave ${w} commits`, w, start)
+      const built3 = built.map((x) => (x.id === b.id ? b3 : x))
       let v3
       if (!good(cs3)) v3 = { ...v, r: { ...v.r, ok: false, problem: `re-cut: commits step failed${cs3 && cs3.problem ? ': ' + cs3.problem : ''}` } }
       else {
-        const mine3 = assignCommits(cs3.commits, built).byBrief[b.id] || []
-        v3 = await judgeBrief(b2, r2, mine3, w, start, waveBriefs, assignCommits(cs3.commits, built).loose[b.id])
+        const assigned3 = assignCommits(cs3.commits, built3)
+        v3 = await judgeBrief(b3, r2, assigned3.byBrief[b.id] || [], w, start, waveBriefs, assigned3.loose[b.id])
       }
       v3.noReport = !!(v3.noReport || v.noReport)
       v3.hitCap = !!(v3.hitCap || v.hitCap)
