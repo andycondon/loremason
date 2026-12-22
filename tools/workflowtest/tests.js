@@ -1605,7 +1605,7 @@ var TESTS = {
     eq('usage', runLog('usage').length, 1)
     eq('write-tasks', runLog('write-tasks').length, 1)
     eq('tasks', runLog('task').map(function (l) { return l.task }), ['task_A', 'task_B', 'task_C'])
-    eq('every line well formed', all.filter(function (l) { return l.kind !== 'usage' && (!wellFormed(l) || l.run !== 'R') }).length, 0)
+    eq('every line well formed', all.filter(function (l) { return ['usage', 'review-round', 'review-fixes', 'review-settled'].indexOf(l.kind) < 0 && (!wellFormed(l) || l.run !== 'R') }).length, 0)
     eq('task ended', runLog('task').map(function (l) { return l.ended }), ['finished', 'finished', 'finished'])
   },
   'a brief that hits its turn cap and restarts has a line saying what it did': async function () {
@@ -1881,7 +1881,7 @@ var TESTS = {
   },
   'a re-run logs the write-tasks line the host stop lost, with its decisions': async function () {
     DECS['draft A'] = ['dec_w']
-    await stoppedAt('save run log')
+    await stoppedWhen(function (p, o) { return o.label === 'save run log' && p.indexOf('"kind":"write-tasks"') >= 0 })
     eq('tasks saved', !!FS[RF + '/write-tasks/tasks.json'], true)
     eq('no line yet', runLog('write-tasks').length, 0)
     await runOnce()

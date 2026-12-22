@@ -62,8 +62,8 @@ const S = {
     initiative: STR,
     outlines: { type: 'array', items: { type: 'object', properties: { title: STR, delivers: STR, requirements: STRS, dependsOn: STRS }, required: ['title', 'delivers', 'requirements'] } },
   }, ['initiative', 'outlines']),
-  draft: obj({ task: STR, decisions: STRS, contradicts: STRS }, ['task', 'decisions', 'contradicts']),
-  taskReview: obj({ verdict: STR, findings: STRS, block: STR, blockDetail: STR }, ['verdict', 'findings', 'block', 'blockDetail']),
+  draft: obj({ task: STR, decisions: STRS, contradicts: STRS, left: STRS }, ['task', 'decisions', 'contradicts']),
+  taskReview: obj({ verdict: STR, findings: { type: 'array', items: FINDING }, block: STR, blockDetail: STR }, ['verdict', 'findings', 'block', 'blockDetail']),
   accept: obj({ accepted: { type: 'boolean' } }, ['accepted']),
   finish: obj({ tasks: STRS, symbolsCommand: STR }, ['tasks', 'symbolsCommand']),
   fresh: obj({ taskStart: STR, trailer: STR, contract: STR }, ['taskStart', 'trailer', 'contract']),
@@ -90,8 +90,8 @@ const S = {
   measureRun: obj({ summary: STR, stopped: { type: 'boolean' } }, ['summary', 'stopped']),
   reviewBrief: obj({ brief: STR }, ['brief']),
   review: obj({ verdict: STR, findings: STRS, deferred: STRS }, ['verdict', 'findings', 'deferred']),
-  contractState: obj({ state: STR, plan: STR, priorRounds: { type: 'number' }, lastReport: STR }, ['state', 'plan', 'priorRounds', 'lastReport']),
-  contractDraft: obj({ noSymbols: { type: 'boolean' }, plan: STR, decisions: STRS, contradicts: STRS }, ['noSymbols', 'plan', 'decisions', 'contradicts']),
+  contractState: obj({ state: STR, plan: STR, priorRounds: { type: 'number' }, lastReport: STR, lastRound: { type: ['object', 'null'] } }, ['state', 'plan', 'priorRounds', 'lastReport']),
+  contractDraft: obj({ noSymbols: { type: 'boolean' }, plan: STR, decisions: STRS, contradicts: STRS, left: STRS }, ['noSymbols', 'plan', 'decisions', 'contradicts']),
   taskCheck: obj({ status: STR, namesProduct: { type: 'boolean' } }, ['status', 'namesProduct']),
   recheck: obj({ holds: { type: 'boolean' }, why: STR }, ['holds', 'why']),
   precheck: obj({ passed: { type: 'boolean' }, report: STR }, ['passed', 'report']),
@@ -102,7 +102,7 @@ const S = {
   readDecisions: obj({ decisions: { type: 'array', items: { type: 'object', properties: { id: STR, task: STR, title: STR, status: STR, options: STRS, against: STRS }, required: ['id', 'task', 'title', 'status', 'options', 'against'] } }, requirements: STRS }, ['decisions', 'requirements']),
   readAcceptances: obj({ acceptances: { type: 'array', items: { type: 'object', properties: { id: STR, type: STR, title: STR }, required: ['id', 'type', 'title'] } } }, ['acceptances']),
   contractBrief: obj({ brief: STR }, ['brief']),
-  contractReview: obj({ verdict: STR, report: STR, block: STR, blockDetail: STR }, ['verdict', 'report', 'block', 'blockDetail']),
+  contractReview: obj({ verdict: STR, report: STR, block: STR, blockDetail: STR, findings: { type: 'array', items: FINDING } }, ['verdict', 'report', 'block', 'blockDetail', 'findings']),
 }
 
 async function A(prompt, opts) {
@@ -285,8 +285,11 @@ function driftText(lines, task) {
 }
 // the reviewer's prompt: the review brief, then each brief's drift from the run log, added by the workflow so it never depends on the brief's writer
 const reviewerPrompt = (brief, drift) => `${brief}\n\n## Each brief's drift\n\nWhat each brief changed outside its bounds, from its line in the run log, beside its commits in the change; judge whether each was right:\n${drift}`
-// every deferred (low severity) finding of every task's review rounds
-const leftForNextBuild = (lines) => mergeTasks(lines).flatMap((l) => (l.rounds || []).flatMap((r) => (r.deferred || []).map((finding) => ({ task: l.task, round: r.n, finding }))))
+// the low-severity findings left open: those each settled task or change contract review in the run left, then every deferred finding of every task's code review rounds
+const leftForNextBuild = (lines) => [
+  ...latest(lines).filter((l) => l.kind === 'review-settled').flatMap((l) => (l.left || []).map((finding) => ({ task: l.task, where: `${l.what}, round ${l.n}`, finding }))),
+  ...mergeTasks(lines).flatMap((l) => (l.rounds || []).flatMap((r) => (r.deferred || []).map((finding) => ({ task: l.task, where: `round ${r.n}`, finding })))),
+]
 // a requirement is marked unclear when more than this many of the run's decisions bear on it, or when any decision contradicts it; the threshold is a starting one, retuned from the run logs
 const UNCLEAR_OVER = 2
 // each requirement with more than UNCLEAR_OVER decisions that bear on it, or contradicted: { requirement, against, contradicted }
@@ -341,7 +344,7 @@ function endOfRunList(lines, blocks, extra) {
     section('Decisions by task', decisionItems(ex.decisions)),
     section('Accepted only by the run', ex.acceptances.map((a) => `- ${a.id} (${a.type}): ${a.title}`)),
     section('Blocked tasks', blockItems),
-    section('Left for the next build', leftForNextBuild(lines).map((x) => `- ${x.task} (round ${x.round}): ${x.finding}`)),
+    section('Left for the next build', leftForNextBuild(lines).map((x) => `- ${x.task} (${x.where}): ${x.finding}`)),
     section('Requirements marked unclear', ex.unclear.map((u) => `- ${u.requirement}: ${u.against} decision${u.against === 1 ? '' : 's'} against it${u.contradicted ? ', contradicted by a decision' : ''}`)),
     section('Briefs whose plan was off', plansOff(lines).map((p) => `- ${p.task} brief ${p.id}: files outside its bounds ${p.strays.join(', ')}`)),
   ].join('\n')
@@ -519,38 +522,50 @@ async function writeTasks() {
     let ready = false
     let blockedNow = false
     let findings = []
+    let left = []
+    const stop = (why, r) => { blockTask(entry.task, why, r.verdict, r.findings.map(findingLine), 'review not settled'); blockedNow = true }
     for (let n = 1; n <= 3; n++) {
       if (n > 1) {
-        const f = await wtA(`${HEAD(WT)}\n\nTask ${entry.task} is proposed. Run mode: apply findings to proposed task ${entry.task} in place, changing only what they name:\n${findings.join('\n')}`,
+        const f = await wtA(`${HEAD(WT)}\n\nTask ${entry.task} is proposed. Run mode: apply findings to proposed task ${entry.task} in place, changing only what they name; where a finding gives the exact text to paste in, paste it in:\n${findings.map(findingLine).join('\n')}`,
           { label: `revise ${entry.task}`, phase: 'Write tasks', agentType: 'foreman:task-drafter', schema: S.draft })
         if (!good(f)) { log(`write-tasks: ${entry.task} not revised`); break }
         entry.decisions.push(...(f.decisions || []))
         if ((f.contradicts || []).length) { blockTask(entry.task, `${entry.task}: the run's pick contradicts ${f.contradicts.join(', ')}`, '', [], 'contradicts'); blockedNow = true; break }
+        await fixesLine(entry.task, 'task review', n - 1, 'applied', f.left)
       }
-      const r = await wtA(`${HEAD(WT)}\n\nReview task ${entry.task}. This is a run from PRD ${I.prd}: also do your In a run checks.`,
+      const r = await wtA(`${HEAD(WT)}\n\nReview task ${entry.task}. This is a run from PRD ${I.prd}: also do your In a run checks.\n${findingsAsk(n)}`,
         { label: `review ${entry.task} (${n})`, phase: 'Write tasks', agentType: 'foreman:task-reviewer', schema: S.taskReview })
       if (!good(r)) { log(`write-tasks: review of ${entry.task} failed`); break }
-      entry.reviews.push({ verdict: r.verdict, findings: r.findings })
+      entry.reviews.push({ verdict: r.verdict, findings: r.findings.map(findingLine) })
       if (r.block === 'trace' || r.block === 'scope') {
         const why = r.block === 'trace' ? `${entry.task} doesn't trace to an accepted requirement: ${r.blockDetail}` : `${entry.task} goes past the PRD's scope: ${r.blockDetail}`
-        blockTask(entry.task, why, r.verdict, r.findings, r.block)
+        blockTask(entry.task, why, r.verdict, r.findings.map(findingLine), r.block)
         blockedNow = true
         break
       }
-      if (r.verdict === 'ready') { ready = true; break }
+      const sr = settle(n, r.verdict, r.findings)
+      await reviewLine(entry.task, 'task review', n, r.verdict, r.findings, sr.action)
+      if (sr.action === 'ready') { ready = true; left = sr.left; break }
+      if (sr.action === 'block') { stop(`${entry.task}: review didn't settle it after the third round${sr.why ? ': ' + sr.why : ''}`, r); break }
+      if (sr.action === 'apply') {
+        const f = await wtA(`${HEAD(WT)}\n\nTask ${entry.task} is proposed. Run mode: apply the third review round's paste-in fixes to proposed task ${entry.task} in place: for each, replace the text it names with the text it gives, and change nothing else. Return in left each paste-in fix you couldn't apply, with why.\n${r.findings.filter((x) => x.fix).map(findingLine).join('\n')}`,
+          { label: `apply fixes ${entry.task}`, phase: 'Write tasks', agentType: 'foreman:task-drafter', schema: S.draft })
+        if (!good(f)) { await fixesLine(entry.task, 'task review', 3, `failed: ${f ? f.problem : 'apply fixes step failed'}`, []); stop(`${entry.task}: round 3's paste-in fixes were not applied: the step that applies them failed`, r); break }
+        entry.decisions.push(...(f.decisions || []))
+        if ((f.contradicts || []).length) { blockTask(entry.task, `${entry.task}: the run's pick contradicts ${f.contradicts.join(', ')}`, '', [], 'contradicts'); blockedNow = true; break }
+        if ((f.left || []).length) { await fixesLine(entry.task, 'task review', 3, 'left', f.left); stop(`${entry.task}: round 3's paste-in fixes were not applied: the drafter left ${f.left.join('; ')}`, r); break }
+        await fixesLine(entry.task, 'task review', 3, 'applied', [])
+        ready = true
+        left = sr.left
+        break
+      }
       findings = r.findings
     }
     if (blockedNow) continue
-    if (!ready) {
-      if (entry.reviews.length === 3) {
-        const last = entry.reviews[2]
-        blockTask(entry.task, `${entry.task}: review didn't settle it after the third round`, last.verdict, last.findings, 'review not settled')
-      } else log(`write-tasks: ${entry.task} not ready after review; left unaccepted`)
-      continue
-    }
+    if (!ready) { log(`write-tasks: ${entry.task} not ready after review; left unaccepted`); continue }
     const acc = await wtStep('accept ' + entry.task, 'Write tasks',
       `${HEAD(WT)}\n\nRun mason show ${entry.task}. Only if its status is proposed, run mason status accepted --by ${ACTOR} ${entry.task}, then confirm with mason show. Return accepted true when the task is accepted by this run.`, S.accept)
-    if (good(acc) && acc.accepted) { entry.accepted = true; accepted.push(entry.task) }
+    if (good(acc) && acc.accepted) { entry.accepted = true; accepted.push(entry.task); await settledLine(entry.task, 'task review', entry.reviews.length, left) }
     else log(`write-tasks: ${entry.task} not accepted by the run`)
   }
   // an outline that ends with no accepted task, because a step failed, is a block too, so its dependents are blocked through it

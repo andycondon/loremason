@@ -117,7 +117,8 @@ async function agent(prompt, opts) {
   if (L.indexOf('review task_') === 0) {
     var m = L.match(/^review (task_\w+) \((\d+)\)$/)
     var rr = (REVIEWS[m[1]] || [])[parseInt(m[2]) - 1] || {}
-    return { ok: true, problem: '', verdict: rr.verdict || 'ready', findings: rr.findings || [], block: rr.block || '', blockDetail: rr.blockDetail || '' }
+    var rf = (rr.findings || []).map(function (f) { return typeof f === 'string' ? { text: f, low: false, fix: 'paste ' + f, why: '', needsDecision: false, contradicts: [] } : f })
+    return { ok: true, problem: '', verdict: rr.verdict || 'ready', findings: rf, block: rr.block || '', blockDetail: rr.blockDetail || '' }
   }
   if (L.indexOf('accept ') === 0) return { ok: true, problem: '', accepted: true }
   // the run's usage, as run-usage.sh gives it: each label asked for that an agent ran under, with 2 turns and 100 output tokens unless USAGE names it (USAGE[label] false: not available); USAGE.notFound: no journal found; USAGE.fail: the step fails
@@ -168,6 +169,8 @@ async function agent(prompt, opts) {
   }
   if (/ task check$/.test(L)) { var cid = L.split(' ')[0]; return { ok: true, problem: '', status: STATUS[cid] || 'accepted', namesProduct: !NOPRODUCT[cid] } }
   if (CONTRACT[L]) return CONTRACT[L]
+  // the examples build after round 3's fixes unless a test says otherwise
+  if (/ post-fix check$/.test(L)) return { ok: true, problem: '', passed: true, report: '' }
   if (/ pre-round check \d$/.test(L)) return { ok: true, problem: '', passed: true, report: '' }
   if (/ contract review brief \d$/.test(L)) return { ok: true, problem: '', brief: 'brief' }
   if (/ contract review \d$/.test(L)) return { ok: true, problem: '', verdict: 'needs changes', report: 'Verdict: needs changes', block: '', blockDetail: '' }
