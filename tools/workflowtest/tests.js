@@ -1876,6 +1876,42 @@ var REVISION_TESTS = {
     eq('not blocked', part('Blocked tasks'), 'None.')
     eq('no block', r.blocked, [])
   },
+  'a run stopped with the revision sent carries it on, with one revision': async function () {
+    sendBack()
+    await stoppedAt('task_A revise contract after report')
+    eq('saved as sent', FS[tf('task_A', 1) + '/contract-wrong/output.json'].revision.state, 'sent')
+    CONTRACT['task_A revision contract state'] = { ok: true, problem: '', state: 'proposed', plan: 'plan_a', priorRounds: 0, lastReport: '' }
+    var r = await runOnce()
+    eq('one revision', runLog('contract-sent-back').length, 1)
+    eq('re-planned brief built', has('task_A revision B2'), true)
+    eq('built against the revision', latestLog('brief').filter(function (l) { return l.revision }).map(function (l) { return [l.id, l.ended] }), [['B2', 'gate passed']])
+    eq('not blocked', part('Blocked tasks'), 'None.')
+    eq('no block', r.blocked, [])
+  },
+  'a run stopped with the revision accepted carries it on, with one revision': async function () {
+    sendBack()
+    await stoppedAt('task_A revision plan')
+    eq('saved as accepted', FS[tf('task_A', 1) + '/contract-wrong/output.json'].revision.state, 'accepted')
+    var r = await runOnce()
+    eq('one revision', runLog('contract-sent-back').length, 1)
+    eq('re-planned brief built', has('task_A revision B2'), true)
+    eq('built against the revision', latestLog('brief').filter(function (l) { return l.revision }).map(function (l) { return [l.id, l.ended] }), [['B2', 'gate passed']])
+    eq('not blocked', part('Blocked tasks'), 'None.')
+    eq('no block', r.blocked, [])
+    eq('not reviewed again', has('task_A revision contract review 1'), false)
+  },
+  'a run stopped with the revision replanned carries it on, with one revision': async function () {
+    sendBack()
+    await stoppedAt('task_A revision B2')
+    eq('saved as replanned', FS[tf('task_A', 1) + '/contract-wrong/output.json'].revision.state, 'replanned')
+    var r = await runOnce()
+    eq('one revision', runLog('contract-sent-back').length, 1)
+    eq('re-planned brief built', has('task_A revision B2'), true)
+    eq('built against the revision', latestLog('brief').filter(function (l) { return l.revision }).map(function (l) { return [l.id, l.ended] }), [['B2', 'gate passed']])
+    eq('not blocked', part('Blocked tasks'), 'None.')
+    eq('no block', r.blocked, [])
+    eq('not re-planned again', has('task_A revision plan'), false)
+  },
   'two contract wrong reports in one wave send the change contract back once and don\'t block the task': async function () {
     sendBack()
     PLANS.task_A = [brief('B1', 0, ['t1']), brief('B2', 1, ['f2']), brief('B3', 1, ['f3'])]

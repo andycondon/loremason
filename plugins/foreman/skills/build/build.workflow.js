@@ -47,6 +47,12 @@ const BOUNDS = { type: 'object', properties: { symbols: { type: 'array', items: 
 // one brief of a plan
 const BRIEF = { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, brief: STR, model: STR, test: STR, bounds: BOUNDS }, required: ['id', 'wave', 'title', 'brief', 'test', 'bounds'] }
 const OPS = ['add', 'change body', 'change signature', 'remove']
+// the states of a change contract's revision, in order: sent, the contract went back to its drafter with the report; drafted, the drafter returned the revision; accepted, its review passed and the run accepted it; replanned, the planner re-planned the briefs it affects
+const REVISION_STATE = { sent: 'sent', drafted: 'drafted', accepted: 'accepted', replanned: 'replanned' }
+// what the run folder holds for a brief that was implemented but not passed, one that failed, and a brief of a saved fix plan or re-plan
+const SAVED_IMPLEMENTED = { type: 'object', properties: { id: STR, waveStart: STR, result: { type: 'object' } }, required: ['id', 'waveStart', 'result'] }
+const SAVED_FAILED = { type: 'object', properties: { id: STR, waveStart: STR, restarts: { type: 'number' }, recuts: { type: 'number' }, problem: STR, gate: { type: 'array', items: { type: 'object' } }, commits: STRS, result: { type: ['object', 'null'] } }, required: ['id', 'waveStart', 'restarts', 'problem', 'gate', 'commits'] }
+const SAVED_BRIEF = { type: 'object', properties: { ...BRIEF.properties, derived: { type: 'object', properties: { callSites: STRS, goldenFiles: STRS } }, inline: { type: 'boolean' } }, required: BRIEF.required }
 
 const S = {
   step: obj({}),
@@ -89,7 +95,7 @@ const S = {
   precheck: obj({ passed: { type: 'boolean' }, report: STR }, ['passed', 'report']),
   resume: obj({
     writeTasks: { type: 'object', properties: { saved: { type: 'boolean' }, tasksSaved: { type: 'boolean' }, tasks: STRS, dependsOn: { type: 'object' }, blocked: { type: 'array', items: { type: 'object' } }, decisions: { type: 'array', items: { type: 'object' } }, logged: { type: 'boolean' }, symbolsCommand: STR }, required: ['saved', 'tasksSaved', 'tasks', 'symbolsCommand'] },
-    tasks: { type: 'array', items: { type: 'object', properties: { id: STR, block: { type: 'object' }, saved: STRS, taskStart: STR, trailer: STR, contract: STR, measure: { type: ['object', 'null'] }, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, model: STR, test: STR, bounds: BOUNDS, derived: { type: 'object', properties: { callSites: STRS, goldenFiles: STRS } } }, required: ['id', 'wave', 'title', 'model', 'test', 'bounds'] } }, passed: STRS, implemented: { type: 'array', items: { type: 'object', properties: { id: STR, waveStart: STR, result: { type: 'object' } }, required: ['id', 'waveStart', 'result'] } }, failed: { type: 'array', items: { type: 'object', properties: { id: STR, waveStart: STR, restarts: { type: 'number' }, recuts: { type: 'number' }, problem: STR, gate: { type: 'array', items: { type: 'object' } }, commits: STRS, result: { type: ['object', 'null'] } }, required: ['id', 'waveStart', 'restarts', 'problem', 'gate', 'commits'] } }, contractWrong: { type: 'number' }, contractActions: STRS, revision: { type: ['object', 'null'] }, rounds: { type: 'array', items: { type: 'object', properties: { n: { type: 'number' }, saved: STRS, slow: { type: ['object', 'null'] }, review: { type: ['object', 'null'] }, fixPlan: { type: 'array', items: { type: 'object', properties: { ...BRIEF.properties, derived: { type: 'object', properties: { callSites: STRS, goldenFiles: STRS } }, inline: { type: 'boolean' } }, required: BRIEF.required } }, fixWaves: { type: 'object', properties: { passed: STRS, implemented: { type: 'array', items: { type: 'object' } }, failed: { type: 'array', items: { type: 'object' } } }, required: ['passed', 'implemented', 'failed'] } }, required: ['n', 'saved', 'fixWaves'] } } }, required: ['id', 'saved', 'taskStart', 'trailer', 'contract', 'briefs', 'passed', 'rounds'] } },
+    tasks: { type: 'array', items: { type: 'object', properties: { id: STR, block: { type: 'object' }, saved: STRS, taskStart: STR, trailer: STR, contract: STR, measure: { type: ['object', 'null'] }, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, model: STR, test: STR, bounds: BOUNDS, derived: { type: 'object', properties: { callSites: STRS, goldenFiles: STRS } } }, required: ['id', 'wave', 'title', 'model', 'test', 'bounds'] } }, passed: STRS, implemented: { type: 'array', items: SAVED_IMPLEMENTED }, failed: { type: 'array', items: SAVED_FAILED }, contractWrong: { type: 'number' }, contractActions: STRS, revision: { type: ['object', 'null'], properties: { plan: STR, round: { type: 'number' }, id: STR, report: STR, why: STR, state: { type: 'string', enum: Object.values(REVISION_STATE) }, briefs: { type: 'array', items: SAVED_BRIEF }, passed: STRS, implemented: { type: 'array', items: SAVED_IMPLEMENTED }, failed: { type: 'array', items: SAVED_FAILED } }, required: ['plan', 'round', 'id', 'report', 'why', 'state', 'briefs', 'passed', 'implemented', 'failed'] }, rounds: { type: 'array', items: { type: 'object', properties: { n: { type: 'number' }, saved: STRS, slow: { type: ['object', 'null'] }, review: { type: ['object', 'null'] }, fixPlan: { type: 'array', items: SAVED_BRIEF }, fixWaves: { type: 'object', properties: { passed: STRS, implemented: { type: 'array', items: { type: 'object' } }, failed: { type: 'array', items: { type: 'object' } } }, required: ['passed', 'implemented', 'failed'] } }, required: ['n', 'saved', 'fixWaves'] } } }, required: ['id', 'saved', 'taskStart', 'trailer', 'contract', 'briefs', 'passed', 'rounds'] } },
   }, ['writeTasks', 'tasks']),
   readDecisions: obj({ decisions: { type: 'array', items: { type: 'object', properties: { id: STR, task: STR, title: STR, status: STR, options: STRS, against: STRS }, required: ['id', 'task', 'title', 'status', 'options', 'against'] } }, requirements: STRS }, ['decisions', 'requirements']),
   readAcceptances: obj({ acceptances: { type: 'array', items: { type: 'object', properties: { id: STR, type: STR, title: STR }, required: ['id', 'type', 'title'] } } }, ['acceptances']),
@@ -610,7 +616,7 @@ async function buildTaskIn(id, pos, s, T) {
 - ready: gate exits 0 and the task has an accepted change contract.
 Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, the number of this draft's review rounds already recorded, counted as the 'Count the rounds' section of ${SKILL('review-change-contract')} counts them (round records on the plan's current revision, observed after its latest re-draft record), else 0. Return lastReport: for proposed with priorRounds above 0, the body of the latest of those round records, word for word, else empty.`, S.contractState)
     if (!good(st)) { await record(CF, { task: id }, st || { ok: false, problem: 'state step failed' }, 'Build'); log(`${id}: contract state failed`); return false }
-    if (st.state === 'ready' && (!rev || rev.state !== 'sent')) return true
+    if (st.state === 'ready' && (!rev || rev.state !== REVISION_STATE.sent)) return true
     const info = { task: id, state: st.state, plan: st.plan, rounds: 0, verdicts: [], decisions: [] }
     const finish = async (ok, extra) => {
       const out = { ok, problem: ok ? '' : (extra || 'contract not accepted'), ...info }
@@ -646,7 +652,7 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
     let prior = 0
     // the prompt that records a re-draft of the plan
     const redraft = () => `${CH}\n\nThe plan ${plan} was re-drafted. Write the re-draft evidence record exactly as the 'After the drafter' section of ${SKILL('draft-change-contract')} says for a re-draft (its title form, count and body). Then run mason sync and mason validate and fix what they report about the evidence record.`
-    if (rev && rev.state === 'sent') {
+    if (rev && rev.state === REVISION_STATE.sent) {
       const fail = (why) => blockWith(`${id}: the change contract's revision failed: ${why}`, '', [], 'other')
       if (st.state !== 'ready' && st.state !== 'proposed') return fail(`its state is ${st.state}`)
       if (st.state === 'ready') {
@@ -660,7 +666,7 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
       plan = d.plan
       const rd = await step(`${LP} record re-draft`, 'Build', redraft())
       if (!good(rd)) return finish(false, 're-draft not recorded')
-      rev.state = 'drafted'
+      rev.state = REVISION_STATE.drafted
       await saveCw()
     } else if (rev) {
       prior = st.priorRounds || 0
@@ -862,9 +868,19 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
   // the task's count of 'contract wrong' reports, saved before the planner is called
   let cwCount = s.contractWrong || 0
   let cwActions = [...(s.contractActions || [])]
-  // the task's one change contract revision after a 'contract wrong' report: {plan, round, id, report, why, state}, or null
-  let revision = s.revision ? { plan: s.revision.plan, round: s.revision.round, id: s.revision.id, report: s.revision.report, why: s.revision.why, state: s.revision.state } : null
-  const saveCw = () => record(`${TF}/contract-wrong`, { task: id }, { ok: true, problem: '', count: cwCount, actions: cwActions, ...(revision ? { revision } : {}) }, 'Build')
+  // the revision a resumed run holds, or null: saved is the lists of its re-plan and waves, which stand only once it was replanned
+  const revisionFrom = (r) => {
+    if (!r) return null
+    const { plan, round, id, report, why, state } = r
+    const held = state === REVISION_STATE.replanned ? r : {}
+    return { plan, round, id, report, why, state, saved: { briefs: held.briefs || [], passed: held.passed || [], implemented: held.implemented || [], failed: held.failed || [] } }
+  }
+  // the task's one change contract revision after a 'contract wrong' report: {plan, round, id, report, why, state, saved}, or null
+  let revision = revisionFrom(s.revision)
+  const saveCw = () => {
+    const { saved, ...kept } = revision || {}
+    return record(`${TF}/contract-wrong`, { task: id }, { ok: true, problem: '', count: cwCount, actions: cwActions, ...(revision ? { revision: kept } : {}) }, 'Build')
+  }
   // runs the waves of briefs in folder: what a run saved there is in resume (passed, implemented, failed); label goes before each step label
   // runWaves builds the briefs wave by wave; round is 0 for the waves stage and n for fix round n. Each brief's run log line is added and flushed when its result is saved.
   const runWaves = async (briefs0, folder, label, resume, round) => {
@@ -1238,7 +1254,7 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
         // no brief can fit a first report and the task has a change contract: it goes back to its drafter with the report, once per task
         const report = (v.r && v.r.contractWrong) || (v.r && v.r.problem) || ''
         cwActions = [...cwActions, 'revise']
-        revision = { plan: contractID, round, id: b.id, report, why, state: 'sent' }
+        revision = { plan: contractID, round, id: b.id, report, why, state: REVISION_STATE.sent, saved: { briefs: [], passed: [], implemented: [], failed: [] } }
         await saveCw()
         await saveBrief({ ...v, r: { ...v.r, ok: false, problem: `contract wrong: the change contract is sent back to its drafter: ${why}` } })
         log(`${id}: brief ${b.id} contract wrong: the change contract is sent back to its drafter`)
@@ -1496,15 +1512,15 @@ Run no slow test and no slow measurement yourself. ${BRIEF_RULES}`
 
   // a send-back: the change contract's revision, its re-plan and its waves, whose result stands as the waves or fix waves stage's
   const reviseAndBuild = async (planned, passed) => {
-    if (revision.state === 'sent' || revision.state === 'drafted') {
+    if (revision.state === REVISION_STATE.sent || revision.state === REVISION_STATE.drafted) {
       const c = await contract(revision)
       if (c && c.blocked) return { blocked: c.blocked }
       if (!c) return { stopped: true }
-      revision.state = 'accepted'
+      revision.state = REVISION_STATE.accepted
       await saveCw()
     }
     let rbriefs
-    if (revision.state === 'accepted') {
+    if (revision.state === REVISION_STATE.accepted) {
       const RP = `${TF}/revision/plan`
       const rFresh = `${RP}/fresh-symbols.json`
       const fr = await step(`${id} revision plan setup`, 'Build',
@@ -1528,12 +1544,12 @@ Run no slow test and no slow measurement yourself. ${BRIEF_RULES}`
       await record(RP, { task: id, brief: prompt }, rp || { ok: false, problem: 'revision plan failed' }, 'Build')
       if (!good(rp)) return { stopped: true }
       if ((rp.contradicts || []).length) return { pick: rp.contradicts }
-      revision.state = 'replanned'
+      revision.state = REVISION_STATE.replanned
       await saveCw()
       rbriefs = rp.briefs
-    } else rbriefs = (s.revision.briefs || []).map((b) => ({ ...b, inline: true }))
-    const sr = s.revision && s.revision.state === 'replanned' ? s.revision : { passed: [], implemented: [], failed: [] }
-    return runWaves(rbriefs, `${TF}/revision/waves`, 'revision ', { passed: sr.passed || [], implemented: sr.implemented || [], failed: sr.failed || [] }, revision.round)
+    } else rbriefs = revision.saved.briefs.map((b) => ({ ...b, inline: true }))
+    const { passed: done, implemented, failed } = revision.saved
+    return runWaves(rbriefs, `${TF}/revision/waves`, 'revision ', { passed: done, implemented, failed }, revision.round)
   }
 
   // waves
