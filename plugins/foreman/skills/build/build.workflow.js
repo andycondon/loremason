@@ -517,6 +517,22 @@ function resumeState() {
 A run folder with nothing saved gives writeTasks.saved and tasksSaved false and tasks [].`, S.resume)
 }
 
+// whether the planner's answer to a task's first 'contract wrong' report sends the change contract back to its drafter: the planner finds no re-cut brief can fit, the task has a change contract, and it was never sent back before
+function sendsBack(rc, contract, actions) {
+  return !!(rc && rc.ok && rc.action === 'revise' && contract && !(actions || []).includes('revise'))
+}
+
+// the lines that follow the drafter's revise-mode brief when a brief's 'contract wrong' report sends the change contract back
+function sentBackText(plan, briefID, report, why) {
+  return `\nThe change contract ${plan} was accepted, and a brief built from it reported that it doesn't fit the code; the build set it back to proposed. Revise it so a brief can fit it, changing only what the report needs.\n- the brief: ${briefID}\n- its 'contract wrong' report: ${report}\n- the planner's finding that no re-cut brief can fit: ${why}`
+}
+
+// the planner's prompt to re-plan a task's briefs against its revised change contract: each brief not yet built, re-cut to the revision, and a brief for code already built that the revision changes
+function replanPrompt(head, id, plan, briefs, passed, report, rules) {
+  const list = briefs.map((b) => `- ${b.id} (wave ${b.wave}${passed.includes(b.id) ? ', built' : ''}): ${b.title}`).join('\n')
+  return `${head}\n\nRe-plan task ${id} against its revised change contract ${plan}, accepted by the run after a brief reported 'contract wrong'.\nThe report: ${report}\nThe briefs planned before the revision:\n${list}\n\nReturn the briefs the revision affects: each brief not yet built, re-cut to fit the revision (keep its id), and a brief with a new id for code already built that the revision changes. Leave out a built brief the revision doesn't change. At most one brief is wave 0, for tests the revision adds or changes. ${rules}`
+}
+
 // ---- per task ----
 // the task's part of the run log: its review rounds, the decisions and contradictions its agents reported, and its change contract
 const newTaskLog = () => ({ rounds: [], decisions: [], contradicts: [], contract: '' })

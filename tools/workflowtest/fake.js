@@ -63,6 +63,15 @@ function roundsOf(TF) {
   })
 }
 
+// a task's saved revision, as the resume prompt reads it: the contract-wrong record's revision, with the re-plan's briefs and the revision waves' briefs
+function revisionOf(TF) {
+  var r = (FS[TF + '/contract-wrong/output.json'] || {}).revision
+  if (!r) return null
+  var p = FS[TF + '/revision/plan/output.json']
+  var wv = waveState(TF + '/revision/waves/briefs/')
+  return Object.assign({}, r, { briefs: p && p.ok ? p.briefs : [], passed: wv.passed, implemented: wv.implemented, failed: wv.failed })
+}
+
 // resume reads the run folder as the prompt asks: a field the prompt doesn't name is left out, so a test catches a prompt that omits one
 function resume(prompt) {
   var asks = function (s) { return !prompt || prompt.indexOf(s) >= 0 }
@@ -79,6 +88,7 @@ function resume(prompt) {
       contract: hasPlan && asks('.setup.contract') ? (pin.setup.contract || '') : '',
       briefs: hasPlan ? FS[TF + '/plan/output.json'].briefs.map(function (b) { return { id: b.id, wave: b.wave, title: b.title, model: b.model, test: b.test, bounds: b.bounds, derived: b.derived } }) : [],
       contractWrong: (FS[TF + '/contract-wrong/output.json'] || {}).count || 0, contractActions: (FS[TF + '/contract-wrong/output.json'] || {}).actions || [],
+      revision: asks('revision/waves/briefs/') ? revisionOf(TF) : null,
       block: blockOf(TF, asks('openFindings, class}')), passed: passed, rounds: roundsOf(TF),
     }
   })
