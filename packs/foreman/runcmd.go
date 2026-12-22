@@ -228,7 +228,12 @@ type waveReport struct {
 
 func checkWaveStep(m Mason, fs *flag.FlagSet) func(*cli.Env) error {
 	on := taskFlags(fs, "check-wave")
+	wave := fs.Int("wave", 0, "the `wave` to check")
+	try := fs.Int("try", 0, "which `try` of the wave's briefs this is, from 1")
 	return func(env *cli.Env) error {
+		if *wave < 1 || *try < 1 {
+			return cli.Usagef("run check-wave needs --wave and --try, each a number from 1")
+		}
 		run, id, err := on()
 		if err != nil {
 			return err
@@ -247,11 +252,11 @@ func checkWaveStep(m Mason, fs *flag.FlagSet) func(*cli.Env) error {
 		}
 		ctx, stop := untilInterrupted()
 		defer stop()
-		t, wave, results, err := run.CheckWave(ctx, checker(m), tools, id, reports)
+		t, results, err := run.CheckWave(ctx, checker(m), tools, id, buildrun.WaveTry{Wave: *wave, Try: *try}, reports)
 		if err != nil {
 			return err
 		}
-		return printJSON(env, waveReport{t.Report(), wave, results})
+		return printJSON(env, waveReport{t.Report(), *wave, results})
 	}
 }
 

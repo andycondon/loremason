@@ -95,7 +95,9 @@ function answerOf(label, step, prompt) {
   if (step === 'check-wave') {
     var left = pending(t)
     var wave = Math.min.apply(null, left.map(function (b) { return b.wave }))
-    left.filter(function (b) { return b.wave === wave }).forEach(function (b) {
+    var asked = prompt.match(/--wave (\d+) --try (\d+)/)
+    if (!asked) throw new Error('check-wave with no --wave and --try: ' + prompt)
+    left.filter(function (b) { return b.wave === wave && wave === +asked[1] && (t.tries[b.id] || 0) < +asked[2] }).forEach(function (b) {
       t.tries[b.id] = (t.tries[b.id] || 0) + 1
       var fails = t.fails[b.id] > 0
       if (fails) t.fails[b.id]--

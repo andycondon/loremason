@@ -37,12 +37,15 @@ flowchart TD
   ct -->|"code broken,<br/>first time"| repair["<b>Implementer</b><br/>one repair"]:::think --> ct
   ct -->|passes| code["<b>Reviewer</b><br/>reads the code once"]:::think
   code -->|findings| fixes["<b>Planner</b> cuts fix briefs,<br/><b>implementers</b> build them"]:::think --> last["check-task"]
+  fixes -->|nothing to fix| fin
   code -->|none| fin["finish-task"]
   last -->|passes| fin
   last -->|"code broken,<br/>one repair, still broken"| stop["stop-task"]
   ct -->|still broken| stop
   classDef think fill:#ffe9bf,stroke:#b37400,color:#111
 ```
+
+Each brief writes its own tests with its code: there is no first wave of failing tests. When the review's findings lead to no fix brief, the task finishes on the check it already had.
 
 A brief that fails its retry doesn't stop the task by itself. Its commits stay, and `check-task` decides: broken code stops the task, and anything less goes on the end-of-run list.
 
@@ -198,7 +201,7 @@ The task order isn't here: it is read from the tasks' `blocked_by` links.
 | `tasks/<task>/plan.json` | the Plan |
 | `tasks/<task>/plan-draft.json` | the Plan before its review, written by the planner |
 | `log.jsonl` | one line for each agent: its part, its task and brief, its tokens and its time |
-| `end-of-run.md` | the open items, stops and proposed decisions, for a person |
+| `end-of-run.md` | the open items, stops and decisions to make (every proposed decision that bears on one of the PRD's requirements), for a person |
 
 One line of stats goes to `.loremason/build-stats.jsonl` in the main checkout, outside the run folder.
 
@@ -212,13 +215,13 @@ Each reads and writes the state itself, and prints JSON. The session that starts
 | `save-tasks` | Takes the written tasks, and the product's full-suite and slow-test commands. Refuses one that isn't accepted, or a circle of blockers. Saves each as waiting, in build order. |
 | `begin-task` | Starts planning a task. Refuses while a task it is blocked by isn't finished. |
 | `save-plan` | Refuses a plan where a wave has two briefs changing one file, a scenario has no test, or a brief has no test command. Saves it. |
-| `check-wave` | Finds the commits of each brief in the current wave, then runs format, build, static check and its test on a clean checkout. Records what passed. |
+| `check-wave --wave N --try N` | Finds the commits of each brief of wave N, then runs format, build, static check and its test on a clean checkout. Records what passed. A brief that already has that many tries, or a wave that isn't the current one, isn't checked again: its kept result is shown, so the command can be run twice. |
 | `check-task` | Runs the full test suite, then the slow tests under a time limit. |
 | `save-review` | Records the code review: how many findings, and the briefs that fix them. |
-| `finish-task` | Refuses until the code review is saved, its fixes are built and the full suite passed on the latest commit. Records the open items. |
+| `finish-task` | Refuses until the code review is saved, its fixes are built and the full suite passed on the latest commit. Records the open items, leaving out a slow-test one when the review's has one. |
 | `stop-task` | Records the reason and throws away uncommitted changes. |
 | `log-pass` | Notes where the host keeps the transcripts of this pass's agents. A pass is one start of the workflow. |
-| `status` | Prints each task's state, for status updates. |
+| `status` | Prints each task's state, for status updates. A remaining brief is shown by its id, wave, title and model; the rest of it is in the run folder. |
 | `end` | Writes the end-of-run list and the stats line. |
 
 A commit belongs to the brief its `Brief: <task>/<brief>` line names. The code review reads a task's commits the same way, so no ranges of commits need saving.

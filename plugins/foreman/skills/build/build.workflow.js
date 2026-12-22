@@ -65,12 +65,12 @@ const AGAIN = 'An earlier try at this gave no result and may have done part of i
 // call starts an agent. One that gives no result (it returns nothing, throws,
 // returns ok false without a reason to stop, or returns what `good` refuses)
 // is started once more, and the second time the task stops, naming the step.
-async function call(step, label, prompt, opts, good, again) {
+async function call(step, label, prompt, opts, good) {
   let problem = ''
   for (let tries = 1; tries <= 2; tries++) {
     let r = null
     try {
-      r = await agent(tries === 1 ? prompt : `${prompt}\n\n${again || AGAIN}`, { label, ...opts })
+      r = await agent(tries === 1 ? prompt : `${prompt}\n\n${AGAIN}`, { label, ...opts })
       problem = r ? r.problem || (r.ok ? 'its answer did not hold what was asked' : 'it was not ok') : 'it returned nothing'
     } catch (e) {
       problem = e.message
@@ -96,7 +96,7 @@ function run(step, task, command, ask, schema, good, opts) {
     : 'Run it with Bash.'
   return call(step, `mason: ${task}`,
     `Run this one command exactly as written, and no other command. ${how}\n\n${command}\n\nThen return ${ask}`,
-    { phase: 'Build', model: 'sonnet', effort: 'low', schema }, good, opts && opts.again)
+    { phase: 'Build', model: 'sonnet', effort: 'low', schema }, good)
 }
 
 const planner = { phase: 'Build', agentType: 'foreman:run-planner' }
@@ -174,12 +174,10 @@ Read the brief in ${where(F, b.id)}. End each commit message with the line \`Bri
     const said = ended.filter((x) => x.r.planMisfit.flag)
       .map((x) => ({ brief: x.id, planMisfit: x.r.planMisfit.reason || 'no reason given' }))
     for (const s of said) misfit[s.brief] = true
-    const counts = now.map((b) => `${b.id} with \`tries\` ${tries[b.id]}`).join(', ')
-    const checked = await run(`check-wave, wave ${wave}`, task, mason('check-wave', task) + feed(said.length ? said : undefined),
-      'remaining: the id of each brief in `remainingBriefs`.', SCHEMA.wave, null, {
-        long: true,
-        again: `An earlier try may have run this check, and running it twice would count a second try. First read ${state}: if its \`briefs\` already hold ${counts}, don't run the command; run \`${mason('status')}\` instead and answer from what it prints for ${task}.`,
-      })
+    // The wave and the try let the command be run again without counting twice.
+    const which = ` --wave ${wave} --try ${Math.max(...now.map((b) => tries[b.id]))}`
+    const checked = await run(`check-wave, wave ${wave}`, task, mason('check-wave', task, which) + feed(said.length ? said : undefined),
+      'remaining: the id of each brief in `remainingBriefs`.', SCHEMA.wave, null, { long: true })
     left = left.filter((b) => checked.remaining.includes(b.id) && !(tries[b.id] >= 2))
   }
 }
@@ -240,10 +238,14 @@ Findings, ${findings.length}:
 ${JSON.stringify(findings)}
 Return briefs: each fix brief's id, wave, title and model; none when nothing is to be fixed.`,
     { ...planner, schema: SCHEMA.briefs })
+  // With nothing to fix, the check the review followed still stands. mason
+  // lists a slow-test failure once, though the planner may have left it open.
+  const slowOpen = (c) => (c.slow ? [{ from: 'slow_tests', severity: c.slow.severity, text: c.slow.text }] : [])
+  if (!fixes.briefs.length) return finish(task, slowOpen(checked))
   await build(task, fixes.briefs, (folder, id) => `\`review.fixes\` of ${folder}/state.json, the entry with id ${id}`)
 
   const last = await checkAndRepair(task)
-  return finish(task, last.slow ? [{ from: 'slow_tests', severity: last.slow.severity, text: last.slow.text }] : [])
+  return finish(task, slowOpen(last))
 }
 
 // buildTask takes a task from where it stands to finished.

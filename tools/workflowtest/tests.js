@@ -187,7 +187,7 @@ test('long checks are not cut off', async function () {
 })
 
 test('slow tests that fail are a finding, and still failing an open item', async function () {
-  setup([task('A', { slow: ['failed', 'stopped'] })])
+  setup([task('A', { slow: ['failed', 'stopped'], fixes: [{ id: 'F1', wave: 1 }] })])
   await runScript()
   has('a finding', prompt('plan fixes: A'), 'the slow tests failed')
   has('where the output is', prompt('plan fixes: A'), '/runs/R/tasks/A/check.json')
@@ -196,7 +196,7 @@ test('slow tests that fail are a finding, and still failing an open item', async
 })
 
 test('a full suite broken by the fixes gets its own repair, then stops', async function () {
-  setup([task('A', { findings: [FINDING], suite: [false, true, false, false] })])
+  setup([task('A', { findings: [FINDING], fixes: [{ id: 'F1', wave: 1 }], suite: [false, true, false, false] })])
   await runScript()
   eq('repairs', [labels('repair').length, WORLD.tasks.A.reason], [2, 'code_broken'])
 })
@@ -270,11 +270,20 @@ test('a finish or a stop that did not take is no result', async function () {
   eq('again', [calls('finish-task A').length, WORLD.tasks.A.status], [2, 'finished'])
 })
 
-test('a check of a wave run again is guarded against counting twice', async function () {
-  setup([task('A', { briefs: TWO_WAVES })])
+test('a check of a wave names its wave and try, so it can be run again', async function () {
+  setup([task('A', { briefs: TWO_WAVES, fails: { B1: 1 } })])
   REPLIES['check-wave A'] = [null]
   await runScript()
-  has('look first', prompt('check-wave A', 1), "if its `briefs` already hold B1 with `tries` 1, B2 with `tries` 1, don't run the command")
+  var asked = calls('check-wave A').map(function (c) { return c.prompt.match(/--wave \d+ --try \d+/)[0] })
+  eq('the same again, then the second try and the next wave', asked, ['--wave 1 --try 1', '--wave 1 --try 1', '--wave 1 --try 2', '--wave 2 --try 1'])
+  eq('no words of its own for the second go', prompt('check-wave A', 1).indexOf("don't run the command"), -1)
+})
+
+test('findings that lead to no fix brief need no second check', async function () {
+  setup([task('A', { findings: [FINDING], slow: ['failed'] })])
+  await runScript()
+  eq('tail', keys().slice(keys().indexOf('check-task A')), ['check-task A', 'review code: A', 'plan fixes: A', 'finish-task A'])
+  eq('the slow tests are left open', WORLD.tasks.A.open.map(function (o) { return o.from }), ['slow_tests'])
 })
 
 test('a wave ends before its task is stopped', async function () {

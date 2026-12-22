@@ -39,18 +39,23 @@ func (t *TaskState) wave() (int, []Brief) {
 	return wave, briefs
 }
 
+// planned lists the briefs whose waves are built: a reviewed task's fixes,
+// and otherwise its plan's briefs.
+func (t *TaskState) planned() []Brief {
+	switch {
+	case t.Review != nil:
+		return t.Review.Fixes
+	case t.Plan != nil:
+		return t.Plan.Briefs
+	}
+	return nil
+}
+
 // waveFiles lists the files of the briefs of a wave, built or not, but those
 // of the brief except.
 func (t *TaskState) waveFiles(wave int, except BriefID) []Path {
-	var briefs []Brief
-	switch {
-	case t.Status == Building && t.Plan != nil:
-		briefs = t.Plan.Briefs
-	case t.Status == InReview && t.Review != nil:
-		briefs = t.Review.Fixes
-	}
 	var files []Path
-	for _, b := range briefs {
+	for _, b := range t.planned() {
 		if b.Wave == wave && b.ID != except {
 			files = append(files, cleaned(b.Files)...)
 		}
@@ -104,38 +109,78 @@ type waveCheck struct {
 	checkout *checkout
 }
 
-// CheckWave checks each remaining brief of the task's current wave, the
-// lowest among its remaining briefs: a building task's plan briefs, or a
-// reviewed task's fixes. A brief passes when it has a commit and, on a
+// WaveTry names one check of a wave: the wave, and which try of its briefs
+// this is, from 1.
+type WaveTry struct {
+	Wave, Try int
+}
+
+// CheckWave checks each remaining brief of the wave at.Wave that has fewer
+// than at.Try tries, when that is the task's current wave, the lowest among
+// its remaining briefs: a building task's plan briefs, or a reviewed task's
+// fixes. It returns the result of every brief of the wave that has one, those
+// kept from before included, so running it again changes nothing, also when
+// an earlier run was cut off between two briefs. A brief passes when it has a commit and, on a
 // checkout of the branch's head outside the run's worktree, its toolset's
 // fixers, then format, build and static check, then its own test pass; with
 // no toolset for its files, only its own test is run. What a fixer changes in
 // the brief's own files is committed for the brief. Each result is recorded
 // and saved as soon as it is known. reports are the implementers' who said
 // the plan doesn't fit.
-func (r *Run) CheckWave(ctx context.Context, with Checker, tools toolset.Product, id RecordID, reports []ImplementerReport) (*TaskState, int, []BriefResult, error) {
+func (r *Run) CheckWave(ctx context.Context, with Checker, tools toolset.Product, id RecordID, at WaveTry, reports []ImplementerReport) (*TaskState, []BriefResult, error) {
 	t, err := r.Task(id)
 	if err != nil {
-		return nil, 0, nil, err
+		return nil, nil, err
 	}
-	wave, briefs := t.wave()
-	if briefs == nil {
-		return nil, 0, nil, t.refuse("check a wave", "it has no brief left to check")
+	var of []Brief
+	for _, b := range t.planned() {
+		if b.Wave == at.Wave {
+			of = append(of, b)
+		}
+	}
+	if of == nil {
+		return nil, nil, t.refuse("check a wave", fmt.Sprintf("it has no wave %d to build", at.Wave))
 	}
 	misfits := map[BriefID]string{}
 	for _, report := range reports {
-		if !slices.ContainsFunc(briefs, func(b Brief) bool { return b.ID == report.Brief }) {
-			return nil, 0, nil, t.refuse("check the wave", fmt.Sprintf("there is a report for brief %s, which isn't in wave %d", report.Brief, wave))
+		if !slices.ContainsFunc(of, func(b Brief) bool { return b.ID == report.Brief }) {
+			return nil, nil, t.refuse("check the wave", fmt.Sprintf("there is a report for brief %s, which isn't in wave %d", report.Brief, at.Wave))
 		}
 		misfits[report.Brief] = report.PlanMisfit
 	}
+	var due []Brief
+	if wave, left := t.wave(); wave == at.Wave {
+		for _, b := range left {
+			if tries, _ := t.triesOf(b.ID); tries < at.Try {
+				due = append(due, b)
+			}
+		}
+	}
+	if len(due) > 0 {
+		if err := r.checkBriefs(ctx, with, tools, t, at.Wave, due, misfits); err != nil {
+			return nil, nil, err
+		}
+	}
+	results := []BriefResult{}
+	for _, b := range of {
+		if i := slices.IndexFunc(t.Briefs, func(have BriefResult) bool { return have.Brief == b.ID }); i >= 0 {
+			results = append(results, t.Briefs[i])
+		}
+	}
+	return t, results, nil
+}
+
+// checkBriefs checks briefs of the task's wave, recording and saving each
+// result.
+func (r *Run) checkBriefs(ctx context.Context, with Checker, tools toolset.Product, t *TaskState, wave int, briefs []Brief, misfits map[BriefID]string) error {
+	id := t.Task
 	head, err := r.head(with.Git)
 	if err != nil {
-		return nil, 0, nil, err
+		return err
 	}
 	log, err := with.Git.Log(r.Worktree, t.StartCommit)
 	if err != nil {
-		return nil, 0, nil, err
+		return err
 	}
 	check := &waveCheck{run: r, with: with, tools: tools, task: t, wave: wave}
 	defer func() {
@@ -143,10 +188,9 @@ func (r *Run) CheckWave(ctx context.Context, with Checker, tools toolset.Product
 			check.checkout.remove()
 		}
 	}()
-	var results []BriefResult
 	for _, b := range briefs {
 		if err := ctx.Err(); err != nil {
-			return nil, 0, nil, fmt.Errorf("stopped while checking wave %d: %w", wave, err)
+			return fmt.Errorf("stopped while checking wave %d: %w", wave, err)
 		}
 		tries, misfit := t.triesOf(b.ID)
 		result := BriefResult{Brief: b.ID, Tries: tries + 1, Commits: commitsOf(log, id, b.ID), PlanMisfit: misfit}
@@ -158,7 +202,7 @@ func (r *Run) CheckWave(ctx context.Context, with Checker, tools toolset.Product
 		} else {
 			fixed, failure, err := check.brief(ctx, head, b)
 			if err != nil {
-				return nil, 0, nil, err
+				return err
 			}
 			if fixed != "" {
 				result.Commits = append(result.Commits, fixed)
@@ -167,14 +211,13 @@ func (r *Run) CheckWave(ctx context.Context, with Checker, tools toolset.Product
 		}
 		result.Passed = result.Failure == ""
 		if err := t.RecordBrief(result); err != nil {
-			return nil, 0, nil, err
+			return err
 		}
 		if err := r.store().SaveTask(t); err != nil {
-			return nil, 0, nil, err
+			return err
 		}
-		results = append(results, result)
 	}
-	return t, wave, results, nil
+	return nil
 }
 
 // brief checks one brief. It returns the commit of what the fixers changed,

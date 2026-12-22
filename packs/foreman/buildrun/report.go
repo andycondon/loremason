@@ -11,21 +11,30 @@ type Report struct {
 	HeldBack  []Held       `json:"heldBack"`
 }
 
+// BriefName is a brief as printed: enough to start its implementer, who reads
+// the rest from the run folder.
+type BriefName struct {
+	ID    BriefID `json:"id"`
+	Wave  int     `json:"wave"`
+	Title string  `json:"title"`
+	Model Model   `json:"model"`
+}
+
 // TaskReport is one task as printed.
 type TaskReport struct {
-	Task            RecordID `json:"task"`
-	Status          Status   `json:"status"`
-	State           string   `json:"state"` // Status in words
-	StartCommit     Commit   `json:"startCommit,omitempty"`
-	RemainingBriefs []Brief  `json:"remainingBriefs"`
-	Stopped         *Halt    `json:"stop,omitempty"`
+	Task            RecordID    `json:"task"`
+	Status          Status      `json:"status"`
+	State           string      `json:"state"` // Status in words
+	StartCommit     Commit      `json:"startCommit,omitempty"`
+	RemainingBriefs []BriefName `json:"remainingBriefs"`
+	Stopped         *Halt       `json:"stop,omitempty"`
 }
 
 // Report returns the task as printed.
 func (t *TaskState) Report() TaskReport {
-	remaining := t.Remaining()
-	if remaining == nil {
-		remaining = []Brief{}
+	remaining := []BriefName{}
+	for _, b := range t.Remaining() {
+		remaining = append(remaining, BriefName{b.ID, b.Wave, b.Title, b.Model})
 	}
 	return TaskReport{
 		Task:            t.Task,

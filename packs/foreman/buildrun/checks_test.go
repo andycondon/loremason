@@ -117,14 +117,36 @@ func (b *building) checker() buildrun.Checker {
 
 func (b *building) check(tools toolset.Product, reports ...buildrun.ImplementerReport) (int, map[buildrun.BriefID]buildrun.BriefResult) {
 	b.t.Helper()
-	_, wave, results, err := b.run.CheckWave(context.Background(), b.checker(), tools, taskA, reports)
+	at := b.nextCheck()
+	_, results, err := b.run.CheckWave(context.Background(), b.checker(), tools, taskA, at, reports)
 	require.NoError(b.t, err)
 	by := map[buildrun.BriefID]buildrun.BriefResult{}
 	for _, r := range results {
 		by[r.Brief] = r
 	}
 	assert.Len(b.t, b.git.Checkouts(), 2, "the repository and the run's worktree: no checkout left")
-	return wave, by
+	return at.Wave, by
+}
+
+// nextCheck names the check a workflow would ask for: the lowest wave left,
+// and the next try of its briefs.
+func (b *building) nextCheck() buildrun.WaveTry {
+	b.t.Helper()
+	ts := task(b.t, b.run, taskA)
+	var at buildrun.WaveTry
+	for _, brief := range ts.Remaining() {
+		if at.Wave == 0 || brief.Wave < at.Wave {
+			at = buildrun.WaveTry{Wave: brief.Wave, Try: 1}
+		}
+	}
+	for _, r := range ts.Briefs {
+		for _, brief := range ts.Remaining() {
+			if brief.ID == r.Brief && brief.Wave == at.Wave {
+				at.Try = max(at.Try, r.Tries+1)
+			}
+		}
+	}
+	return at
 }
 
 // ---- check-wave ----
@@ -141,9 +163,11 @@ func TestAWaveWithOneFailingBrief(t *testing.T) {
 	assert.Equal(t, "test failed:\nb.k:1: wrong", got["b2"].Failure)
 	assert.Equal(t, []buildrun.BriefResult{got["b1"], got["b2"]}, task(t, b.reload(b.run), taskA).Briefs)
 
-	// The second try is the last, and only the failed brief is checked.
+	// The second try is the last, and only the failed brief is checked; the
+	// other's kept result is shown beside it.
+	kept := got["b1"]
 	_, got = b.check(toolset.Product{})
-	assert.Len(t, got, 1)
+	assert.Equal(t, kept, got["b1"])
 	assert.Equal(t, 2, got["b2"].Tries)
 	assert.Equal(t, buildrun.InReview, task(t, b.run, taskA).Status)
 }
@@ -271,8 +295,58 @@ func TestAReviewsFixesAreCheckedToo(t *testing.T) {
 	b.commit("f1", map[string]string{"a.k": "2"})
 	_, got := b.check(toolset.Product{})
 	assert.True(t, got["f1"].Passed)
-	_, _, _, err = b.run.CheckWave(context.Background(), b.checker(), toolset.Product{}, taskA, nil)
-	assert.ErrorContains(t, err, "it has no brief left to check")
+	_, _, err = b.run.CheckWave(context.Background(), b.checker(), toolset.Product{}, taskA, buildrun.WaveTry{Wave: 2, Try: 1}, nil)
+	assert.ErrorContains(t, err, "it has no wave 2 to build")
+}
+
+func TestCheckingAWaveAgainChangesNothing(t *testing.T) {
+	b := newBuilding(t, nil)
+	b.commit("b1", map[string]string{"a.k": "1"})
+	b.commit("b2", map[string]string{"b.k": "1"})
+	b.shell.cmds["test b"] = fails("no")
+	at := buildrun.WaveTry{Wave: 1, Try: 1}
+	checkAt := func(at buildrun.WaveTry) []buildrun.BriefResult {
+		_, results, err := b.run.CheckWave(context.Background(), b.checker(), toolset.Product{}, taskA, at, nil)
+		require.NoError(t, err)
+		return results
+	}
+	first := checkAt(at)
+	ran := 0
+	b.shell.cmds["test a"] = func(buildrun.Path) (string, error) { ran++; return "", nil }
+	b.shell.cmds["test b"] = b.shell.cmds["test a"]
+	assert.Equal(t, first, checkAt(at))
+	assert.Zero(t, ran)
+
+	// The second try checks only the brief that failed, and then the wave is
+	// done: asking again shows the kept results.
+	second := checkAt(buildrun.WaveTry{Wave: 1, Try: 2})
+	assert.Equal(t, 1, ran)
+	require.Len(t, second, 2)
+	assert.Equal(t, 2, second[1].Tries)
+	assert.Equal(t, second, checkAt(at))
+	assert.Equal(t, second, checkAt(buildrun.WaveTry{Wave: 1, Try: 2}))
+	assert.Equal(t, 1, ran)
+}
+
+func TestACheckCutOffBetweenBriefsChecksOnlyTheRest(t *testing.T) {
+	b := newBuilding(t, nil)
+	b.commit("b1", map[string]string{"a.k": "1"})
+	b.commit("b2", map[string]string{"b.k": "1"})
+	ctx, cancel := context.WithCancel(context.Background())
+	b.shell.cmds["test b"] = func(buildrun.Path) (string, error) {
+		cancel()
+		return "", context.Canceled
+	}
+	at := buildrun.WaveTry{Wave: 1, Try: 1}
+	_, _, err := b.run.CheckWave(ctx, b.checker(), toolset.Product{}, taskA, at, nil)
+	require.ErrorIs(t, err, context.Canceled)
+	delete(b.shell.cmds, "test b")
+	run := b.reload(b.run)
+	_, results, err := run.CheckWave(context.Background(), b.checker(), toolset.Product{}, taskA, at, nil)
+	require.NoError(t, err)
+	require.Len(t, results, 2)
+	assert.Equal(t, []int{1, 1}, []int{results[0].Tries, results[1].Tries})
+	assert.True(t, results[1].Passed)
 }
 
 func TestAnInterruptedCheckRecordsNothingAndLeavesNoCheckout(t *testing.T) {
@@ -283,7 +357,7 @@ func TestAnInterruptedCheckRecordsNothingAndLeavesNoCheckout(t *testing.T) {
 		cancel()
 		return "", context.Canceled
 	}
-	_, _, _, err := b.run.CheckWave(ctx, b.checker(), toolset.Product{}, taskA, nil)
+	_, _, err := b.run.CheckWave(ctx, b.checker(), toolset.Product{}, taskA, buildrun.WaveTry{Wave: 1, Try: 1}, nil)
 	assert.ErrorIs(t, err, context.Canceled)
 	assert.Empty(t, task(t, b.reload(b.run), taskA).Briefs)
 	assert.Len(t, b.git.Checkouts(), 2)

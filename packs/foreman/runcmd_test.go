@@ -3,6 +3,8 @@ package foreman
 import (
 	"encoding/json"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -60,22 +62,24 @@ func TestRunCommandIsWired(t *testing.T) {
 	building := ok(plan, append([]string{"save-plan"}, on...)...)
 	// What the workflow reads of each brief to start its implementer.
 	brief := building["remainingBriefs"].([]any)[0].(map[string]any)
-	for _, field := range []string{"id", "wave", "title", "model"} {
-		assert.Contains(t, brief, field)
-	}
+	assert.ElementsMatch(t, []string{"id", "wave", "title", "model"}, slices.Collect(maps.Keys(brief)))
 	assert.Equal(t, "building", building["status"])
 	assert.Len(t, building["remainingBriefs"], 1)
-	checked := ok("", append([]string{"check-wave"}, on...)...)
+	wave := append([]string{"check-wave", "--wave", "1", "--try", "1"}, on...)
+	_, code, errOut := run("", append([]string{"check-wave", "--wave", "1"}, on...)...)
+	assert.Equal(t, 2, code, "a usage error")
+	assert.Contains(t, errOut, "--wave and --try")
+	checked := ok("", wave...)
 	assert.EqualValues(t, 1, checked["wave"])
 	assert.Len(t, checked["results"], 1, "the brief has no commit")
-	_, code, errOut := run("", append([]string{"check-task", "--slow-limit", "1m"}, on...)...)
+	_, code, errOut = run("", append([]string{"check-task", "--slow-limit", "1m"}, on...)...)
 	assert.Equal(t, 1, code)
 	assert.Contains(t, errOut, "its briefs aren't all built")
 
 	// A second try is the brief's last, so the task is built and can be tested.
 	git.Write(buildrun.Path(started["worktree"].(string)), "a", "1")
 	git.Commit(buildrun.Path(started["worktree"].(string)), "Brief: "+task+"/b1")
-	assert.Equal(t, "in_review", ok(`[{"brief": "b1", "planMisfit": "none"}]`, append([]string{"check-wave"}, on...)...)["status"])
+	assert.Equal(t, "in_review", ok(`[{"brief": "b1", "planMisfit": "none"}]`, append([]string{"check-wave", "--wave", "1", "--try", "2"}, on...)...)["status"])
 	tested := ok("", append([]string{"check-task"}, on...)...)
 	assert.Equal(t, true, tested["suite"].(map[string]any)["passed"])
 	assert.Equal(t, false, tested["slowTests"].(map[string]any)["ran"])
