@@ -58,21 +58,23 @@ type RecheckLink struct {
 	Link // Other is the record holding the link; Concerns is never 0
 }
 
-// Overview is what an initiative's README shows.
+// Overview is what an initiative's README shows. Records no longer in force
+// are left out.
 type Overview struct {
 	Initiative Summary
 	Slug       string
 	Purpose    string
 	Body       string // the initiative's body, trimmed (see trimBody); "" when it has none
 	Goals      []string
-	People     []Person // in the order the record lists them
+	People     []Person    // in the order the record lists them
+	Ideas      []PageEntry // the initiative's ideas
 	PRDs       []PageEntry
 	// Requirements are the members of the spec's requirement type
 	// (registry.Spec), each with the status it holds (a PRD's); none
 	// without a spec.
 	Requirements []PageEntry
 	Tasks        []PageEntry
-	Tracked      []Tracked   // member tasks with a tracking link, by title (see sortByTitle)
+	Tracked      []Tracked   // member tasks in force with a tracking link, by title (see sortByTitle)
 	Findings     []PageEntry // findings produced in the initiative's activities; not members, and with no status
 }
 
@@ -568,7 +570,7 @@ func (x *Index) Overview(slug string) (*Overview, error) {
 	for _, list := range []struct {
 		typ string
 		to  *[]PageEntry
-	}{{"prd", &o.PRDs}, {"task", &o.Tasks}} {
+	}{{"idea", &o.Ideas}, {"prd", &o.PRDs}, {"task", &o.Tasks}} {
 		if *list.to, err = x.entries(id, list.typ); err != nil {
 			return nil, err
 		}
@@ -578,7 +580,7 @@ func (x *Index) Overview(slug string) (*Overview, error) {
 			return nil, err
 		}
 	}
-	if o.Tracked, err = x.tracked(id, false); err != nil {
+	if o.Tracked, err = x.Tracked(id); err != nil {
 		return nil, err
 	}
 	slices.SortStableFunc(o.Tracked, func(a, b Tracked) int { return byTitle(a.Task, b.Task) })
@@ -649,13 +651,13 @@ func (x *Index) people(ini string) ([]Person, error) {
 	return out, rows.Err()
 }
 
-// entries returns the initiative's members of one type, by title (see
-// sortByTitle). It leaves out promoted tasks: they are promoted
-// to an issue and listed apart (see promoted).
+// entries returns the initiative's members of one type that are in force, by
+// title (see sortByTitle); it leaves out promoted tasks, which are listed apart
+// (see Tracked).
 func (x *Index) entries(ini, typ string) ([]PageEntry, error) {
 	rows, err := x.db.Query(`SELECT `+summaryCols+`, n.progress FROM nodes n JOIN members m ON m.id = n.id
 		WHERE m.initiative = ? AND n.type = ?
-		AND n.tracked = 0 ORDER BY n.id`, ini, typ)
+		AND n.in_force = 1 AND n.tracked = 0 ORDER BY n.id`, ini, typ)
 	if err != nil {
 		return nil, err
 	}

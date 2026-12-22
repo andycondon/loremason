@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/andycondon/loremason/internal/check"
 	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/graph"
@@ -1014,6 +1017,53 @@ func TestOverviewListsPromotedTasksApart(t *testing.T) {
 	if !reflect.DeepEqual(o.Tracked, want) {
 		t.Errorf("promoted = %+v, want %+v", o.Tracked, want)
 	}
+}
+
+func TestOverviewListsTheInitiativesIdeas(t *testing.T) {
+	idea := func(id, title, ini string) string {
+		return record(id, title, "status: open", "part_of: "+ini)
+	}
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"initiative/" + iniB + ".md": initiative(iniB, "beta"),
+		"idea/idea_d1d1d1.md":        idea("idea_d1d1d1", "banana", iniA),
+		"idea/idea_d2d2d2.md":        idea("idea_d2d2d2", "Apple", iniA),
+		"idea/idea_d3d3d3.md":        idea("idea_d3d3d3", "Elsewhere", iniB),
+	})
+	o, err := open(t, w).Overview("alpha")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"idea_d2d2d2", "idea_d1d1d1"}, entryIDs(o.Ideas))
+}
+
+func TestOverviewLeavesOutRecordsNotInForce(t *testing.T) {
+	part := "part_of: " + iniA
+	rejected := strings.Replace(promotedTask("task_p1p1p1", "Promoted", iniA, "art_a1a1a1"), "status: accepted", "status: rejected", 1)
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"idea/idea_d1d1d1.md":        record("idea_d1d1d1", "Dropped", "status: dropped", part),
+		"prd/prd_p1p1p1.md":          record("prd_p1p1p1", "Old", "status: superseded", part),
+		"prd/prd_p2p2p2.md":          record("prd_p2p2p2", "New", "status: proposed", part),
+		"task/task_t1t1t1.md":        record("task_t1t1t1", "Rejected", "status: rejected", part),
+		"task/task_t2t2t2.md":        record("task_t2t2t2", "Deprecated", "status: deprecated", part),
+		"task/task_t3t3t3.md":        task("task_t3t3t3", "Live", iniA),
+		"artifact/art_a1a1a1.md":     issue("art_a1a1a1", "https://github.com/o/r/issues/1"),
+		"task/task_p1p1p1.md":        rejected,
+	})
+	o, err := open(t, w).Overview("alpha")
+	require.NoError(t, err)
+	assert.Empty(t, o.Ideas)
+	assert.Empty(t, o.Tracked)
+	assert.Equal(t, []string{"prd_p2p2p2"}, entryIDs(o.PRDs))
+	assert.Equal(t, []string{"task_t3t3t3"}, entryIDs(o.Tasks))
+}
+
+// entryIDs returns the IDs of the entries, in order.
+func entryIDs(es []PageEntry) []string {
+	var ids []string
+	for _, e := range es {
+		ids = append(ids, e.ID)
+	}
+	return ids
 }
 
 func TestOverviewListsFindingsMadeInTheInitiativesActivities(t *testing.T) {
