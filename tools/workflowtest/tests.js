@@ -532,6 +532,18 @@ var TESTS = {
     eq('regate checkout', has('task_A B1 regate checkout'), true)
     eq('regate fixers', has('task_A B1 regate fixers'), false)
   },
+  'a regate keeps the first gate\'s drift and runs no symbol comparison': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
+    FILES['task_A B1'] = ['f1', 'h1']
+    GATE['task_A B1 gate api'] = apiChanged([{ name: 'example.com/p.Pub', file: 'f1', how: 'added' }])
+    GATE['task_A B1 gate test'] = { ok: true, problem: '', passed: false, failures: [{ files: ['f2'], text: 'TestTwo fails in f2' }] }
+    await runOnce()
+    eq('regate ran', has('task_A B1 regate checkout'), true)
+    eq('no api on regate', has('task_A B1 regate api'), false)
+    eq('gate', outOf('B1').gatePassed, true)
+    eq('files', driftOf('B1').files, ['h1'])
+    eq('symbols', driftOf('B1').symbols, [{ name: 'example.com/p.Pub', file: 'f1', how: 'added', op: '' }])
+  },
   'a wave 0 that builds but runs no tests fails with its own message': async function () {
     CONTRACTOF.task_A = 'plan_a'
     PLANS.task_A = [brief('B0', 0, ['f0'])]
