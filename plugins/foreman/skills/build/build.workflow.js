@@ -95,7 +95,7 @@ const S = {
   precheck: obj({ passed: { type: 'boolean' }, report: STR }, ['passed', 'report']),
   resume: obj({
     writeTasks: { type: 'object', properties: { saved: { type: 'boolean' }, tasksSaved: { type: 'boolean' }, tasks: STRS, dependsOn: { type: 'object' }, blocked: { type: 'array', items: { type: 'object' } }, decisions: { type: 'array', items: { type: 'object' } }, logged: { type: 'boolean' }, symbolsCommand: STR }, required: ['saved', 'tasksSaved', 'tasks', 'symbolsCommand'] },
-    tasks: { type: 'array', items: { type: 'object', properties: { id: STR, block: { type: 'object' }, saved: STRS, taskStart: STR, trailer: STR, contract: STR, measure: { type: ['object', 'null'] }, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, model: STR, test: STR, bounds: BOUNDS, derived: { type: 'object', properties: { callSites: STRS, goldenFiles: STRS } } }, required: ['id', 'wave', 'title', 'model', 'test', 'bounds'] } }, passed: STRS, implemented: { type: 'array', items: SAVED_IMPLEMENTED }, failed: { type: 'array', items: SAVED_FAILED }, contractWrong: { type: 'number' }, contractActions: STRS, revision: { type: ['object', 'null'], properties: { plan: STR, round: { type: 'number' }, id: STR, report: STR, why: STR, state: { type: 'string', enum: Object.values(REVISION_STATE) }, briefs: { type: 'array', items: SAVED_BRIEF }, passed: STRS, implemented: { type: 'array', items: SAVED_IMPLEMENTED }, failed: { type: 'array', items: SAVED_FAILED } }, required: ['plan', 'round', 'id', 'report', 'why', 'state', 'briefs', 'passed', 'implemented', 'failed'] }, rounds: { type: 'array', items: { type: 'object', properties: { n: { type: 'number' }, saved: STRS, slow: { type: ['object', 'null'] }, review: { type: ['object', 'null'] }, fixPlan: { type: 'array', items: SAVED_BRIEF }, fixWaves: { type: 'object', properties: { passed: STRS, implemented: { type: 'array', items: { type: 'object' } }, failed: { type: 'array', items: { type: 'object' } } }, required: ['passed', 'implemented', 'failed'] } }, required: ['n', 'saved', 'fixWaves'] } } }, required: ['id', 'saved', 'taskStart', 'trailer', 'contract', 'briefs', 'passed', 'rounds'] } },
+    tasks: { type: 'array', items: { type: 'object', properties: { id: STR, block: { type: 'object' }, saved: STRS, taskStart: STR, trailer: STR, contract: STR, measure: { type: ['object', 'null'] }, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, model: STR, test: STR, bounds: BOUNDS, derived: { type: 'object', properties: { callSites: STRS, goldenFiles: STRS } } }, required: ['id', 'wave', 'title', 'model', 'test', 'bounds'] } }, passed: STRS, implemented: { type: 'array', items: SAVED_IMPLEMENTED }, failed: { type: 'array', items: SAVED_FAILED }, contractWrong: { type: 'number' }, contractActions: STRS, revision: { type: ['object', 'null'], properties: { plan: STR, round: { type: 'number' }, id: STR, report: STR, why: STR, state: { type: 'string', enum: Object.values(REVISION_STATE) }, redrafted: { type: 'boolean' }, briefs: { type: 'array', items: SAVED_BRIEF }, passed: STRS, implemented: { type: 'array', items: SAVED_IMPLEMENTED }, failed: { type: 'array', items: SAVED_FAILED } }, required: ['plan', 'round', 'id', 'report', 'why', 'state', 'briefs', 'passed', 'implemented', 'failed'] }, rounds: { type: 'array', items: { type: 'object', properties: { n: { type: 'number' }, saved: STRS, slow: { type: ['object', 'null'] }, review: { type: ['object', 'null'] }, fixPlan: { type: 'array', items: SAVED_BRIEF }, fixWaves: { type: 'object', properties: { passed: STRS, implemented: { type: 'array', items: { type: 'object' } }, failed: { type: 'array', items: { type: 'object' } } }, required: ['passed', 'implemented', 'failed'] } }, required: ['n', 'saved', 'fixWaves'] } } }, required: ['id', 'saved', 'taskStart', 'trailer', 'contract', 'briefs', 'passed', 'rounds'] } },
   }, ['writeTasks', 'tasks']),
   readDecisions: obj({ decisions: { type: 'array', items: { type: 'object', properties: { id: STR, task: STR, title: STR, status: STR, options: STRS, against: STRS }, required: ['id', 'task', 'title', 'status', 'options', 'against'] } }, requirements: STRS }, ['decisions', 'requirements']),
   readAcceptances: obj({ acceptances: { type: 'array', items: { type: 'object', properties: { id: STR, type: STR, title: STR }, required: ['id', 'type', 'title'] } } }, ['acceptances']),
@@ -663,12 +663,22 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
       if (!good(d)) return fail(`the drafter failed${d ? ': ' + d.problem : ''}`)
       { const b = await contradiction(d, `${id} revise contract after report`); if (b) return b }
       if (!d.plan || d.noSymbols) return fail('the drafter returned no revision')
+      if (d.plan !== st.plan) return fail(`the drafter returned ${d.plan}, not ${st.plan}`)
       plan = d.plan
-      const rd = await step(`${LP} record re-draft`, 'Build', redraft())
-      if (!good(rd)) return finish(false, 're-draft not recorded')
       rev.state = REVISION_STATE.drafted
       await saveCw()
+      const rd = await step(`${LP} record re-draft`, 'Build', redraft())
+      if (!good(rd)) return finish(false, 're-draft not recorded')
+      rev.redrafted = true
+      await saveCw()
     } else if (rev) {
+      // a revision saved as drafted already has its drafter's result, so a resumed run writes only a missing re-draft record
+      if (!rev.redrafted) {
+        const rd = await step(`${LP} record re-draft`, 'Build', redraft())
+        if (!good(rd)) return finish(false, 're-draft not recorded')
+        rev.redrafted = true
+        await saveCw()
+      }
       prior = st.priorRounds || 0
     } else if (st.state === 'none') {
       const d = await A(brief('new'), { label: `${id} draft contract`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
@@ -871,11 +881,11 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
   // the revision a resumed run holds, or null: saved is the lists of its re-plan and waves, which stand only once it was replanned
   const revisionFrom = (r) => {
     if (!r) return null
-    const { plan, round, id, report, why, state } = r
+    const { plan, round, id, report, why, state, redrafted } = r
     const held = state === REVISION_STATE.replanned ? r : {}
-    return { plan, round, id, report, why, state, saved: { briefs: held.briefs || [], passed: held.passed || [], implemented: held.implemented || [], failed: held.failed || [] } }
+    return { plan, round, id, report, why, state, redrafted: !!redrafted, saved: { briefs: held.briefs || [], passed: held.passed || [], implemented: held.implemented || [], failed: held.failed || [] } }
   }
-  // the task's one change contract revision after a 'contract wrong' report: {plan, round, id, report, why, state, saved}, or null
+  // the task's one change contract revision after a 'contract wrong' report: {plan, round, id, report, why, state, redrafted, saved}, or null
   let revision = revisionFrom(s.revision)
   const saveCw = () => {
     const { saved, ...kept } = revision || {}

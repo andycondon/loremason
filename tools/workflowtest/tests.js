@@ -1869,6 +1869,7 @@ var REVISION_TESTS = {
     eq('planner not asked again', has('task_A B2 misfit recut'), false)
     eq('not reopened again', has('task_A reopen contract after report'), false)
     eq('not drafted again', has('task_A revise contract after report'), false)
+    eq('re-draft not recorded again', has('task_A revision record re-draft'), false)
     eq('revision carried on', has('task_A revision contract review 1'), true)
     eq('re-planned once it passes', CALLS.indexOf('task_A revision plan') > CALLS.indexOf('task_A revision accept contract'), true)
     eq('re-planned brief built', has('task_A revision B2'), true)
@@ -1876,6 +1877,31 @@ var REVISION_TESTS = {
     eq('one revision', runLog('contract-sent-back').length, 1)
     eq('not blocked', part('Blocked tasks'), 'None.')
     eq('no block', r.blocked, [])
+  },
+  'a run stopped after the sent-back revision is drafted records its re-draft once and drafts it once': async function () {
+    sendBack()
+    await stoppedAt('task_A revision record re-draft')
+    var saved = FS[tf('task_A', 1) + '/contract-wrong/output.json'].revision
+    eq('saved as drafted', [saved.state, !!saved.redrafted], ['drafted', false])
+    CONTRACT['task_A revision contract state'] = { ok: true, problem: '', state: 'proposed', plan: 'plan_a', priorRounds: 0, lastReport: '' }
+    var r = await runOnce()
+    eq('not drafted again', has('task_A revise contract after report'), false)
+    eq('not reopened again', has('task_A reopen contract after report'), false)
+    eq('re-draft recorded once', CALLS.filter(function (c) { return c === 'task_A revision record re-draft' }).length, 1)
+    eq('one revision', runLog('contract-sent-back').length, 1)
+    eq('re-planned brief built', has('task_A revision B2'), true)
+    eq('no block', r.blocked, [])
+  },
+  'a drafter that returns a different plan for the sent-back contract blocks the task': async function () {
+    sendBack()
+    CONTRACT['task_A revise contract after report'] = { ok: true, problem: '', noSymbols: false, plan: 'plan_b', decisions: [], contradicts: [] }
+    var r = await runOnce()
+    var a = r.blocked.find(function (b) { return b.task === 'task_A' })
+    eq('reason', a && a.reason, "task_A: the change contract's revision failed: the drafter returned plan_b, not plan_a")
+    eq('no re-draft record', has('task_A revision record re-draft'), false)
+    eq('not accepted', has('task_A revision accept contract'), false)
+    eq('not re-planned', has('task_A revision plan'), false)
+    eq('no re-planned brief built', has('task_A revision B2'), false)
   },
   'a run stopped with the revision sent carries it on, with one revision': async function () {
     sendBack()
