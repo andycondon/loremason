@@ -3,6 +3,8 @@ package main
 import (
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 func TestHollowPromotesAReadyTask(t *testing.T) {
@@ -37,6 +39,22 @@ func TestHollowPromotesAReadyTask(t *testing.T) {
 	if code, _, errOut := mason("hollow", "task_9w4hzd", "--tracked-in", "art_a1a1a1"); code != 1 || !strings.Contains(errOut, "already promoted") {
 		t.Errorf("again: exit %d, %s", code, errOut)
 	}
+}
+
+// Hollow syncs, and leaves the pages for mason pages to write.
+func TestHollowWritesNoPage(t *testing.T) {
+	w := newWorkspace(t, map[string]string{
+		"artifact/art_a1a1a1.md":   issueArtifact,
+		"initiative/ini_a1a1a1.md": iniRec("ini_a1a1a1", "one"),
+		"task/task_9w4hzd.md":      readyTaskFile("part_of: ini_a1a1a1\n"),
+	})
+	t.Setenv("LOREMASON_ISSUES_FETCH", "off")
+	mustMason(t, "pages")
+	before := initiativesOnDisk(t, w)
+	out := mustMason(t, "hollow", "task_9w4hzd", "--tracked-in", "art_a1a1a1")
+	assert.NotContains(t, out, "initiatives/")
+	assert.Equal(t, before, initiativesOnDisk(t, w))
+	assert.Contains(t, mustMason(t, "pages", "--dry-run"), "initiatives/one/README.md: would rewrite the page")
 }
 
 // A stubbed commitOf reaches foreman's hollow command through its wiring.

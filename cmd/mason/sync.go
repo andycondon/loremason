@@ -4,12 +4,10 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/andycondon/loremason/internal/check"
 	"github.com/andycondon/loremason/internal/cli"
-	"github.com/andycondon/loremason/internal/page"
 	"github.com/andycondon/loremason/internal/pinning"
 	"github.com/andycondon/loremason/internal/vcs"
 	"github.com/andycondon/loremason/internal/workspace"
@@ -24,7 +22,7 @@ var syncCmd = newSyncCmd(nil)
 func newSyncCmd(between func()) *cli.Command {
 	return &cli.Command{
 		Name:    "sync",
-		Summary: "pin links, record fingerprints and regenerate the pages",
+		Summary: "pin links and record fingerprints",
 		Setup: func(fs *flag.FlagSet) cli.Action {
 			dryRun := fs.Bool("dry-run", false, "say what would change, and change nothing")
 			return func(env *cli.Env, _ []string) error {
@@ -66,61 +64,42 @@ func newSyncCmd(between func()) *cli.Command {
 
 // syncOpts says how syncWorkspace runs. ActionsOnly prints the actions and
 // nothing else: no plan warnings, no skipped lines. The actions print only
-// after the writes are done, so a sync that fails claims none, and the
-// skipped pages come back in syncResult.LeftPages instead.
+// after the writes are done, so a sync that fails claims none.
 type syncOpts struct {
 	DryRun      bool   // say what would change, and change nothing
 	Between     func() // when not nil, called after the edits are prepared and before they are committed
 	ActionsOnly bool
-	// PagesOf, with ActionsOnly, names the records whose initiatives' pages
-	// matter: only a skipped page of one of those is reported in LeftPages.
-	PagesOf []string
 }
 
 // syncResult is what a sync that finished did.
 type syncResult struct {
 	Nothing bool // nothing to do and nothing skipped
-	Skipped bool // some records were left alone, since they have errors, or some pages were (hand-written, not writable, or a shared slug)
-	// LeftPages, filled only with ActionsOnly, are the skipped pages (each
-	// with its reason) of the initiatives of the records in syncOpts.PagesOf:
-	// pages that aren't generated ones, can't be written over, or share a
-	// slug with another initiative's. Duplicate-slug skips count.
-	LeftPages []page.Action
+	Skipped bool // some records were left alone, since they have errors
 	// Conflicts, when not nil, are artifacts whose tracked records hold
 	// different old acknowledgements; they were left alone. The caller says so.
 	Conflicts *pinning.AckConflictError
 }
 
-// syncWorkspace pins links, records fingerprints and regenerates the pages,
-// saying what it did (or would do, for a dry run). The caller holds the lock
-// when it isn't a dry run. It returns an error only when it didn't finish: a
-// *pinning.ChangedError from committing the records, or any other error from
-// the plan, the commit or writing the pages.
+// syncWorkspace pins links and records fingerprints, saying what it did (or
+// would do, for a dry run). The caller holds the lock when it isn't a dry
+// run. It returns an error only when it didn't finish: a *pinning.ChangedError
+// from committing the records, or any other error from reading the workspace
+// or the commit.
 func syncWorkspace(env *cli.Env, w *workspace.Workspace, o syncOpts) (syncResult, error) {
+	// Opening the index is what tells the graph what the issue cache holds.
 	res, x, err := load(w)
 	if err != nil {
 		return syncResult{}, err
 	}
-	defer func() {
-		if x != nil {
-			x.Close()
-		}
-	}()
+	defer x.Close()
 	if !o.ActionsOnly {
 		warnCache(env, x)
 	}
 	plan := pinning.Sync(res.Graph, res.Broken(), today())
-	pages, err := page.Plan(w.Root, x)
-	if err != nil {
-		return syncResult{}, err
-	}
 	if !o.ActionsOnly {
 		plan.Warn(env.Warnf)
 		for _, path := range plan.Skipped {
 			fmt.Fprintf(env.Stdout, "%s: skipped, since it has errors; see `mason validate`\n", path)
-		}
-		for _, s := range pages.Skipped {
-			fmt.Fprintln(env.Stdout, s)
 		}
 	}
 	verb := ""
@@ -131,36 +110,12 @@ func syncWorkspace(env *cli.Env, w *workspace.Workspace, o syncOpts) (syncResult
 		for _, a := range plan.Actions {
 			fmt.Fprintf(env.Stdout, "%s: %s%s\n", a.Path, verb, a.What)
 		}
-		for _, a := range pages.Actions {
-			fmt.Fprintf(env.Stdout, "%s: %s%s\n", a.Path, verb, a.What)
-		}
 	}
 	if !o.ActionsOnly {
 		printActions()
 	}
 	if !o.DryRun {
-		// A *pinning.ChangedError is returned as is: the pages follow the
-		// records, so they aren't written either.
 		if err := commit(w.Root, plan, o.Between); err != nil {
-			return syncResult{}, err
-		}
-		if plan.Moves() > 0 {
-			// The pages link to records by path, so plan them again from
-			// where the moved files are now. A dry run, and the actions
-			// printed before the commit, name the pages as planned before
-			// the move: the same pages, with the old paths in their links.
-			x.Close()
-			_, again, err := load(w)
-			if err != nil {
-				x = nil // closed already; the deferred close skips it
-				return syncResult{}, err
-			}
-			x = again
-			if pages, err = page.Plan(w.Root, x); err != nil {
-				return syncResult{}, err
-			}
-		}
-		if err := pages.Apply(w.Root); err != nil {
 			return syncResult{}, err
 		}
 	}
@@ -168,24 +123,12 @@ func syncWorkspace(env *cli.Env, w *workspace.Workspace, o syncOpts) (syncResult
 		// Printed once the writes are done, so a failed sync claims none.
 		printActions()
 	}
-	var left []page.Action
-	if o.ActionsOnly && len(pages.Skipped) > 0 {
-		slugs, err := x.SlugsOf(o.PagesOf)
-		if err != nil {
-			return syncResult{}, err
-		}
-		for _, s := range pages.Skipped {
-			if slices.ContainsFunc(slugs, func(slug string) bool { return page.Path(slug) == s.Path }) {
-				left = append(left, s)
-			}
-		}
-	}
-	skipped := len(plan.Skipped) > 0 || len(pages.Skipped) > 0
+	skipped := len(plan.Skipped) > 0
 	var conflicts *pinning.AckConflictError
 	if len(plan.Conflicts) > 0 {
 		conflicts = &pinning.AckConflictError{Conflicts: plan.Conflicts}
 	}
-	return syncResult{Nothing: conflicts == nil && !skipped && plan.Empty() && pages.Empty(), Skipped: skipped, LeftPages: left, Conflicts: conflicts}, nil
+	return syncResult{Nothing: conflicts == nil && !skipped && plan.Empty(), Skipped: skipped, Conflicts: conflicts}, nil
 }
 
 // commit prepares the plan's edits, calls between if it isn't nil, then

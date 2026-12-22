@@ -10,8 +10,6 @@ graph/task/task_p1p1p1.md: write revision 1
 graph/task/task_p2p2p2.md: write revision 1
 graph/task/task_p3p3p3.md: write revision 1
 graph/task/task_p3p3p3.md: move issue_fp to art_a2a2a2 as acked_fp
-initiatives/.gitattributes: update the lines that mark the pages as generated
-initiatives/search/README.md: write the page
 task_p1p1p1 (fp1:17157ceeca9e) and task_p2p2p2 (fp1:0291d5cabbb9) hold different acknowledgements of art_a1a1a1; remove the wrong issue_fp, then run mason sync
 --- stderr
 === graph/task/task_p1p1p1.md

@@ -77,7 +77,7 @@ const help = "mason creates and checks the records of a context graph, keeps the
 	"  install-toolsets   install each toolset a product in the workspace lists\n" +
 	"  time-limit         run a command, stopping it and the processes it started when a time limit passes\n" +
 	"  run                keep a build run's state, and print it as JSON\n" +
-	"  sync               pin links, record fingerprints and regenerate the pages\n" +
+	"  sync               pin links and record fingerprints\n" +
 	"  pages              write each initiative's page from the records, and delete the pages of initiatives that are gone\n" +
 	"  revise             open a new revision before changing a record's meaning\n" +
 	"  status             set the status of one or more records, leaving a trail on each\n" +

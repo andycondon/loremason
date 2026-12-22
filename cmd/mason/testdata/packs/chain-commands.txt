@@ -14,8 +14,6 @@ graph/question/q_a1b2c3.md: write revision 1
 graph/task/task_a1a1a1.md: write revision 1
 graph/task/task_b2b2b2.md: write revision 1
 graph/part/part_a1b2c3.md: record `datasheets[0]` as checked against art_aaaaaa's acknowledgement
-initiatives/.gitattributes: update the lines that mark the pages as generated
-initiatives/search/README.md: write the page
 --- stderr
 $ mason show chain_c1c1c1
 exit 0
@@ -89,6 +87,12 @@ exit 1
 --- stdout
 --- stderr
 mason: the link from dec_d4d4d4 to chain_c1c1c1 needs no re-check
+$ mason pages
+exit 0
+--- stdout
+initiatives/.gitattributes: update the lines that mark the pages as generated
+initiatives/search/README.md: write the page
+--- stderr
 === initiatives/search/README.md
 # Search
 

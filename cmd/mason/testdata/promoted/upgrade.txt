@@ -14,8 +14,6 @@ graph/task/task_p1p1p1.md: move issue_fp to art_a1a1a1 as acked_fp
 graph/task/task_p2p2p2.md: move issue_fp to art_a2a2a2 as acked_fp
 graph/task/task_p3p3p3.md: move issue_fp to art_a3a3a3 as acked_fp
 graph/part/part_a1a1a1.md: record `datasheets[0]` as checked against art_d1d1d1's acknowledgement
-initiatives/.gitattributes: update the lines that mark the pages as generated
-initiatives/search/README.md: write the page
 --- stderr
 $ mason validate
 exit 0
