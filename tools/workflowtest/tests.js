@@ -2607,6 +2607,42 @@ var SETTLE_TESTS = {
     eq('low with no fix not given', p.indexOf('c-low') < 0, true)
     eq('accepted', has('task_B accept contract'), true)
   },
+  'a task\'s low-severity finding with no paste-in fix doesn\'t block the third round': async function () {
+    taskRounds([findingOf('t3', false, 'p3'), findingOf('t-low', true, '')])
+    var r = await runOnce()
+    eq('accepted', has('accept task_B'), true)
+    eq('no block', blockedB(r), undefined)
+    eq('listed', part('Left for the next build').indexOf('- task_B (task review, round 3): t-low') >= 0, true)
+    eq('not pasted', (PROMPTS['apply fixes task_B'] || '').indexOf('t-low') < 0, true)
+  },
+  'a third-round apply step that fails blocks the task': async function () {
+    taskRounds([findingOf('t3', false, 'p3')])
+    FAIL['apply fixes task_B'] = true
+    var r = await runOnce()
+    var b = blockedB(r)
+    eq('reason', b && b.reason, "task_B: round 3's paste-in fixes were not applied: the step that applies them failed")
+    eq('logged', linesOf('review-fixes', 'task review round 3').map(function (l) { return l.ended }), ['failed: failed: apply fixes task_B'])
+    eq('not accepted', has('accept task_B'), false)
+    eq('listed', part('Blocked tasks').indexOf("- task_B: task_B: round 3's paste-in fixes were not applied") >= 0, true)
+  },
+  'a paste-in fix the drafter couldn\'t apply blocks the change contract': async function () {
+    contractRounds([findingOf('c3', false, 'p3')])
+    CONTRACT['task_B fix contract 3'] = { ok: true, problem: '', noSymbols: false, plan: 'plan_task_B', decisions: [], contradicts: [], left: ['p3: its text is not in the plan'] }
+    var r = await runOnce()
+    var b = blockedB(r)
+    eq('reason', b && b.reason, "plan_task_B and task_B: round 3's paste-in fixes were not applied: the drafter left p3: its text is not in the plan")
+    eq('logged', linesOf('review-fixes', 'change contract review round 3').map(function (l) { return [l.ended, l.left] }), [['left', ['p3: its text is not in the plan']]])
+    eq('not built', has('task_B post-fix check'), false)
+    eq('not accepted', has('task_B accept contract'), false)
+  },
+  'a low-severity finding\'s third-round fix that needs a decision blocks the task': async function () {
+    taskRounds([findingOf('t3', false, 'p3'), Object.assign(findingOf('t-low', true, 'w'), { needsDecision: true })])
+    var r = await runOnce()
+    var b = blockedB(r)
+    eq('reason', b && b.reason, "task_B: review didn't settle it after the third round: a fix needs a decision")
+    eq('no fixes applied', has('apply fixes task_B'), false)
+    eq('not accepted', has('accept task_B'), false)
+  },
   'the end-of-run list holds the low findings of both reviews across a stop': async function () {
     REVIEWS.task_B = [{ verdict: 'needs changes', findings: [findingOf('t-wording', true, 'w')] }]
     withDraft('task_B')
