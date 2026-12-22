@@ -104,7 +104,7 @@ func TestSymlinksAreFollowed(t *testing.T) {
 	// A record that is itself a link, under its own ID.
 	os.Rename(filepath.Join(elsewhere, "graph", "belief", "bel_c9d4se.md"), filepath.Join(elsewhere, "kept.md"))
 	os.Symlink(filepath.Join(elsewhere, "kept.md"), filepath.Join(elsewhere, "graph", "belief", "bel_c9d4se.md"))
-	if res, got := run(t, root); res.Records != 26 || got != "" {
+	if res, got := run(t, root); res.Records != 25 || got != "" {
 		t.Errorf("%d records:\n%s", res.Records, got)
 	}
 }

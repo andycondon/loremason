@@ -10,10 +10,10 @@ import (
 // Each document type, written with one revision whose recorded fingerprint
 // doesn't match its meaning, so a check that holds a pin to it would say so.
 var documents = map[string]string{
-	"finding/fnd_k3m9qx.md":  "id: fnd_k3m9qx\ntitle: A finding",
-	"tech-spec/ts_c5r1tw.md": "id: ts_c5r1tw\ntitle: A tech spec\nstatus: proposed",
-	"prd/prd_8h2vnc.md":      "id: prd_8h2vnc\ntitle: A PRD\nstatus: proposed",
-	"plan/plan_4q7zbd.md":    "id: plan_4q7zbd\ntitle: A plan\nstatus: proposed",
+	"finding/fnd_k3m9qx.md": "id: fnd_k3m9qx\ntitle: A finding",
+	"idea/idea_c5r1tw.md":   "id: idea_c5r1tw\ntitle: An idea\nstatus: open\npart_of: [ini_2m8vqe]",
+	"prd/prd_8h2vnc.md":     "id: prd_8h2vnc\ntitle: A PRD\nstatus: proposed",
+	"plan/plan_4q7zbd.md":   "id: plan_4q7zbd\ntitle: A plan\nstatus: proposed",
 }
 
 func document(header string) string {
@@ -33,7 +33,9 @@ func evidenceFrom(t *testing.T, w *testws.Workspace, id, to string) string {
 }
 
 func TestEvidenceQuotesEachDocumentType(t *testing.T) {
-	records := map[string]string{}
+	records := map[string]string{
+		"initiative/ini_2m8vqe.md": "---\nid: ini_2m8vqe\ntitle: Search\nslug: search\nstatus: active\ncreated: 2026-11-22\n---\n",
+	}
 	for path, header := range documents {
 		records[path] = document(header)
 	}
@@ -74,12 +76,12 @@ func TestIdeationIsFree(t *testing.T) {
 }
 
 // A quoted finding has a revision that no longer matches its wording, and
-// it's fine. A tech spec pinned by a task is not.
-func TestQuotedFindingIsFreeButPinnedTechSpecIsNot(t *testing.T) {
+// it's fine. A finding covered by a task is not.
+func TestQuotedFindingIsFreeButCoveredFindingIsNot(t *testing.T) {
 	w := testws.New(t, map[string]string{
-		"finding/fnd_k3m9qx.md":  document(documents["finding/fnd_k3m9qx.md"]),
-		"tech-spec/ts_c5r1tw.md": document(documents["tech-spec/ts_c5r1tw.md"]),
-		"task/task_9w4hzd.md":    "---\nid: task_9w4hzd\ntitle: A task\nstatus: accepted\nderived_from:\n  - {to: ts_c5r1tw, rev: 1, fp: \"fp1:000000000000\"}\ncreated: 2026-11-22\n---\n" + taskSections,
+		"finding/fnd_k3m9qx.md": document(documents["finding/fnd_k3m9qx.md"]),
+		"finding/fnd_c5r1tw.md": document("id: fnd_c5r1tw\ntitle: A covered finding"),
+		"task/task_9w4hzd.md":   "---\nid: task_9w4hzd\ntitle: A task\nstatus: accepted\ncovers:\n  - {to: fnd_c5r1tw, rev: 1, fp: \"fp1:000000000000\"}\ncreated: 2026-11-22\n---\n" + taskSections,
 	})
 	evidenceFrom(t, w, "ev_p4n2xa", "fnd_k3m9qx")
 	_, got := run(t, w.Root)
@@ -87,6 +89,6 @@ func TestQuotedFindingIsFreeButPinnedTechSpecIsNot(t *testing.T) {
 		t.Errorf("the quoted finding or its quote was reported:\n%s", got)
 	}
 	if !strings.Contains(got, "the meaning changed, but revision 1 is sealed (task_9w4hzd)") {
-		t.Errorf("the pinned tech spec wasn't held to its revision:\n%s", got)
+		t.Errorf("the covered finding wasn't held to its revision:\n%s", got)
 	}
 }

@@ -13,9 +13,9 @@ title: "Report unreadable files clearly: name the file"
 status: accepted   # agreed 2026-11-22
 implements:
   - {to: req_5txk3a, rev: 1, fp: "fp1:7d0e2a91c4b3"}
-derived_from:
-  # the design doc this came from
-  - dd_c5r1tw
+covers:
+  # the findings this covers
+  - fnd_c5r1tw
 
   # a note after the list, before the next field
 relies_on: [bel_7k3m9q, bel_x2b9k4]
@@ -55,13 +55,13 @@ func edit(t *testing.T, src string, sets map[string]string) string {
 
 func TestReplaceKeepsEverythingElse(t *testing.T) {
 	out := edit(t, input, map[string]string{
-		"relies_on":    "relies_on:\n  - {to: bel_7k3m9q, rev: 1, fp: \"fp1:3a9c0e1b77d2\"}\n  - bel_x2b9k4\n",
-		"derived_from": "derived_from:\n  # the design doc this came from\n  - {to: dd_c5r1tw, rev: 2, fp: \"fp1:e81f5530a2d9\"}\n",
-		"links_last":   "links_last:\n  - b\n",
+		"relies_on":  "relies_on:\n  - {to: bel_7k3m9q, rev: 1, fp: \"fp1:3a9c0e1b77d2\"}\n  - bel_x2b9k4\n",
+		"covers":     "covers:\n  # the findings this covers\n  - {to: fnd_c5r1tw, rev: 2, fp: \"fp1:e81f5530a2d9\"}\n",
+		"links_last": "links_last:\n  - b\n",
 	})
 	want := strings.NewReplacer(
 		"relies_on: [bel_7k3m9q, bel_x2b9k4]\n", "relies_on:\n  - {to: bel_7k3m9q, rev: 1, fp: \"fp1:3a9c0e1b77d2\"}\n  - bel_x2b9k4\n",
-		"  - dd_c5r1tw\n", "  - {to: dd_c5r1tw, rev: 2, fp: \"fp1:e81f5530a2d9\"}\n",
+		"  - fnd_c5r1tw\n", "  - {to: fnd_c5r1tw, rev: 2, fp: \"fp1:e81f5530a2d9\"}\n",
 		"links_last:\n  - a\n", "links_last:\n  - b\n",
 	).Replace(input)
 	if out != want {

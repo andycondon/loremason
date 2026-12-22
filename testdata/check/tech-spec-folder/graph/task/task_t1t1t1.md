@@ -1,11 +1,11 @@
 ---
 id: task_t1t1t1
-title: A task
+title: Derived from a tech spec
 status: accepted
 progress: todo
 part_of: [ini_a1a1a1]
 implements: [req_c1c1c1]
-derived_from: []
+derived_from: [ts_d1d1d1]
 created: 2026-11-22
 ---
 

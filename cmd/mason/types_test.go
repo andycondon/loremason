@@ -9,6 +9,7 @@ import (
 	"testing/fstest"
 
 	"github.com/andycondon/loremason/internal/registry"
+	"github.com/andycondon/loremason/internal/testws/coretypes"
 	"github.com/andycondon/loremason/schema"
 )
 
@@ -21,6 +22,13 @@ func useTypes(t *testing.T, load func() (*registry.Registry, error)) {
 	saved := loadTypes
 	loadTypes = load
 	t.Cleanup(func() { loadTypes = saved })
+}
+
+// useFormerFinding stands in the types with finding once named otherwise
+// (coretypes.FormerFinding), for tests of sync's move.
+func useFormerFinding(t *testing.T) {
+	t.Helper()
+	useTypes(t, func() (*registry.Registry, error) { return coretypes.FormerFinding(), nil })
 }
 
 func TestABrokenPackStopsBeforeAnyRecordIsRead(t *testing.T) {

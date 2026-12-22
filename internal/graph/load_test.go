@@ -16,7 +16,7 @@ import (
 
 func TestLoadWorkedExample(t *testing.T) {
 	g, ds := loadRoot(t, "../../testdata/worked-example")
-	if len(ds) > 0 || len(g.Files) != 26 {
+	if len(ds) > 0 || len(g.Files) != 25 {
 		t.Fatalf("%d files:\n%s", len(g.Files), lines(ds))
 	}
 	// Every link resolves to a type its edge allows.
@@ -50,21 +50,23 @@ func TestLoadRecordsWhatEachFileIs(t *testing.T) {
 }
 
 func TestLoadFormerFolder(t *testing.T) {
-	g, ds := loadFiles(t, map[string]string{
-		"design-doc/dd_c5r1tw.md": file("dd_c5r1tw"),
-		"design-doc/ts_k3m9qx.md": file("ts_k3m9qx"),
-		"tech-spec/dd_7k3m9q.md":  file("dd_7k3m9q"),
-		"tech-spec/ts_4d9snc.md":  file("ts_4d9snc"),
-	})
+	root := t.TempDir()
+	for _, rel := range []string{"digest/dg_c5r1tw.md", "digest/fnd_k3m9qx.md", "finding/dg_7k3m9q.md", "finding/fnd_4d9snc.md"} {
+		write(t, filepath.Join(root, Dir, rel), file(strings.TrimSuffix(filepath.Base(rel), ".md")))
+	}
+	g, ds, err := Load(root, coretypes.FormerFinding(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(g.Files) != 4 || len(ds) != 0 {
 		t.Fatalf("%d files:\n%s", len(g.Files), lines(ds))
 	}
 	for _, f := range g.Files {
-		inFormer := strings.HasPrefix(f.Path, "graph/design-doc/")
-		if f.Type.Name != "tech_spec" || f.Folder != f.Type || f.Misplaced() || f.InFormerFolder() != inFormer {
+		inFormer := strings.HasPrefix(f.Path, "graph/digest/")
+		if f.Type.Name != "finding" || f.Folder != f.Type || f.Misplaced() || f.InFormerFolder() != inFormer {
 			t.Errorf("%s: type %s, folder %s, misplaced %v, in former folder %v", f.Path, f.Type.Name, f.Folder.Name, f.Misplaced(), f.InFormerFolder())
 		}
-		if want := "graph/tech-spec/" + f.Node.ID + ".md"; MovedPath(f) != want {
+		if want := "graph/finding/" + f.Node.ID + ".md"; MovedPath(f) != want {
 			t.Errorf("MovedPath = %s, want %s", MovedPath(f), want)
 		}
 	}

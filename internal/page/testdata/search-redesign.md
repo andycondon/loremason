@@ -18,10 +18,6 @@ Search is slow today.
 - CI bot, interested
 - Andy, decides
 
-## Tech specs
-
-- [Index layout](../../graph/tech-spec/ts_c5r1tw.md): accepted
-
 ## PRDs
 
 - [Search PRD](../../graph/prd/prd_p1p1p1.md): proposed

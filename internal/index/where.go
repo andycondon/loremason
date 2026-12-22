@@ -66,7 +66,6 @@ type Overview struct {
 	Body       string // the initiative's body, trimmed (see trimBody); "" when it has none
 	Goals      []string
 	People     []Person // in the order the record lists them
-	TechSpecs  []PageEntry
 	PRDs       []PageEntry
 	// Requirements are the members of the spec's requirement type
 	// (registry.Spec), each with the status it holds (a PRD's); none
@@ -569,7 +568,7 @@ func (x *Index) Overview(slug string) (*Overview, error) {
 	for _, list := range []struct {
 		typ string
 		to  *[]PageEntry
-	}{{"tech_spec", &o.TechSpecs}, {"prd", &o.PRDs}, {"task", &o.Tasks}} {
+	}{{"prd", &o.PRDs}, {"task", &o.Tasks}} {
 		if *list.to, err = x.entries(id, list.typ); err != nil {
 			return nil, err
 		}

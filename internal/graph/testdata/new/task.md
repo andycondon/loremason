@@ -5,7 +5,6 @@ status: proposed
 progress: todo
 part_of: []
 implements: []
-derived_from: []
 created: 2026-11-25
 ---
 

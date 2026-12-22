@@ -79,14 +79,15 @@ func TestSyncPinsAQuoteToTheRevisionItNames(t *testing.T) {
 // document's current revision.
 func TestSyncPinsEvidenceToEachDocumentType(t *testing.T) {
 	docs := map[string]string{
-		"finding/fnd_k3m9qx.md":  "---\nid: fnd_k3m9qx\ntitle: F\ncreated: 2026-11-22\n---\n\nText.\n",
-		"prd/prd_k3m9qx.md":      "---\nid: prd_k3m9qx\ntitle: P\nstatus: proposed\ncreated: 2026-11-22\n---\n\nText.\n",
-		"tech-spec/ts_k3m9qx.md": "---\nid: ts_k3m9qx\ntitle: D\nstatus: proposed\ncreated: 2026-11-22\n---\n\nText.\n",
-		"plan/plan_k3m9qx.md":    "---\nid: plan_k3m9qx\ntitle: L\nstatus: proposed\ncreated: 2026-11-22\n---\n\nText.\n",
+		"finding/fnd_k3m9qx.md": "---\nid: fnd_k3m9qx\ntitle: F\ncreated: 2026-11-22\n---\n\nText.\n",
+		"prd/prd_k3m9qx.md":     "---\nid: prd_k3m9qx\ntitle: P\nstatus: proposed\ncreated: 2026-11-22\n---\n\nText.\n",
+		"idea/idea_k3m9qx.md":   "---\nid: idea_k3m9qx\ntitle: I\nstatus: open\npart_of: [ini_2m8vqe]\ncreated: 2026-11-22\n---\n\nText.\n",
+		"plan/plan_k3m9qx.md":   "---\nid: plan_k3m9qx\ntitle: L\nstatus: proposed\ncreated: 2026-11-22\n---\n\nText.\n",
 	}
 	for path, text := range docs {
 		id := strings.TrimSuffix(path[strings.Index(path, "/")+1:], ".md")
-		w := testws.New(t, map[string]string{path: text, "evidence/ev_p4n2xa.md": strings.Replace(quote, "[fnd_k3m9qx]", "["+id+"]", 1)})
+		w := testws.New(t, map[string]string{path: text, "evidence/ev_p4n2xa.md": strings.Replace(quote, "[fnd_k3m9qx]", "["+id+"]", 1),
+			"initiative/ini_2m8vqe.md": "---\nid: ini_2m8vqe\ntitle: Search\nslug: search\nstatus: active\ncreated: 2026-11-22\n---\n"})
 		sync(t, w)
 		if got := w.Read("evidence/ev_p4n2xa.md"); !strings.Contains(got, "{to: "+id+", rev: 1, fp: \"fp1:") {
 			t.Errorf("%s: the quote isn't pinned at revision 1:\n%s", id, got)

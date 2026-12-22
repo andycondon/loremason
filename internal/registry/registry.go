@@ -1232,8 +1232,8 @@ func (t *Type) checkFixed() error {
 // Validate checks a record's fields, as plain values, against the type's schema.
 func (t *Type) Validate(fields map[string]any) error { return t.Schema.Validate(fields) }
 
-// Find returns a type by its name or its folder's name, so tech_spec and
-// tech-spec both work. A former folder (Type.Formerly) isn't one. When
+// Find returns a type by its name or its folder's name, so bom_line and
+// bom-line both work. A former folder (Type.Formerly) isn't one. When
 // there's none, the error suggests what was meant.
 func (r *Registry) Find(name string) (*Type, error) {
 	if t := r.Types[name]; t != nil {
