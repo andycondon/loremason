@@ -1305,7 +1305,7 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
         // a brief owed a regate is not recorded as passed: a re-run reads it as implemented and gates it again
         await saveBrief(v, v.regate ? { gatePassed: false, regatePending: true, implemented: true } : {})
       }
-      // once the change contract is sent back, the wave's other briefs are saved as they stand, and one that didn't pass counts as not built for the re-plan
+      // once the change contract is sent back, the wave's other briefs are saved as they stand, and one that didn't pass counts as not built for the re-plan; a pick among them still blocks the task at the wave's end
       if (sendBack) {
         wavesOut.briefs.push({ id: b.id, result: v.r })
         verdicts.push(v)
@@ -1380,6 +1380,9 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
         x.r = { ...x.r, ok: false, problem: 'not built: the change contract was sent back before its regate' }
         await saveBrief(x)
       }
+      // a brief of the send-back wave that passed with a pick contradicting an accepted record stops the task before the revision, as it would with no send-back
+      const pickedBack = verdicts.find((x) => !x.skipped && good(x.r) && (x.r.contradicts || []).length)
+      if (pickedBack) return { pick: pickedBack.r.contradicts }
       // every brief of an earlier wave passed, or the waves would have ended there
       const earlier = briefs.filter((b) => b.wave < w).map((b) => b.id)
       return { sendBack, passed: [...new Set([...resume.passed, ...earlier, ...verdicts.filter((x) => !x.skipped && good(x.r) && !x.regate).map((x) => x.b.id)])] }

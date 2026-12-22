@@ -1956,6 +1956,24 @@ var REVISION_TESTS = {
     eq('no block', r.blocked, [])
     eq('finished', r.finished, true)
   },
+  'a pick in the wave that sends the change contract back blocks the task, naming what it contradicts': async function () {
+    sendBack()
+    PLANS.task_A = [brief('B1', 0, ['t1']), brief('B2', 1, ['f2']), brief('B3', 1, ['f3'])]
+    CONTRA['task_A B3'] = ['dec_acc']
+    HOOKS['task_A revision plan'] = function () { PLANS.task_A = [brief('B2', 1, ['f2'])] }
+    var r = await runOnce()
+    var a = r.blocked.find(function (b) { return b.task === 'task_A' })
+    eq('reason', a && a.reason, "task_A: the run's pick contradicts dec_acc")
+    eq('class', a && a.class, 'contradicts')
+    eq('listed', part('Blocked tasks').indexOf("- task_A: task_A: the run's pick contradicts dec_acc") >= 0, true)
+    eq('not reopened', has('task_A reopen contract after report'), false)
+    eq('not drafted', has('task_A revise contract after report'), false)
+    eq('not built against a revision', has('task_A revision B2'), false)
+    var r2 = await runOnce()
+    var a2 = r2.blocked.find(function (b) { return b.task === 'task_A' })
+    eq('still blocked', a2 && a2.reason, "task_A: the run's pick contradicts dec_acc")
+    eq('not drafted on the re-run', has('task_A revise contract after report'), false)
+  },
   'a brief whose regate is pending when the change contract is sent back counts as not built': async function () {
     regatePendingSendBack()
     var r = await runOnce()
