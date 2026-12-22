@@ -1,0 +1,8 @@
+{"type":"started","agentId":"a1","label":"plan: task_aaaaaa","key":"k1"}
+{"type":"started","agentId":"a2","label":"build: task_aaaaaa/b1","key":"k2"}
+{"type":"started","agentId":"a3","label":"mason","key":"k3"}
+{"type":"started","agentId":"a4","label":"review plan: task_aaaaaa","key":"k4"}
+{"type":"result","agentId":"a1","result":{}}
+{"type":"started","agentId":"a1","label":"plan: task_aaaaaa","key":"k1"}
+{"type":"started","agentId":"../x","label":"mason","key":"k5"}
+{"type":"star
