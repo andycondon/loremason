@@ -229,6 +229,54 @@ const turnsText = (t) => (t.available ? `median ${t.median}, longest ${t.longest
 const shareText = (p) => (p.available ? `${p.percent}% (${p.planner} of ${p.total})` : 'not available')
 // the briefs whose gate accepted more than STRAYS_OVER strays
 const plansOff = (lines) => latest(lines).filter((l) => l.kind === 'brief' && (l.acceptedStrays || []).length > STRAYS_OVER).map((l) => ({ task: l.task, round: l.round, id: l.id, strays: l.acceptedStrays }))
+
+// the exported symbols a brief changed beyond its bounds, from the api step's changed list (each {name, file, how}, how being 'added', 'removed' or 'signature'), in the files it touched: one its bounds don't name (op ''), and one they name whose change doesn't match its operation (added needs add, removed needs remove, signature needs change signature; change body allows none); a change in a folder its bounds' packages name, or a folder below one, is not drift
+function symbolDrift(symbols, packages, changed, touched) {
+  const want = { added: 'add', removed: 'remove', signature: 'change signature' }
+  const out = []
+  for (const c of changed) {
+    if (!touched.includes(c.file)) continue
+    if ((packages || []).some((p) => c.file.startsWith(p.replace(/\/$/, '') + '/'))) continue
+    const y = symbols.find((s) => c.name === s.name || c.name.endsWith('/' + s.name))
+    if (!y) out.push({ name: c.name, file: c.file, how: c.how || '', op: '' })
+    else if (want[c.how] !== y.op) out.push({ name: c.name, file: c.file, how: c.how || '', op: y.op })
+  }
+  return out
+}
+
+// a brief's drift in files and commits: each distinct file its commits touch outside its files (other briefs' included, sorted), those another brief of its wave owns with that brief's id (others: [{id, files}]), and the hashes of its commits with no Brief line, assigned to it or listed against it (loose)
+function fileDrift(mine, others, loose) {
+  const files = [...new Set(mine.flatMap((c) => c.outside || []))].sort()
+  const othersFiles = files.flatMap((f) => {
+    const o = others.find((x) => x.files.includes(f))
+    return o ? [{ file: f, brief: o.id }] : []
+  })
+  const noBriefLine = [...mine.filter((c) => c.stray).map((c) => c.hash), ...(loose || [])]
+  return { files, othersFiles, noBriefLine }
+}
+
+// a brief's drift as phrases, none when it has none: d is the drift on its run log line {files, othersFiles, noBriefLine, symbols, symbolsNotChecked}
+function driftItems(d) {
+  const x = { files: [], othersFiles: [], noBriefLine: [], symbols: [], symbolsNotChecked: '', ...(d || {}) }
+  const theirs = x.othersFiles.map((o) => o.file)
+  const items = []
+  const outside = x.files.filter((f) => !theirs.includes(f))
+  if (outside.length) items.push(`files outside its bounds: ${outside.join(', ')}`)
+  if (x.othersFiles.length) items.push(`files another brief of its wave owns: ${x.othersFiles.map((o) => `${o.file} (${o.brief})`).join(', ')}`)
+  if (x.noBriefLine.length) items.push(`commits with no Brief line: ${x.noBriefLine.join(', ')}`)
+  if (x.symbols.length) items.push(`exported symbols changed beyond its bounds: ${x.symbols.map((y) => `${y.name} (${y.file}; ${y.how || 'changed'}; ${y.op ? `its bounds give '${y.op}'` : "its bounds don't name it"})`).join(', ')}`)
+  if (x.symbolsNotChecked) items.push(`symbols not checked: ${x.symbolsNotChecked}`)
+  return items
+}
+
+// the drift on each of a task's brief lines in the run log, the latest line of each brief, fix briefs' included, as lines for the review brief: each brief with where it ran, its commits and its drift
+function driftText(lines, task) {
+  const rows = latest(lines).filter((l) => l.kind === 'brief' && l.task === task).map((l) => {
+    const items = driftItems(l.drift || { files: l.acceptedStrays || [] })
+    return `- brief ${l.id} (${l.round ? `fix round ${l.round}` : 'waves'}; commits ${(l.commits || []).join(', ') || 'none'}): ${items.length ? items.join('; ') : 'no drift'}`
+  })
+  return rows.length ? rows.join('\n') : '- no brief lines'
+}
 // every deferred (low severity) finding of every task's review rounds
 const leftForNextBuild = (lines) => mergeTasks(lines).flatMap((l) => (l.rounds || []).flatMap((r) => (r.deferred || []).map((finding) => ({ task: l.task, round: r.n, finding }))))
 // a requirement is marked unclear when more than this many of the run's decisions bear on it, or when any decision contradicts it; the threshold is a starting one, retuned from the run logs
@@ -823,6 +871,12 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
     }
     return { byBrief, unassigned }
   }
+  // in buildTaskIn: the files each other brief of b's wave owns, for fileDrift
+  const othersOf = (b, waveBriefs) => waveBriefs.filter((o) => o.id !== b.id).map((o) => ({ id: o.id, files: filesOf(o) }))
+
+  // in buildTaskIn: a verdict's drift; a brief whose gate didn't run still lists its file drift
+  const verdictDrift = (b, mine, loose, waveBriefs, gate) => (gate && gate.drift) || { ...fileDrift(mine, othersOf(b, waveBriefs), loose), symbols: [], symbolsNotChecked: 'the gate did not run' }
+
   // the files a commit touches outside its brief's files that another brief of the wave owns
   const ownedByOther = (b, c, waveBriefs) => {
     const theirs = waveBriefs.filter((o) => o.id !== b.id).flatMap(filesOf)
