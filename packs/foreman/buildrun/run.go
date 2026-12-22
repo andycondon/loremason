@@ -304,7 +304,8 @@ func checkItems(items []OpenItem) error {
 }
 
 // StopTask stops a task, adding the items it leaves open, throws away the
-// worktree's uncommitted changes and saves it. Its commits stay on the run's branch. The changes go before the
+// worktree's uncommitted changes and saves it. Its commits stay on the run's
+// branch. The changes go before the
 // state is saved, so a run cut off between the two stops the task again.
 func (r *Run) StopTask(git Git, id RecordID, reason StopReason, detail string, open []OpenItem) (*TaskState, error) {
 	t, err := r.Task(id)

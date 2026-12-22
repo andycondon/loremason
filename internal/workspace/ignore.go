@@ -9,9 +9,9 @@ import (
 )
 
 // ignored are what git ignores in a .loremason folder: the index and its
-// temporary and journal files, the write lock, the issue provider's cache and
-// the build runs' stats.
-const ignored = "index.db*\nlock\ncache/\nbuild-stats.jsonl\n"
+// temporary and journal files, the write lock, the issue provider's cache,
+// and the build runs' stats and folders.
+const ignored = "index.db*\nlock\ncache/\nbuild-stats.jsonl\nruns/\n"
 
 // Ignore makes <root>/.loremason/.gitignore cover what mason keeps there and
 // git should not, but not config.yaml. It writes the file when it is missing,

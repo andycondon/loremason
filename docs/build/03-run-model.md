@@ -105,6 +105,8 @@ classDiagram
     review: CodeReview?
     openItems: OpenItem[]
     stop: Stop?
+    retried: BriefID[]
+    stops: int
   }
   class Plan {
     symbols: Symbol[]
