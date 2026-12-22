@@ -47,6 +47,8 @@ const BOUNDS = { type: 'object', properties: { symbols: { type: 'array', items: 
 // one brief of a plan
 const BRIEF = { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, brief: STR, model: STR, test: STR, bounds: BOUNDS }, required: ['id', 'wave', 'title', 'brief', 'test', 'bounds'] }
 const OPS = ['add', 'change body', 'change signature', 'remove']
+// a task or change contract review's finding in a run: its text; low, true when it is low severity; fix, the exact text to paste in, naming the text it replaces (empty when none can be given); why, why no fix can be given (empty when one is); needsDecision, true when its fix needs a decision only the person makes; contradicts, the IDs of the accepted decisions or requirements its fix goes against
+const FINDING = { type: 'object', properties: { text: STR, low: { type: 'boolean' }, fix: STR, why: STR, needsDecision: { type: 'boolean' }, contradicts: STRS }, required: ['text', 'low', 'fix', 'why', 'needsDecision', 'contradicts'] }
 // the states of a change contract's revision, in order: sent, the contract went back to its drafter with the report; drafted, the drafter returned the revision; accepted, its review passed and the run accepted it; replanned, the planner re-planned the briefs it affects
 const REVISION_STATE = { sent: 'sent', drafted: 'drafted', accepted: 'accepted', replanned: 'replanned' }
 // what the run folder holds for a brief that was implemented but not passed, one that failed, and a brief of a saved fix plan or re-plan
@@ -410,6 +412,43 @@ const makeBlock = (task, reason, lastVerdict, openFindings, kind, cls) => ({ tas
 const recordBlock = (folder, b) => record(folder, { task: b.task }, { ok: true, problem: '', blocked: true, ...b }, 'Build')
 // the last 'Verdict:' line of a review report, lowercased; empty when there is none
 const verdictLine = (r) => { const m = r.match(/^Verdict:\s*(.+)$/gmi); return m ? m[m.length - 1].replace(/^Verdict:\s*/i, '').trim().toLowerCase() : '' }
+// the code review's definition of a low-severity finding, which the task and change contract reviews in a run share word for word
+const LOW_SEVERITY = 'a finding that changes no behaviour, test, type or interface (wording, naming, comment style) is low severity'
+// a finding as one line: its text, then its paste-in fix or why none can be given
+const findingLine = (f) => `${f.text}${f.fix ? ` (fix: ${f.fix})` : f.why ? ` (no fix: ${f.why})` : ''}`
+// what a task or change contract review in a run is told about its findings: the code review's low-severity definition and the fields of each finding; round 3 is told it is the last
+function findingsAsk(n) {
+  return `This is review round ${n} of 3. Use this definition: ${LOW_SEVERITY}. Return every finding in findings, each with text (the finding), low (true when it is low severity by that definition), fix (the exact text to paste in, naming the text it replaces; empty when none can be given), why (why no fix can be given; empty when one is), needsDecision (true when its fix needs a decision only the person can make) and contradicts (the IDs of the accepted decisions or requirements its fix goes against; empty when none).${n === 3 ? ' This is the third and last round: give each finding the exact text to paste in, or say in why why none can be given.' : ''}`
+}
+// how a task or change contract review round in a run settles. ready: the reviewer says ready, or every finding is low severity; its low findings are left open. next: round 1 or 2, so every fix is applied and the review runs again. In round 3, apply: the paste-in fixes are applied and the record accepted, leaving open the low findings with no fix; or block, with why, when a fix to apply needs a decision or contradicts an accepted record, or a finding above low severity has no fix (a round 3 that isn't ready and gives no findings blocks with no why)
+function settle(n, verdict, findings) {
+  const above = findings.filter((f) => !f.low)
+  if (verdict === 'ready' || (findings.length && !above.length)) return { action: 'ready', why: '', left: findings.filter((f) => f.low) }
+  if (n < 3) return { action: 'next', why: '', left: [] }
+  const block = (why) => ({ action: 'block', why, left: [] })
+  if (!findings.length) return block('')
+  const applied = findings.filter((f) => !f.low || f.fix)
+  if (applied.some((f) => f.needsDecision)) return block('a fix needs a decision')
+  const against = [...new Set(applied.flatMap((f) => f.contradicts || []))]
+  if (against.length) return block(`a fix contradicts ${against.join(', ')}`)
+  if (above.some((f) => !f.fix)) return block('a finding above low severity has no paste-in fix')
+  return { action: 'apply', why: '', left: findings.filter((f) => f.low && !f.fix) }
+}
+// reviewLine adds a task or change contract review round's run log line, flushed at once: what is 'task review' or 'change contract review'; settled is settle's action
+async function reviewLine(task, what, n, verdict, findings, settled) {
+  logLine({ kind: 'review-round', task, what: `${what} round ${n}`, verdict, findings: findings.filter((f) => !f.low).map((f) => f.text), deferred: findings.filter((f) => f.low).map((f) => f.text), settled })
+  await flushLog()
+}
+// fixesLine adds the run log line of a review round's fixes: ended is 'applied', 'left' (the drafter left the fixes in left) or 'failed: <problem>'; examplesBuilt, for a change contract's round 3, whether its examples built after the fixes
+async function fixesLine(task, what, n, ended, left, examplesBuilt) {
+  logLine({ kind: 'review-fixes', task, what: `${what} round ${n}`, ended, left: left || [], ...(examplesBuilt === undefined ? {} : { examplesBuilt }) })
+  await flushLog()
+}
+// settledLine adds the run log line of a review that settled: the low-severity findings it leaves open for the end-of-run list; a later pass's line for the same review replaces it
+async function settledLine(task, what, n, left) {
+  logLine({ kind: 'review-settled', task, what, n, left: left.map((f) => f.text) })
+  await flushLog()
+}
 
 // a task's stages run in this order
 const STAGES = ['contract', 'measure', 'plan', 'waves', 'rounds']
