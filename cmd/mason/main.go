@@ -35,7 +35,7 @@ var app = &cli.App{
 		"out, `new initiative` makes the new initiative the session's if it has none, and\n" +
 		"`where` with no argument shows it. With no session, pass --part-of.",
 	Commands: slices.Concat([]*cli.Command{initCmd, validateCmd, newCmd}, foremanCmds,
-		[]*cli.Command{syncCmd, reviseCmd, statusCmd, progressCmd, recheckCmd, rehashCmd, findCmd, showCmd, gateCmd, dependentsCmd, staleCmd, reopenedCmd, whereCmd, sessionCmd, symbolsCmd}),
+		[]*cli.Command{syncCmd, pagesCmd, reviseCmd, statusCmd, progressCmd, recheckCmd, rehashCmd, findCmd, showCmd, gateCmd, dependentsCmd, staleCmd, reopenedCmd, whereCmd, sessionCmd, symbolsCmd}),
 	Moved: map[string]string{"margin": "sparky margin"},
 }
 

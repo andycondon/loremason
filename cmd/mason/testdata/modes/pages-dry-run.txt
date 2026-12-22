@@ -1,0 +1,8 @@
+$ mason pages --dry-run
+exit 0
+--- stdout
+initiatives/.gitattributes: would update the lines that mark the pages as generated
+initiatives/gone/README.md: would delete the page, since no initiative has the slug `gone`
+initiatives/one/README.md: would write the page
+initiatives/two/README.md: would rewrite the page
+--- stderr

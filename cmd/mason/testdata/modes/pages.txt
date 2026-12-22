@@ -1,0 +1,13 @@
+$ mason pages
+exit 0
+--- stdout
+initiatives/.gitattributes: update the lines that mark the pages as generated
+initiatives/gone/README.md: delete the page, since no initiative has the slug `gone`
+initiatives/one/README.md: write the page
+initiatives/two/README.md: rewrite the page
+--- stderr
+$ mason pages
+exit 0
+--- stdout
+nothing to do
+--- stderr
