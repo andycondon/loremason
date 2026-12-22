@@ -88,7 +88,10 @@ classDiagram
     worktree: Path
     branch: string
     baseCommit: Commit
+    workspace: Path
     loremason: Version
+    suite: Command
+    slowTests: Command?
     tasks: TaskState[]
   }
   class TaskState {
@@ -200,10 +203,11 @@ Each reads and writes the state itself, and prints JSON for the script. Each wri
 
 | `mason run …` | Does |
 |---|---|
-| `start` | Makes the run, or finds the unfinished one. Puts the worktree back if it is missing. Prints every task's state. |
-| `save-tasks` | Takes the written tasks. Refuses one that isn't accepted, or a circle of blockers. Saves each as waiting, in build order. |
+| `start` | Makes the run, or finds the unfinished one. Puts the worktree back if it is missing, and clears what a cut-off run left uncommitted. Prints every task's state. |
+| `save-tasks` | Takes the written tasks, and the product's full-suite and slow-test commands. Refuses one that isn't accepted, or a circle of blockers. Saves each as waiting, in build order. |
+| `begin-task` | Starts planning a task. Refuses while a task it is blocked by isn't finished. |
 | `save-plan` | Refuses a plan where a wave has two briefs changing one file, a scenario has no test, or a brief has no test command. Saves it. |
-| `check-wave` | Finds each brief's commits, then runs format, build, static check and its test on a clean checkout. Records what passed. |
+| `check-wave` | Finds the commits of each brief in the current wave, then runs format, build, static check and its test on a clean checkout. Records what passed. |
 | `check-task` | Runs the full test suite, then the slow tests under a time limit. |
 | `save-review` | Records the code review: how many findings, and the briefs that fix them. |
 | `finish-task` | Refuses until the code review is saved, its fixes are built and the full suite passed on the latest commit. Records the open items. |
