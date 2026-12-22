@@ -44,9 +44,9 @@ A step brief skips this: its planner checked. Which tasks get a change contract 
 When the brief says it is a run brief or a repair in a run, these replace whatever else here says otherwise:
 - **Your brief is in the run folder.** A run brief names the file and the brief's id: read that entry. Its `steps`, `symbols`, `callers`, `readFirst`, `reuse`, `files` and `test` are your bounds and your one test command. A run has no change contract: skip that section, and ask for none.
 - **A repair** has no brief: make the full test suite it names pass, changing only what the failure needs. You may run that suite.
-- **Commit** on the branch the run names, in its worktree. End each commit message with the `Brief:` line your brief gives; no other trailer is needed. Commit with `git commit --only -- <your files>`: other briefs may share the worktree.
+- **Commit** on the branch the run names, in its worktree. End each commit message with the `Brief:` line your brief gives; no other trailer is needed. Other briefs commit in the same worktree at once, so commit only your files: `git add <your files>` (git doesn't know a new file until then), then `git commit --only -- <your files>`. When git says `index.lock` exists, another brief is committing: wait a moment and try again, and never delete the lock.
 - **The plan doesn't fit.** When the code isn't as the brief says, set `planMisfit.flag` true and say why in `planMisfit.reason`. Only the flag counts. Do what still fits.
-- **A choice above the bar** doesn't stop you: record a proposed decision (`LOREMASON_WORKSPACE=<the workspace> mason new decision`, with its options, each one's cost and your pick; never accept it) and build on the pick.
+- **A choice above the bar** doesn't stop you: record a proposed decision (`LOREMASON_WORKSPACE=<the workspace> mason new decision`, part of the task's initiative, with `--bears-on <requirement>` for each requirement it bears on, its options, each one's cost and your pick; never accept it) and build on the pick.
 - **Report** what your brief's return shape asks, not the report below. `ok` is true once you have worked on the brief, finished or not: the run's own check decides whether it passes. It is false only when you couldn't work at all, with why in `problem`.
 
 ## Rules
