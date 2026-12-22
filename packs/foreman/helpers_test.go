@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/andycondon/loremason/internal/cli"
-	"github.com/andycondon/loremason/internal/pinning"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
 	"github.com/andycondon/loremason/internal/workspace"
@@ -90,7 +89,6 @@ const issueArtifact = "---\nid: art_a1a1a1\ntitle: o/r#1\nkind: issue\nurl: http
 type stubMason struct {
 	ws        *testws.Workspace
 	syncs     int
-	conflicts *pinning.AckConflictError
 	syncErr   error
 	catalogue toolset.Catalogue
 	installer *toolsettest.Installer
@@ -108,9 +106,9 @@ func (s *stubMason) mason() Mason {
 		Types:  func() *registry.Registry { return s.ws.Reg() },
 		Today:  func() string { return "2026-12-01" },
 		Commit: func(root, rel string) string { return "" },
-		Sync: func(*cli.Env, *workspace.Workspace) (*pinning.AckConflictError, error) {
+		Sync: func(*cli.Env, *workspace.Workspace) error {
 			s.syncs++
-			return s.conflicts, s.syncErr
+			return s.syncErr
 		},
 		Toolsets:  func() (toolset.Catalogue, error) { return s.catalogue, nil },
 		Installer: func(*cli.Env, string) toolset.Installer { return s.installer },

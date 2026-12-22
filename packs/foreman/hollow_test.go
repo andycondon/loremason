@@ -4,9 +4,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-
-	"github.com/andycondon/loremason/internal/graph"
-	"github.com/andycondon/loremason/internal/pinning"
 )
 
 func records() map[string]string {
@@ -45,22 +42,6 @@ func TestHollowUsageErrors(t *testing.T) {
 				t.Error("the task changed or synced")
 			}
 		})
-	}
-}
-
-func TestHollowReportsSyncConflicts(t *testing.T) {
-	s := newStub(t, records())
-	task, art := s.ws.Node("task_9w4hzd"), s.ws.Node("art_a1a1a1")
-	s.conflicts = &pinning.AckConflictError{Conflicts: []pinning.AckConflict{{Artifact: art, Holders: []graph.OldAck{{Holder: task}}}}}
-	code, out, errOut := s.run("hollow", "task_9w4hzd", "--tracked-in", "art_a1a1a1")
-	if code != 1 || errOut != "" {
-		t.Errorf("exit %d, stderr %q; want exit 1 and nothing on stderr", code, errOut)
-	}
-	if want := s.conflicts.Error() + "\n"; !strings.HasSuffix(out, want) || !strings.Contains(out, "link to art_a1a1a1") {
-		t.Errorf("stdout %q; want the actions, then %q", out, want)
-	}
-	if !strings.Contains(s.ws.Read("task/task_9w4hzd.md"), "tracked_in:") {
-		t.Error("the task isn't hollow")
 	}
 }
 

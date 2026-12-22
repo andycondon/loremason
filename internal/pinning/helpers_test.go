@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/andycondon/loremason/internal/check"
-	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
 	"github.com/andycondon/loremason/internal/testws/coretypes"
 )
@@ -15,19 +14,7 @@ const today = "2026-11-25"
 // checked checks the workspace, as every writing tool does first.
 func checked(t *testing.T, w *testws.Workspace) *check.Result {
 	t.Helper()
-	return checkedWith(t, w, coretypes.Registry())
-}
-
-// checkedAs is checked with the registry the workspace was made with, such as
-// one with a renamed type.
-func checkedAs(t *testing.T, w *testws.Workspace) *check.Result {
-	t.Helper()
-	return checkedWith(t, w, w.Reg())
-}
-
-func checkedWith(t *testing.T, w *testws.Workspace, reg *registry.Registry) *check.Result {
-	t.Helper()
-	res, err := check.Run(w.Root, reg, nil)
+	res, err := check.Run(w.Root, coretypes.Registry(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,11 +25,6 @@ func checkedWith(t *testing.T, w *testws.Workspace, reg *registry.Registry) *che
 func problems(t *testing.T, w *testws.Workspace) string {
 	t.Helper()
 	return diagnostics(checked(t, w))
-}
-
-func problemsAs(t *testing.T, w *testws.Workspace) string {
-	t.Helper()
-	return diagnostics(checkedAs(t, w))
 }
 
 func diagnostics(res *check.Result) string {
@@ -57,11 +39,6 @@ func diagnostics(res *check.Result) string {
 func sync(t *testing.T, w *testws.Workspace) *Plan {
 	t.Helper()
 	return apply(t, w, checked(t, w))
-}
-
-func syncAs(t *testing.T, w *testws.Workspace) *Plan {
-	t.Helper()
-	return apply(t, w, checkedAs(t, w))
 }
 
 func apply(t *testing.T, w *testws.Workspace, res *check.Result) *Plan {

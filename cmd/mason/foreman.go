@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/andycondon/loremason/internal/cli"
-	"github.com/andycondon/loremason/internal/pinning"
 	"github.com/andycondon/loremason/internal/vcs"
 	"github.com/andycondon/loremason/internal/workspace"
 	"github.com/andycondon/loremason/packs/foreman"
@@ -31,9 +30,9 @@ var foremanMason = foreman.Mason{
 	// The closure is load-bearing: foremanCmds is built at package load, so
 	// only a late read of commitOf reaches a test's stub.
 	Commit: func(root, rel string) string { return commitOf(root, rel) },
-	Sync: func(env *cli.Env, w *workspace.Workspace) (*pinning.AckConflictError, error) {
-		sr, err := syncWorkspace(env, w, syncOpts{})
-		return sr.Conflicts, err
+	Sync: func(env *cli.Env, w *workspace.Workspace) error {
+		_, err := syncWorkspace(env, w, syncOpts{})
+		return err
 	},
 	Toolsets:  toolset.Shipped,
 	Installer: toolsetInstaller,

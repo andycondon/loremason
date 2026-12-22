@@ -12,7 +12,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -40,11 +39,7 @@ type Plan struct {
 	Actions  []Action
 	Warnings []Action // things done that a person should know about
 	Skipped  []string // files left alone because they have errors
-	// Conflicts are artifacts whose tracked records hold different
-	// acknowledgements in the old field; nothing was changed for them.
-	Conflicts []AckConflict
-
-	edits map[*graph.File]*fileEdit
+	edits    map[*graph.File]*fileEdit
 }
 
 // Warn passes each of the plan's warnings to warnf, one per call, as a
@@ -70,7 +65,6 @@ type fileEdit struct {
 	set       map[string]string               // fields to write, rendered, by name
 	remove    []string                        // fields to delete
 	body      *string                         // the whole new body, when it is replaced
-	to        string                          // the path, relative to the workspace, the file moves to; "" when it stays
 }
 
 // Empty reports whether the plan changes nothing.
@@ -96,10 +90,7 @@ func (p *Plan) warn(f *graph.File, format string, args ...any) {
 }
 
 // Sync plans what `mason sync` does, in an order that matters, because a
-// propagating link's pin seals the revision it names. Ahead of every step it
-// moves each file in its type's former folder (graph.File.InFormerFolder) to
-// its type's own (graph.MovedPath), the bare template too. Its ID stays, so
-// no link to it changes. Then:
+// propagating link's pin seals the revision it names:
 //
 //  0. leave alone each file that is still the bare template `mason new`
 //     wrote (graph.Node.Unwritten), with one warning: no revision, no
@@ -122,13 +113,10 @@ func (p *Plan) warn(f *graph.File, format string, args ...any) {
 //     stays at the revision it recorded;
 //  5. record the fingerprint of each fixed record, such as evidence, that has
 //     none;
-//  6. move an acknowledgement still held in a tracked record's old field
-//     (Type.OldAckField) to the artifact tracking the source (moveOldAcks).
-//     Holders that disagree are left alone and reported in Conflicts;
-//  7. record acked on each link that watches an outside source whose
+//  6. record acked on each link that watches an outside source whose
 //     acknowledgement is set (recordAcked), and drop it from a link that no
 //     longer watches one, and its via too when the link has no pin;
-//  8. remove the stored status of a record that takes its status from
+//  7. remove the stored status of a record that takes its status from
 //     another and stores one in force (dropHeldStatus): a requirement under
 //     a PRD that still says accepted. Sync never writes the status of the
 //     record it comes from.
@@ -145,10 +133,6 @@ func Sync(g *graph.Graph, broken Broken, today string) *Plan {
 		if broken[f.Path] {
 			p.Skipped = append(p.Skipped, f.Path)
 			continue
-		}
-		if f.InFormerFolder() {
-			p.edit(f).to = graph.MovedPath(f)
-			p.say(f, "move to %s", graph.MovedPath(f))
 		}
 		if f.Node.Unwritten() {
 			unwritten[f] = true
@@ -169,7 +153,6 @@ func Sync(g *graph.Graph, broken Broken, today string) *Plan {
 			p.pin(e, revs[e.Target])
 		}
 	}
-	p.moveOldAcks(g, broken, unwritten)
 	p.recordAcked(g, broken, unwritten)
 	p.dropHeldStatus(g, broken, unwritten)
 	return p
@@ -227,7 +210,7 @@ func (p *Plan) fingerprint(f *graph.File) fingerprint.FP {
 	return f.Node.Fingerprint()
 }
 
-// dropHeldStatus does step 8: for each record whose held status is another
+// dropHeldStatus does step 7: for each record whose held status is another
 // record's (graph.HeldStatus.Inherited) and that stores a status in force,
 // it removes the stored field. One that reads its type's Otherwise keeps its
 // field, and so does a closed or fallen one, which stands.
@@ -246,7 +229,7 @@ func (p *Plan) dropHeldStatus(g *graph.Graph, broken Broken, unwritten map[*grap
 	}
 }
 
-// recordAcked does step 7. A link that watches an outside source records what
+// recordAcked does step 6. A link that watches an outside source records what
 // the source's acknowledgement is now, once, so a later change flags it; one
 // that has acked and no longer watches loses it. A link in a broken, unwritten
 // or fixed file is left alone. It goes through fileEdit.link, so it composes
@@ -282,80 +265,6 @@ func (p *Plan) recordAcked(g *graph.Graph, broken Broken, unwritten map[*graph.F
 			p.say(f, "drop acked from `%s`: it doesn't follow %s's outside source", e.Item.Path, e.Target.ID)
 		}
 		fe.links[e] = ls
-	}
-}
-
-// AckConflict is an artifact whose tracked records hold different
-// acknowledgements in the old field, so none can be moved to it.
-type AckConflict struct {
-	Artifact *graph.Node
-	Holders  []graph.OldAck
-}
-
-// AckConflictError is the Conflicts of a Sync, as one error.
-type AckConflictError struct{ Conflicts []AckConflict }
-
-// Error gives one line per conflict.
-func (e *AckConflictError) Error() string {
-	var lines []string
-	for _, c := range e.Conflicts {
-		var who []string
-		for _, h := range c.Holders {
-			who = append(who, fmt.Sprintf("%s (%s)", h.Holder.ID, h.FP))
-		}
-		lines = append(lines, fmt.Sprintf("%s hold different acknowledgements of %s; remove the wrong %s, then run mason sync",
-			joinAnd(who), c.Artifact.ID, c.Holders[0].Holder.Type().OldAckField))
-	}
-	return strings.Join(lines, "\n")
-}
-
-// moveOldAcks is Sync's step 6. For each artifact tracking a source whose
-// tracked records hold the old acknowledgement field, it moves the value to
-// the artifact's own field when the holders agree, drops it from the holders
-// when the artifact already has one, and reports a conflict (touching
-// nothing) when they disagree. An artifact or holder that is broken or
-// unwritten is left alone.
-func (p *Plan) moveOldAcks(g *graph.Graph, broken Broken, unwritten map[*graph.File]bool) {
-	for _, f := range g.Files {
-		n := f.Node
-		o, ok := n.Outside()
-		if !ok || o.Kind != graph.TrackedSource || o.Artifact != n || len(o.OldAcks) == 0 {
-			continue
-		}
-		left := func(file *graph.File) bool { return broken[file.Path] || unwritten[file] }
-		if left(f) {
-			continue
-		}
-		skip := false
-		for _, h := range o.OldAcks {
-			skip = skip || left(h.Holder.File)
-		}
-		if skip {
-			continue
-		}
-		field := n.Type().AckField
-		own := o.Own
-		if own.IsZero() {
-			agreed, ok := o.OldAgreed()
-			if !ok {
-				p.Conflicts = append(p.Conflicts, AckConflict{Artifact: n, Holders: o.OldAcks})
-				continue
-			}
-			e := p.edit(f)
-			if e.set == nil {
-				e.set = map[string]string{}
-			}
-			e.set[field] = record.Render(field, record.Quoted(agreed.String()))
-		}
-		for _, h := range o.OldAcks {
-			old := h.Holder.Type().OldAckField
-			p.edit(h.Holder.File).remove = append(p.edit(h.Holder.File).remove, old)
-			if own.IsZero() {
-				p.say(h.Holder.File, "move %s to %s as %s", old, n.ID, field)
-			} else {
-				p.say(h.Holder.File, "drop %s %s from %s: %s holds the acknowledgement", old, h.FP, h.Holder.ID, n.ID)
-			}
-		}
 	}
 }
 
@@ -675,24 +584,6 @@ func Hollow(task, artifact *graph.Node, broken Broken, today, commit string) (*P
 // tracked source is already acknowledged.
 var ErrAlreadyAcknowledged = errors.New("the issue is already acknowledged")
 
-// OldAckError is returned by Acknowledge when tracked records still hold the
-// acknowledgement in the field older workspaces used: mason sync moves it to
-// the artifact first.
-type OldAckError struct {
-	Artifact *graph.Node
-	Holders  []graph.OldAck
-}
-
-func (e *OldAckError) Error() string {
-	var ids []string
-	for _, h := range e.Holders {
-		ids = append(ids, h.Holder.ID)
-	}
-	field := e.Holders[0].Holder.Type().OldAckField
-	return fmt.Sprintf("%s still hold%s %s; run mason sync to move it to %s",
-		joinAnd(ids), map[bool]string{true: "s", false: ""}[len(ids) == 1], field, e.Artifact.ID)
-}
-
 // joinAnd joins ids as "a", "a and b" or "a, b and c".
 func joinAnd(ids []string) string {
 	if len(ids) < 2 {
@@ -705,9 +596,8 @@ func joinAnd(ids []string) string {
 // first fetched as, in the field its type declares for it (Type.AckField). A
 // fetch never overwrites a recorded acknowledgement: for an artifact that has
 // one it returns ErrAlreadyAcknowledged and plans nothing. It also refuses, in
-// order: a file with errors; an artifact that doesn't track an outside source,
-// or an fp that is zero; and an artifact whose tracked records still hold the
-// old field (*OldAckError). Each link that watches the source and records no
+// order: a file with errors; and an artifact that doesn't track an outside
+// source, or an fp that is zero. Each link that watches the source and records no
 // acked gets fp, so nothing is flagged; a watcher whose file has errors is
 // skipped, since sync stamps the same value later.
 func Acknowledge(art *graph.Node, fp fingerprint.FP, broken Broken) (*Plan, error) {
@@ -729,8 +619,8 @@ func Acknowledge(art *graph.Node, fp fingerprint.FP, broken Broken) (*Plan, erro
 }
 
 // trackedSource is the refusals Acknowledge and AcknowledgeChange share: a
-// file with errors; an artifact that doesn't track an outside source, or a
-// zero fp; and an artifact whose tracked records still hold the old field.
+// file with errors; and an artifact that doesn't track an outside source, or a
+// zero fp.
 func trackedSource(art *graph.Node, fp fingerprint.FP, broken Broken) (graph.Outside, error) {
 	if broken[art.File.Path] {
 		return graph.Outside{}, fmt.Errorf("%s has errors; fix them first (see `mason validate`)", art.File.Path)
@@ -738,9 +628,6 @@ func trackedSource(art *graph.Node, fp fingerprint.FP, broken Broken) (graph.Out
 	o, ok := art.Outside()
 	if !ok || o.Kind != graph.TrackedSource || o.Artifact != art || fp.IsZero() {
 		return graph.Outside{}, fmt.Errorf("%s isn't an artifact tracking an outside source", art.ID)
-	}
-	if len(o.OldAcks) > 0 {
-		return graph.Outside{}, &OldAckError{Artifact: art, Holders: o.OldAcks}
 	}
 	return o, nil
 }
@@ -1051,12 +938,7 @@ func (e *ChangedError) Error() string {
 type output struct {
 	file *graph.File
 	path string // under the root, as given
-	to   string // under the root, the path the file moves to; "" when it stays
 	data []byte
-	// The files beside it that move with it, those named after it, by what
-	// follows its name: ".comments.json" for a review thread
-	// <id>.md.comments.json.
-	companions []string
 }
 
 // Prepared is a plan's files, edited in memory and not yet written.
@@ -1087,37 +969,14 @@ func Apply(root string, p *Plan) error {
 }
 
 // Prepare makes every edit in memory, and returns a *ChangedError naming the
-// files that no longer have the checksum the plan read. It refuses to move a
-// file to a path where something already is, naming both, and writes
+// files that no longer have the checksum the plan read. It writes
 // nothing.
 func Prepare(root string, p *Plan) (*Prepared, error) {
 	pr := &Prepared{}
 	var changed ChangedError
-	var taken []error
 	for _, f := range slices.SortedFunc(maps.Keys(p.edits), func(a, b *graph.File) int { return strings.Compare(a.Path, b.Path) }) {
 		e := p.edits[f]
 		path := filepath.Join(root, filepath.FromSlash(f.Path))
-		to := ""
-		if e.to != "" {
-			to = filepath.Join(root, filepath.FromSlash(e.to))
-			if err := movedTo(f.Path, e.to, to); err != nil {
-				taken = append(taken, err)
-				continue
-			}
-		}
-		var companions []string
-		if to != "" {
-			c, err := companionsOf(path)
-			if err != nil {
-				return nil, fmt.Errorf("%s: %w", f.Path, err)
-			}
-			companions = c
-			for _, c := range companions {
-				if err := movedTo(f.Path+c, e.to+c, to+c); err != nil {
-					taken = append(taken, err)
-				}
-			}
-		}
 		data, err := e.apply(path)
 		if errors.Is(err, errChanged) {
 			changed.Paths = append(changed.Paths, f.Path)
@@ -1126,10 +985,7 @@ func Prepare(root string, p *Plan) (*Prepared, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", f.Path, err)
 		}
-		pr.outs = append(pr.outs, output{f, path, to, data, companions})
-	}
-	if len(taken) > 0 {
-		return nil, errors.Join(taken...)
+		pr.outs = append(pr.outs, output{f, path, data})
 	}
 	if len(changed.Paths) > 0 {
 		return nil, &changed
@@ -1137,44 +993,10 @@ func Prepare(root string, p *Plan) (*Prepared, error) {
 	return pr, nil
 }
 
-// companionsOf returns the files beside the file at path that are named after
-// it, <name>.<more>, by what follows its name. They move with it.
-func companionsOf(path string) ([]string, error) {
-	entries, err := os.ReadDir(filepath.Dir(path))
-	if err != nil {
-		return nil, err
-	}
-	prefix := filepath.Base(path) + "."
-	var out []string
-	for _, d := range entries {
-		if name := d.Name(); strings.HasPrefix(name, prefix) {
-			out = append(out, strings.TrimPrefix(name, filepath.Base(path)))
-		}
-	}
-	return out, nil
-}
-
-// movedTo returns an error naming both paths when something is already at
-// to, the path (rel, relative to the workspace) the file at from moves to.
-func movedTo(from, rel, to string) error {
-	_, err := os.Lstat(to)
-	switch {
-	case err == nil:
-		return fmt.Errorf("%s: can't move it to %s, which already exists; nothing written. Compare the two, keep one, and run mason sync again", from, rel)
-	case errors.Is(err, fs.ErrNotExist):
-		return nil
-	default:
-		return fmt.Errorf("%s: can't move it to %s: %w", from, rel, err)
-	}
-}
-
 // Commit writes every prepared file, each through a temporary file. It reads
 // every file again first, and if any has changed since the plan read it
 // removes the temporary files and returns a *ChangedError, leaving every
-// file as it was. It checks again that nothing has appeared where a file, or
-// one named after it, moves. A file that moves is written at its new path,
-// creating its folder, and then removed from its old one; the files named
-// after it follow, and the old folder is removed once it is empty.
+// file as it was.
 func (pr *Prepared) Commit() (err error) {
 	type staged struct {
 		output
@@ -1189,7 +1011,7 @@ func (pr *Prepared) Commit() (err error) {
 		}
 	}()
 	for _, o := range pr.outs {
-		real, tmp, err := stage(o.path, o.to, o.data)
+		real, tmp, err := stage(o.path, o.data)
 		if tmp != "" {
 			st = append(st, staged{o, real, tmp})
 		}
@@ -1211,69 +1033,11 @@ func (pr *Prepared) Commit() (err error) {
 		return &changed
 	}
 	for _, s := range st {
-		if s.to != "" {
-			rel := graph.MovedPath(s.file)
-			if err := movedTo(s.file.Path, rel, s.to); err != nil {
-				return err
-			}
-			for _, c := range s.companions {
-				if err := movedTo(s.file.Path+c, rel+c, s.to+c); err != nil {
-					return err
-				}
-			}
-		}
-	}
-	for _, s := range st {
-		if s.to == "" {
-			if err := os.Rename(s.tmp, s.real); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := move(s.path, s.to, s.real, s.tmp); err != nil {
+		if err := os.Rename(s.tmp, s.real); err != nil {
 			return err
 		}
-		for _, c := range s.companions {
-			if err := os.Rename(s.path+c, s.to+c); err != nil {
-				return err
-			}
-		}
-		os.Remove(filepath.Dir(s.path)) // only once it is empty; a folder still holding files stays
 	}
 	return nil
-}
-
-// move puts the record file at path, whose new content is staged in tmp, at
-// to. A symlink stays a symlink: the file it points at (real) gets the new
-// content, and a link to it, relative when the old one was, replaces the old
-// link.
-func move(path, to, real, tmp string) error {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return err
-	}
-	if info.Mode()&fs.ModeSymlink == 0 {
-		if err := os.Rename(tmp, to); err != nil {
-			return err
-		}
-		return os.Remove(path)
-	}
-	link, err := os.Readlink(path)
-	if err != nil {
-		return err
-	}
-	if !filepath.IsAbs(link) {
-		if link, err = filepath.Rel(filepath.Dir(to), filepath.Join(filepath.Dir(path), link)); err != nil {
-			return err
-		}
-	}
-	if err := os.Rename(tmp, real); err != nil {
-		return err
-	}
-	if err := os.Symlink(link, to); err != nil {
-		return err
-	}
-	return os.Remove(path)
 }
 
 var errChanged = errors.New("it changed after it was read; run the command again")
@@ -1286,9 +1050,6 @@ func (e *fileEdit) apply(path string) ([]byte, error) {
 	}
 	if sha256.Sum256(data) != e.file.Sum {
 		return nil, errChanged
-	}
-	if e.onlyMoves() {
-		return data, nil
 	}
 	h, err := splice.Edit(data)
 	if err != nil {
@@ -1333,13 +1094,6 @@ func (e *fileEdit) apply(path string) ([]byte, error) {
 	return h.Bytes(), nil
 }
 
-// onlyMoves reports whether the edit moves the file and changes nothing in
-// it, so the file moves byte for byte.
-func (e *fileEdit) onlyMoves() bool {
-	return e.to != "" && e.revisions == nil && e.fp == nil && len(e.links) == 0 && len(e.unlist) == 0 &&
-		len(e.set) == 0 && len(e.remove) == 0 && e.body == nil
-}
-
 // linkFields lists the fields that hold a link being written.
 func (e *fileEdit) linkFields() []string {
 	var fields []string
@@ -1374,13 +1128,12 @@ func (e *fileEdit) linkField(name string, field record.Value) record.Out {
 	return record.List(items...)
 }
 
-// stage writes data to a temporary file beside the file at path, or beside to
-// when the file moves there, with its permissions, and returns the real path
-// (a symlink is followed, so the file it points at is the one changed, and
-// the temporary file is beside it even when the link moves) and the
-// temporary file's name. It creates to's folder. The name is returned with an
-// error too, so the caller can remove it.
-func stage(path, to string, data []byte) (real, tmp string, err error) {
+// stage writes data to a temporary file beside the file at path, with its
+// permissions, and returns the real path (a symlink is followed, so the file it
+// points at is the one changed, and the temporary file is beside it) and the
+// temporary file's name. The name is returned with an error too, so the caller
+// can remove it.
+func stage(path string, data []byte) (real, tmp string, err error) {
 	if real, err = filepath.EvalSymlinks(path); err != nil {
 		return "", "", err
 	}
@@ -1388,22 +1141,9 @@ func stage(path, to string, data []byte) (real, tmp string, err error) {
 	if err != nil {
 		return "", "", err
 	}
-	link, err := os.Lstat(path)
-	if err != nil {
-		return "", "", err
-	}
 	// A hidden name, so a crash can't leave a stray record, and a unique one,
 	// so two processes never rename each other's file.
-	dir := filepath.Dir(real)
-	if to != "" {
-		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
-			return "", "", err
-		}
-		if link.Mode()&fs.ModeSymlink == 0 {
-			dir = filepath.Dir(to)
-		}
-	}
-	f, err := os.CreateTemp(dir, "."+filepath.Base(real)+".*.tmp")
+	f, err := os.CreateTemp(filepath.Dir(real), "."+filepath.Base(real)+".*.tmp")
 	if err != nil {
 		return "", "", err
 	}

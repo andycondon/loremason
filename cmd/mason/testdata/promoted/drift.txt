@@ -9,7 +9,6 @@ graph/task/task_b2b2b2.md: write revision 1
 graph/task/task_c3c3c3.md: write revision 1
 graph/task/task_p1p1p1.md: write revision 1
 graph/plan/plan_p1p1p1.md: pin `derived_from[0]` to task_p1p1p1@r1
-graph/task/task_p1p1p1.md: move issue_fp to art_a1a1a1 as acked_fp
 graph/plan/plan_p1p1p1.md: record `derived_from[0]` as checked against art_a1a1a1's acknowledgement
 --- stderr
 $ mason stale

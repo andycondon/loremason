@@ -46,10 +46,6 @@ func newSyncCmd(between func()) *cli.Command {
 				if err != nil {
 					return err
 				}
-				if res.Conflicts != nil {
-					fmt.Fprintln(env.Stdout, res.Conflicts)
-					return cli.ErrFailed
-				}
 				if res.Skipped {
 					return cli.ErrFailed
 				}
@@ -75,9 +71,6 @@ type syncOpts struct {
 type syncResult struct {
 	Nothing bool // nothing to do and nothing skipped
 	Skipped bool // some records were left alone, since they have errors
-	// Conflicts, when not nil, are artifacts whose tracked records hold
-	// different old acknowledgements; they were left alone. The caller says so.
-	Conflicts *pinning.AckConflictError
 }
 
 // syncWorkspace pins links and records fingerprints, saying what it did (or
@@ -124,11 +117,7 @@ func syncWorkspace(env *cli.Env, w *workspace.Workspace, o syncOpts) (syncResult
 		printActions()
 	}
 	skipped := len(plan.Skipped) > 0
-	var conflicts *pinning.AckConflictError
-	if len(plan.Conflicts) > 0 {
-		conflicts = &pinning.AckConflictError{Conflicts: plan.Conflicts}
-	}
-	return syncResult{Nothing: conflicts == nil && !skipped && plan.Empty(), Skipped: skipped, Conflicts: conflicts}, nil
+	return syncResult{Nothing: !skipped && plan.Empty(), Skipped: skipped}, nil
 }
 
 // commit prepares the plan's edits, calls between if it isn't nil, then

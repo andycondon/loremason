@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/andycondon/loremason/internal/cli"
-	"github.com/andycondon/loremason/internal/pinning"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/workspace"
 	"github.com/andycondon/loremason/packs/foreman/buildrun"
@@ -31,9 +30,8 @@ type Mason struct {
 	// "" when none does, as revisions record it.
 	Commit func(root, rel string) string
 	// Sync pins links, as mason sync does, after a
-	// command's own write. Conflicts, when not nil, are artifacts it left
-	// alone; the caller says so.
-	Sync func(env *cli.Env, w *workspace.Workspace) (conflicts *pinning.AckConflictError, err error)
+	// command's own write.
+	Sync func(env *cli.Env, w *workspace.Workspace) error
 	// Toolsets is the toolsets foreman ships.
 	Toolsets func() (toolset.Catalogue, error)
 	// Installer is what installs a toolset, running its install command in

@@ -34,32 +34,6 @@ func TestSyncDryRun(t *testing.T) {
 	}
 }
 
-// A record sync moved out of its type's former folder is linked from where it is
-// now by the pages written afterwards.
-func TestPagesFollowARecordSyncMoved(t *testing.T) {
-	useFormerFinding(t)
-	w := newWorkspace(t, map[string]string{
-		"initiative/ini_a1b2c3.md": "---\nid: ini_a1b2c3\ntitle: Gadgets\nslug: gadgets\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
-		"activity/actv_a1b2c3.md":  rec("actv_a1b2c3", "A session", "started_at: 2026-11-22", "part_of: ini_a1b2c3"),
-		"digest/dg_c5r1tw.md":      "---\nid: dg_c5r1tw\ntitle: Reading files safely\ngenerated_by: actv_a1b2c3\ncreated: 2026-11-22\n---\n\nThe notes.\n",
-	})
-	if code, out, _ := mason("sync", "--dry-run"); code != 0 || !strings.Contains(out, "graph/digest/dg_c5r1tw.md: would move to graph/finding/dg_c5r1tw.md\n") {
-		t.Fatalf("dry run: exit %d\n%s", code, out)
-	}
-	code, out, errOut := mason("sync")
-	if code != 0 || !strings.Contains(out, "graph/digest/dg_c5r1tw.md: move to graph/finding/dg_c5r1tw.md\n") {
-		t.Fatalf("exit %d, stderr %q, stdout:\n%s", code, errOut, out)
-	}
-	mustMason(t, "pages")
-	pg := w.Read("../" + page.Path("gadgets"))
-	if !strings.Contains(pg, "## Findings") || !strings.Contains(pg, "graph/finding/dg_c5r1tw.md") || strings.Contains(pg, "digest/") {
-		t.Errorf("the page doesn't follow the move:\n%s", pg)
-	}
-	if code, out, _ := mason("sync"); code != 0 || out != "nothing to sync\n" {
-		t.Errorf("second sync: exit %d\n%s", code, out)
-	}
-}
-
 // A file that changes under sync stops it with nothing written.
 func TestSyncWritesNothingWhenAFileChangesMeanwhile(t *testing.T) {
 	w := newWorkspace(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief, "task/task_9w4hzd.md": testws.Task})

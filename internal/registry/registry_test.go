@@ -9,8 +9,6 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/stretchr/testify/require"
-
 	"github.com/andycondon/loremason/schema"
 )
 
@@ -341,121 +339,6 @@ func TestRegistryFoldersAndNames(t *testing.T) {
 	}
 }
 
-// ---- Registry: a type's former folder and prefixes ----
-
-// withFormerly is the shipped schemas with finding declaring formerly.
-func withFormerly(t *testing.T, formerly string) fstest.MapFS {
-	t.Helper()
-	const finding = "  finding:\n    prefix: fnd\n"
-	return shippedWith(t, finding, finding+"    "+formerly+"\n")
-}
-
-// formerFinding is the core's types with finding once kept in graph/digest/
-// with the prefix dg.
-func formerFinding(t *testing.T) *Registry {
-	t.Helper()
-	r, err := Parse(withFormerly(t, "formerly: {folder: digest, prefixes: [dg]}"))
-	require.NoError(t, err)
-	return r
-}
-
-func TestFormerNameIsNoType(t *testing.T) {
-	r := formerFinding(t)
-	for _, name := range []string{"digest", "dg"} {
-		if typ, err := r.Find(name); err == nil || !strings.Contains(err.Error(), "unknown record type `"+name+"`") {
-			t.Errorf("Find(%q) = %v, %v; want no type", name, typ, err)
-		}
-	}
-	if r.ByFolder("digest") != nil || slices.Contains(r.Folders(), "digest") {
-		t.Error("a former folder is no type's folder")
-	}
-}
-
-func TestFormerFolderAndPrefixes(t *testing.T) {
-	r := formerFinding(t)
-	finding := r.Types["finding"]
-	if finding.Formerly == nil || finding.Formerly.Folder != "digest" || !slices.Equal(finding.Formerly.Prefixes, []string{"dg"}) {
-		t.Fatalf("Formerly = %+v", finding.Formerly)
-	}
-	if r.FormerFolder("digest") != finding || r.FormerFolder("finding") != nil || r.FormerFolder("task") != nil {
-		t.Error("FormerFolder knows only former folders")
-	}
-	if r.ByPrefix("dg") != finding || r.TypeOfID("dg_c5r1tw") != finding || r.TypeOfID("fnd_c5r1tw") != finding {
-		t.Error("a former prefix names the type, as its own does")
-	}
-}
-
-func TestFormerClashes(t *testing.T) {
-	formerly := func(f string) packEdit {
-		return packEdit{"types.yaml", "layer: committing", "layer: committing\n    formerly: " + f}
-	}
-	for _, c := range []struct {
-		name   string
-		core   string // finding's formerly, when not digest and dg
-		packs  []Pack
-		kind   ClashKind
-		value  string
-		first  Owner
-		second Owner
-	}{
-		{"former prefix, a core type's", "formerly: {folder: digest, prefixes: [task]}", nil,
-			ClashPrefix, "task", Owner{Type: "task"}, Owner{Type: "finding"}},
-		{"former prefix, its own", "formerly: {folder: digest, prefixes: [fnd]}", nil,
-			ClashPrefix, "fnd", Owner{Type: "finding"}, Owner{Type: "finding"}},
-		{"former folder, a core type's", "formerly: {folder: task, prefixes: [dg]}", nil,
-			ClashFolder, "task", Owner{Type: "task"}, Owner{Type: "finding"}},
-		{"a pack's prefix, a core former", "", []Pack{goodPack(t, "good", packEdit{"types.yaml", "prefix: wid", "prefix: dg"})},
-			ClashPrefix, "dg", Owner{Type: "finding"}, Owner{Origin{"good"}, "widget"}},
-		{"a pack's folder, a core former", "", []Pack{variant(t, "good", "digest", "wid")},
-			ClashFolder, "digest", Owner{Type: "finding"}, Owner{Origin{"good"}, "digest"}},
-		{"a pack's former prefix, a core type's", "", []Pack{goodPack(t, "good", formerly("{prefixes: [task]}"))},
-			ClashPrefix, "task", Owner{Type: "task"}, Owner{Origin{"good"}, "widget"}},
-		{"a pack's former folder, a core former", "", []Pack{goodPack(t, "good", formerly("{folder: digest}"))},
-			ClashFolder, "digest", Owner{Type: "finding"}, Owner{Origin{"good"}, "widget"}},
-		{"a pack's former folder, a core type's", "", []Pack{goodPack(t, "good", formerly("{folder: task}"))},
-			ClashFolder, "task", Owner{Type: "task"}, Owner{Origin{"good"}, "widget"}},
-		{"a pack's former, another pack's", "", []Pack{
-			goodPack(t, "a", formerly("{folder: old-widget, prefixes: [ow]}")),
-			variant(t, "b", "gadget", "gad", formerly("{prefixes: [ow]}")),
-		}, ClashPrefix, "ow", Owner{Origin{"a"}, "widget"}, Owner{Origin{"b"}, "gadget"}},
-		{"a pack's folder, another pack's former", "", []Pack{
-			goodPack(t, "a", formerly("{folder: gadget}")),
-			variant(t, "b", "gadget", "gad"),
-		}, ClashFolder, "gadget", Owner{Origin{"a"}, "widget"}, Owner{Origin{"b"}, "gadget"}},
-	} {
-		if c.core == "" {
-			c.core = "formerly: {folder: digest, prefixes: [dg]}"
-		}
-		_, err := Parse(withFormerly(t, c.core), c.packs...)
-		var cl *Clash
-		if !errors.As(err, &cl) {
-			t.Errorf("%s: %v, want a *Clash", c.name, err)
-			continue
-		}
-		if cl.Kind != c.kind || cl.Value != c.value || cl.First != c.first || cl.Second != c.second {
-			t.Errorf("%s: %+v", c.name, cl)
-		}
-	}
-}
-
-func TestFormerMustNameAFolderOrPrefix(t *testing.T) {
-	for formerly, want := range map[string]string{
-		"formerly: {}":                               "names no folder and no prefix",
-		"formerly: {folder: Old/digest}":             "isn't a folder name",
-		"formerly: {folder: digest, prefixes: [M_]}": "isn't an ID prefix",
-	} {
-		_, err := Parse(withFormerly(t, formerly))
-		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "finding") {
-			t.Errorf("%s: %v, want one naming finding and %q", formerly, err, want)
-		}
-	}
-	_, err := Parse(schema.FS, goodPack(t, "good", packEdit{"types.yaml", "prefix: wid", "prefix: wid\n    formerly: {}"}))
-	var se *SchemaError
-	if !errors.As(err, &se) || se.Rule != RuleTypeCheck || se.Type != "widget" {
-		t.Errorf("a pack's empty formerly: %v", err)
-	}
-}
-
 func TestRegistrySubschemaAt(t *testing.T) {
 	r := coreTypes(t)
 	if r.SubschemaAt(schema.BaseURL+"common.json#/$defs/ref") == nil {
@@ -647,9 +530,6 @@ func TestTypeBehaviourKeys(t *testing.T) {
 	if task.Progress == nil || task.Progress.Field != "progress" || !slices.Equal(task.Progress.Done, []string{"done"}) || task.TrackedBy != "tracked_in" {
 		t.Errorf("task progress %+v, tracked_by %q", task.Progress, task.TrackedBy)
 	}
-	if task.OldAckField != "issue_fp" {
-		t.Errorf("task old_ack_field %q", task.OldAckField)
-	}
 	if a := typ(t, "artifact"); a.AckField != "acked_fp" || a.AckViaField != "acked_via" {
 		t.Errorf("artifact ack_field %q, ack_via_field %q", a.AckField, a.AckViaField)
 	}
@@ -692,9 +572,6 @@ func TestTypeCheckBehaviourRefusals(t *testing.T) {
 		{"done twice", func(x *Type) { x.Progress = &ProgressSpec{Field: "progress", Done: []string{"done", "done"}} }, "types.yaml: task lists `done` twice in progress done"},
 		{"drop field not in schema", func(x *Type) { x.DropField = "gone" }, "types.yaml: task has drop_field `gone`, but its schema has no such field"},
 		{"tracked_by not an edge", func(x *Type) { x.TrackedBy = "gone" }, "types.yaml: task has tracked_by `gone`, but it isn't one of its edges"},
-		{"old_ack_field without tracked_by", func(x *Type) { x.TrackedBy = "" }, "types.yaml: task has old_ack_field `issue_fp`, but no tracked_by"},
-		{"old_ack_field not in schema", func(x *Type) { x.OldAckField = "gone" }, "types.yaml: task has old_ack_field `gone`, but its schema has no such field"},
-		{"old_ack_field in meaning", func(x *Type) { x.OldAckField = "title" }, "types.yaml: task has old_ack_field `title`, but it is one of its meaning fields"},
 		{"ack_field in meaning", func(x *Type) { x.AckField = "title" }, "types.yaml: task has ack_field `title`, but it is one of its meaning fields"},
 		{"ack_field not in schema", func(x *Type) { x.AckField = "gone" }, "types.yaml: task has ack_field `gone`, but its schema has no such field"},
 		{"ack_via_field is an edge", func(x *Type) { x.AckViaField = "part_of"; x.AckField = "progress" }, "types.yaml: task has ack_via_field `part_of`, but it is one of its edges"},
@@ -783,28 +660,6 @@ func TestStatusSetTypes(t *testing.T) {
 		if err := typ(t, n).checkStatusSet(); err != nil {
 			t.Errorf("%s's own status_set_field: %v", n, err)
 		}
-	}
-}
-
-func TestTypeOldAckFieldHonoursTheDeclaredName(t *testing.T) {
-	c := *typ(t, "task")
-	c.OldAckField = "progress"
-	if err := c.checkBehaviour(); err != nil {
-		t.Errorf("old_ack_field progress: %v", err)
-	}
-}
-
-func TestRegistryCheckOldAckRefusesTargetsWithoutAckField(t *testing.T) {
-	r := coreTypes(t)
-	c := *typ(t, "task")
-	c.Edges = maps.Clone(c.Edges)
-	c.Edges["tracked_in"] = Edge{To: []string{"requirement"}}
-	want := "types.yaml: task has old_ack_field `issue_fp`, but its tracked_by edge leads to `requirement`, which declares no ack_field"
-	if err := r.checkOldAck(&c); err == nil || err.Error() != want {
-		t.Errorf("got %v, want %q", err, want)
-	}
-	if err := r.checkOldAck(typ(t, "task")); err != nil {
-		t.Errorf("task's own: %v", err)
 	}
 }
 

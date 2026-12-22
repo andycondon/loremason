@@ -4,12 +4,6 @@
 #
 # prefix            ID prefix: bel for bel_7k3m9q.
 # layer             knowing, committing or scope.
-# formerly          The folder and ID prefixes the type's records had under a name it no longer has:
-#                   {folder, prefixes}. Records keep their IDs under a former prefix, which names the
-#                   type as its own prefix does. A record still in the former folder loads as the
-#                   type's, validate warns, and mason sync moves it to the type's own folder. The
-#                   former folder isn't a type's folder: mason new and Find don't know it. Neither
-#                   may be any type's prefix or folder, own or former. Optional.
 # revisable         Whether the record keeps a `revisions` list.
 # document          Marks a type as prose we wrote (finding, idea, PRD, plan). Evidence can quote
 #                   any of them: an edge's `to` may name `document`. Loading checks that a document
@@ -114,10 +108,6 @@
 # ack_via_field     A header field of the type, outside its meaning: the evidence for the current
 #                   acknowledgement. `rehash -m` writes it with the acknowledgement. Needs held_file or
 #                   ack_field. Optional.
-# old_ack_field     A header field of the type, outside its meaning: where older workspaces held the
-#                   acknowledgement on the tracked record (a task's issue_fp). Needs tracked_by, and every
-#                   type that edge leads to must declare ack_field. Only sync's move and validate read it.
-#                   Optional.
 # drop_field        A header field of the type: a record that has it was given up on (a question
 #                   with `dropped`). Optional.
 # session_attached  true: `mason new` attaches a record of this type to the session's activity.
@@ -463,7 +453,6 @@ types:
     optional_sections: [Notes]
     progress: {field: progress, done: [done]}
     tracked_by: tracked_in
-    old_ack_field: issue_fp
     session_attached: true
     code_model: {type: plan, edge: derived_from}
     edges:
