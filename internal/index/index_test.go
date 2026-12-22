@@ -452,7 +452,7 @@ func TestOpenWritesGitignoreOnce(t *testing.T) {
 	open(t, w).Close()
 	// An older file without the lock line gets it appended; the user's own
 	// lines stay, and a further open adds nothing.
-	if data, _ = os.ReadFile(p); string(data) != "mine\nindex.db*\nlock\ncache/\n" {
+	if data, _ = os.ReadFile(p); string(data) != "mine\nindex.db*\nlock\ncache/\nbuild-stats.jsonl\n" {
 		t.Errorf("an existing .gitignore was not extended:\n%s", data)
 	}
 	if err := os.WriteFile(p, []byte("mine\nindex.db*"), 0o644); err != nil {
@@ -460,7 +460,7 @@ func TestOpenWritesGitignoreOnce(t *testing.T) {
 	}
 	open(t, w).Close()
 	open(t, w).Close()
-	if data, _ = os.ReadFile(p); string(data) != "mine\nindex.db*\nlock\ncache/\n" {
+	if data, _ = os.ReadFile(p); string(data) != "mine\nindex.db*\nlock\ncache/\nbuild-stats.jsonl\n" {
 		t.Errorf("a missing line wasn't appended once:\n%s", data)
 	}
 }
