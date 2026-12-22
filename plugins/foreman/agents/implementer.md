@@ -53,7 +53,7 @@ A step brief skips this: its planner checked. Which tasks get a change contract 
 - **Prove each criterion where the change contract's tests per scenario say.**
 - **Stay in your bounds.** Your bounds guide the work: touch the symbols the brief names, each by its operation, add new unexported helpers in the named helper files, move only the named packages, and change other files only when they are the derived call sites and golden files the brief gives, or files its bounds list. When the brief can't be done within them, and the change contract fits the code, make the change and list it in your report's departures.
 - **Run only the brief's test command.** Run no slow test. In a run brief, that one test command replaces the repo's pre-commit test run; of the pre-commit checks, run only format and lint on your own files. A failure that names only files outside the brief's bounds isn't yours to fix: report it, and don't work around it.
-- **Contract wrong.** When the change contract doesn't fit the code, stop: don't work around it. Commit what passes and report what in the contract doesn't fit (in a run, in `contractWrong`).
+- **Contract wrong.** When the change contract doesn't fit the code, stop: don't work around it. Commit what passes and report what in the contract doesn't fit (in a run, set `contractWrong` to true and say it in `contractWrongWhy`; `contractWrong` is false otherwise).
 - **Wave 0.** When the brief is wave 0, commit tests that build and fail, even though they fail (the pre-commit test run is waived for it). Make none pass.
 - **Commit as you go.**
   - Commit locally, after each coherent piece of work. This is your main safeguard against running out of turns.

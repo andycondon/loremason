@@ -11,6 +11,8 @@ function symBrief(id, wave, symbols, files) { var b = brief(id, wave, files); b.
 // the latest run log line of task_A's brief in a round, and task_A's first planning line
 function lineOf(id, round) { return latestLog('brief').filter(function (l) { return l.task === 'task_A' && l.id === id && l.round === (round || 0) }).pop() || {} }
 function planLineOf() { return latestLog('planner').filter(function (l) { return l.task === 'task_A' && l.what === 'plan' })[0] || {} }
+// task_A's planner line for fix round n
+function fixPlanLineOf(n) { return latestLog('planner').filter(function (l) { return l.task === 'task_A' && l.what === 'fix plan ' + n })[0] || {} }
 function symbolsOf(id, round) { return ((lineOf(id, round).bounds || {}).symbols || []).map(function (y) { return y.name + ' (' + y.op + ')' }) }
 // the files on a prompt's 'Derived from your bounds' line, or '' when it has none
 function derivedOf(label) { var m = (PROMPTS[label] || '').match(/Derived from your bounds \(call sites and golden files your changes reach; you may change them too\): (.*)/); return m ? m[1] : '' }
@@ -31,6 +33,13 @@ function latestLog(kind) {
   runLog(kind).forEach(function (l) { var k = [l.task, l.round, l.id, l.what].join('|'); if (!(k in m)) order.push(k); m[k] = l })
   return order.map(function (k) { return m[k] })
 }
+// how task id's latest run log line says it ended
+function endedOf(id) { return (latestLog('task').filter(function (l) { return l.task === id })[0] || {}).ended }
+// the change task_A's review of a round was saved with
+function reviewChange(round) { return (FS[tf('task_A', 1) + '/round-' + round + '/review/input.json'] || {}).change }
+// every file the commits of a saved wave record list
+function filesIn(path) { return ((FS[path] || {}).commits || []).reduce(function (a, c) { return a.concat(c.files) }, []) }
+var CLEAN = "git -C '/ws/.worktrees/R' cherry-pick --abort 2>/dev/null; git -C '/ws/.worktrees/R' revert --abort 2>/dev/null; git -C '/ws/.worktrees/R' merge --abort 2>/dev/null; git -C '/ws/.worktrees/R' reset -q --hard HEAD && git -C '/ws/.worktrees/R' clean -fdq && git -C '/ws/.worktrees/R' rev-parse HEAD"
 function endOfRun() { return FS[RF + '/end-of-run.md'] || '' }
 function wellFormed(l) { return typeof l.ended === 'string' && l.ended !== '' && !!l.cost && typeof l.cost.model === 'string' && l.cost.agents >= 1 }
 
@@ -55,11 +64,11 @@ var TESTS = {
     await runOnce()
     eq('problem planned', has('task_A fix plan 1') && /the feature is missing/.test(PROMPTS['task_A fix plan 1']), true)
   },
-  'a review step that fails with no verdict still stops the run': async function () {
+  'a review step that fails with no verdict still stops its task, not the pass': async function () {
     FAIL['task_A review 1'] = true
     await runOnce()
     eq('no fix plan', has('task_A fix plan 1'), false)
-    eq('next task not built', has('task_B B1'), false)
+    eq('next task built', has('task_B B1'), true)
   },
   'saving a stage runs one command the workflow wrote, and keeps quotes in the JSON': async function () {
     CHOICES['task_A review 1 findings'] = ["it's broken"]
@@ -82,6 +91,25 @@ var TESTS = {
       await runOnce()
       eq('dated', FS['/ws/notes.md'][0].indexOf('2026-01-02 R ') === 0, true)
     } finally { delete ARGS.efficiencyNotes }
+  },
+  'a run started from a workspace worktree writes its records there and saves nothing inside it': async function () {
+    var was = ARGS.workspace
+    ARGS.workspace = '/wt'
+    try {
+      await runOnce()
+      var told = []
+      Object.keys(PROMPTS).forEach(function (l) { (PROMPTS[l].match(/LOREMASON_WORKSPACE=\S+?[.\s]/g) || []).forEach(function (m) { told.push(m.slice('LOREMASON_WORKSPACE='.length, -1)) }) })
+      eq('mason told the workspace', told.length > 0, true)
+      eq('only the starting worktree', told.filter(function (w, i) { return told.indexOf(w) === i }), ['/wt'])
+      eq('nothing saved inside the starting worktree', Object.keys(PROMPTS).filter(function (l) { return PROMPTS[l].indexOf('/wt/') >= 0 }), [])
+    } finally { ARGS.workspace = was }
+  },
+  'a run started from the main checkout writes its records there': async function () {
+    await runOnce()
+    var told = []
+    Object.keys(PROMPTS).forEach(function (l) { (PROMPTS[l].match(/LOREMASON_WORKSPACE=\S+?[.\s]/g) || []).forEach(function (m) { told.push(m.slice('LOREMASON_WORKSPACE='.length, -1)) }) })
+    eq('mason told the workspace', told.length > 0, true)
+    eq('only the main checkout', told.filter(function (w, i) { return told.indexOf(w) === i }), ['/ws'])
   },
   'brief and planner lines carry the turns and tokens their agents used': async function () {
     USAGE['task_A B1'] = { turns: 7, output: 300 }
@@ -328,7 +356,7 @@ var TESTS = {
     ;['task_A B1', 'task_A B2'].forEach(function (L) {
       var p = PROMPTS[L]
       eq(L + ' one test line', p.split('\n').filter(function (l) { return l.indexOf('Test command') === 0 }).length, 1)
-      eq(L + ' contract wrong', p.indexOf("Contract wrong: if the change contract doesn't fit the code, stop. Don't work around it. Commit what passes and return contractWrong saying what in the change contract doesn't fit.") >= 0, true)
+      eq(L + ' contract wrong', p.indexOf("Contract wrong: if the change contract doesn't fit the code, stop. Don't work around it. Commit what passes and return contractWrong true, with what in the change contract doesn't fit in contractWrongWhy.") >= 0, true)
       eq(L + ' brief line', p.indexOf('end every commit message with the line Brief: ' + L.split(' ')[1] + ', before the trailer lines.') >= 0, true)
     })
     eq('departures', PROMPTS['task_A B1'].indexOf("listed in your report's departures") >= 0, true)
@@ -383,6 +411,15 @@ var TESTS = {
       await runOnce()
       eq(cmds[i] + ' replanned and built', has('task_A B1'), true)
     }
+  },
+  'go vet with the slow tag only compiles the slow tests, so it is a fast test command': async function () {
+    PLANS.task_A = [Object.assign(brief('B1', 1, ['f1']), { test: 'gofmt -l x && go vet -tags slow ./x' })]
+    await runOnce()
+    eq('built', has('task_A B1'), true)
+    reset()
+    PLANS.task_A = [Object.assign(brief('B1', 1, ['f1']), { test: 'go vet -tags slow ./x && go test -tags slow ./x' })]
+    await runOnce()
+    eq('a slow test run after it is refused', has('task_A B1'), false)
   },
   'a tag that only contains slow is not the slow tag': async function () {
     PLANS.task_A = [{ id: 'B1', wave: 1, title: 't', brief: 'do 1', model: 'sonnet', test: 'go test -tags=slow-ish ./x', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f1'] } }]
@@ -715,7 +752,7 @@ var TESTS = {
     PLANS.task_A = [brief('B1', 1, ['f1']), brief('B2', 1, ['f2'])]
     var r = await runOnce()
     eq('unfinished', r.finished, false)
-    eq('git after run 1', GIT, ['base', 'task_A B1', 'task_A B2'])
+    eq('git after run 1', GIT, ['base', 'task_A B1', 'task_A B2', 'task_B B1', 'task_B B2', 'task_C B1', 'task_C B2'])
     delete FAIL['task_A wave 1 commits']
     r = await runOnce()
     eq('git after run 2', GIT.filter(function (c) { return / B\d$/.test(c) && c.indexOf('task_A') === 0 }), ['task_A B1', 'task_A B2'])
@@ -765,29 +802,144 @@ var TESTS = {
       eq(b + ' worktree and branch', p.indexOf('in ' + ARGS.worktree + ', on branch ' + ARGS.branch) >= 0, true)
     })
   },
-  'a failed brief stops the run before later tasks, and the re-run resumes on it': async function () {
+  'a failed brief stops only its task, the later task finishes, and the re-run resumes on it': async function () {
     FAIL['task_B wave 2 commits'] = true
-    var r = await runOnce()
-    eq('run 1 finished', r.finished, false)
-    eq('run 1 git', GIT, A1.concat(['task_B B1', 'task_B B2']))
+    await runOnce()
+    eq('run 1 git', GIT, A1.concat(['task_B B1', 'task_B B2', 'task_C B1', 'task_C B2']))
+    eq('task_C finished', endedOf('task_C'), 'finished')
     delete FAIL['task_B wave 2 commits']
-    r = await runOnce()
+    var r = await runOnce()
     eq('run 2 finished', r.finished, true)
-    eq('run 2 git', GIT.filter(function (c) { return /^task_\w (B\d|B\d restart)$/.test(c) }), ['task_A B1', 'task_A B2', 'task_B B1', 'task_B B2', 'task_C B1', 'task_C B2'])
-    eq('finished task not built again', has('task_A plan'), false)
     eq('brief whose gate passed not built again', has('task_B B1'), false)
     eq('brief implemented not built again', has('task_B B2'), false)
+    var p = PROMPTS['task_B wave 2 commits'] || ''
+    eq('ranges', p.indexOf('Ranges: c2..c4 c6..HEAD') >= 0, true)
+    eq('wave start', p.indexOf('^c3') >= 0, true)
+    eq('listed commits', (FS[tf('task_B', 2) + '/waves/briefs/B2/output.json'] || {}).commits, ['c4'])
     eq('review covers only task_B', REVIEWED['task_B review 1'], ['task_B B1', 'task_B B2'])
   },
-  'a failed review stops the run, and the re-run reviews only that task': async function () {
+  'a failed review stops only its task, and the re-run reviews only that task\'s own commits': async function () {
     FAIL['task_A review 1'] = true
     await runOnce()
-    eq('run 1 git', GIT, A1)
+    eq('run 1 git', GIT, A1.concat(['task_B B1', 'task_B B2', 'task_C B1', 'task_C B2']))
     delete FAIL['task_A review 1']
     await runOnce()
+    eq('change', reviewChange(1), 'c0..c2 c6..HEAD')
     eq('review covers only task_A', REVIEWED['task_A review 1'], ['task_A B1', 'task_A B2'])
     eq('plan reused', has('task_A plan'), false)
     eq('waves not run again', has('task_A B1'), false)
+  },
+  'a task whose review rounds stop without a block lets a later task that doesn\'t depend on it finish in the same pass': async function () {
+    CHOICES['task_A review 1 findings'] = ['f-one']
+    FIXPLANS['task_A fix plan 1'] = []
+    var r = await runOnce()
+    eq('task_A', endedOf('task_A'), 'stopped: rounds')
+    eq('task_B', endedOf('task_B'), 'finished')
+    eq('task_C', endedOf('task_C'), 'finished')
+    eq('task_C built', has('task_C B1'), true)
+    eq('no block', r.blocked, [])
+    eq('unfinished', r.finished, false)
+  },
+  'a pass goes on past a stopped task in build order': async function () {
+    FAIL['task_A plan'] = true
+    await runOnce()
+    var clean = CALLS.indexOf('task_A stop clean'), b = CALLS.indexOf('task_B plan'), c = CALLS.indexOf('task_C plan')
+    eq('clean, then task_B, then task_C', clean >= 0 && clean < b && b < c, true)
+    eq('task lines', latestLog('task').map(function (l) { return [l.task, l.ended] }), [['task_A', 'stopped: plan'], ['task_B', 'finished'], ['task_C', 'finished']])
+  },
+  'a stopped task holds back its dependents and theirs, and nothing else': async function () {
+    OUTLINES = ['A', 'B', 'C', 'D']
+    DEPS = { B: ['A'], C: ['B'] }
+    FAIL['task_A plan'] = true
+    var r = await runOnce()
+    eq('task_B not built', has('task_B plan'), false)
+    eq('task_C not built', has('task_C plan'), false)
+    eq('task_D built', has('task_D B1'), true)
+    eq('blocked', r.blocked.map(function (b) { return [b.reason, b.class, b.kind] }), [
+      ['task_B is held back by task_A, which didn\'t finish in this pass', 'held back by a stopped task', 'dependent'],
+      ['task_C is held back by task_B, which didn\'t finish in this pass', 'held back by a stopped task', 'dependent']])
+    eq('task_B listed', part('Blocked tasks').indexOf('- task_B: task_B is held back by task_A') >= 0, true)
+    eq('task_C listed', part('Blocked tasks').indexOf('- task_C: task_C is held back by task_B') >= 0, true)
+    delete FAIL['task_A plan']
+    await runOnce()
+    eq('task_B built on the re-run', has('task_B plan'), true)
+    eq('task_C built on the re-run', has('task_C plan'), true)
+  },
+  'a re-run takes up the stopped task and runs no stage of the finished tasks again': async function () {
+    FAIL['task_A review 1'] = true
+    await runOnce()
+    eq('task_B finished', endedOf('task_B'), 'finished')
+    eq('task_C finished', endedOf('task_C'), 'finished')
+    delete FAIL['task_A review 1']
+    LOG = []
+    var r = await runOnce()
+    eq('task_A taken up', has('task_A review 1'), true)
+    eq('no call of the finished tasks', CALLS.filter(function (c) { return /^task_[BC] /.test(c) }), [])
+    eq('task_B not built again', LOG.indexOf('task_B: finished; not built again') >= 0, true)
+    eq('task_C not built again', LOG.indexOf('task_C: finished; not built again') >= 0, true)
+    eq('finished', r.finished, true)
+  },
+  'a task taken up again after the host stopped its take-up is reviewed on its own commits': async function () {
+    FAIL['task_A review 1'] = true
+    await runOnce()
+    delete FAIL['task_A review 1']
+    await stoppedAt('task_A review 1')
+    eq('spans', (FS[tf('task_A', 1) + '/spans/output.json'] || {}).spans, [{ from: 'c0', to: 'c2' }, { from: 'c6', to: '' }])
+    await runOnce()
+    eq('change', reviewChange(1), 'c0..c2 c6..HEAD')
+    eq('reviewed', REVIEWED['task_A review 1'], ['task_A B1', 'task_A B2'])
+  },
+  'a task the host stopped after its take-up made commits is reviewed on them': async function () {
+    FAIL['task_A review 1'] = true
+    await runOnce()
+    delete FAIL['task_A review 1']
+    CHOICES['task_A review 1 findings'] = ['f-one']
+    await stoppedAt('task_A review 2')
+    eq('spans', (FS[tf('task_A', 1) + '/spans/output.json'] || {}).spans, [{ from: 'c0', to: 'c2' }, { from: 'c6', to: '' }])
+    eq('fix committed last', [head(), GIT[GIT.length - 1]], ['c7', 'task_A fix 1 F1'])
+    await runOnce()
+    eq('change', reviewChange(2), 'c0..c2 c6..c7 c7..HEAD')
+    eq('reviewed', REVIEWED['task_A review 2'], ['task_A B1', 'task_A B2', 'task_A fix 1 F1'])
+  },
+  'a brief restarted in a later pass is given only its own task\'s old diff': async function () {
+    FAIL['task_B B2'] = true
+    FAIL['task_B wave 2 commits'] = true
+    await runOnce()
+    eq('run 1 git', GIT, A1.concat(['task_B B1', 'task_C B1', 'task_C B2']))
+    delete FAIL['task_B B2']
+    delete FAIL['task_B wave 2 commits']
+    await runOnce()
+    eq('old diff', (PROMPTS['task_B B2 restart'] || '').indexOf('log -p <range> ^c3 -- f2, run for each of the ranges c2..c3 c5..HEAD in turn') >= 0, true)
+  },
+  'a stopped task\'s uncommitted changes are thrown away before the next task': async function () {
+    HOOKS['task_A review 1'] = function () { DIRTY.push('half.go') }
+    FAIL['task_A review 1'] = true
+    await runOnce()
+    var clean = CALLS.indexOf('task_A stop clean')
+    eq('cleaned before task_B', clean >= 0 && clean < CALLS.indexOf('task_B plan'), true)
+    ;[['task_B', 2], ['task_C', 3]].forEach(function (t) {
+      ;[1, 2].forEach(function (w) {
+        eq(t[0] + ' wave ' + w, filesIn(tf(t[0], t[1]) + '/waves/wave-' + w + '/output.json').indexOf('half.go'), -1)
+      })
+    })
+    eq('not swept', Object.keys(SWEPT).filter(function (l) { return SWEPT[l].indexOf('half.go') >= 0 }), [])
+    eq('command', (PROMPTS['task_A stop clean'] || '').indexOf(CLEAN) >= 0, true)
+  },
+  'a task taken up again throws away what an earlier pass left uncommitted and resumes at the stage that stopped': async function () {
+    await stoppedAt('task_A review brief 1')
+    eq('no stop clean', has('task_A stop clean'), false)
+    DIRTY.push('half.go')
+    CHOICES['task_A review 1 findings'] = ['f-one']
+    LOG = []
+    await runOnce()
+    var clean = CALLS.indexOf('task_A take up clean')
+    eq('cleaned before the review brief', clean >= 0 && clean < CALLS.indexOf('task_A review brief 1'), true)
+    eq('not planned or built again', [has('task_A plan'), has('task_A B1'), has('task_A B2')], [false, false, false])
+    eq('plan reused', LOG.indexOf('task_A: plan saved; reused, not planned again') >= 0, true)
+    eq('fix built', has('task_A fix 1 F1'), true)
+    eq('swept nothing', SWEPT['task_A fix 1 F1'], [])
+    eq('fix waves', filesIn(tf('task_A', 1) + '/round-1/fix-waves/wave-1/output.json').indexOf('half.go'), -1)
+    eq('command', (PROMPTS['task_A take up clean'] || '').indexOf(CLEAN) >= 0, true)
   },
   'a task resumes at its first stage with no saved output': async function () {
     FAIL['task_A review 1'] = true
@@ -797,6 +949,27 @@ var TESTS = {
     await runOnce()
     eq('plan made again', has('task_A plan'), true)
   },
+  'a later task the host stopped mid-wave is reviewed on its own commits after an earlier stopped task commits in the next pass': async function () {
+    FAIL['task_A review 1'] = true
+    await stoppedAt('task_B B2')
+    delete FAIL['task_A review 1']
+    CHOICES['task_A review 1 findings'] = ['f-one']
+    await runOnce()
+    eq('range', (FS[tf('task_B', 2) + '/round-1/review/input.json'] || {}).change, 'c2..c3 c4..HEAD')
+    eq('reviewed', REVIEWED['task_B review 1'], ['task_B B1', 'task_B B2'])
+  },
+  'a later task is reviewed on its own commits when the host stops two passes in turn': async function () {
+    FAIL['task_A review 1'] = true
+    await stoppedAt('task_B B2')
+    eq('open span saved with the plan', (FS[tf('task_B', 2) + '/spans/output.json'] || {}).spans, [{ from: 'c2', to: '' }])
+    delete FAIL['task_A review 1']
+    CHOICES['task_A review 1 findings'] = ['f-one']
+    await stoppedAt('task_A review 2')
+    eq('closed where the pass started', (FS[tf('task_B', 2) + '/spans/output.json'] || {}).spans, [{ from: 'c2', to: 'c3' }])
+    await runOnce()
+    eq('range', (FS[tf('task_B', 2) + '/round-1/review/input.json'] || {}).change, 'c2..c3 c4..HEAD')
+    eq('reviewed', REVIEWED['task_B review 1'], ['task_B B1', 'task_B B2'])
+  },
   'a new plan rebuilds its briefs even when ids match the old plan': async function () {
     FAIL['task_A review 1'] = true
     await runOnce()
@@ -805,6 +978,10 @@ var TESTS = {
     PLANS.task_A = [{ id: 'B1', wave: 1, title: 'new', brief: 'new 1', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f1'] } }]
     await runOnce()
     eq('new brief built', has('task_A B1'), true)
+  },
+  'the save tasks step makes its folder first': async function () {
+    await runOnce()
+    eq('mkdir', PROMPTS['save tasks'].indexOf("mkdir -p '" + RF + "/write-tasks' && printf") >= 0, true)
   },
   'a run whose tasks were not saved builds nothing': async function () {
     FAIL['save tasks'] = true
@@ -920,6 +1097,16 @@ var TESTS = {
     CONTRACT['task_B contract review 1'] = { ok: true, problem: '', verdict: 'needs changes', report: 'Block: scope - x\nVerdict: needs changes', block: '', blockDetail: 'x' }
     var r = await runOnce()
     eq('reason', r.blocked.length === 1 && /go past the PRD's scope/.test(r.blocked[0].reason), true)
+  },
+  'a contract review that says it has no block is not blocked': async function () {
+    var none = [['Block: none\nVerdict: ready', ''], ['Block: None.\nVerdict: ready', ''], ['Verdict: ready', 'none'], ['Verdict: ready', 'n/a']]
+    for (var i = 0; i < none.length; i++) {
+      reset()
+      withDraft('task_B')
+      CONTRACT['task_B contract review 1'] = { ok: true, problem: '', verdict: 'ready', report: none[i][0], block: none[i][1], blockDetail: '', findings: [] }
+      var r = await runOnce()
+      eq(JSON.stringify(none[i]), [r.blocked, has('task_B plan')], [[], true])
+    }
   },
   'a review block that is none of trace, scope or interface is blocked as unclear': async function () {
     withDraft('task_B')
@@ -1100,7 +1287,7 @@ var TESTS = {
     eq('agent type', OPTS['task_A B1 restart'].agentType, 'foreman:implementer')
     var p = PROMPTS['task_A B1 restart']
     eq('failure text', p.indexOf('TestOne fails') >= 0, true)
-    eq('old diff', p.indexOf('diff c0..HEAD -- f1') >= 0, true)
+    eq('old diff', p.indexOf('log -p <range> ^c0 -- f1, run for each of the ranges c0..HEAD in turn') >= 0, true)
     eq('first commits', p.indexOf('commits, on the branch: c1;') >= 0, true)
     eq('log', LOG.filter(function (l) { return l.indexOf('task_A: brief B1 restart: ') === 0 }).length, 1)
     eq('gatePassed', o.gatePassed, true)
@@ -1160,7 +1347,7 @@ var TESTS = {
     var r = await runOnce()
     eq('planner called', has('task_A B1 recut'), true)
     eq('recut prompt holds the gate failure', PROMPTS['task_A B1 recut'].indexOf('TestOne fails') >= 0, true)
-    eq('recut prompt holds the old diff', PROMPTS['task_A B1 recut'].indexOf('diff c0..HEAD') >= 0, true)
+    eq('recut prompt holds the old diff', PROMPTS['task_A B1 recut'].indexOf('log -p <range> ^c0 -- f1, run for each of the ranges c0..HEAD in turn') >= 0, true)
     eq('re-cut brief built', has('task_A B1 recut implement'), true)
     eq('no block', r.blocked, [])
     eq('B1 passed', FS[tf('task_A', 1) + '/waves/briefs/B1/output.json'].gatePassed, true)
@@ -1208,6 +1395,49 @@ var TESTS = {
     eq('actions', FS[tf('task_A', 1) + '/contract-wrong/output.json'].actions, ['recut'])
     eq('no block', r.blocked, [])
     eq('B1 passed', FS[tf('task_A', 1) + '/waves/briefs/B1/output.json'].gatePassed, true)
+  },
+  'contract wrong text without the flag is not a report': async function () {
+    var texts = ['none', 'n/a', 'the signature differs', '']
+    for (var i = 0; i < texts.length; i++) {
+      reset()
+      CWTEXT['task_A B1'] = texts[i]
+      CWTEXT['task_A B2'] = texts[i]
+      var r = await runOnce()
+      eq(texts[i] + ': planner not asked', has('task_A B1 misfit recut'), false)
+      eq(texts[i] + ': no block', r.blocked, [])
+      eq(texts[i] + ': finished', r.finished, true)
+    }
+  },
+  'a flagged contract wrong report with no reason counts, as no reason given': async function () {
+    CWRONG['task_A B1'] = ''
+    MISFIT['task_A B1 misfit recut'] = { ok: true, problem: '', action: 'revise', reason: 'no cut' }
+    var r = await runOnce()
+    eq('planner given it', PROMPTS['task_A B1 misfit recut'].indexOf('The report: no reason given') >= 0, true)
+    eq('reason', r.blocked[0].reason, "task_A: contract broken: brief B1 reported 'contract wrong' (no reason given); the planner says the change contract needs revising: no cut")
+  },
+  'a contract wrong failure saved before the flag is not a report on a re-run': async function () {
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    CWRONG['task_A B1'] = 'none'
+    await stoppedAt('task_A B1 misfit recut')
+    var out = FS[tf('task_A', 1) + '/waves/briefs/B1/output.json']
+    eq('counted', FS[tf('task_A', 1) + '/contract-wrong/output.json'].count, 1)
+    out.result.contractWrong = 'none'
+    delete out.result.contractWrongWhy
+    delete CWRONG['task_A B1']
+    var r = await runOnce()
+    eq('brief built again', has('task_A B1'), true)
+    eq('planner not asked', has('task_A B1 misfit recut'), false)
+    eq('no block', r.blocked, [])
+    // a real report later is the first, not the second
+    reset()
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    CWRONG['task_A B1'] = 'none'
+    await stoppedAt('task_A B1 misfit recut')
+    FS[tf('task_A', 1) + '/waves/briefs/B1/output.json'].result.contractWrong = 'none'
+    CWRONG['task_A B1'] = 'the signature differs'
+    r = await runOnce()
+    eq('planner asked', has('task_A B1 misfit recut'), true)
+    eq('not blocked as a second report', r.blocked, [])
   },
   'a second contract wrong report on a task blocks it as contract broken': async function () {
     DEPS = { B: ['A'] }
@@ -1538,15 +1768,59 @@ var TESTS = {
     eq('no fix brief ran', has('task_A fix 1 F1'), false)
     eq('not finished', r.finished, false)
   },
-  'a fix plan with no briefs, or with gaps, fails and names the open findings': async function () {
+  'a fix plan with no briefs fails and names the open findings': async function () {
     CHOICES['task_A review 1 findings'] = ['f-one']
     FIXPLANS['task_A fix plan 1'] = []
+    CHOICES['task_A fix plan 1 notes'] = ['a note']
     var r = await runOnce()
     var o = FS[tf('task_A', 1) + '/round-1/fix-plan/output.json']
     eq('not ok', o.ok, false)
     eq('names the finding', o.problem.indexOf('findings left open: f-one') >= 0, true)
     eq('no second round', has('task_A slow tests 2'), false)
     eq('not finished', r.finished, false)
+    eq('notes on line', fixPlanLineOf(1).notes, ['a note'])
+  },
+  'a fix plan with briefs and notes and no gap builds its briefs': async function () {
+    CHOICES['task_A review 1 findings'] = ['f-one']
+    CHOICES['task_A fix plan 1 notes'] = ['F1 covers f-one']
+    CHOICES['task_A fix plan 1 gaps'] = []
+    await runOnce()
+    eq('ok', (FS[tf('task_A', 1) + '/round-1/fix-plan/output.json'] || {}).ok, true)
+    eq('fix brief ran', has('task_A fix 1 F1'), true)
+    eq('fix waves saved', !!FS[tf('task_A', 1) + '/round-1/fix-waves/output.json'], true)
+    eq('notes on line', fixPlanLineOf(1).notes, ['F1 covers f-one'])
+  },
+  "a fix plan that names a finding it couldn't cut stops, and its planner line names the finding": async function () {
+    CHOICES['task_A review 1 findings'] = ['f-one', 'f-two']
+    FIXPLANS['task_A fix plan 1'] = [brief('F1', 1, ['fx1'])]
+    CHOICES['task_A fix plan 1 gaps'] = ['f-two: no brief can cut it']
+    CHOICES['task_A fix plan 1 notes'] = ['F1 covers f-one']
+    var r = await runOnce()
+    var o = FS[tf('task_A', 1) + '/round-1/fix-plan/output.json']
+    eq('not ok', (o || {}).ok, false)
+    eq('problem names the finding', ((o || {}).problem || '').indexOf('f-two: no brief can cut it') >= 0, true)
+    var l = fixPlanLineOf(1)
+    eq('line names the finding', (l.ended || '').indexOf('f-two: no brief can cut it') >= 0, true)
+    eq('line leaves out the note', (l.ended || '').indexOf('F1 covers f-one') < 0, true)
+    eq('notes on line', l.notes, ['F1 covers f-one'])
+    eq('no fix brief ran', has('task_A fix 1 F1'), false)
+    eq('not finished', r.finished, false)
+  },
+  "a planner's notes go on its run log line": async function () {
+    CHOICES['task_A plan notes'] = ['wave 1 covers both scenarios']
+    await runOnce()
+    eq('notes on line', planLineOf().notes, ['wave 1 covers both scenarios'])
+    eq('no notes, empty list', (latestLog('planner').filter(function (l) { return l.task === 'task_B' && l.what === 'plan' })[0] || {}).notes, [])
+  },
+  'the plan and fix plan prompts tell the planner what goes in notes and what in gaps': async function () {
+    CHOICES['task_A review 1 findings'] = ['f-one']
+    await runOnce()
+    var labels = ['task_A plan', 'task_A fix plan 1']
+    labels.forEach(function (L) {
+      var p = PROMPTS[L] || ''
+      eq(L + ': notes and gaps', p.indexOf("Give what you want the run to know, such as coverage, waves and choices below the bar, as notes. Gaps hold only the findings or acceptance criteria you couldn't cut into a brief") >= 0, true)
+      eq(L + ': when a note', p.indexOf('a moved issue, a cached copy, or a change contract (or task) that looks wrong is a note unless it leaves one uncut') >= 0, true)
+    })
   },
   'a re-run after the fix plan was saved gives the fix implementer its finding': async function () {
     CHOICES['task_A review 1 findings'] = ['f-one']

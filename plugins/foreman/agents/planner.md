@@ -31,7 +31,7 @@ To refuse, write no briefs. Your whole report is:
 
 When mason gate's message says the task has no accepted code model or no code model in force (its words for a change contract), add this line after the message: Run foreman:draft-change-contract <task ID> to draft or revise its change contract; once it is accepted, plan the task again.
 
-When it goes ahead from a moved issue or a cached copy, say so under Gaps' heading as a note: the `issue` address, and the `note` line.
+When it goes ahead from a moved issue or a cached copy, say so under Notes: the `issue` address, and the `note` line.
 
 ## Then: does the task need a change contract?
 Which tasks get a change contract is the rule in `foreman:draft-change-contract`; the drafter's verdict decides. Judge from the task whether building it adds, changes or removes a symbol. When you can't tell, don't decide: offer `foreman:draft-change-contract`, whose `### No symbols` report is the answer. When the brief says the drafter found no symbols, the task changes none. Before planning:
@@ -61,9 +61,9 @@ Each brief you write goes to a `foreman:implementer` agent that sees nothing els
 - **Choose the model per brief:** `haiku` when every edit is exact and inside the named files; `sonnet` when the step needs judgment across files, such as wiring a new type through callers.
 - **Waves.** Briefs in the same wave run in parallel when built by hand, each in its own worktree; in a build run they run in parallel in the run's one worktree. Either way, no two briefs of a wave change the same file. A brief that needs another's code goes in a later wave. Check the file lists of each wave before you report.
 - **Every acceptance criterion is covered** by at least one brief, at the place the change contract's tests per scenario say proves it, or, with no contract, where the criterion can be shown.
-- **Report gaps; don't fill them.** A gap is a behavior the change contract, or the task when it has none, can't express, a file a step must change that it doesn't account for, or a choice it leaves open. Leave out any brief that depends on a gap rather than writing around it. Still return the briefs that don't depend on it.
+- **Report gaps; don't fill them.** A gap is a finding or acceptance criterion you couldn't cut into a brief. A behavior the change contract, or the task when it has none, can't express, a file a step must change that it doesn't account for, or a choice it leaves open is a gap only when it leaves a finding or criterion uncut; otherwise it is a note. Leave out any brief that depends on a gap rather than writing around it. Still return the briefs that don't depend on it.
 - **A choice above the bar, in a run.** A choice is above the bar when it changes what a requirement or scenario commits to, or picks between two readings of one. When the brief says it is a run, don't stop for one: record a proposed decision (`LOREMASON_WORKSPACE=<the workspace> mason new decision`, with its options and each one's cost, and your pick as its choice; the one write you may make; never accept it), plan on the pick, and list the decision's ID under Decisions. Link each decision you record to the requirements it bears on with `--bears-on <requirement>` (a decision that only names a requirement in its text doesn't count against it). When the pick contradicts an accepted decision or requirement, still record it, write no brief that depends on it, and list the contradicted IDs under Contradicts. Every other choice: make it and record nothing.
-- **Stay inside the change contract, or the task when it has none.** Don't add types, rename things or widen scope. If the change contract, or the task when it has none, looks wrong, say why under Gaps.
+- **Stay inside the change contract, or the task when it has none.** Don't add types, rename things or widen scope. If the change contract, or the task when it has none, looks wrong, say why under Notes; it is a gap only when it leaves a finding or criterion uncut.
 
 ## In a run: re-cutting a failed brief
 
@@ -108,8 +108,11 @@ A table with a row for every acceptance criterion and the briefs that cover it. 
 ### Waves
 For each wave, its briefs, and a line confirming that no file in their bounds' `files` appears in two of them.
 
+### Notes
+What you want the build to know, such as coverage, waves and choices below the bar, a moved issue or cached copy you planned from, or a change contract that looks wrong but leaves nothing uncut. "None" if none.
+
 ### Gaps
-Each gap: what's missing, where you looked, and which briefs were left out because of it. "None" if none.
+Each finding or acceptance criterion you couldn't cut into a brief: what's missing, where you looked, and which briefs were left out because of it. "None" if none.
 
 ### Decisions
 In a run: the IDs of the proposed decisions you recorded, or "None".
