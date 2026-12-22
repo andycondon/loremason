@@ -102,6 +102,7 @@ test('a task that contradicts something accepted stops and the rest are built', 
   eq('reason', WORLD.tasks.A.reason, 'contradicts_accepted')
   has('the decision is named', WORLD.tasks.A.detail, 'dec_1')
   has('begun so it can be stopped', prompt('stop-task A'), 'mason run begin-task')
+  has('nothing is left on standard input', prompt('stop-task A'), "' < /dev/null\nmason run status")
   eq('no retry of a stop', labels('plan').filter(function (l) { return l === 'plan: A' }).length, 1)
   eq('others', [WORLD.tasks.B.status, WORLD.tasks.C.status], ['waiting', 'finished'])
 })

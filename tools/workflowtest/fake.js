@@ -119,7 +119,7 @@ function answerOf(label, step, prompt) {
   if (step === 'stop-task') {
     t.status = 'stopped'
     t.reason = prompt.match(/--reason (\S+)/)[1]
-    t.detail = prompt.match(/--detail '([\s\S]*?)'\nmason run status/)[1].split("'\\''").join("'")
+    t.detail = prompt.match(/--detail '([\s\S]*?)' < \/dev\/null\nmason run status/)[1].split("'\\''").join("'")
     return with_({ status: t.status, next: nextTask() })
   }
   throw new Error('no stub for ' + label)

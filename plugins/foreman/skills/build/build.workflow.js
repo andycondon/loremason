@@ -263,7 +263,7 @@ async function buildTask(task, was, at) {
 function stopTask(task, why, planning) {
   const begin = planning ? `${mason('begin-task', task)}\n` : ''
   return run('stop-task', task,
-    `${begin}${mason('stop-task', task, ` --reason ${why.reason} --detail ${sh(why.detail)}`)}\n${mason('status')}`,
+    `${begin}${mason('stop-task', task, ` --reason ${why.reason} --detail ${sh(why.detail)}`)}${feed()}\n${mason('status')}`,
     `status: the \`status\` of ${task} in the last output; next: its \`next\`. An earlier command may refuse; the last output decides.`,
     SCHEMA.moved, (r) => r.status === 'stopped')
 }
