@@ -88,14 +88,22 @@ func (r *Run) Next(blockers Blockers) (*TaskState, error) {
 		if t.Status == Finished || t.Status == Stopped {
 			continue
 		}
-		if !slices.ContainsFunc(blockers[t.Task], func(id RecordID) bool {
-			b, err := r.Task(id)
-			return err == nil && b.Status != Finished
-		}) {
+		if r.unfinishedBlocker(blockers, t.Task) == nil {
 			return t, nil
 		}
 	}
 	return nil, nil
+}
+
+// unfinishedBlocker returns a task of the run that blocks id and isn't
+// finished, or nil.
+func (r *Run) unfinishedBlocker(blockers Blockers, id RecordID) *TaskState {
+	for _, b := range blockers[id] {
+		if t, err := r.Task(b); err == nil && t.Status != Finished {
+			return t
+		}
+	}
+	return nil
 }
 
 // Held is a waiting task that a stopped one holds back.

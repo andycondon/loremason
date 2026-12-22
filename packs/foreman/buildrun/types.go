@@ -45,6 +45,10 @@ type Run struct {
 	Branch     string  `json:"branch"`
 	BaseCommit Commit  `json:"baseCommit"`
 	Loremason  Version `json:"loremason"`
+	// Suite is the product's full test suite, and SlowTests its slow tests,
+	// "" when it names none. SaveTasks sets them.
+	Suite     Command `json:"suite"`
+	SlowTests Command `json:"slowTests,omitempty"`
 
 	// Tasks are the run's tasks, by ID. Their build order comes from their
 	// blockers (Order), not from here.

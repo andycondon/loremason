@@ -47,8 +47,8 @@ func runCmd(m Mason) *cli.Command {
 		Summary: "keep a build run's state, and print it as JSON",
 		Detail: "The steps are " + words.OrList(names) + ".\n" +
 			"`start` makes a run, or takes up the unfinished one of the PRD and product.\n" +
-			"The others act on the run folder --run names. `save-tasks` reads a JSON array of\n" +
-			"task IDs from standard input, `save-plan` a plan, `save-review` a code review, and\n" +
+			"The others act on the run folder --run names. `save-tasks` reads from standard\n" +
+			"input {\"tasks\": [IDs], \"suite\": command, \"slowTests\": command}, `save-plan` a plan, `save-review` a code review, and\n" +
 			"`finish-task` an array of open items, or nothing.\n" +
 			"Run `mason run <step> --help` for a step's flags.",
 		Args: []string{"step"},
@@ -116,15 +116,15 @@ func saveTasksStep(m Mason, fs *flag.FlagSet) func(*cli.Env) error {
 		if err != nil {
 			return err
 		}
-		var names []string
-		if err := input(m, "an array of task IDs", &names); err != nil {
+		var written buildrun.Written
+		if err := input(m, "the written tasks and test commands", &written); err != nil {
 			return err
 		}
 		records, err := run.Records(m.Types())
 		if err != nil {
 			return err
 		}
-		if err := run.SaveTasks(records, names); err != nil {
+		if err := run.SaveTasks(records, written); err != nil {
 			return err
 		}
 		return printRun(env, run, records)
@@ -133,7 +133,11 @@ func saveTasksStep(m Mason, fs *flag.FlagSet) func(*cli.Env) error {
 
 func beginTaskStep(m Mason, fs *flag.FlagSet) func(*cli.Env) error {
 	return taskStep(fs, "begin-task", func(run *buildrun.Run, id buildrun.RecordID) (*buildrun.TaskState, error) {
-		return run.BeginTask(m.Git, id)
+		records, err := run.Records(m.Types())
+		if err != nil {
+			return nil, err
+		}
+		return run.BeginTask(m.Git, run.BlockersOf(records), id)
 	})
 }
 

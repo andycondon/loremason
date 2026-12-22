@@ -45,9 +45,8 @@ func TestStartRefuses(t *testing.T) {
 func TestARunStartedAgainKeepsFinishedWork(t *testing.T) {
 	f := newFixture(t, nil)
 	run := f.started(taskA, taskB, taskC)
-	_, err := run.BeginTask(f.git, taskA)
-	require.NoError(t, err)
-	_, err = run.SavePlan(f.ws.Load(), taskA, plan())
+	f.begin(run, taskA)
+	_, err := run.SavePlan(f.ws.Load(), taskA, plan())
 	require.NoError(t, err)
 	finished := task(t, run, taskA)
 	require.NoError(t, finished.RecordBrief(passed("b1")))
@@ -60,8 +59,7 @@ func TestARunStartedAgainKeepsFinishedWork(t *testing.T) {
 	_, err = run.FinishTask(f.git, taskA, []buildrun.OpenItem{{From: buildrun.FromCodeReview, Severity: buildrun.Low, Text: "naming"}})
 	require.NoError(t, err)
 
-	_, err = run.BeginTask(f.git, taskC)
-	require.NoError(t, err)
+	f.begin(run, taskC)
 	_, err = run.SavePlan(f.ws.Load(), taskC, plan())
 	require.NoError(t, err)
 	half := task(t, run, taskC)
@@ -139,14 +137,13 @@ func TestARunThatCantBeTakenUp(t *testing.T) {
 func TestAStoppedTaskLeavesACleanWorktree(t *testing.T) {
 	f := newFixture(t, nil)
 	run := f.started(taskA)
-	_, err := run.BeginTask(f.git, taskA)
-	require.NoError(t, err)
+	f.begin(run, taskA)
 	f.git.Write(run.Worktree, "done.go", "committed")
 	commit := f.git.Commit(run.Worktree)
 	f.git.Write(run.Worktree, "done.go", "changed")
 	f.git.Write(run.Worktree, "new.go", "new")
 
-	_, err = run.StopTask(f.git, taskA, buildrun.CodeBroken, "it broke")
+	_, err := run.StopTask(f.git, taskA, buildrun.CodeBroken, "it broke")
 	require.NoError(t, err)
 
 	head, err := f.git.Head(run.Worktree)
@@ -172,9 +169,8 @@ func TestARefusedStopThrowsNothingAway(t *testing.T) {
 func TestAStoppedTaskIsTriedAgainFromItsSavedPlan(t *testing.T) {
 	f := newFixture(t, nil)
 	run := f.started(taskA)
-	_, err := run.BeginTask(f.git, taskA)
-	require.NoError(t, err)
-	_, err = run.SavePlan(f.ws.Load(), taskA, plan())
+	f.begin(run, taskA)
+	_, err := run.SavePlan(f.ws.Load(), taskA, plan())
 	require.NoError(t, err)
 	_, err = run.StopTask(f.git, taskA, buildrun.StepFailedTwice, "")
 	require.NoError(t, err)
@@ -190,11 +186,10 @@ func TestAStoppedTaskIsTriedAgainFromItsSavedPlan(t *testing.T) {
 func TestAPlanIsCheckedAgainstItsTasksScenarios(t *testing.T) {
 	f := newFixture(t, nil)
 	run := f.started(taskA)
-	_, err := run.BeginTask(f.git, taskA)
-	require.NoError(t, err)
+	f.begin(run, taskA)
 	p := plan()
 	p.Tests = p.Tests[:1]
-	_, err = run.SavePlan(f.ws.Load(), taskA, p)
+	_, err := run.SavePlan(f.ws.Load(), taskA, p)
 	assert.ErrorContains(t, err, `scenario "Two" has no test`)
 	assert.NoFileExists(t, filepath.Join(string(run.Folder), "tasks", string(taskA), "plan.json"))
 }
@@ -202,11 +197,67 @@ func TestAPlanIsCheckedAgainstItsTasksScenarios(t *testing.T) {
 func TestATaskThatNamesNoProductIsBuiltForTheRunsProduct(t *testing.T) {
 	f := newFixture(t, nil) // no task record names a product
 	run := f.started(taskA)
-	_, err := run.BeginTask(f.git, taskA)
-	require.NoError(t, err)
+	f.begin(run, taskA)
 	rep, err := f.reload(run).Report(nil)
 	require.NoError(t, err)
 	assert.Equal(t, buildrun.ProductID("app"), rep.Product)
 	assert.Equal(t, buildrun.Path(f.ws.Root), rep.ProductFolder)
 	assert.Equal(t, buildrun.Planning, rep.Tasks[0].Status)
+}
+
+// ---- the fixes around a task's start and end ----
+
+func TestStartingAgainThrowsAwayOnlyWhatACutOffPassLeft(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		stopped bool
+	}{{"cut off", false}, {"stopped", true}} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t, nil)
+			run := f.started(taskA)
+			f.begin(run, taskA)
+			if c.stopped {
+				_, err := run.StopTask(f.git, taskA, buildrun.CodeBroken, "")
+				require.NoError(t, err)
+			}
+			f.git.Write(run.Worktree, "left.go", "x")
+			f.start()
+			_, there := f.git.Read(run.Worktree, "left.go")
+			assert.Equal(t, c.stopped, there)
+		})
+	}
+}
+
+func TestATaskIsntBegunWhileItsBlockerIsUnfinished(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.started(taskA, taskB)
+	_, err := run.BeginTask(f.git, run.BlockersOf(f.ws.Load()), taskB)
+	assert.EqualError(t, err, "task_bbbbbb is waiting: it can't begin planning: it is blocked by task_aaaaaa, which is waiting")
+	assert.Equal(t, buildrun.Waiting, task(t, f.reload(run), taskB).Status)
+}
+
+func TestFinishingThrowsAwayUncommittedChanges(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.started(taskA)
+	f.begin(run, taskA)
+	_, err := run.SavePlan(f.ws.Load(), taskA, plan())
+	require.NoError(t, err)
+	ts := task(t, run, taskA)
+	require.NoError(t, ts.RecordBrief(passed("b1")))
+	require.NoError(t, ts.RecordBrief(passed("b2")))
+	f.git.Write(run.Worktree, "left.go", "x")
+	_, err = run.FinishTask(f.git, taskA, nil)
+	require.Error(t, err)
+	_, there := f.git.Read(run.Worktree, "left.go")
+	assert.True(t, there, "a task that may not finish throws nothing away")
+
+	head, err := f.git.Head(run.Worktree)
+	require.NoError(t, err)
+	_, err = run.SaveReview(taskA, buildrun.CodeReview{})
+	require.NoError(t, err)
+	require.NoError(t, ts.RecordSuite(buildrun.SuiteResult{Commit: head, Passed: true}))
+	_, err = run.FinishTask(f.git, taskA, nil)
+	require.NoError(t, err)
+	_, there = f.git.Read(run.Worktree, "left.go")
+	assert.False(t, there)
 }

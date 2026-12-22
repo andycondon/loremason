@@ -119,6 +119,18 @@ func TestResume(t *testing.T) {
 		}
 	}
 	planning := func(t *testing.T) *buildrun.TaskState { return stateIn(t, buildrun.Planning) }
+	// b1 failed for good, b2 still to build
+	failed := func(t *testing.T) *buildrun.TaskState {
+		ts := stateIn(t, buildrun.Building)
+		require.NoError(t, ts.RecordBrief(buildrun.BriefResult{Brief: "b1", Tries: 2}))
+		return ts
+	}
+	// every brief final, b1 by failing
+	builtWithAFailure := func(t *testing.T) *buildrun.TaskState {
+		ts := failed(t)
+		require.NoError(t, ts.RecordBrief(passed("b2")))
+		return ts
+	}
 	cases := []struct {
 		name      string
 		from      func(*testing.T) *buildrun.TaskState
@@ -130,6 +142,10 @@ func TestResume(t *testing.T) {
 		{name: "stopped with no plan", from: stopped(planning), want: buildrun.Planning},
 		{name: "building", from: half, want: buildrun.Building, results: []buildrun.BriefResult{passed("b1")}, remaining: []buildrun.BriefID{"b2"}},
 		{name: "stopped with a saved plan", from: stopped(half), want: buildrun.Building, results: []buildrun.BriefResult{passed("b1")}, remaining: []buildrun.BriefID{"b2"}},
+		{name: "building after a final failure", from: failed, want: buildrun.Building, remaining: []buildrun.BriefID{"b1", "b2"}},
+		{name: "stopped building after a final failure", from: stopped(failed), want: buildrun.Building, remaining: []buildrun.BriefID{"b1", "b2"}},
+		{name: "in review with a failed brief", from: builtWithAFailure, want: buildrun.InReview, results: []buildrun.BriefResult{{Brief: "b1", Tries: 2}, passed("b2")}},
+		{name: "stopped in review with a failed brief", from: stopped(builtWithAFailure), want: buildrun.InReview, results: []buildrun.BriefResult{{Brief: "b1", Tries: 2}, passed("b2")}},
 		{name: "in review", from: reviewed, want: buildrun.InReview, results: []buildrun.BriefResult{passed("b1"), passed("b2")}},
 		{name: "stopped with every brief built", from: stopped(reviewed), want: buildrun.InReview, results: []buildrun.BriefResult{passed("b1"), passed("b2")}},
 	}

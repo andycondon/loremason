@@ -84,8 +84,20 @@ func (f *fixture) started(tasks ...buildrun.RecordID) *buildrun.Run {
 	for i, id := range tasks {
 		names[i] = string(id)
 	}
-	require.NoError(f.t, run.SaveTasks(f.ws.Load(), names))
+	require.NoError(f.t, run.SaveTasks(f.ws.Load(), written(names...)))
 	return run
+}
+
+// written is the tasks as their writer leaves them, with the test commands.
+func written(names ...string) buildrun.Written {
+	return buildrun.Written{Tasks: names, Suite: "suite", SlowTests: "slow"}
+}
+
+// begin begins a task that nothing unfinished blocks.
+func (f *fixture) begin(run *buildrun.Run, id buildrun.RecordID) {
+	f.t.Helper()
+	_, err := run.BeginTask(f.git, run.BlockersOf(f.ws.Load()), id)
+	require.NoError(f.t, err)
 }
 
 // reload reads the run back from its folder.

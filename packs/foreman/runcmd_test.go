@@ -50,7 +50,7 @@ func TestRunCommandIsWired(t *testing.T) {
 	require.NotEmpty(t, folder)
 	on := []string{"--run", folder, "--task", task}
 
-	saved := ok(`["`+task+`"]`, "save-tasks", "--run", folder)
+	saved := ok(`{"tasks": ["`+task+`"], "suite": "make test"}`, "save-tasks", "--run", folder)
 	assert.Equal(t, task, saved["next"])
 	assert.Equal(t, "planning", ok("", append([]string{"begin-task"}, on...)...)["state"])
 	plan := `{"tests": [{"scenario": "One", "test": "TestOne", "layer": "domain"}], "briefs": [{"id": "b1", "wave": 1, "test": "go test"}]}`
@@ -80,7 +80,7 @@ func TestRunCommandIsWired(t *testing.T) {
 		"no task":              {args: []string{"begin-task", "--run", folder}, code: 2, want: "run begin-task needs --task"},
 		"no input":             {args: append([]string{"save-plan"}, on...), code: 1, want: "give a plan as JSON"},
 		"a misspelt field":     {stdin: `{"brief": []}`, args: append([]string{"save-plan"}, on...), code: 1, want: `unknown field "brief"`},
-		"two values":           {stdin: `[] []`, args: []string{"save-tasks", "--run", folder}, code: 1, want: "holds more than"},
+		"two values":           {stdin: `{} {}`, args: []string{"save-tasks", "--run", folder}, code: 1, want: "holds more than"},
 		"no run there":         {args: []string{"status", "--run", s.ws.Root}, code: 1, want: "holds no run"},
 	} {
 		_, code, errOut := run(c.stdin, c.args...)

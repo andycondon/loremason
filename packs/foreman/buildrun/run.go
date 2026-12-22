@@ -38,7 +38,8 @@ type StartRequest struct {
 // one when there is none. It refuses a PRD that isn't accepted and a product
 // the workspace doesn't list. A run taken up gets its worktree back when the
 // folder is missing, and each task it had begun is resumed
-// (TaskState.Resume). A new run gets a run folder, and a worktree on a new
+// (TaskState.Resume). When one of them was cut off, not stopped, the
+// worktree's uncommitted changes are thrown away first. A new run gets a run folder, and a worktree on a new
 // branch at the product folder's head.
 func Start(req StartRequest, git Git) (*Run, error) {
 	g, _, err := graph.Load(req.Workspace.Root, req.Types, req.Workspace.Config.Allow)
@@ -160,6 +161,13 @@ func (r *Run) takeUp(git Git) error {
 	if err := r.onBranch(git); err != nil {
 		return err
 	}
+	// A person may be working in the worktree after a stop, so only what a
+	// cut-off pass left is thrown away.
+	if slices.ContainsFunc(r.Tasks, (*TaskState).underWay) {
+		if err := git.Discard(r.Worktree); err != nil {
+			return err
+		}
+	}
 	for _, t := range r.Tasks {
 		if t.Status == Waiting || t.Status == Finished {
 			continue
@@ -201,11 +209,14 @@ func (r *Run) head(git Git) (Commit, error) {
 }
 
 // BeginTask moves a waiting task to planning, from the branch's head, and
-// saves it.
-func (r *Run) BeginTask(git Git, id RecordID) (*TaskState, error) {
+// saves it. It refuses while a task of the run that blocks it isn't finished.
+func (r *Run) BeginTask(git Git, blockers Blockers, id RecordID) (*TaskState, error) {
 	t, err := r.Task(id)
 	if err != nil {
 		return nil, err
+	}
+	if b := r.unfinishedBlocker(blockers, id); b != nil && t.Status == Waiting {
+		return nil, t.refuse("begin planning", fmt.Sprintf("it is blocked by %s, which is %s", b.Task, b.Status))
 	}
 	head, err := r.head(git)
 	if err != nil {
@@ -249,7 +260,8 @@ func (r *Run) SaveReview(id RecordID, review CodeReview) (*TaskState, error) {
 }
 
 // FinishTask finishes a task on the branch's head (TaskState.Finish), adding
-// the items it leaves open, and saves it.
+// the items it leaves open, throws away the worktree's uncommitted changes so
+// the next task starts clean, and saves it.
 func (r *Run) FinishTask(git Git, id RecordID, open []OpenItem) (*TaskState, error) {
 	t, err := r.Task(id)
 	if err != nil {
@@ -268,6 +280,9 @@ func (r *Run) FinishTask(git Git, id RecordID, open []OpenItem) (*TaskState, err
 		return nil, err
 	}
 	t.OpenItems = append(t.OpenItems, open...)
+	if err := git.Discard(r.Worktree); err != nil {
+		return nil, err
+	}
 	return t, r.store().SaveTask(t)
 }
 

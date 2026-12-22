@@ -23,9 +23,8 @@ func TestSaveTasksSavesThemWaitingInBuildOrder(t *testing.T) {
 func TestSaveTasksKeepsTheStateOfATaskTheRunHas(t *testing.T) {
 	f := newFixture(t, nil)
 	run := f.started(taskA)
-	_, err := run.BeginTask(f.git, taskA)
-	require.NoError(t, err)
-	require.NoError(t, run.SaveTasks(f.ws.Load(), []string{string(taskA), string(taskC)}))
+	f.begin(run, taskA)
+	require.NoError(t, run.SaveTasks(f.ws.Load(), written(string(taskA), string(taskC))))
 	got := f.reload(run)
 	assert.Equal(t, buildrun.Planning, task(t, got, taskA).Status)
 	assert.Equal(t, buildrun.Waiting, task(t, got, taskC).Status)
@@ -58,11 +57,22 @@ func TestSaveTasksRefuses(t *testing.T) {
 		"no record is called `task_zzzzzz`":     {"task_zzzzzz"},
 		"no tasks to save":                      {},
 	} {
-		assert.ErrorContains(t, run.SaveTasks(f.ws.Load(), names), want)
+		assert.ErrorContains(t, run.SaveTasks(f.ws.Load(), written(names...)), want)
 		assert.Empty(t, run.Tasks)
 		assert.Empty(t, f.reload(run).Tasks)
 	}
 
 	f.ws.Edit("task/"+string(after)+".md", string(outside), string(done))
-	assert.NoError(t, run.SaveTasks(f.ws.Load(), []string{string(after)}))
+	assert.NoError(t, run.SaveTasks(f.ws.Load(), written(string(after))))
+}
+
+func TestSaveTasksKeepsTheTestCommands(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.start()
+	err := run.SaveTasks(f.ws.Load(), buildrun.Written{Tasks: []string{string(taskA)}})
+	assert.ErrorContains(t, err, "no `suite`")
+	require.NoError(t, run.SaveTasks(f.ws.Load(), buildrun.Written{Tasks: []string{string(taskA)}, Suite: "make test"}))
+	got := f.reload(run)
+	assert.Equal(t, buildrun.Command("make test"), got.Suite)
+	assert.Empty(t, got.SlowTests)
 }

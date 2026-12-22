@@ -11,6 +11,8 @@ exit 0
   "branch": "r",
   "baseCommit": "c0",
   "loremason": "test",
+  "suite": "make test",
+  "slowTests": "make slow",
   "runFolder": "<ws>/.loremason/runs/r",
   "tasks": [
     {

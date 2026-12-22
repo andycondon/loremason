@@ -52,13 +52,26 @@ func blockersOf(n *graph.Node) []RecordID {
 	return ids
 }
 
-// SaveTasks adds the written tasks that names name to the run, each waiting,
-// and saves them. It refuses them all when one isn't an accepted task, waits
-// on something outside the run that isn't done, or is in a circle of
-// blockers. A task the run already has keeps its state.
-func (r *Run) SaveTasks(records *graph.Graph, names []string) error {
+// Written is what writing a run's tasks leaves: the tasks, and the commands
+// that test the product they change.
+type Written struct {
+	Tasks     []string `json:"tasks"`
+	Suite     Command  `json:"suite"`
+	SlowTests Command  `json:"slowTests"`
+}
+
+// SaveTasks adds the written tasks to the run, each waiting, and saves them
+// with the test commands. It refuses them all when there is no full test
+// suite command, or one of the tasks isn't an accepted task, waits on
+// something outside the run that isn't done, or is in a circle of blockers. A
+// task the run already has keeps its state.
+func (r *Run) SaveTasks(records *graph.Graph, w Written) error {
+	names := w.Tasks
 	if len(names) == 0 {
 		return errors.New("no tasks to save")
+	}
+	if strings.TrimSpace(string(w.Suite)) == "" {
+		return errors.New("no `suite`: give the command that runs the product's full test suite")
 	}
 	in := map[RecordID]bool{}
 	for _, t := range r.Tasks {
@@ -103,7 +116,11 @@ func (r *Run) SaveTasks(records *graph.Graph, names []string) error {
 		r.Tasks = all
 		return err
 	}
-	// Written in build order.
+	r.Suite, r.SlowTests = w.Suite, w.SlowTests
+	if err := r.store().SaveRun(r); err != nil {
+		return err
+	}
+	// The tasks are written in build order.
 	fresh = fresh[:0]
 	for _, t := range order {
 		if !slices.Contains(all, t) {

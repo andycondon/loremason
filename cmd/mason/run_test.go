@@ -32,6 +32,7 @@ func TestRunStatusGolden(t *testing.T) {
 	require.NoError(t, s.SaveRun(&buildrun.Run{
 		ID: "r", PRD: "prd_aaaaaa", Product: "app", ProductFolder: "/app",
 		Workspace: buildrun.Path(w.Root), Worktree: "/wt", Branch: "r", BaseCommit: "c0", Loremason: testws.Version,
+		Suite: "make test", SlowTests: "make slow",
 	}))
 	require.NoError(t, s.SaveNewTasks([]*buildrun.TaskState{
 		{Task: "task_aaaaaa", Status: buildrun.Stopped, StartCommit: "c0", Stopped: &buildrun.Halt{Reason: buildrun.CodeBroken, During: buildrun.InReview}},
@@ -48,7 +49,7 @@ func TestForemanWiresTheRun(t *testing.T) {
 	newWorkspace(t, nil)
 	folder := t.TempDir()
 	require.NoError(t, buildrun.Store{Folder: folder}.SaveRun(&buildrun.Run{ID: "r"}))
-	useStdin(t, "[]")
+	useStdin(t, `{"tasks": []}`)
 	code, _, errOut := mason("run", "save-tasks", "--run", folder)
 	assert.Equal(t, 1, code, errOut)
 

@@ -144,14 +144,20 @@ func (t *TaskState) Stop(reason StopReason, detail string) error {
 
 // Resume takes up a task again when its run is started again, from what it
 // has kept. With no plan it goes back to planning with nothing else kept but
-// its start commit. With a plan brief that has neither passed nor failed for
-// good it goes to building, those briefs' results dropped. Otherwise it goes
-// to in_review, with the code review, its fixes' results and the last test
-// suite cleared. A stopped task resumes the same way. A waiting task has
+// its start commit. A task that was building keeps the results of the briefs
+// that passed, so the others, those that failed for good included, are built
+// again; one that was in review keeps every final result of its plan's
+// briefs. It goes to building when a plan brief is left and to in_review
+// otherwise, with the code review, its fixes' results and the last test suite
+// cleared. A stopped task resumes by where it stopped. A waiting task has
 // nothing to resume, and a finished one is never reopened.
 func (t *TaskState) Resume() error {
 	if t.Status == Waiting || t.Status == Finished {
 		return t.refuse("resume", "")
+	}
+	was := t.Status
+	if t.Stopped != nil {
+		was = t.Stopped.During
 	}
 	t.Stopped, t.Review, t.Suite = nil, nil, nil
 	if t.Plan == nil {
@@ -159,13 +165,19 @@ func (t *TaskState) Resume() error {
 		return nil
 	}
 	t.Briefs = slices.DeleteFunc(t.Briefs, func(r BriefResult) bool {
-		return !r.Final() || !slices.ContainsFunc(t.Plan.Briefs, func(b Brief) bool { return b.ID == r.Brief })
+		return !r.Final() || (was == Building && !r.Passed) || !slices.ContainsFunc(t.Plan.Briefs, func(b Brief) bool { return b.ID == r.Brief })
 	})
 	t.Status = InReview
 	if !t.allFinal(t.Plan.Briefs) {
 		t.Status = Building
 	}
 	return nil
+}
+
+// underWay reports whether the task is begun and neither finished nor
+// stopped.
+func (t *TaskState) underWay() bool {
+	return t.Status == Planning || t.Status == Building || t.Status == InReview
 }
 
 // Remaining lists the briefs still to build: the plan's while building, and
