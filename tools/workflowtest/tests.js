@@ -179,11 +179,13 @@ test('no findings: one step saves the review and finishes', async function () {
   has('then finish and status', prompt('finish-task A'), "mason run finish-task --run '/runs/R' --task A < /dev/null\nmason run status --run '/runs/R'")
 })
 
-test('long checks are not cut off', async function () {
+test('long checks are waited for until they end', async function () {
   setup([task('A')])
   await runScript()
-  has('wave', prompt('check-wave A'), 'in the background')
-  has('task', prompt('check-task A'), 'in the background')
+  has('wave prints its end', prompt('check-wave A'), 'echo "the command ended: $?"')
+  has('wave waits for it', prompt('check-wave A'), "until grep -q '^the command ended:'")
+  has('task prints its end', prompt('check-task A'), 'echo "the command ended: $?"')
+  has('task waits for it', prompt('check-task A'), "until grep -q '^the command ended:'")
 })
 
 test('slow tests that fail are a finding, and still failing an open item', async function () {

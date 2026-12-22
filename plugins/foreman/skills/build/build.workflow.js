@@ -89,13 +89,16 @@ const sh = (x) => "'" + String(x).split("'").join("'\\''") + "'"
 const mason = (step, task, rest) => `mason run ${step} --run ${sh(FOLDER)}${task ? ` --task ${task}` : ''}${rest || ''}`
 const feed = (value) => (value === undefined ? ' < /dev/null' : ` <<'JSON'\n${JSON.stringify(value)}\nJSON`)
 
-// run is a step that only runs commands, on a cheap model at low effort.
+// run is a step that only runs commands, on a cheap model at low effort. A
+// long command prints ENDED after it, so waiting for one that outlasts its
+// shell call ends when it does, and not after a guessed time.
+const ENDED = 'the command ended:'
+const LONG = `Run it with one foreground Bash call, with the longest timeout Bash allows (600000 ms). Most of these commands end in seconds, so never sleep for a fixed time. Only when Bash says it moved the command to the background, wait with this, putting the output file Bash names in place of FILE, with the same timeout, and again for as long as it is cut off:
+until grep -q '^${ENDED}' FILE; do sleep 2; done; cat FILE`
 function run(step, task, command, ask, schema, good, opts) {
-  const how = opts && opts.long
-    ? 'Run it with Bash in the background and wait for it to exit: a foreground shell call is cut off before it ends.'
-    : 'Run it with Bash.'
+  const long = opts && opts.long
   return call(step, `mason: ${task}`,
-    `Run this one command exactly as written, and no other command. ${how}\n\n${command}\n\nThen return ${ask}`,
+    `Run this command exactly as written, and no other command${long ? ' but the wait below' : ''}. ${long ? LONG : 'Run it with Bash.'}\n\n${command}${long ? `\necho "${ENDED} $?"` : ''}\n\nThen return ${ask}`,
     { phase: 'Build', model: 'sonnet', effort: 'low', schema }, good)
 }
 
