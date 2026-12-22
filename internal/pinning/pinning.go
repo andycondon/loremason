@@ -515,6 +515,8 @@ func allNonBreaking(revs []graph.Revision, after int) bool {
 // When the record takes its status from one its type reopens on a change (a
 // requirement under an accepted PRD), the plan also puts that record's status
 // back, with a trail naming n and trail's session and actor (see reopen).
+// A locked record that nothing seals yet (an accepted PRD no link pins) needs
+// no new revision, so the plan only puts its status back.
 // A holder whose file can't be read is refused before anything else
 // (unreadHolder), since whether its status seals n is unknown.
 func Revise(n *graph.Node, breaking bool, broken Broken, today, commit string, trail Trail) (*Plan, error) {
@@ -522,10 +524,16 @@ func Revise(n *graph.Node, breaking bool, broken Broken, today, commit string, t
 		return nil, err
 	}
 	p, rev, err := openRevision(n, breaking, broken, today, commit)
-	if err != nil {
+	var inPlace *noRevisionNeeded
+	switch {
+	case errors.As(err, &inPlace) && n.Reopens() != nil:
+		p = newPlan()
+		p.say(n.File, "nothing seals revision %d yet, so no new revision is needed; make the edit now, then run `mason sync`", inPlace.rev)
+	case err != nil:
 		return nil, err
+	default:
+		p.say(n.File, "open revision %d (%s); make the edit now, then run `mason sync`", rev, revisionKind(breaking))
 	}
-	p.say(n.File, "open revision %d (%s); make the edit now, then run `mason sync`", rev, revisionKind(breaking))
 	if err := p.reopen(n, broken, graph.SetByRevise, trail); err != nil {
 		return nil, err
 	}

@@ -84,18 +84,30 @@ func (n *Node) StatusSources() []*Node {
 	return out
 }
 
-// Reopens returns the record whose status changing the node's record puts
-// back (StatusFrom.Reopens: a requirement's accepted PRD goes back to
-// proposed), or nil when there is none now: the type reopens nothing, the
-// record holds its own status, or the holder's status isn't one Reopens.At
-// lists.
+// Locked reports whether the node's record is at a status that locks it
+// (registry.Type.Locked), such as an accepted PRD: changing it, or a record
+// that takes its status from it, needs reopening it first.
+func (n *Node) Locked() bool {
+	rec := n.Record()
+	l := rec.Type().Locked
+	return l != nil && slices.Contains(l.At, rec.Status())
+}
+
+// Reopens returns the locked record that changing the node's record puts back
+// to an earlier status: the record itself (an accepted PRD goes back to
+// proposed), or the one it takes its status from (a requirement's accepted
+// PRD). It is nil when there is none now: the type reopens nothing, the
+// record holds its own status, or the holder isn't Locked.
 func (n *Node) Reopens() *Node {
+	if n.Locked() {
+		return n.Record()
+	}
 	from := n.Type().StatusFrom
 	if from == nil || from.Reopens == nil {
 		return nil
 	}
 	h := n.HeldStatus()
-	if !h.Inherited() || !slices.Contains(from.Reopens.At, h.Status) {
+	if !h.Inherited() || !h.Holder.Locked() {
 		return nil
 	}
 	return h.Holder

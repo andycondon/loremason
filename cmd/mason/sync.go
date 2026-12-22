@@ -212,6 +212,7 @@ var reviseCmd = &cli.Command{
 	Setup: func(fs *flag.FlagSet) cli.Action {
 		breaking := fs.Bool("breaking", false, "the new revision removes or narrows something")
 		nonBreaking := fs.Bool("non-breaking", false, "the new revision only adds or clarifies")
+		reopen := fs.Bool("reopen", false, "change an accepted PRD or one of its requirements, putting the PRD back to proposed")
 		return func(env *cli.Env, args []string) error {
 			if *breaking == *nonBreaking {
 				return cli.Usagef("say whether the change is --breaking (it removes or narrows something) or --non-breaking (it only adds or clarifies)")
@@ -237,6 +238,11 @@ var reviseCmd = &cli.Command{
 			n, err := res.Graph.Lookup(args[0])
 			if err != nil {
 				return err
+			}
+			if !*reopen {
+				if err := pinning.CheckLocked(n); err != nil {
+					return err
+				}
 			}
 			plan, err := pinning.Revise(n, *breaking, res.Broken(), today(), commitOf(w.Root, n.File.Path), pinning.Trail{Session: key, Actor: actor})
 			if err != nil {

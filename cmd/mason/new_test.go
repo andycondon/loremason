@@ -54,7 +54,8 @@ func TestNewGeneratedFlagsNeverCollideWithItsOwn(t *testing.T) {
 
 // ---- what new does beside writing the record ----
 
-// A requirement written under an accepted PRD puts the PRD back to proposed,
+// A requirement written under an accepted PRD is refused, writing nothing,
+// without --reopen. With it, the PRD goes back to proposed,
 // with a trail naming the requirement, the session and the actor.
 func TestNewRequirementPutsItsAcceptedPRDBackToProposed(t *testing.T) {
 	w := newWorkspace(t, map[string]string{
@@ -65,7 +66,13 @@ func TestNewRequirementPutsItsAcceptedPRDBackToProposed(t *testing.T) {
 	mustMason(t, "sync")
 	t.Setenv("LOREMASON_SESSION", "k1")
 	t.Setenv("LOREMASON_ACTOR", "act_a1a1a1")
-	code, _, errOut := mason("new", "requirement", "--title", "Ranks by date", "--part-of", "prd_a1a1a1")
+	before := w.Read("prd/prd_a1a1a1.md")
+	code, out, errOut := mason("new", "requirement", "--title", "Ranks by date", "--part-of", "prd_a1a1a1")
+	require.Equal(t, 1, code, errOut)
+	assert.Empty(t, out)
+	assert.Contains(t, errOut, "prd_a1a1a1 is accepted, so it is locked")
+	assert.Equal(t, before, w.Read("prd/prd_a1a1a1.md"))
+	code, _, errOut = mason("new", "requirement", "--title", "Ranks by date", "--part-of", "prd_a1a1a1", "--reopen")
 	require.Equal(t, 0, code, errOut)
 	req := newRecordOnDisk(t, w.Root, "requirement", "req_a1a1a1")
 	prd := nodeOnDisk(t, w.Root, "prd_a1a1a1")

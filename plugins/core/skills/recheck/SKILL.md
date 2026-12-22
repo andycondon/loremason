@@ -14,6 +14,7 @@ Re-check one step at a time, starting at the record directly built on what chang
 
 ## Rules
 
+- An accepted PRD is locked, with its requirements: `mason revise` on either refuses without `--reopen`, which puts the PRD back to proposed. Pass it only when the person asked for that change; otherwise say what needs changing, and leave it to them.
 - If the record is an accepted decision, never write a drop, retarget or revision. Draft it and show it to the person who decided. A "still holds" on it stays quiet: write it with step 3.
 - If you are unsure whether it still holds, treat it as needing to change.
 - Never re-bare a stale pin to clear it. `mason sync` would re-pin it with no evidence.

@@ -105,6 +105,15 @@ func TestSpecStage(t *testing.T) {
 			s.Requirements = append(s.Requirements, sreq("req_r2r2r2", false, true, "prd_c3c3c3"))
 			return s
 		}, Known{}, StageReport{Stage: StagePRD, Missing: []Missing{m(PRDNotAccepted, prd("prd_c3c3c3"))}}},
+		{"proposed PRD beside an accepted one with a requirement no task implements", func() Spec {
+			s := met()
+			s.PRDs = append(s.PRDs, sprd("prd_c3c3c3", false))
+			s.Requirements = append(s.Requirements,
+				sreq("req_r2r2r2", true, false, "prd_b2b2b2"),
+				sreq("req_r3r3r3", false, false, "prd_c3c3c3"))
+			return s
+		}, Known{}, StageReport{Stage: StagePRD, Missing: []Missing{
+			m(PRDNotAccepted, prd("prd_c3c3c3")), m(Unimplemented, sreq("req_r2r2r2", true, false).Summary)}}},
 		{"PRD stage, kind then ID", func() Spec {
 			return Spec{
 				PRDs: []SpecPRD{sprd("prd_b2b2b2", true), sprd("prd_c3c3c3", false), sprd("prd_d4d4d4", false), sprd("prd_e5e5e5", true)},

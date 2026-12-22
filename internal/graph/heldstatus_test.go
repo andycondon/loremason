@@ -111,6 +111,12 @@ func TestStatusSourcesAndReopens(t *testing.T) {
 	if h := g.Node("req_b2b2b2").Reopens(); h != nil {
 		t.Errorf("a proposed PRD isn't reopened: %v", h)
 	}
+	if h := g.Node("prd_a1a1a1").Reopens(); h == nil || h.ID != "prd_a1a1a1" {
+		t.Errorf("Reopens = %v, want the accepted PRD itself", h)
+	}
+	if h := g.Node("prd_b2b2b2").Reopens(); h != nil {
+		t.Errorf("a proposed PRD isn't locked: %v", h)
+	}
 	if h := g.Node("req_d4d4d4").Reopens(); h != nil {
 		t.Errorf("a rejected requirement holds its own status: %v", h)
 	}

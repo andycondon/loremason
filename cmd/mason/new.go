@@ -53,6 +53,7 @@ var newCmd = &cli.Command{
 		reg := types()
 		title := fs.String("title", "", "the record's `title`")
 		initiative := fs.String("initiative", "", "the `initiative` of the session's activity, for "+words.OrList(reg.SessionAttached()))
+		reopen := false
 		// A flag for each edge of the type, so a link is made as the record
 		// is. An unknown type has none: the action reports it.
 		links := map[string]*refs{}
@@ -73,6 +74,9 @@ var newCmd = &cli.Command{
 					usage = "" // refused below, so not offered: only `mason hollow` links a tracked record to its issue
 				}
 				fs.Var(r, edgeFlag(name), usage)
+			}
+			if typ.StatusFrom != nil && typ.StatusFrom.Reopens != nil {
+				fs.BoolVar(&reopen, "reopen", false, fmt.Sprintf("add to an accepted %s, putting it back to %s", words.OrList(typ.StatusHolders()), typ.StatusFrom.Reopens.To))
 			}
 		}
 		return func(env *cli.Env, args []string) error {
@@ -116,6 +120,11 @@ var newCmd = &cli.Command{
 			if err != nil {
 				return err
 			}
+			if !reopen {
+				if err := checkHolderLocked(w, typ, given); err != nil {
+					return err
+				}
+			}
 			actv, madeActv, err := attachSession(env, w, typ, *initiative, len(given["generated_by"]) > 0, "pass --initiative, or run mason session <slug>, to attach it", now)
 			if err != nil {
 				return err
@@ -150,6 +159,28 @@ var newCmd = &cli.Command{
 			return nil
 		}
 	},
+}
+
+// checkHolderLocked refuses a new record that would take its status from a
+// locked one (a requirement under an accepted PRD), before anything is
+// written. A holder whose file can't be read isn't known to be locked:
+// reopenHolder reports it. The caller holds the lock.
+func checkHolderLocked(w *workspace.Workspace, typ *registry.Type, given map[string][]string) error {
+	if typ.StatusFrom == nil || typ.StatusFrom.Reopens == nil {
+		return nil
+	}
+	g, _, err := graph.Load(w.Root, types(), w.Config.Allow)
+	if err != nil {
+		return err
+	}
+	for _, id := range given[typ.StatusFrom.Edge] {
+		if h := g.Node(id); h != nil && typ.StatusFrom.Holds(h.Type().Name) {
+			if err := pinning.CheckLocked(h); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // reopenHolder puts back the status of the record the new record takes its
