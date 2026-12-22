@@ -36,7 +36,7 @@ Run `mason show <initiative ID>`. "In force" means not rejected, deprecated or s
 **The mode** follows from that:
 - **A new PRD:** the mode is `new`. When other PRDs are in force, note each one's ID for the brief, and the part of the initiative the new one covers, in the person's words; if they didn't say which part, ask.
 - **An accepted PRD, or any other in force that isn't proposed** (such as `leaning`): the mode is `accepted <prd>`. The agent writes nothing; it lists the requirements it would add or reword. An accepted PRD and its requirements are locked: `mason` refuses to change them without `--reopen`, which puts the PRD back to proposed. Whether to reopen it is the person's call, so ask once they have seen the list, saying which of its tasks are already in progress or done. When they say yes, run `mason revise <prd> --breaking --reopen` (for a PRD that isn't accepted, such as `leaning`, run `mason status proposed <prd>` instead), ask about the requirements filed on the initiative, as below, and run step 3 again in the mode `revise <prd>`. Never pass `--reopen` otherwise.
-- **A proposed PRD:** the mode is `revise <prd>`. The agent revises that PRD and its requirements in place, and writes no other PRD. Each record whose meaning changes gets a breaking revision, so each tech spec that elaborates it, and each task that implements a changed requirement, is left for a re-check; a record nothing seals yet is edited in place, since nothing waits on it.
+- **A proposed PRD:** the mode is `revise <prd>`. The agent revises that PRD and its requirements in place, and writes no other PRD. Each record whose meaning changes gets a breaking revision, so each task that implements a changed requirement, is left for a re-check; a record nothing seals yet is edited in place, since nothing waits on it.
 
 **Requirements filed on the initiative:** unless the mode is `accepted`, show the person each one (its ID and its statement), and ask, for each, whether this run's PRD takes it in or it is left where it is. Wait for the answers, and write nothing until they give them. In `accepted` mode, only note them for the report, until the person says to reopen the PRD.
 
@@ -74,7 +74,6 @@ Give the person:
 - the PRD's ID, and whether it was written, revised or, when accepted, left unchanged; for an accepted one, name it, say it wasn't changed, and list the requirements the agent would add or reword and whether the person reopened it;
 - each requirement written, revised or taken in, with the accepted decision it rests on;
 - each requirement the new draft drops: it is unchanged, and its status is the person's to set (`mason status rejected <requirement>`, or keep it); until then it waits for a re-check against the revised PRD;
-- each tech spec left for a re-check, by ID (`mason where <slug>` lists it under "needs a re-check");
 - each requirement filed on the initiative that was left where it is;
 - each accepted decision that no requirement under any PRD in force covers, for a later PRD or this one;
 - the ideas the PRD draws on, and the open ideas it doesn't;

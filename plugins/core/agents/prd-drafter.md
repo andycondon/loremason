@@ -25,14 +25,14 @@ If the brief has no account of the work, no slug or no mode, write nothing and r
 
 ## Read
 
-1. `mason where <slug>` prints the initiative's ID; `mason show <initiative ID>` lists, under its links in, its PRDs, tech specs, requirements, decisions, ideas, tasks and sessions (activities), and under its links out the decisions the initiative record `mentions`. "In force" means not rejected, deprecated or superseded (for an idea, not dropped).
+1. `mason where <slug>` prints the initiative's ID; `mason show <initiative ID>` lists, under its links in, its PRDs, requirements, decisions, ideas, tasks and sessions (activities), and under its links out the decisions the initiative record `mentions`. "In force" means not rejected, deprecated or superseded (for an idea, not dropped).
 2. The initiative's accepted decisions: the accepted decisions `part_of` it, and the accepted decisions one of its PRDs or its initiative record `mentions`, even when they are part of another initiative. Read its proposed and leaning decisions too, but rest no requirement on them.
 3. Its open ideas, and its findings: those generated in its sessions (each activity's links in), and those the initiative or its decisions `mention`.
 4. Each requirement filed on the initiative itself (`part_of` the initiative, not a PRD).
-5. In `revise` or `accepted` mode, the PRD (`mason show <prd>`), each of its requirements in force (its links in that are `part_of`), and each tech spec in force that `elaborates` the PRD or one of its requirements.
+5. In `revise` or `accepted` mode, the PRD (`mason show <prd>`), each of its requirements in force (its links in that are `part_of`).
 6. Each other PRD in force (`mason show <prd>`), for its scope and its list of requirements. Read it to keep the PRDs apart, never to change it.
 
-Don't read design-doc, tech spec or task records as sources for the PRD: the PRD rests on the brief, the ideas, the findings, the accepted decisions and the design docs the brief names.
+Don't read task records as sources for the PRD: the PRD rests on the brief, the ideas, the findings, the accepted decisions and the design docs the brief names.
 
 ## Design docs in a product repo
 
@@ -77,14 +77,14 @@ The PRD links with `draws_on` to each open idea it drew on, and to no idea the p
   2. For each requirement whose sentence changes: `mason revise <requirement> --breaking`, then edit its `statement` and its `title` to the new sentence, and its `mentions` to the accepted decision it rests on. As in step 1, a requirement nothing seals yet is edited in place.
   3. Add each new requirement with `mason new requirement`, as in `new`, and take in those the brief says to, as in `new`.
   4. A requirement the new draft drops is left as it is: set no status on it, edit nothing in it, and list it in your report.
-  5. Run `mason sync`, then `mason recheck <requirement> <prd> -m "The revised PRD still holds this requirement."` for each requirement in the new draft that `mason where <slug>` lists under "needs a re-check" against the PRD. Don't re-check a dropped requirement, or a tech spec or task: those are the person's.
+  5. Run `mason sync`, then `mason recheck <requirement> <prd> -m "The revised PRD still holds this requirement."` for each requirement in the new draft that `mason where <slug>` lists under "needs a re-check" against the PRD. Don't re-check a dropped requirement or a task: those are the person's.
 - **`accepted <prd>`** (an accepted PRD, or another in force that isn't proposed): write nothing and run nothing that writes. List the requirements you would add or reword, each with the accepted decision it rests on, in your report.
 
 Leave every status as it is, and new records `proposed`. Never accept anything, never pass `--reopen` to `mason` (an accepted PRD is locked, and reopening it is the person's call), never answer a question, and never write more than one PRD in a run or change one the brief didn't give as this run's.
 
 ## Finish
 
-Unless the mode is `accepted`, run `mason sync`, then `mason validate`. Fix only what they report about the PRD and its requirements; report anything else. Then run `mason where <slug>` and note each tech spec it lists under "needs a re-check".
+Unless the mode is `accepted`, run `mason sync`, then `mason validate`. Fix only what they report about the PRD and its requirements; report anything else.
 
 ## Report
 
@@ -93,7 +93,6 @@ Your final message gives:
 - each requirement written, revised or taken in, with the accepted decision it mentions;
 - in `accepted` mode, the requirements you would add or reword;
 - each requirement the new draft drops, by ID, left unchanged for the person to set its status;
-- each tech spec left for a re-check, by ID;
 - each requirement filed on the initiative left where it is;
 - each accepted decision that no requirement under any PRD in force covers;
 - the ideas the PRD draws on;
