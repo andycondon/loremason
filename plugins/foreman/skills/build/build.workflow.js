@@ -42,7 +42,7 @@ const logLine = (line, labels) => {
 const PASS = String(I.passStartedAt || '')
 let USAGE_READS = 0
 let AGENT_CALLS = 0
-// a brief's bounds: symbols each with one operation, files for new unexported helpers, packages moved, and the files it may change
+// a brief's bounds: symbols each with one operation, files for new unexported helpers, the folders of each package it moves, source and destination, and the files it may change
 const BOUNDS = { type: 'object', properties: { symbols: { type: 'array', items: { type: 'object', properties: { name: STR, op: STR }, required: ['name', 'op'] } }, helperFiles: STRS, packages: STRS, files: STRS }, required: ['symbols', 'helperFiles', 'packages', 'files'] }
 // one brief of a plan
 const BRIEF = { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, brief: STR, model: STR, test: STR, bounds: BOUNDS }, required: ['id', 'wave', 'title', 'brief', 'test', 'bounds'] }
@@ -233,7 +233,7 @@ const plansOff = (lines) => {
   return latest(lines).filter((l) => l.kind === 'brief' && files(l).length > STRAYS_OVER).map((l) => ({ task: l.task, round: l.round, id: l.id, strays: files(l) }))
 }
 
-// the exported symbols a brief changed beyond its bounds, from the api step's changed list (each {name, file, how}, how being 'added', 'removed' or 'signature'), in the files it touched: one its bounds don't name (op ''), and one they name whose change doesn't match its operation (added needs add, removed needs remove, signature needs change signature; change body allows none); a change in a folder its bounds' packages name, or a folder below one, is not drift
+// the exported symbols a brief changed beyond its bounds, from the api step's changed list (each {name, file, how}, how being 'added', 'removed' or 'signature'), in the files it touched: one its bounds don't name (op ''), and one they name whose change doesn't match its operation (added needs add, removed needs remove, signature needs change signature; change body allows none); a change in a folder its bounds' packages name (both folders of a move are listed, source and destination), or a folder below one, is not drift
 function symbolDrift(symbols, packages, changed, touched) {
   const want = { added: 'add', removed: 'remove', signature: 'change signature' }
   const out = []
@@ -966,7 +966,7 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
     const bd = b.bounds || EMPTY_BOUNDS
     const list = (a) => (a || []).join(', ') || 'none'
     const bounds = bd.symbols.length
-      ? `Bounds: the symbols you may touch, each with its one operation:\n${bd.symbols.map((y) => `- ${y.name} (${y.op})`).join('\n')}\nFiles where you may add new unexported helpers: ${list(bd.helperFiles)}\nPackages you may move: ${list(bd.packages)}\nFiles you may change: ${list(bd.files)}`
+      ? `Bounds: the symbols you may touch, each with its one operation:\n${bd.symbols.map((y) => `- ${y.name} (${y.op})`).join('\n')}\nFiles where you may add new unexported helpers: ${list(bd.helperFiles)}\nPackages you may move (both folders of each move, source and destination): ${list(bd.packages)}\nFiles you may change: ${list(bd.files)}`
       : `Bounds (files only): the files you may change: ${list(bd.files)}`
     const dv = b.derived ? [...(b.derived.callSites || []), ...(b.derived.goldenFiles || [])] : []
     const derived = dv.length ? `\nDerived from your bounds (call sites and golden files your changes reach; you may change them too): ${dv.join(', ')}` : ''
@@ -1514,7 +1514,7 @@ Return summary (a short result) and stopped (true when its error says it stopped
   }
 
   // the text that says how a plan's briefs are returned and bounded
-  const BRIEF_RULES = `Return the briefs in order, each with its id, wave, title, full text, model, test and bounds. A brief's test is its one fast test command: it runs no slow test. A brief's bounds are symbols (each with its name, written <package>.<Name> (the package's last path element, then the symbol's name, as the change contract writes it), and one operation: add, change body, change signature or remove), helperFiles (the files where it may add new unexported helpers), packages (any package it moves) and files (the files it may change; for a symbol brief, the files holding its symbols). Don't list call sites or golden files in the bounds.`
+  const BRIEF_RULES = `Return the briefs in order, each with its id, wave, title, full text, model, test and bounds. A brief's test is its one fast test command: it runs no slow test. A brief's bounds are symbols (each with its name, written <package>.<Name> (the package's last path element, then the symbol's name, as the change contract writes it), and one operation: add, change body, change signature or remove), helperFiles (the files where it may add new unexported helpers), packages (the folders of any package it moves: each move's source folder and its destination folder, each its own entry) and files (the files it may change; for a symbol brief, the files holding its symbols). Don't list call sites or golden files in the bounds.`
 
   // plan
   let taskStart = ''

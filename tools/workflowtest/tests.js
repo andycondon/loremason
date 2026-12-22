@@ -153,7 +153,7 @@ var TESTS = {
     var p = PROMPTS['task_A B1']
     eq('symbols', has('task_A coverage') && p.indexOf('- Foo (add)\n- Bar (change signature)') >= 0, true)
     eq('helper', p.indexOf('Files where you may add new unexported helpers: x/h.go') >= 0, true)
-    eq('package', p.indexOf('Packages you may move: x/pkg') >= 0, true)
+    eq('package', p.indexOf('Packages you may move (both folders of each move, source and destination): x/pkg') >= 0, true)
     eq('files', p.indexOf('Files you may change: x/a.go') >= 0, true)
   },
   'a symbol with an operation outside the four fails the plan': async function () {
@@ -310,6 +310,22 @@ var TESTS = {
     await runOnce()
     eq('package gate', outOf('B1').gatePassed, true)
     eq('package symbols', driftOf('B1').symbols, [])
+  },
+  'a package move whose bounds name both folders lists neither end as drift': async function () {
+    var setup = function (packages) {
+      CONTRACTOF.task_A = 'plan_a'
+      PLANS.task_A = [brief('B0', 0, ['f0']), { id: 'B1', wave: 1, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: packages, files: ['f1'] } }]
+      FILES['task_A B1'] = ['f1', 'p/old/foo.go', 'p/new/foo.go']
+      GATE['task_A B1 gate api'] = apiChanged([{ name: 'example.com/p/old.Gone', file: 'p/old/foo.go', how: 'removed' }, { name: 'example.com/p/new.Gone', file: 'p/new/foo.go', how: 'added' }])
+    }
+    setup(['p/old', 'p/new'])
+    await runOnce()
+    eq('gate', outOf('B1').gatePassed, true)
+    eq('symbols', driftOf('B1').symbols, [])
+    reset()
+    setup(['p/old'])
+    await runOnce()
+    eq('unnamed destination', driftOf('B1').symbols, [{ name: 'example.com/p/new.Gone', file: 'p/new/foo.go', how: 'added', op: '' }])
   },
   'a named symbol changed beyond its operation passes the gate and is listed on the brief\'s line': async function () {
     CONTRACTOF.task_A = 'plan_a'
