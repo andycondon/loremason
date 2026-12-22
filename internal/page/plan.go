@@ -136,7 +136,10 @@ func Plan(root string, x *index.Index) (*Changes, diag.List, error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		want := README(o)
+		want, err := README(o)
+		if err != nil {
+			return nil, nil, err
+		}
 		full := filepath.Join(root, filepath.FromSlash(page))
 		if info, err := os.Stat(full); (err == nil && !info.Mode().IsRegular()) || errors.Is(err, syscall.ENOTDIR) {
 			why := fmt.Sprintf("`%s` is not a regular file, or is inside something that is not a folder, so it gets no page; move or delete it, then run `mason sync`", page)

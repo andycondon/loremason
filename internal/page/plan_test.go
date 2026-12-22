@@ -77,7 +77,7 @@ func TestPlanCatchesARecordChange(t *testing.T) {
 	if err := p.Apply(w.Root); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(t, w, "initiatives/alpha/README.md"); !strings.Contains(got, "[Brand new task](../../graph/task/task_t1t1t1.md)") {
+	if got := read(t, w, "initiatives/alpha/README.md"); !strings.Contains(got, "Brand new task ([task_t1t1t1](../../graph/task/task_t1t1t1.md))") {
 		t.Errorf("the new task isn't linked:\n%s", got)
 	}
 	syncPages(t, w)

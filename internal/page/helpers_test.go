@@ -135,6 +135,16 @@ func paths(ds diag.List) string {
 	return strings.Join(out, ",")
 }
 
+// readme renders the page of an overview.
+func readme(t *testing.T, o *index.Overview) string {
+	t.Helper()
+	got, err := README(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(got)
+}
+
 // overview opens the index and returns the overview of a slug.
 func overview(t *testing.T, w *testws.Workspace, slug string) *index.Overview {
 	t.Helper()

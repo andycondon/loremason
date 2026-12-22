@@ -1,0 +1,54 @@
+{{- /* The layout of an initiative's page. Its data is an index.Overview, with
+Record to write a record; the other functions are in page.go. A section starts
+with an if and ends with "end -", which drops the blank lines up to the next
+one, so a section can be moved, added or removed here alone. */ -}}
+# {{text .Initiative.Title}}
+
+{{marker}}
+
+*Generated from the initiative record {{.Record .Initiative}}. Edit the records, then run `mason sync`.*
+{{with trim .Purpose}}
+{{.}}
+{{end -}}
+
+{{if .Goals}}
+## Goals
+
+{{range .Goals -}}
+- {{item .}}
+{{end}}{{end -}}
+
+{{if .Ideas}}
+## Ideas
+
+{{range .Ideas -}}
+- {{$.Record .Summary}}
+{{end}}{{end -}}
+
+{{if .Findings}}
+## Findings
+
+{{range .Findings -}}
+- {{$.Record .Summary}}
+{{end}}{{end -}}
+
+{{if .PRDs}}
+## PRD
+
+{{range .PRDs -}}
+- {{$.Record .Summary}}{{with .Status}}: {{.}}{{end}}
+{{end}}{{end -}}
+
+{{if .Tasks}}
+## Tasks
+
+{{range .Tasks -}}
+- {{$.Record .Summary}}{{with standing .}}: {{.}}{{end}}
+{{end}}{{end -}}
+
+{{if .Tracked}}
+## Promoted tasks
+
+{{range .Tracked -}}
+- {{$.Record .Task}}{{with .Task.Status}}: {{.}}{{end}}{{with .URL}}, [issue]({{.}}){{end}}
+{{end}}{{end -}}
