@@ -10,11 +10,20 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 src=plugins/foreman/skills/build/build.workflow.js
 out="$(mktemp -d)/all.js"
+# file_var declares $1 as the text of file $2, for the tests that read a page
+file_var() {
+  printf 'var %s = [\n' "$1"
+  sed 's/[\\"]/\\&/g; s/	/\\t/g; s/^/"/; s/$/",/' "$2"
+  printf '].join("\\n")\n'
+}
 {
   echo 'if (typeof print === "undefined") { var print = console.log }'
   echo 'async function main(args, agent, log) {'
   sed 's/^export const meta/const meta/' "$src"
   echo '}'
+  file_var SKILL_MD plugins/foreman/skills/build/SKILL.md
+  file_var RUN_PLANNER_MD plugins/foreman/agents/run-planner.md
+  file_var TASK_WRITER_MD plugins/foreman/agents/task-writer.md
   # WORKFLOWTEST_ONLY, when set, is a JavaScript regular expression: only the tests whose names match it run
   printf 'var ONLY = "%s"\n' "$(printf '%s' "${WORKFLOWTEST_ONLY:-}" | sed 's/[\\"]/\\&/g')"
   cat tools/workflowtest/fake.js tools/workflowtest/tests.js
