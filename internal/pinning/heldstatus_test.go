@@ -1,6 +1,7 @@
 package pinning
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -180,6 +181,53 @@ func TestReviseReopensTheHolder(t *testing.T) {
 		return strings.Contains(a.Path, "prd_a1a1a1") && strings.Contains(a.What, "status accepted -> proposed, since req_a1a1a1 changed")
 	}) {
 		t.Errorf("actions = %v", p.Actions)
+	}
+}
+
+// Revising an accepted PRD itself puts it back to proposed too, whether the
+// change is breaking or not, in the same plan as its new revision.
+func TestReviseReopensTheLockedRecordItself(t *testing.T) {
+	for _, breaking := range []bool{false, true} {
+		w := prdWorkspace(t, "accepted")
+		revs := len(w.Node("prd_a1a1a1").Revisions)
+		res := checked(t, w)
+		p, err := Revise(res.Graph.Node("prd_a1a1a1"), breaking, res.Broken(), today, "", Trail{Session: "s1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := Apply(w.Root, p); err != nil {
+			t.Fatal(err)
+		}
+		prd := w.Node("prd_a1a1a1")
+		s, ok := prd.StatusSet()
+		want := graph.StatusSet{Status: "proposed", By: graph.SetByRevise, Changed: graph.Ref{Name: "prd_a1a1a1"}, Session: "s1"}
+		if prd.Status() != "proposed" || !ok || s != want {
+			t.Errorf("breaking %v: status %q, trail %+v, %v", breaking, prd.Status(), s, ok)
+		}
+		if len(prd.Revisions) != revs+1 {
+			t.Errorf("breaking %v: %d revisions, want %d", breaking, len(prd.Revisions), revs+1)
+		}
+	}
+}
+
+// An accepted PRD and its requirements are locked, and the refusal names the
+// PRD; a proposed PRD, its requirements and an accepted task aren't.
+func TestCheckLocked(t *testing.T) {
+	g := checked(t, prdWorkspace(t, "accepted")).Graph
+	for _, id := range []string{"prd_a1a1a1", "req_a1a1a1"} {
+		var locked *LockedError
+		if err := CheckLocked(g.Node(id)); !errors.As(err, &locked) || *locked != (LockedError{ID: "prd_a1a1a1", Status: "accepted", To: "proposed"}) {
+			t.Errorf("%s: %v", id, err)
+		}
+	}
+	if err := CheckLocked(g.Node("task_a1a1a1")); err != nil {
+		t.Errorf("an accepted task: %v", err)
+	}
+	g = checked(t, prdWorkspace(t, "proposed")).Graph
+	for _, id := range []string{"prd_a1a1a1", "req_a1a1a1"} {
+		if err := CheckLocked(g.Node(id)); err != nil {
+			t.Errorf("%s, proposed: %v", id, err)
+		}
 	}
 }
 

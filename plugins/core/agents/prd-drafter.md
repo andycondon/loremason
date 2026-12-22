@@ -80,7 +80,7 @@ The PRD links with `draws_on` to each open idea it drew on, and to no idea the p
   5. Run `mason sync`, then `mason recheck <requirement> <prd> -m "The revised PRD still holds this requirement."` for each requirement in the new draft that `mason where <slug>` lists under "needs a re-check" against the PRD. Don't re-check a dropped requirement, or a tech spec or task: those are the person's.
 - **`accepted <prd>`** (an accepted PRD, or another in force that isn't proposed): write nothing and run nothing that writes. List the requirements you would add or reword, each with the accepted decision it rests on, in your report.
 
-Leave every status as it is, and new records `proposed`. Never accept anything, never answer a question, and never write more than one PRD in a run or change one the brief didn't give as this run's.
+Leave every status as it is, and new records `proposed`. Never accept anything, never pass `--reopen` to `mason` (an accepted PRD is locked, and reopening it is the person's call), never answer a question, and never write more than one PRD in a run or change one the brief didn't give as this run's.
 
 ## Finish
 

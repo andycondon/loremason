@@ -13,7 +13,7 @@ type Stage uint8
 
 const (
 	StageIdeation Stage = iota + 1 // no PRD in force
-	StagePRD                       // a PRD in force isn't accepted, or has no requirement in force
+	StagePRD                       // a PRD in force isn't accepted, or has no requirement in force; what an accepted one still lacks is listed too
 	StageTasks                     // a requirement under a PRD in force no work implements, or a work not done that implements none
 	StageBuilding                  // a work in force isn't done
 	StageMet                       // every exit met
@@ -170,6 +170,13 @@ func (s *Spec) Stage(k Known) StageReport {
 		}
 	}
 	if len(missing) > 0 {
+		// A PRD waiting to be accepted doesn't hide what an accepted one
+		// still needs a task for.
+		for _, r := range s.Requirements {
+			if r.UnderPRD() && r.Accepted && !r.Implemented {
+				missing = append(missing, Missing{Kind: Unimplemented, Record: r.Summary})
+			}
+		}
 		return StageReport{Stage: StagePRD, Missing: missing}
 	}
 	for _, r := range s.Requirements {

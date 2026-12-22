@@ -147,6 +147,7 @@ type Type struct {
 	AckViaField      string              `yaml:"ack_via_field"`     // the header field holding the evidence for the current acknowledgement (acked_via); outside the meaning; rehash -m writes it in the same plan as the acknowledgement; needs held_file or ack_field
 	OldAckField      string              `yaml:"old_ack_field"`     // the header field, outside the meaning, where older workspaces held the acknowledgement on the tracked record (a task's issue_fp); needs tracked_by, and every type that edge leads to declares ack_field; only sync's move and validate read it
 	StatusSetField   string              `yaml:"status_set_field"`  // the header field where mason status writes what it set: the status, and the session and actor
+	Locked           *Reopen             `yaml:"-"`                 // on a type whose status another type's status_from reopens (a PRD, by its requirements): the statuses at which its records are locked, and the one reopening sets; nil: never locked
 	DropField        string              `yaml:"drop_field"`        // the header field whose presence means the record was given up on
 	SessionAttached  bool                `yaml:"session_attached"`  // mason new attaches records of this type to the session's activity
 	OutdatedLinks    *LinkRule           `yaml:"outdated_links"`    // a record in force whose links by Edge to To all lead to one of Status has drifted; validate warns
@@ -721,6 +722,28 @@ func (t *Type) checkStatuses() error {
 				}
 			}
 		}
+	}
+	return nil
+}
+
+// setLocked gives each type whose status t reopens (StatusFrom.Reopens) the
+// same rule as its Locked, so a PRD is reopened alike by its own change and
+// by a requirement's. Two types that reopen one holder differently are an
+// error.
+func (r *Registry) setLocked(t *Type) error {
+	if t.StatusFrom == nil || t.StatusFrom.Reopens == nil {
+		return nil
+	}
+	ro := t.StatusFrom.Reopens
+	for _, to := range t.StatusHolders() {
+		h := r.Types[to]
+		if h == nil {
+			continue
+		}
+		if h.Locked != nil && (h.Locked.To != ro.To || !slices.Equal(h.Locked.At, ro.At)) {
+			return fmt.Errorf("types.yaml: %s reopens its %s at %s to `%s`, but another type reopens it differently", t.Name, to, words.OrList(ro.At), ro.To)
+		}
+		h.Locked = ro
 	}
 	return nil
 }
@@ -1437,6 +1460,11 @@ func Parse(core fs.FS, packs ...Pack) (*Registry, error) {
 	}
 	if err := r.checkWhere(added); err != nil {
 		return nil, err
+	}
+	for _, name := range r.Names() {
+		if err := r.setLocked(r.Types[name]); err != nil {
+			return nil, err
+		}
 	}
 	for _, name := range r.Names() {
 		t := r.Types[name]

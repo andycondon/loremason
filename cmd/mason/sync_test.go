@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/page"
 	"github.com/andycondon/loremason/internal/testws"
@@ -87,6 +89,28 @@ func TestRevise(t *testing.T) {
 	code, out, errOut := mason("revise", "ts_c5r1tw", "--non-breaking")
 	if code != 0 || !strings.HasPrefix(out, "graph/tech-spec/ts_c5r1tw.md: ") || !strings.HasPrefix(errOut, "mason: warning: graph/tech-spec/ts_c5r1tw.md: no commit holds") {
 		t.Errorf("exit %d, stderr %q, stdout:\n%s", code, errOut, out)
+	}
+}
+
+// An accepted PRD, and a requirement under it, are revised only with --reopen;
+// the refusal writes nothing.
+func TestReviseRefusesALockedRecordWithoutReopen(t *testing.T) {
+	for _, id := range []string{"prd_a1a1a1", "req_a1a1a1"} {
+		w := newWorkspace(t, map[string]string{
+			"initiative/ini_a1a1a1.md":  iniRec("ini_a1a1a1", "search"),
+			"prd/prd_a1a1a1.md":         rec("prd_a1a1a1", "Search", "status: accepted", "part_of: ini_a1a1a1"),
+			"requirement/req_a1a1a1.md": rec("req_a1a1a1", "Results in a second", "statement: Results in a second", "part_of: [prd_a1a1a1]"),
+		})
+		mustMason(t, "sync")
+		revs := len(nodeOnDisk(t, w.Root, id).Revisions)
+		code, _, errOut := mason("revise", id, "--non-breaking")
+		assert.Equal(t, 1, code)
+		assert.Contains(t, errOut, "prd_a1a1a1 is accepted, so it is locked")
+		assert.Equal(t, "accepted", nodeOnDisk(t, w.Root, "prd_a1a1a1").Status())
+		assert.Len(t, nodeOnDisk(t, w.Root, id).Revisions, revs)
+		mustMason(t, "revise", id, "--non-breaking", "--reopen")
+		assert.Equal(t, "proposed", nodeOnDisk(t, w.Root, "prd_a1a1a1").Status())
+		assert.Len(t, nodeOnDisk(t, w.Root, id).Revisions, revs+1)
 	}
 }
 

@@ -35,7 +35,7 @@ Take the round from $ARGUMENTS: "round 2" or "round 3" with the previous round's
 5. **The initiative's accepted decisions** are the accepted decisions `part_of` the initiative, and the accepted decisions one of its PRDs or its initiative record `mentions`, even when they are part of another initiative. A decision of the initiative that is proposed or leaning is not one of them, but goes in the brief, so a requirement resting on it can be named.
 6. Note for the report:
    - **No accepted decisions:** say "<slug> has no accepted decisions, so each requirement rests on none." The review still runs.
-   - **An accepted PRD:** say "<prd> is accepted. It is reviewed all the same. A fix is made as a revision (`mason revise`), and adding or rewording a requirement puts the PRD back to proposed until the person accepts it again."
+   - **An accepted PRD:** say "<prd> is accepted. It is reviewed all the same. It is locked: a fix to it or a requirement needs `mason revise` or `mason new requirement` with `--reopen`, which puts the PRD back to proposed until you accept it again."
    - **No tech spec:** say nothing about it. A tech spec is optional, and its absence is not a finding.
 
 ## 3. Run the reviewer

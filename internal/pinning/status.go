@@ -460,9 +460,31 @@ func Reopen(n *graph.Node, broken Broken, by graph.SetBy, trail Trail) (*Plan, e
 	return p, nil
 }
 
-// reopen plans setting the record n takes its status from (graph.Node.Reopens)
-// to its type's StatusFrom.Reopens.To, with a trail naming n and the command
-// (by), when there is one. It writes no revision, records no fingerprint and
+// LockedError refuses a change that would reopen a locked record
+// (graph.Node.Locked), such as an accepted PRD, when the command wasn't told
+// to.
+type LockedError struct {
+	ID, Status, To string // the locked record, its status, and the status reopening sets
+}
+
+func (e *LockedError) Error() string {
+	return fmt.Sprintf("%s is %s, so it is locked, with the records that take their status from it; when the person asked for this change, run it again with --reopen, which puts %s back to %s", e.ID, e.Status, e.ID, e.To)
+}
+
+// CheckLocked returns a *LockedError when changing n would reopen a locked
+// record, and nil otherwise.
+func CheckLocked(n *graph.Node) error {
+	h := n.Reopens()
+	if h == nil {
+		return nil
+	}
+	return &LockedError{ID: h.ID, Status: h.Status(), To: h.Type().Locked.To}
+}
+
+// reopen plans setting the locked record that changing n reopens
+// (graph.Node.Reopens: n itself, or the one it takes its status from) to its
+// type's Locked.To, with a trail naming n and the command
+// (by), when there is one. It writes no revision of its own, records no fingerprint and
 // moves no pin, so only the links to n itself go stale when n's meaning
 // changes. A holder whose file is in broken is refused, and so is one whose
 // file can't be read (unreadHolder).
@@ -475,11 +497,15 @@ func (p *Plan) reopen(n *graph.Node, broken Broken, by graph.SetBy, trail Trail)
 		return nil
 	}
 	if broken[h.File.Path] {
-		return fmt.Errorf("%s has errors, and changing %s puts its status back to %s; fix them first (see `mason validate`)", h.File.Path, n.ID, n.Type().StatusFrom.Reopens.To)
+		return fmt.Errorf("%s has errors, and changing %s puts its status back to %s; fix them first (see `mason validate`)", h.File.Path, n.ID, h.Type().Locked.To)
 	}
-	to := n.Type().StatusFrom.Reopens.To
+	to := h.Type().Locked.To
 	p.setStatus(h, graph.StatusSet{Status: to, By: by, Changed: graph.Ref{Name: n.ID}, Session: trail.Session, Actor: trail.Actor})
-	p.say(h.File, "status %s -> %s, since %s changed; accept it again with `mason status %s %s`", h.Status(), to, n.ID, h.Status(), h.ID)
+	why := n.ID + " changed"
+	if h == n {
+		why = "it was reopened"
+	}
+	p.say(h.File, "status %s -> %s, since %s; accept it again with `mason status %s %s`", h.Status(), to, why, h.Status(), h.ID)
 	return nil
 }
 
