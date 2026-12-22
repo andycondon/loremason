@@ -104,8 +104,8 @@ Find things.
 
 ## Tasks
 
-- Build the index ([task_a1a1a1](../../graph/task/task_a1a1a1.md)): accepted, in progress
-- Ship it ([task_b2b2b2](../../graph/task/task_b2b2b2.md)): accepted, blocked
+- Build the index ([task_a1a1a1](../../graph/task/task_a1a1a1.md)): in progress
+- Ship it ([task_b2b2b2](../../graph/task/task_b2b2b2.md)): blocked
 === graph/chain/chain_c1c1c1.md
 ---
 id: chain_c1c1c1

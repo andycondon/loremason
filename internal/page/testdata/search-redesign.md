@@ -26,5 +26,6 @@ Make search fast and findable.
 
 ## Tasks
 
-- Add the query box ([task_t2t2t2](../../graph/task/task_t2t2t2.md)): accepted, done
-- Build the \*index\* ([task_t1t1t1](../../graph/task/task_t1t1t1.md)): accepted, in progress
+- Add the query box ([task_t2t2t2](../../graph/task/task_t2t2t2.md)): done
+- Build the \*index\* ([task_t1t1t1](../../graph/task/task_t1t1t1.md)): in progress
+- Connect the crawler ([task_p1p1p1](../../graph/task/task_p1p1p1.md)): done, [issue](https://github.com/o/r/issues/1)

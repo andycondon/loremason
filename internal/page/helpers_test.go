@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/andycondon/loremason/internal/index"
+	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/testws"
 	"github.com/andycondon/loremason/internal/testws/coretypes"
 )
@@ -134,10 +135,16 @@ func paths(actions []Action) string {
 	return strings.Join(out, ",")
 }
 
-// readme renders the page of an overview.
+// readme renders the page of an overview with no issue states.
 func readme(t *testing.T, o *index.Overview) string {
 	t.Helper()
-	got, err := README(o)
+	return readmeWith(t, o, nil)
+}
+
+// readmeWith renders the page of an overview.
+func readmeWith(t *testing.T, o *index.Overview, shown map[string]observe.Shown) string {
+	t.Helper()
+	got, err := README(o, shown)
 	if err != nil {
 		t.Fatal(err)
 	}

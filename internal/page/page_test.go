@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/andycondon/loremason/internal/index"
+	"github.com/andycondon/loremason/internal/observe"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -22,6 +23,11 @@ func TestPath(t *testing.T) {
 }
 
 // ---- README ----
+
+// promoted is task_p1p1p1 of iniA, tracked in art_a1a1a1.
+func promoted(title string) string {
+	return "---\nid: task_p1p1p1\ntitle: " + title + "\nstatus: accepted\npart_of: " + iniA + "\ntracked_in: [art_a1a1a1]\ncreated: 2026-11-22\n---\n\nSee the issue.\n"
+}
 
 // readmeWorkspace is an initiative with purpose, goals, people, a body, and
 // one of each kind of record the page lists.
@@ -42,8 +48,10 @@ func readmeWorkspace(t *testing.T) string {
 		"finding/fnd_f2f2f2.md":      record("fnd_f2f2f2", "Caching helps *most*", "generated_by: [actv_a1a1a1]"),
 		"finding/fnd_f3f3f3.md":      record("fnd_f3f3f3", "Other initiative's finding", "generated_by: [actv_b2b2b2]"),
 		"initiative/" + iniB + ".md": initiative(iniB, "other"),
+		"artifact/art_a1a1a1.md":     record("art_a1a1a1", "Issue", "kind: issue", "url: https://github.com/o/r/issues/1"),
+		"task/task_p1p1p1.md":        promoted("Connect the crawler"),
 	})
-	return readme(t, overview(t, w, "search-redesign"))
+	return readmeWith(t, overview(t, w, "search-redesign"), map[string]observe.Shown{"task_p1p1p1": {State: "closed", Closed: true}})
 }
 
 func TestREADMEGolden(t *testing.T) {
@@ -101,22 +109,50 @@ func TestREADMEOmitsEmptySections(t *testing.T) {
 	}
 }
 
-func TestREADMEListsPromotedTasksWithTheirIssue(t *testing.T) {
-	promoted := "---\nid: task_p1p1p1\ntitle: Ship [it]\nstatus: accepted\npart_of: " + iniA + "\ntracked_in: [art_a1a1a1]\ncreated: 2026-11-22\n---\n\nSee the issue.\n"
+func TestREADMEEndsATasksLineWithWhereItStands(t *testing.T) {
+	const url = "https://github.com/o/r/issues/1"
+	link := ", [issue](" + url + ")"
+	shownAs := func(s observe.Shown) map[string]observe.Shown {
+		return map[string]observe.Shown{"task_t1t1t1": s}
+	}
+	for _, c := range []struct {
+		name     string
+		progress string
+		tracked  *index.Tracked
+		shown    map[string]observe.Shown
+		want     string
+	}{
+		{"not promoted", "in_progress", nil, nil, "in progress"},
+		{"issue open", "", &index.Tracked{URL: url}, shownAs(observe.Shown{State: "open"}), "open" + link},
+		{"issue closed", "", &index.Tracked{URL: url}, shownAs(observe.Shown{State: "closed", Closed: true}), "done" + link},
+		{"issue not found", "", &index.Tracked{URL: url}, shownAs(observe.Shown{NotFound: true}), "state unknown" + link},
+		{"nothing known", "", &index.Tracked{URL: url}, nil, "state unknown" + link},
+		{"no address", "", &index.Tracked{}, nil, "state unknown"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := readmeWith(t, &index.Overview{
+				Initiative: summary("initiative", iniA, "Alpha", ""),
+				Slug:       "alpha",
+				Tasks: []index.PageEntry{{
+					Summary:  summary("task", "task_t1t1t1", "T", "accepted"),
+					Progress: c.progress,
+					Tracked:  c.tracked,
+				}},
+			}, c.shown)
+			assert.Contains(t, got, "- T ([task_t1t1t1](../../graph/task/task_t1t1t1.md)): "+c.want+"\n")
+		})
+	}
+}
+
+func TestREADMEListsAnOnlyPromotedTaskUnderTasks(t *testing.T) {
 	w := workspace(t, map[string]string{
 		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
 		"artifact/art_a1a1a1.md":     record("art_a1a1a1", "Issue", "kind: issue", "url: https://github.com/o/r/issues/1"),
-		"task/task_p1p1p1.md":        promoted,
-		"task/task_t1t1t1.md":        task("task_t1t1t1", "Local", iniA),
+		"task/task_p1p1p1.md":        promoted("Ship [it]"),
 	})
 	got := readme(t, overview(t, w, "alpha"))
-	if want := "\n## Promoted tasks\n\n- Ship \\[it\\] ([task_p1p1p1](../../graph/task/task_p1p1p1.md)): accepted, [issue](https://github.com/o/r/issues/1)\n"; !strings.Contains(got, want) {
-		t.Errorf("missing %q in:\n%s", want, got)
-	}
-	tasks := got[strings.Index(got, "## Tasks"):strings.Index(got, "## Promoted tasks")]
-	if strings.Contains(tasks, "Ship") || !strings.Contains(tasks, "Local") {
-		t.Errorf("the Tasks section should list only the local task:\n%s", tasks)
-	}
+	assert.Contains(t, got, "\n## Tasks\n\n- Ship \\[it\\] ([task_p1p1p1](../../graph/task/task_p1p1p1.md)): state unknown, [issue](https://github.com/o/r/issues/1)\n")
+	assert.NotContains(t, got, "Promoted tasks")
 }
 
 // summary is a record of a type, with its file where the workspace keeps it.
@@ -135,8 +171,8 @@ func TestREADMEWritesEveryRecordAsItsTitleAndLinkedID(t *testing.T) {
 		Ideas:      entry("idea", "idea_d1d1d1"),
 		Findings:   entry("finding", "fnd_f1f1f1"),
 		PRDs:       entry("prd", "prd_p1p1p1"),
-		Tasks:      entry("task", "task_t1t1t1"),
-		Tracked:    []index.Tracked{{Task: summary("task", "task_p1p1p1", title, "")}},
+		Tasks: append(entry("task", "task_t1t1t1"),
+			index.PageEntry{Summary: summary("task", "task_p1p1p1", title, ""), Tracked: &index.Tracked{}}),
 	})
 	for _, c := range []struct{ name, before, typ, id string }{
 		{"header", "initiative record ", "initiative", iniA},
@@ -158,11 +194,12 @@ func TestREADMEEscapesEachSegmentOfALinkPath(t *testing.T) {
 		Initiative: index.Summary{ID: iniA, Title: "Alpha", Path: "graph/initiative/" + iniA + ".md"},
 		Slug:       "alpha",
 		Tasks: []index.PageEntry{{
-			Summary: index.Summary{ID: "task_t1t1t1", Title: "T", Status: "accepted", Path: "graph/my tasks/50%#1 (a)?.md"},
+			Summary:  index.Summary{ID: "task_t1t1t1", Title: "T", Status: "accepted", Path: "graph/my tasks/50%#1 (a)?.md"},
+			Progress: "todo",
 		}},
 	}
 	got := readme(t, o)
-	if want := "- T ([task_t1t1t1](../../graph/my%20tasks/50%25%231%20%28a%29%3F.md)): accepted\n"; !strings.Contains(got, want) {
+	if want := "- T ([task_t1t1t1](../../graph/my%20tasks/50%25%231%20%28a%29%3F.md)): todo\n"; !strings.Contains(got, want) {
 		t.Errorf("missing %q in:\n%s", want, got)
 	}
 }
@@ -245,14 +282,12 @@ func TestREADMEFollowsTheLayout(t *testing.T) {
 	require.GreaterOrEqual(t, from, 0)
 	require.Greater(t, to, from)
 	ideas, rest := layoutText[from:to], layoutText[:from]+layoutText[to:]
-	at := strings.Index(rest, "{{if .Tracked}}")
-	require.GreaterOrEqual(t, at, 0)
-	moved := rest[:at] + ideas + rest[at:]
+	moved := rest + "\n" + ideas
 
 	t.Chdir(t.TempDir()) // no template file is near
 	tmpl, err := parse(moved)
 	require.NoError(t, err)
-	page, err := render(tmpl, o)
+	page, err := render(tmpl, o, nil)
 	require.NoError(t, err)
 
 	order := func(page string) (int, int) {

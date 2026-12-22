@@ -1,7 +1,8 @@
 {{- /* The layout of an initiative's page. Its data is an index.Overview, with
-Record to write a record; the other functions are in page.go. A section starts
-with an if and ends with "end -", which drops the blank lines up to the next
-one, so a section can be moved, added or removed here alone. */ -}}
+Record to write a record and Standing to say where a task stands; the other
+functions are in page.go. A section starts with an if and ends with "end -",
+which drops the blank lines up to the next one, so a section can be moved,
+added or removed here alone. */ -}}
 # {{text .Initiative.Title}}
 
 {{marker}}
@@ -43,12 +44,5 @@ one, so a section can be moved, added or removed here alone. */ -}}
 ## Tasks
 
 {{range .Tasks -}}
-- {{$.Record .Summary}}{{with standing .}}: {{.}}{{end}}
-{{end}}{{end -}}
-
-{{if .Tracked}}
-## Promoted tasks
-
-{{range .Tracked -}}
-- {{$.Record .Task}}{{with .Task.Status}}: {{.}}{{end}}{{with .URL}}, [issue]({{.}}){{end}}
+- {{$.Record .Summary}}{{with $.Standing .}}: {{.}}{{end}}
 {{end}}{{end -}}

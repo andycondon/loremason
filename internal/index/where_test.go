@@ -977,7 +977,7 @@ func TestOverviewHoldsWhatTheREADMEShows(t *testing.T) {
 	}
 }
 
-func TestOverviewListsPromotedTasksApart(t *testing.T) {
+func TestOverviewListsPromotedTasksAmongTheTasks(t *testing.T) {
 	w := newWS(t, map[string]string{
 		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
 		"artifact/art_a1a1a1.md":     issue("art_a1a1a1", "https://github.com/o/r/issues/1"),
@@ -987,23 +987,15 @@ func TestOverviewListsPromotedTasksApart(t *testing.T) {
 		"task/task_t1t1t1.md":        task("task_t1t1t1", "Local", iniA, "progress: todo"),
 	})
 	o, err := open(t, w).Overview("alpha")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var tasks []string
-	for _, e := range o.Tasks {
-		tasks = append(tasks, e.ID)
-	}
-	if !reflect.DeepEqual(tasks, []string{"task_t1t1t1"}) {
-		t.Errorf("tasks = %v, want only the local task", tasks)
-	}
+	require.NoError(t, err)
 	want := []Tracked{
 		{Task: Summary{ID: "task_p2p2p2", Type: "task", Title: "Alpha", Status: "accepted", Path: "graph/task/task_p2p2p2.md"}, URL: "https://github.com/o/r/issues/2", Artifact: "art_a2a2a2"},
 		{Task: Summary{ID: "task_p1p1p1", Type: "task", Title: "Zeta", Status: "accepted", Path: "graph/task/task_p1p1p1.md"}, URL: "https://github.com/o/r/issues/1", Artifact: "art_a1a1a1"},
 	}
-	if !reflect.DeepEqual(o.Tracked, want) {
-		t.Errorf("promoted = %+v, want %+v", o.Tracked, want)
-	}
+	require.Equal(t, []string{"task_p2p2p2", "task_t1t1t1", "task_p1p1p1"}, entryIDs(o.Tasks))
+	assert.Equal(t, want[0], *o.Tasks[0].Tracked)
+	assert.Nil(t, o.Tasks[1].Tracked)
+	assert.Equal(t, want[1], *o.Tasks[2].Tracked)
 }
 
 func TestOverviewListsTheInitiativesIdeas(t *testing.T) {
@@ -1039,7 +1031,6 @@ func TestOverviewLeavesOutRecordsNotInForce(t *testing.T) {
 	o, err := open(t, w).Overview("alpha")
 	require.NoError(t, err)
 	assert.Empty(t, o.Ideas)
-	assert.Empty(t, o.Tracked)
 	assert.Equal(t, []string{"prd_p2p2p2"}, entryIDs(o.PRDs))
 	assert.Equal(t, []string{"task_t3t3t3"}, entryIDs(o.Tasks))
 }
@@ -1273,17 +1264,10 @@ func TestPromotedAgreesWithTheGraphWhenTheLinkLeadsNowhere(t *testing.T) {
 		t.Errorf("where: promoted = %q, want task_p1p1p1", got)
 	}
 	o, err := x.Overview("alpha")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := promotedIDs(o.Tracked); got != "task_p1p1p1" {
-		t.Errorf("overview: promoted = %q, want task_p1p1p1", got)
-	}
-	for _, e := range o.Tasks {
-		if e.ID == "task_p1p1p1" {
-			t.Errorf("overview lists the promoted task among the tasks")
-		}
-	}
+	require.NoError(t, err)
+	require.Equal(t, []string{"task_t1t1t1", "task_p1p1p1"}, entryIDs(o.Tasks))
+	assert.Nil(t, o.Tasks[0].Tracked)
+	assert.NotNil(t, o.Tasks[1].Tracked)
 }
 
 // withTrackedBy makes the named types track by the edges given, for the
@@ -1461,9 +1445,10 @@ func TestOverviewKeepsTheFrozenTitlesWithAnIssueCached(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(o.Tracked) != 1 || o.Tracked[0].Task.Title != "Promoted" || o.Tracked[0].URL != url {
-		t.Errorf("Overview.Promoted = %+v, want the frozen title", o.Tracked)
-	}
+	require.Len(t, o.Tasks, 1)
+	assert.Equal(t, "Promoted", o.Tasks[0].Title)
+	require.NotNil(t, o.Tasks[0].Tracked)
+	assert.Equal(t, url, o.Tasks[0].Tracked.URL)
 }
 
 func TestTrackedTarget(t *testing.T) {

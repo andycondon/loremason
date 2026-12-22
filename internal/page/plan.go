@@ -130,7 +130,7 @@ func Plan(root string, x *index.Index) (*Changes, error) {
 		if err != nil {
 			return nil, err
 		}
-		want, err := README(o)
+		want, err := README(o, nil)
 		if err != nil {
 			return nil, err
 		}

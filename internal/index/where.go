@@ -67,8 +67,7 @@ type Overview struct {
 	Goals      []string
 	Ideas      []PageEntry // the initiative's ideas
 	PRDs       []PageEntry
-	Tasks      []PageEntry
-	Tracked    []Tracked   // member tasks in force with a tracking link, by title (see sortByTitle)
+	Tasks      []PageEntry // the initiative's tasks, promoted ones included
 	Findings   []PageEntry // findings produced in the initiative's activities; not members, and with no status
 }
 
@@ -76,7 +75,8 @@ type Overview struct {
 // sortByTitle).
 type PageEntry struct {
 	Summary
-	Progress string // a task's progress; "" for other records
+	Progress string   // a task's progress; "" for a promoted task and for other records
+	Tracked  *Tracked // a promoted task's tracking link; nil for every other record
 }
 
 // DuplicateSlugError says two initiatives have the same slug, so the slug
@@ -530,10 +530,14 @@ func (x *Index) Overview(slug string) (*Overview, error) {
 			return nil, err
 		}
 	}
-	if o.Tracked, err = x.Tracked(id); err != nil {
+	promoted, err := x.Tracked(id)
+	if err != nil {
 		return nil, err
 	}
-	slices.SortStableFunc(o.Tracked, func(a, b Tracked) int { return byTitle(a.Task, b.Task) })
+	for _, t := range promoted {
+		o.Tasks = append(o.Tasks, PageEntry{Summary: t.Task, Tracked: &t})
+	}
+	sortByTitle(o.Tasks)
 	if o.Findings, err = x.findings(id); err != nil {
 		return nil, err
 	}

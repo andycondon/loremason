@@ -30,6 +30,7 @@ func TestStatusWritesNoPage(t *testing.T) {
 	t.Setenv("LOREMASON_ACTOR", "act_z9z9z9")
 	mustMason(t, "sync")
 	mustMason(t, "pages")
+	w.Edit("initiative/ini_a1a1a1.md", "Find things.", "Find things fast.")
 	before := initiativesOnDisk(t, w)
 	out := mustMason(t, "status", "accepted", "--by", "run:r1", "task_a1a1a1", "plan_a1a1a1")
 	assert.NotContains(t, out, "initiatives/")
