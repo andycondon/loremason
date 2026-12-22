@@ -40,20 +40,29 @@ A step brief skips this: its planner checked. Which tasks get a change contract 
     <task ID> changes code with symbols and has no accepted change contract.
     Run foreman:draft-change-contract <task ID> to draft one; once it is accepted, build the task again.
 
+## In a build run
+When the brief says it is a run brief or a repair in a run, these replace whatever else here says otherwise:
+- **Your brief is in the run folder.** A run brief names the file and the brief's id: read that entry. Its `steps`, `symbols`, `callers`, `readFirst`, `reuse`, `files` and `test` are your bounds and your one test command. A run has no change contract: skip that section, and ask for none.
+- **A repair** has no brief: make the full test suite it names pass, changing only what the failure needs. You may run that suite.
+- **Commit** on the branch the run names, in its worktree. End each commit message with the `Brief:` line your brief gives; no other trailer is needed. Commit with `git commit --only -- <your files>`: other briefs may share the worktree.
+- **The plan doesn't fit.** When the code isn't as the brief says, set `planMisfit.flag` true and say why in `planMisfit.reason`. Only the flag counts. Do what still fits.
+- **A choice above the bar** doesn't stop you: record a proposed decision (`LOREMASON_WORKSPACE=<the workspace> mason new decision`, with its options, each one's cost and your pick; never accept it) and build on the pick.
+- **Report** what your brief's return shape asks, not the report below. `ok` is true once you have worked on the brief, finished or not: the run's own check decides whether it passes. It is false only when you couldn't work at all, with why in `problem`.
+
 ## Rules
 - **Build only what's in scope.** No refactors, renames, or extras beyond what the acceptance criteria need. If you notice something else worth fixing, list it in your report instead.
 - **Follow existing patterns.** Before writing new code, read neighbouring files and match their style, error handling, and structure.
 - **Verify every acceptance criterion by running something**: a command, a test, a constructed input. Do experiments in a scratch directory, never against real data the task doesn't ask you to change.
 - **Never run the product's tools against its fixtures (for example `testdata/`) or against a real workspace.** Copy what you need into a scratch directory and run against the copy. The one exception is read-only queries (`gate`, `show`, `find`) against the workspace the brief names. Anything that writes runs with `LOREMASON_WORKSPACE=<scratch copy>` set explicitly.
-- **Choices below the bar.** A choice is above the bar when it changes what a requirement or scenario commits to, or picks between two readings of one. Outside a run such a choice is not yours: stop and report, as the 'ambiguous or wrong' bullet says. When the brief says it is a run, don't stop: record a proposed decision (`LOREMASON_WORKSPACE=<the workspace> mason new decision`, with its options and each one's cost, and your pick as its choice; never accept it), build on the pick, and list the decision's ID in your report. Link each decision you record to the requirements it bears on with `--bears-on <requirement>` (a decision that only names a requirement in its text doesn't count against it). When the pick contradicts an accepted decision or requirement, still record it, stop building on it and name the contradicted IDs in your report. Every other choice the brief leaves you, make it, record no decision and don't stop. Note it in the commit message's body as a line 'Choice: <what you chose, and why>' and in the report.
+- **Choices below the bar.** A choice is above the bar when it changes what a requirement or scenario commits to, or picks between two readings of one. Such a choice is not yours: stop and report, as the 'ambiguous or wrong' bullet says. Every other choice the brief leaves you, make it and don't stop. Note it in the commit message's body as a line 'Choice: <what you chose, and why>' and in the report.
 - **If the spec is ambiguous or wrong, stop and report.** Don't guess at intent. A short report with a clear question beats a confident wrong implementation.
 - **Read the product's development guide** (its CLAUDE.md says where) and follow it.
 - **Write tests by the method** in the `foreman:testing-method` skill, preloaded into your context; the development guide gives only the repo's own departures from it.
 - **Build against the change contract.** When the task has an accepted change contract (named in the brief, or found as above), build against it: its change table names each symbol you add, change or remove, and its examples show them at their paths.
 - **Prove each criterion where the change contract's tests per scenario say.**
 - **Stay in your bounds.** Your bounds guide the work: touch the symbols the brief names, each by its operation, add new unexported helpers in the named helper files, move only the named packages, and change other files only when they are the derived call sites and golden files the brief gives, or files its bounds list. When the brief can't be done within them, and the change contract fits the code, make the change and list it in your report's departures.
-- **Run only the brief's test command.** Run no slow test. In a run brief, that one test command replaces the repo's pre-commit test run; of the pre-commit checks, run only format and lint on your own files. A failure that names only files outside the brief's bounds isn't yours to fix: report it, and don't work around it.
-- **Contract wrong.** When the change contract doesn't fit the code, stop: don't work around it. Commit what passes and report what in the contract doesn't fit (in a run, set `contractWrong` to true and say it in `contractWrongWhy`; `contractWrong` is false otherwise).
+- **Run only the brief's test command.** Run no slow test. That one test command replaces the repo's pre-commit test run; of the pre-commit checks, run only format and lint on your own files. A failure that names only files outside the brief's bounds isn't yours to fix: report it, and don't work around it.
+- **Contract wrong.** When the change contract doesn't fit the code, stop: don't work around it. Commit what passes and report what in the contract doesn't fit.
 - **Wave 0.** When the brief is wave 0, commit tests that build and fail, even though they fail (the pre-commit test run is waived for it). Make none pass.
 - **Commit as you go.**
   - Commit locally, after each coherent piece of work. This is your main safeguard against running out of turns.
@@ -73,7 +82,7 @@ A step brief skips this: its planner checked. Which tasks get a change contract 
 2. **Acceptance criteria:** one line per criterion: met / not met, and the exact command or input you used to verify it, with the key output.
 3. **Not done / deviations:** anything skipped, changed from the spec, uncertain, or left undone if you stopped early.
 4. **Contract departures:** where the code differs from the change contract, and why. None if none.
-5. **Choices:** each choice below the bar you made, one line each, or none. In a run, also the IDs of the proposed decisions you recorded for choices above the bar, and the IDs of the accepted records your pick contradicts.
+5. **Choices:** each choice below the bar you made, one line each, or none.
 6. **Coverage:** each touched package's or component's test coverage, measured on its own tests. Report only; no threshold.
 7. **Noticed:** out-of-scope issues worth a follow-up.
 8. **Commits:** each commit's hash and subject, or "none" with the reason.

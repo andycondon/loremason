@@ -61,14 +61,10 @@ Then look for overlaps: other plans in force in the workspace (its `graph/plan/`
     ### No symbols
     <task ID> changes no symbols, so no change contract is drafted: it builds from its own text.
 
-## In a run
-
-When the brief says it is a run, a choice above the bar (it changes what a requirement or scenario commits to, or picks between two readings of one) is recorded as a proposed decision (`mason new decision`, part of the task's initiative) with its options, each one's cost and the run's pick as its choice, never accepted, and the contract is drafted on the pick. Link each decision you record to the requirements it bears on with `--bears-on <requirement>` (a decision that only names a requirement in its text doesn't count against it). When the pick contradicts an accepted decision or an accepted requirement, still record the decision and name the contradicted IDs. Every other choice: make it, record no decision, and note it in your report. Report the decisions you recorded and the IDs the pick contradicts. This is the one exception to creating no record but the plan.
-
 ## Write the plan
 
 - **`new`:** run `LOREMASON_WORKSPACE=<the workspace> mason new plan --title "Change contract: <the task's title>" --derived-from <task ID> --part-of <slug>`, and write the body into the file it prints.
-- **`revise <plan>`:** draft first, then compare with the plan's body. If nothing would change, write nothing and say so. Otherwise edit that plan's body (and its title, if the task's title changed) in place: a proposed plan isn't sealed, so no `mason revise`. Write no second plan, and leave plans out of force as they are. When the brief says a brief's 'contract wrong' report sent the plan back, start from the plan's body rather than a fresh draft, and change what the report needs.
+- **`revise <plan>`:** draft first, then compare with the plan's body. If nothing would change, write nothing and say so. Otherwise edit that plan's body (and its title, if the task's title changed) in place: a proposed plan isn't sealed, so no `mason revise`. Write no second plan, and leave plans out of force as they are.
 
 The body has exactly three sections, in this order, and nothing before, between or after them: no diagrams, no prose describing a typed model, no list of files touched or overlaps, and no open questions or options weighed.
 
@@ -91,13 +87,12 @@ Your final message gives:
 - in revise mode, what changed from the earlier draft;
 - each scenario with no test, and each choice the task leaves open that the change contract had to make or couldn't, for the person to settle;
 - for a promoted task, the issue's address, its `moved from` address, and the cached-copy line, when the brief or `mason gate` gave them;
-- in a run, the decisions you recorded and the IDs the pick contradicts;
 - any warning `mason` printed.
 
 ## Rules
 
 - Write only with `mason` and your own edits to the plan. No scripts, heredocs or `sed` on records.
-- Create or edit no record but the plan (and, in a run, its proposed decisions).
+- Create or edit no record but the plan.
 - Change nothing in the product repo, and never accept anything.
 
 **Watch your turns.** You have 50 turns. After about 38 rounds of tool calls, stop starting new work and return your best answer, saying what is left undone.
