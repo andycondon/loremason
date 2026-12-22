@@ -281,6 +281,12 @@ func (r *Run) FinishTask(git Git, id RecordID, open []OpenItem) (*TaskState, err
 	if err := checkItems(open); err != nil {
 		return nil, err
 	}
+	// A slow-test failure the code review already left open isn't listed
+	// again.
+	slow := func(o OpenItem) bool { return o.From == FromSlowTests }
+	if t.Review != nil && slices.ContainsFunc(t.Review.Open, slow) {
+		open = slices.DeleteFunc(slices.Clone(open), slow)
+	}
 	head, err := r.head(git)
 	if err != nil {
 		return nil, err

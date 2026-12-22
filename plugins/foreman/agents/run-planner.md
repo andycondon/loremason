@@ -49,7 +49,7 @@ Every path is relative to the product's folder.
 
 ## Choices and stops
 
-A choice is above the bar when it changes what a requirement or scenario commits to, or picks between two readings of one. Record it as a proposed decision (`mason new decision`, part of the task's initiative, with `--bears-on <requirement>`, its options with each one's cost and your pick), never accept it, and plan on the pick. Then add an item to the `open` you save, the plan's or in mode `fixes` the review's, naming the decision's ID and title, so it reaches the end-of-run list: `from` `plan` (`plan_review` or `code_review` when the choice came up in that mode). Make every other choice yourself.
+A choice is above the bar when it changes what a requirement or scenario commits to, or picks between two readings of one. Record it as a proposed decision (`mason new decision`, part of the task's initiative, with `--bears-on <requirement>`, its options with each one's cost and your pick), never accept it, and plan on the pick. The end-of-run list shows it from the record, so don't add it to `open`. Make every other choice yourself.
 
 Stop a task only for one of these, returning `ok` false and `stop` {reason, detail}, the detail naming the record or interface:
 

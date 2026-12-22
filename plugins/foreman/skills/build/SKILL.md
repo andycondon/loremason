@@ -48,7 +48,7 @@ What the workflow does, so you can answer questions about it:
 The workflow returns `ok`, `problem` and `runFolder`. When it returns, or ends without a result:
 
 1. Run `mason run end --run <run folder>`. It writes `<run folder>/end-of-run.md` and the run's line of stats, and marks the run finished only when every task is, so the others can still be taken up.
-2. Read `end-of-run.md` and tell the person the result from it: what stopped and why, what that holds back, and what was left open, which includes each proposed decision the planner recorded. Those decisions are theirs to accept or reject.
+2. Read `end-of-run.md` and tell the person the result from it: what stopped and why, what that holds back, what was left open, and the decisions to make: every proposed decision on the PRD's requirements. Those are theirs to accept or reject.
 3. When `ok` is false, or there was no result, give the problem too.
 4. When a task isn't finished, say that running the build again takes up the same run.
 

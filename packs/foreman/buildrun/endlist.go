@@ -2,6 +2,7 @@ package buildrun
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/andycondon/loremason/internal/graph"
@@ -23,7 +24,8 @@ var words = map[string]string{
 }
 
 // endList writes, as Markdown for a person, how the run's tasks stand, which
-// stopped and why, what they hold back, and what each task left open.
+// stopped and why, what they hold back, what each task left open, and the
+// decisions still to make.
 func (r *Run) endList(records *graph.Graph) (string, error) {
 	blockers := r.BlockersOf(records)
 	tasks, err := r.InOrder(blockers)
@@ -80,13 +82,42 @@ func (r *Run) endList(records *graph.Graph) (string, error) {
 			}
 		}
 	}
-	switch {
-	case open.Len() > 0:
+	decisions := proposedDecisions(records, r.PRD)
+	if open.Len() > 0 {
 		b.WriteString("\n## Left open\n" + open.String())
-	case stopped == 0:
+	}
+	if len(decisions) > 0 {
+		b.WriteString("\n## Decisions to make\n\n")
+		for _, id := range decisions {
+			fmt.Fprintf(&b, "- %s\n", name(id))
+		}
+	}
+	if stopped == 0 && open.Len() == 0 && len(decisions) == 0 {
 		b.WriteString("\nNothing was left open.\n")
 	}
 	return b.String(), nil
+}
+
+// proposedDecisions lists, by ID, the proposed decisions that bear on one of
+// the PRD's requirements, whoever recorded them.
+func proposedDecisions(records *graph.Graph, prd RecordID) []RecordID {
+	var ids []RecordID
+	n := records.Node(string(prd))
+	if n == nil {
+		return nil
+	}
+	for _, part := range n.Incoming {
+		if part.Name != "part_of" || part.From.Type().Name != "requirement" {
+			continue
+		}
+		for _, bears := range part.From.Incoming {
+			if d := bears.From; bears.Name == "bears_on" && d.Type().Name == "decision" && d.Status() == "proposed" {
+				ids = append(ids, RecordID(d.ID))
+			}
+		}
+	}
+	slices.Sort(ids)
+	return slices.Compact(ids)
 }
 
 func during(s Status) string {

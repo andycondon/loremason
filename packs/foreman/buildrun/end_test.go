@@ -315,3 +315,37 @@ func TestABriefThatFailedBeforeARunWasStartedAgainIsntFirstTime(t *testing.T) {
 	require.NoError(t, ts.RecordBrief(passed("b1")))
 	assert.Equal(t, []buildrun.BriefID{"b1"}, ts.Retried)
 }
+
+func TestTheListShowsEveryProposedDecisionOnThePRD(t *testing.T) {
+	requirement := func(id, prd string) string {
+		return "---\nid: " + id + "\nstatement: It works.\npart_of: [" + prd + "]\ncreated: 2026-11-22\n---\n"
+	}
+	decision := func(id, status, requirement string) string {
+		return "---\nid: " + id + "\ntitle: Choice " + id + "\nstatus: " + status + "\nbears_on: [" + requirement + "]\ncreated: 2026-11-22\n---\n\nText.\n"
+	}
+	f := newFixture(t, map[string]string{
+		"prd/prd_zzzzzz.md":         strings.Replace(prdRecord("accepted"), prdID, "prd_zzzzzz", 1),
+		"requirement/req_aaaaaa.md": requirement("req_aaaaaa", prdID),
+		"requirement/req_bbbbbb.md": requirement("req_bbbbbb", "prd_zzzzzz"),
+		"decision/dec_aaaaaa.md":    decision("dec_aaaaaa", "proposed", "req_aaaaaa"),
+		"decision/dec_bbbbbb.md":    decision("dec_bbbbbb", "rejected", "req_aaaaaa"),
+		"decision/dec_cccccc.md":    decision("dec_cccccc", "proposed", "req_bbbbbb"),
+	})
+	run := f.started(taskA)
+	f.build(run, taskA, plan())
+	f.finish(run, taskA, buildrun.CodeReview{})
+	_, list := f.end(run)
+	assert.Contains(t, list, "## Decisions to make\n\n- Choice dec_aaaaaa (dec_aaaaaa)\n")
+	assert.NotContains(t, list, "dec_bbbbbb")
+	assert.NotContains(t, list, "dec_cccccc")
+	assert.NotContains(t, list, "Nothing was left open")
+}
+
+func TestASlowTestFailureTheReviewLeftOpenIsListedOnce(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.started(taskA)
+	f.build(run, taskA, plan())
+	f.finish(run, taskA, buildrun.CodeReview{Findings: 1, Open: []buildrun.OpenItem{item(buildrun.FromSlowTests, "won't fix")}},
+		item(buildrun.FromSlowTests, "the slow tests failed"), item(buildrun.FromBrief, "other"))
+	assert.Equal(t, []buildrun.OpenItem{item(buildrun.FromBrief, "other")}, task(t, run, taskA).OpenItems)
+}
