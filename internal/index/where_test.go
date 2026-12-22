@@ -1003,9 +1003,10 @@ func TestOverviewSaysWhichListedTaskWaitsOnWhich(t *testing.T) {
 		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
 		"initiative/" + iniB + ".md": initiative(iniB, "beta"),
 		"question/q_c1c1c1.md":       record("q_c1c1c1", "Which engine", "status: open", "part_of: "+iniA),
-		"task/task_t1t1t1.md":        task("task_t1t1t1", "Zeta", iniA, "blocked_by: [task_t1t1t1, q_c1c1c1]"),
-		"task/task_t2t2t2.md":        task("task_t2t2t2", "Yoke", iniA, "blocked_by: [task_t1t1t1]"),
+		"task/task_t1t1t1.md":        task("task_t1t1t1", "Zeta", iniA, "aliases: [T-1]", "blocked_by: [task_t1t1t1, q_c1c1c1]", "mentions: [task_t2t2t2]"),
+		"task/task_t2t2t2.md":        task("task_t2t2t2", "Yoke", iniA, "blocked_by: [task_t1t1t1, T-1]"),
 		"task/task_t3t3t3.md":        task("task_t3t3t3", "Alpha", iniA, "progress: done", "blocked_by: [task_t2t2t2, task_t1t1t1]"),
+		"task/task_r1r1r1.md":        record("task_r1r1r1", "Rejected", "status: rejected", "part_of: "+iniA, "blocked_by: [task_t1t1t1]"),
 		"task/task_u1u1u1.md":        task("task_u1u1u1", "Elsewhere", iniB, "blocked_by: [task_t1t1t1]"),
 	})
 	o, err := open(t, w).Overview("alpha")
