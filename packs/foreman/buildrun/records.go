@@ -9,6 +9,7 @@ import (
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/workspace"
+	"github.com/andycondon/loremason/packs/foreman/toolset"
 )
 
 // records finds the workspace that holds the run's records.
@@ -29,6 +30,16 @@ func (r *Run) Records(types *registry.Registry) (*graph.Graph, error) {
 	}
 	g, _, err := graph.Load(w.Root, types, w.Config.Allow)
 	return g, err
+}
+
+// Toolsets resolves the toolsets the run's workspace lists for its product,
+// against the ones shipped.
+func (r *Run) Toolsets(shipped toolset.Catalogue) (toolset.Product, error) {
+	w, err := r.records()
+	if err != nil {
+		return toolset.Product{}, err
+	}
+	return toolset.ForProduct(string(r.Product), w.Config.Toolsets[string(r.Product)], shipped)
 }
 
 // BlockersOf reads what each of the run's tasks waits on from its record.

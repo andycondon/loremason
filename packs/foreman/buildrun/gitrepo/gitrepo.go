@@ -15,26 +15,40 @@ import (
 
 // Repo runs git for a build run.
 type Repo struct {
-	// Env is the environment git runs with. The variables that would point it
-	// at a repository other than the folder asked about (GIT_DIR and its
-	// kin, as inside a git hook) are left out.
+	// Env is the environment git runs with, less what WithoutGitVars leaves
+	// out.
 	Env []string
 }
 
 var _ buildrun.Git = Repo{}
 
-func (r Repo) git(dir buildrun.Path, args ...string) (string, error) {
-	cmd := exec.Command("git", append([]string{"-C", string(dir)}, args...)...)
-	cmd.Env = slices.DeleteFunc(slices.Clone(r.Env), func(v string) bool {
+// WithoutGitVars returns env without the variables that would point git at a
+// repository other than the folder it is run in: GIT_DIR and its kin, as
+// inside a git hook.
+func WithoutGitVars(env []string) []string {
+	return slices.DeleteFunc(slices.Clone(env), func(v string) bool {
 		name, _, _ := strings.Cut(v, "=")
 		return slices.Contains([]string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"}, name)
 	})
+}
+
+// git runs git in dir and returns its output, trimmed.
+func (r Repo) git(dir buildrun.Path, args ...string) (string, error) {
+	out, err := r.output(dir, nil, args...)
+	return strings.TrimSpace(out), err
+}
+
+// output runs git in dir, with vars added to its environment, and returns all
+// it printed.
+func (r Repo) output(dir buildrun.Path, vars []string, args ...string) (string, error) {
+	cmd := exec.Command("git", append([]string{"-C", string(dir), "--literal-pathspecs"}, args...)...)
+	cmd.Env = append(WithoutGitVars(r.Env), vars...)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("git %s in %s: %w: %s", strings.Join(args, " "), dir, err, strings.TrimSpace(errOut.String()))
 	}
-	return strings.TrimSpace(out.String()), nil
+	return out.String(), nil
 }
 
 // AddWorktree runs git worktree add with a new branch at base.
@@ -76,18 +90,27 @@ func (r Repo) BranchExists(repo buildrun.Path, branch string) (bool, error) {
 // Discard resets the worktree to its head and removes its untracked files,
 // keeping ignored ones.
 func (r Repo) Discard(worktree buildrun.Path) error {
-	top, err := r.git(worktree, "rev-parse", "--show-toplevel")
-	if err != nil {
+	if err := r.isTop(worktree); err != nil {
 		return err
-	}
-	if !samePath(top, string(worktree)) {
-		return fmt.Errorf("%s isn't the top of a worktree, so nothing in it was thrown away", worktree)
 	}
 	if _, err := r.git(worktree, "reset", "-q", "--hard"); err != nil {
 		return err
 	}
-	_, err = r.git(worktree, "clean", "-q", "-fd")
+	_, err := r.git(worktree, "clean", "-q", "-fd")
 	return err
+}
+
+// isTop refuses a folder that isn't the top of a worktree, before something in
+// it is thrown away: git would act on the checkout around it.
+func (r Repo) isTop(dir buildrun.Path) error {
+	top, err := r.git(dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return err
+	}
+	if !samePath(top, string(dir)) {
+		return fmt.Errorf("%s isn't the top of a worktree, so nothing in it was thrown away", dir)
+	}
+	return nil
 }
 
 func samePath(a, b string) bool {

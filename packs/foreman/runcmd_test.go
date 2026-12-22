@@ -12,6 +12,7 @@ import (
 
 	"github.com/andycondon/loremason/packs/foreman/buildrun"
 	"github.com/andycondon/loremason/packs/foreman/buildrun/buildruntest"
+	"github.com/andycondon/loremason/packs/foreman/toolset"
 )
 
 // Each step of `mason run` reaches the domain with its flags and standard
@@ -31,6 +32,8 @@ func TestRunCommandIsWired(t *testing.T) {
 		m.MainCheckout = func(string) (string, bool) { return "", false }
 		m.Stdin = func() io.Reader { return strings.NewReader(stdin) }
 		m.Git = git
+		m.Toolsets = func() (toolset.Catalogue, error) { return toolset.Catalogue{}, nil }
+		m.Shell = func(buildrun.Path, io.Writer) toolset.Runner { return s.runner }
 		code, out, errOut := runWith(m, append([]string{"run"}, args...)...)
 		var got map[string]any
 		if code == 0 {
@@ -57,6 +60,21 @@ func TestRunCommandIsWired(t *testing.T) {
 	building := ok(plan, append([]string{"save-plan"}, on...)...)
 	assert.Equal(t, "building", building["status"])
 	assert.Len(t, building["remainingBriefs"], 1)
+	checked := ok("", append([]string{"check-wave"}, on...)...)
+	assert.EqualValues(t, 1, checked["wave"])
+	assert.Len(t, checked["results"], 1, "the brief has no commit")
+	_, code, errOut := run("", append([]string{"check-task", "--slow-limit", "1m"}, on...)...)
+	assert.Equal(t, 1, code)
+	assert.Contains(t, errOut, "its briefs aren't all built")
+
+	// A second try is the brief's last, so the task is built and can be tested.
+	git.Write(buildrun.Path(started["worktree"].(string)), "a", "1")
+	git.Commit(buildrun.Path(started["worktree"].(string)), "Brief: "+task+"/b1")
+	assert.Equal(t, "in_review", ok(`[{"brief": "b1", "planMisfit": "none"}]`, append([]string{"check-wave"}, on...)...)["status"])
+	tested := ok("", append([]string{"check-task"}, on...)...)
+	assert.Equal(t, true, tested["suite"].(map[string]any)["passed"])
+	assert.Equal(t, false, tested["slowTests"].(map[string]any)["ran"])
+
 	stopped := ok("", append([]string{"stop-task", "--reason", "code_broken", "--detail", "d"}, on...)...)
 	assert.Equal(t, "stopped", stopped["status"])
 	status := ok("", "status", "--run", folder)

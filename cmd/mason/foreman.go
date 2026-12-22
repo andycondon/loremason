@@ -10,6 +10,7 @@ import (
 	"github.com/andycondon/loremason/internal/vcs"
 	"github.com/andycondon/loremason/internal/workspace"
 	"github.com/andycondon/loremason/packs/foreman"
+	"github.com/andycondon/loremason/packs/foreman/buildrun"
 	"github.com/andycondon/loremason/packs/foreman/buildrun/gitrepo"
 	"github.com/andycondon/loremason/packs/foreman/toolset"
 	"github.com/andycondon/loremason/packs/foreman/toolset/shell"
@@ -42,6 +43,14 @@ var foremanMason = foreman.Mason{
 	Stdin:        func() io.Reader { return stdin },
 	MainCheckout: vcs.MainCheckout,
 	Git:          gitrepo.Repo{Env: os.Environ()},
+	Shell:        checkShell,
+}
+
+// checkShell runs a build run's check in dir, with this process's environment
+// less git's variables, so the check's git is the checkout's, and all it
+// prints going to output.
+func checkShell(dir buildrun.Path, output io.Writer) toolset.Runner {
+	return shell.Runner{Dir: string(dir), Env: gitrepo.WithoutGitVars(os.Environ()), Stdout: output, Stderr: output}
 }
 
 // toolsetInstaller installs a toolset by running its install command in root,

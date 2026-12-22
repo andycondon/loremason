@@ -2,13 +2,18 @@ package foreman
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/graph"
@@ -30,6 +35,8 @@ var runSteps = []runStep{
 	{"save-tasks", saveTasksStep},
 	{"begin-task", beginTaskStep},
 	{"save-plan", savePlanStep},
+	{"check-wave", checkWaveStep},
+	{"check-task", checkTaskStep},
 	{"save-review", saveReviewStep},
 	{"finish-task", finishTaskStep},
 	{"stop-task", stopTaskStep},
@@ -48,8 +55,9 @@ func runCmd(m Mason) *cli.Command {
 		Detail: "The steps are " + words.OrList(names) + ".\n" +
 			"`start` makes a run, or takes up the unfinished one of the PRD and product.\n" +
 			"The others act on the run folder --run names. `save-tasks` reads from standard\n" +
-			"input {\"tasks\": [IDs], \"suite\": command, \"slowTests\": command}, `save-plan` a plan, `save-review` a code review, and\n" +
-			"`finish-task` an array of open items, or nothing.\n" +
+			"input {\"tasks\": [IDs], \"suite\": command, \"slowTests\": command}, `save-plan` a plan, `save-review` a code review,\n" +
+			"`finish-task` an array of open items, or nothing, and `check-wave` an array of\n" +
+			"{\"brief\": ID, \"planMisfit\": words} for briefs whose plan didn't fit, or nothing.\n" +
 			"Run `mason run <step> --help` for a step's flags.",
 		Args: []string{"step"},
 		SetupFor: func(fs *flag.FlagSet, first string) cli.Action {
@@ -205,7 +213,79 @@ func statusStep(m Mason, fs *flag.FlagSet) func(*cli.Env) error {
 	}
 }
 
+// waveReport is what `check-wave` prints.
+type waveReport struct {
+	buildrun.TaskReport
+	Wave    int                    `json:"wave"`
+	Results []buildrun.BriefResult `json:"results"`
+}
+
+func checkWaveStep(m Mason, fs *flag.FlagSet) func(*cli.Env) error {
+	on := taskFlags(fs, "check-wave")
+	return func(env *cli.Env) error {
+		run, id, err := on()
+		if err != nil {
+			return err
+		}
+		var reports []buildrun.ImplementerReport
+		if err := input(m, "an array of implementers' reports", &reports); err != nil && !errors.Is(err, errNoInput) {
+			return err
+		}
+		cat, err := m.Toolsets()
+		if err != nil {
+			return fmt.Errorf("the shipped toolsets are broken: %w", err)
+		}
+		tools, err := run.Toolsets(cat)
+		if err != nil {
+			return err
+		}
+		ctx, stop := untilInterrupted()
+		defer stop()
+		t, wave, results, err := run.CheckWave(ctx, checker(m), tools, id, reports)
+		if err != nil {
+			return err
+		}
+		return printJSON(env, waveReport{t.Report(), wave, results})
+	}
+}
+
+// taskCheckReport is what `check-task` prints.
+type taskCheckReport struct {
+	buildrun.TaskReport
+	Suite     *buildrun.SuiteResult `json:"suite"`
+	SlowTests buildrun.SlowResult   `json:"slowTests"`
+}
+
+func checkTaskStep(m Mason, fs *flag.FlagSet) func(*cli.Env) error {
+	on := taskFlags(fs, "check-task")
+	limit := fs.Duration("slow-limit", 20*time.Minute, "how long the slow tests may run, as a `duration` such as 20m")
+	return func(env *cli.Env) error {
+		if *limit <= 0 {
+			return cli.Usagef("--slow-limit must be a time, such as 20m")
+		}
+		run, id, err := on()
+		if err != nil {
+			return err
+		}
+		ctx, stop := untilInterrupted()
+		defer stop()
+		t, slow, err := run.CheckTask(ctx, checker(m), id, *limit)
+		if err != nil {
+			return err
+		}
+		return printJSON(env, taskCheckReport{t.Report(), t.Suite, slow})
+	}
+}
+
 // ---- what the steps share ----
+
+func checker(m Mason) buildrun.Checker { return buildrun.Checker{Git: m.Git, Shell: m.Shell} }
+
+// untilInterrupted is a context that an interrupt ends, so a check stops its
+// commands and removes its checkout.
+func untilInterrupted() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+}
 
 // runFlag declares --run, and returns what reads the run it names.
 func runFlag(fs *flag.FlagSet) func(step string) (*buildrun.Run, error) {
@@ -222,20 +302,30 @@ func runFlag(fs *flag.FlagSet) func(step string) (*buildrun.Run, error) {
 	}
 }
 
-// taskStep declares --run and --task for a step that acts on one task, and
-// prints the task as act leaves it.
-func taskStep(fs *flag.FlagSet, step string, act func(*buildrun.Run, buildrun.RecordID) (*buildrun.TaskState, error)) func(*cli.Env) error {
+// taskFlags declares --run and --task for a step that acts on one task, and
+// returns what reads them.
+func taskFlags(fs *flag.FlagSet, step string) func() (*buildrun.Run, buildrun.RecordID, error) {
 	load := runFlag(fs)
 	task := fs.String("task", "", "the `task`'s ID")
-	return func(env *cli.Env) error {
+	return func() (*buildrun.Run, buildrun.RecordID, error) {
 		if err := needFlags(step, "task", *task); err != nil {
-			return err
+			return nil, "", err
 		}
 		run, err := load(step)
+		return run, buildrun.RecordID(*task), err
+	}
+}
+
+// taskStep is a step that acts on one task and prints the task as act leaves
+// it.
+func taskStep(fs *flag.FlagSet, step string, act func(*buildrun.Run, buildrun.RecordID) (*buildrun.TaskState, error)) func(*cli.Env) error {
+	on := taskFlags(fs, step)
+	return func(env *cli.Env) error {
+		run, id, err := on()
 		if err != nil {
 			return err
 		}
-		t, err := act(run, buildrun.RecordID(*task))
+		t, err := act(run, id)
 		if err != nil {
 			return err
 		}

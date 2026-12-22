@@ -51,6 +51,8 @@ type Mason struct {
 	MainCheckout func(root string) (string, bool)
 	// Git is what a build run asks of git.
 	Git buildrun.Git
+	// Shell is what runs a build run's checks and keeps their output.
+	Shell buildrun.Shell
 }
 
 // Commands returns foreman's commands, in the order mason lists them:

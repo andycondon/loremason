@@ -139,7 +139,7 @@ func TestAStoppedTaskLeavesACleanWorktree(t *testing.T) {
 	run := f.started(taskA)
 	f.begin(run, taskA)
 	f.git.Write(run.Worktree, "done.go", "committed")
-	commit := f.git.Commit(run.Worktree)
+	commit := f.git.Commit(run.Worktree, "more")
 	f.git.Write(run.Worktree, "done.go", "changed")
 	f.git.Write(run.Worktree, "new.go", "new")
 

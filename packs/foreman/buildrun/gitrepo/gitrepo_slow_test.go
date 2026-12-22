@@ -33,9 +33,13 @@ func (r repo) Read(dir buildrun.Path, name string) (string, bool) {
 	return string(data), err == nil
 }
 
-func (r repo) Commit(dir buildrun.Path) buildrun.Commit {
+func (r repo) Remove(dir buildrun.Path, name string) {
+	require.NoError(r.t, os.Remove(filepath.Join(string(dir), filepath.FromSlash(name))))
+}
+
+func (r repo) Commit(dir buildrun.Path, message string) buildrun.Commit {
 	slowtest.Git(r.t, string(dir), "add", "-A")
-	slowtest.Git(r.t, string(dir), "commit", "-q", "-m", "more")
+	slowtest.Git(r.t, string(dir), "commit", "-q", "-m", message)
 	return buildrun.Commit(slowtest.Git(r.t, string(dir), "rev-parse", "HEAD"))
 }
 
@@ -43,9 +47,13 @@ func newRepo(t *testing.T) (repo, buildrun.Path) {
 	t.Helper()
 	dir := t.TempDir()
 	slowtest.Git(t, dir, "init", "-q") // also clears the GIT_* variables
+	// The adapter commits as whoever the repository says.
+	slowtest.Git(t, dir, "config", "user.name", "T")
+	slowtest.Git(t, dir, "config", "user.email", "t@example.com")
+	slowtest.Git(t, dir, "config", "commit.gpgsign", "false")
 	r := repo{Repo: gitrepo.Repo{Env: os.Environ()}, t: t}
 	r.Write(buildrun.Path(dir), ".gitignore", "ignored.log\n")
-	r.Commit(buildrun.Path(dir))
+	r.Commit(buildrun.Path(dir), "one")
 	return r, buildrun.Path(dir)
 }
 

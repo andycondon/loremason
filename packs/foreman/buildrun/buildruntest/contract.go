@@ -15,7 +15,8 @@ type Repo interface {
 	buildrun.Git
 	Write(dir buildrun.Path, name, content string)
 	Read(dir buildrun.Path, name string) (string, bool)
-	Commit(dir buildrun.Path) buildrun.Commit
+	Remove(dir buildrun.Path, name string)
+	Commit(dir buildrun.Path, message string) buildrun.Commit
 }
 
 // Contract holds a buildrun.Git to the behaviour a run relies on. newRepo
@@ -52,7 +53,7 @@ func Contract(t *testing.T, newRepo func(t *testing.T) (repo Repo, root buildrun
 	t.Run("a removed worktree is put back on its branch", func(t *testing.T) {
 		repo, root, worktree := setup(t)
 		repo.Write(worktree, "a", "1")
-		head := repo.Commit(worktree)
+		head := repo.Commit(worktree, "more")
 		require.NoError(t, os.RemoveAll(string(worktree)))
 		require.NoError(t, repo.RestoreWorktree(root, worktree, "run-1"))
 		branch, err := repo.CurrentBranch(worktree)
@@ -66,7 +67,7 @@ func Contract(t *testing.T, newRepo func(t *testing.T) (repo Repo, root buildrun
 	t.Run("discarding keeps commits and ignored files and nothing else", func(t *testing.T) {
 		repo, _, worktree := setup(t)
 		repo.Write(worktree, "tracked", "committed")
-		head := repo.Commit(worktree)
+		head := repo.Commit(worktree, "more")
 		repo.Write(worktree, "tracked", "changed")
 		repo.Write(worktree, "new", "1")
 		repo.Write(worktree, "dir/new", "2")
@@ -83,5 +84,96 @@ func Contract(t *testing.T, newRepo func(t *testing.T) (repo Repo, root buildrun
 		}
 		_, there := repo.Read(worktree, "ignored.log")
 		assert.True(t, there, "ignored.log")
+	})
+	t.Run("the log lists the commits since one, oldest first", func(t *testing.T) {
+		repo, root, worktree := setup(t)
+		base, err := repo.Head(root)
+		require.NoError(t, err)
+		repo.Write(worktree, "a", "1")
+		first := repo.Commit(worktree, "one\n\nBrief: t/b1\n")
+		repo.Write(worktree, "a", "2")
+		second := repo.Commit(worktree, "two")
+		log, err := repo.Log(worktree, base)
+		require.NoError(t, err)
+		require.Len(t, log, 2)
+		assert.Equal(t, first, log[0].Commit)
+		assert.Contains(t, log[0].Message, "\nBrief: t/b1")
+		assert.Equal(t, second, log[1].Commit)
+		prefix, err := repo.Prefix(worktree)
+		require.NoError(t, err)
+		assert.Empty(t, prefix)
+	})
+
+	t.Run("a checkout holds a commit and nothing of the worktree's", func(t *testing.T) {
+		repo, root, worktree := setup(t)
+		repo.Write(worktree, "a", "1")
+		head := repo.Commit(worktree, "one")
+		repo.Write(worktree, "a", "uncommitted")
+		repo.Write(worktree, "new", "uncommitted")
+		co := buildrun.Path(filepath.Join(t.TempDir(), "co"))
+		require.NoError(t, repo.AddCheckout(root, co, head))
+		content, _ := repo.Read(co, "a")
+		assert.Equal(t, "1", content)
+		_, there := repo.Read(co, "new")
+		assert.False(t, there)
+		files, err := repo.Files(co)
+		require.NoError(t, err)
+		assert.Contains(t, files, buildrun.Path("a"))
+
+		repo.Write(co, "a", "changed")
+		repo.Write(co, "dir/added", "x")
+		repo.Write(co, "ignored.log", "x")
+		changed, err := repo.Changed(co)
+		require.NoError(t, err)
+		assert.ElementsMatch(t, []buildrun.Path{"a", "dir/added"}, changed)
+		require.NoError(t, repo.Detach(co, head))
+		changed, err = repo.Changed(co)
+		require.NoError(t, err)
+		assert.Empty(t, changed)
+
+		require.NoError(t, repo.RemoveCheckout(root, co))
+		assert.NoDirExists(t, string(co))
+	})
+
+	t.Run("committing files leaves other uncommitted changes alone", func(t *testing.T) {
+		repo, root, worktree := setup(t)
+		for _, name := range []string{"clean", "dirty", "gone", "other"} {
+			repo.Write(worktree, name, "1")
+		}
+		head := repo.Commit(worktree, "one")
+		co := buildrun.Path(filepath.Join(t.TempDir(), "co"))
+		require.NoError(t, repo.AddCheckout(root, co, head))
+		repo.Write(co, "clean", "fixed")
+		repo.Write(co, "dirty", "fixed")
+		repo.Write(co, "added", "fixed")
+		repo.Remove(co, "gone")
+		repo.Write(worktree, "dirty", "uncommitted")
+		repo.Write(worktree, "other", "uncommitted")
+
+		made, err := repo.CommitFiles(worktree, co, []buildrun.Path{"clean", "dirty", "added", "gone"}, "fix\n\nBrief: t/b1\n")
+		require.NoError(t, err)
+		require.NotEmpty(t, made)
+		got, err := repo.Head(worktree)
+		require.NoError(t, err)
+		assert.Equal(t, made, got)
+		branch, err := repo.CurrentBranch(worktree)
+		require.NoError(t, err)
+		assert.Equal(t, "run-1", branch)
+		for name, want := range map[string]string{"clean": "fixed", "added": "fixed", "dirty": "uncommitted", "other": "uncommitted"} {
+			content, _ := repo.Read(worktree, name)
+			assert.Equal(t, want, content, name)
+		}
+		_, there := repo.Read(worktree, "gone")
+		assert.False(t, there)
+		changed, err := repo.Changed(worktree)
+		require.NoError(t, err)
+		assert.ElementsMatch(t, []buildrun.Path{"dirty", "other"}, changed)
+		require.NoError(t, repo.Discard(worktree))
+		content, _ := repo.Read(worktree, "dirty")
+		assert.Equal(t, "fixed", content)
+
+		again, err := repo.CommitFiles(worktree, co, []buildrun.Path{"clean"}, "nothing")
+		require.NoError(t, err)
+		assert.Empty(t, again)
 	})
 }
