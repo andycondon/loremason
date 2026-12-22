@@ -2557,6 +2557,46 @@ var SETTLE_TESTS = {
     eq('not accepted', has('task_B accept contract'), false)
     eq('listed', part('Blocked tasks').indexOf("a finding above low severity has no paste-in fix (last review verdict: needs changes)\n  - c3") >= 0, true)
   },
+  'a run started again still blocks a saved third round marked not reproduced that it can\'t settle': async function () {
+    contractRounds([])
+    CONTRACT['task_B contract review 3'] = roundOf('not reproduced', [findingOf('c3', false, '')])
+    await stoppedAt('record 02-task_B/contract')
+    resumeAt(3)
+    var r = await runOnce()
+    var b = blockedB(r)
+    eq('reason', b && b.reason, "plan_task_B and task_B: review didn't settle the change contract after the third round: a finding above low severity has no paste-in fix")
+    eq('not accepted', has('task_B accept contract'), false)
+  },
+  'a run stopped after a third round marked not reproduced applies its fixes when started again': async function () {
+    contractRounds([])
+    CONTRACT['task_B contract review 3'] = roundOf('not reproduced', [findingOf('c3', false, 'p3')])
+    await stoppedAt('task_B fix contract 3')
+    resumeAt(3)
+    await runOnce()
+    eq('applied', has('task_B fix contract 3'), true)
+    eq('built', has('task_B post-fix check'), true)
+    eq('accepted', has('task_B accept contract'), true)
+  },
+  'a run stopped after a round 1 marked not reproduced runs the next round when started again': async function () {
+    withDraft('task_B')
+    CONTRACT['task_B contract review 1'] = roundOf('not reproduced', [findingOf('c1', false, 'p1')])
+    CONTRACT['task_B contract review 2'] = roundOf('ready', [])
+    await stoppedAt('task_B fix contract 1')
+    resumeAt(1)
+    await runOnce()
+    eq('fixed', has('task_B resume fix contract'), true)
+    eq('next round', has('task_B contract review 2'), true)
+    eq('accepted', has('task_B accept contract'), true)
+  },
+  'the change contract state step types the saved round it reads back': async function () {
+    withDraft('task_B')
+    CONTRACT['task_B contract review 1'] = roundOf('ready', [])
+    await runOnce()
+    var lr = OPTS['task_B contract state'].schema.properties.lastRound
+    eq('type', lr.type, ['object', 'null'])
+    eq('required', lr.required, ['verdict', 'findings', 'report', 'fixed'])
+    eq('findings', lr.properties.findings.items.required.indexOf('low') >= 0, true)
+  },
   'the end-of-run list holds the low findings of both reviews across a stop': async function () {
     REVIEWS.task_B = [{ verdict: 'needs changes', findings: [findingOf('t-wording', true, 'w')] }]
     withDraft('task_B')

@@ -90,7 +90,7 @@ const S = {
   measureRun: obj({ summary: STR, stopped: { type: 'boolean' } }, ['summary', 'stopped']),
   reviewBrief: obj({ brief: STR }, ['brief']),
   review: obj({ verdict: STR, findings: STRS, deferred: STRS }, ['verdict', 'findings', 'deferred']),
-  contractState: obj({ state: STR, plan: STR, priorRounds: { type: 'number' }, lastReport: STR, lastRound: { type: ['object', 'null'] } }, ['state', 'plan', 'priorRounds', 'lastReport']),
+  contractState: obj({ state: STR, plan: STR, priorRounds: { type: 'number' }, lastReport: STR, lastRound: { type: ['object', 'null'], properties: { verdict: STR, findings: { type: 'array', items: FINDING }, report: STR, fixed: { type: 'boolean' } }, required: ['verdict', 'findings', 'report', 'fixed'] } }, ['state', 'plan', 'priorRounds', 'lastReport']),
   contractDraft: obj({ noSymbols: { type: 'boolean' }, plan: STR, decisions: STRS, contradicts: STRS, left: STRS }, ['noSymbols', 'plan', 'decisions', 'contradicts']),
   taskCheck: obj({ status: STR, namesProduct: { type: 'boolean' } }, ['status', 'namesProduct']),
   recheck: obj({ holds: { type: 'boolean' }, why: STR }, ['holds', 'why']),
@@ -849,16 +849,16 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
       if (!pc.passed) return blockWith(`${plan} and ${id}: the change contract's examples don't build`, verdict, [pc.report], 'examples do not build')
       return settleAccept(3, left)
     }
-    // a round this run saved for the report the state step read settles as it would have at the round's end; a round saved by hand settles by its report alone, as before
+    // a round this run saved for the report the state step read settles first, as it would have at the round's end; only a round with no saved result, one saved by hand, settles by its report's verdict alone
     const sameText = (a, b) => String(a || '').replace(/\s+/g, ' ').trim() === String(b || '').replace(/\s+/g, ' ').trim()
     const saved = prior > 0 && st.lastRound && sameText(st.lastRound.report, report) ? st.lastRound : null
-    if (prior > 0 && (lastVerdict === 'ready' || lastVerdict === 'not reproduced')) return settleAccept(prior, saved ? (saved.findings || []).filter((f) => f.low) : [])
     if (saved) {
       const sr = settle(prior, saved.verdict, saved.findings || [])
       if (sr.action === 'ready') return settleAccept(prior, sr.left)
       if (sr.action === 'apply') return applyAndAccept(saved.verdict, saved.findings, sr.left, !!saved.fixed)
       if (sr.action === 'block') return unsettled(saved.verdict, report, sr.why)
-    } else if (prior >= 3) return unsettled(lastVerdict, report, '')
+    } else if (prior > 0 && (lastVerdict === 'ready' || lastVerdict === 'not reproduced')) return settleAccept(prior, [])
+    else if (prior >= 3) return unsettled(lastVerdict, report, '')
     if (prior > 0) {
       const f = await A(fixPrompt(true), { label: `${LP} resume fix contract`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
       if (!good(f)) return finish(false, 'resume fix step failed')
