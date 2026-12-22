@@ -46,9 +46,9 @@ func TestRunStatusGolden(t *testing.T) {
 // run takes its input from mason's standard input, and is wired to git, the
 // main checkout and the clock.
 func TestForemanWiresTheRun(t *testing.T) {
-	newWorkspace(t, nil)
+	w := newWorkspace(t, nil)
 	folder := t.TempDir()
-	require.NoError(t, buildrun.Store{Folder: folder}.SaveRun(&buildrun.Run{ID: "r"}))
+	require.NoError(t, buildrun.Store{Folder: folder}.SaveRun(&buildrun.Run{ID: "r", Workspace: buildrun.Path(w.Root)}))
 	useStdin(t, `{"tasks": []}`)
 	code, _, errOut := mason("run", "save-tasks", "--run", folder)
 	assert.Equal(t, 1, code, errOut)
