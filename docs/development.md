@@ -36,7 +36,7 @@ schema/             the core's types: types.yaml and one JSON Schema per record 
 packs/sparky/schema/ the sparky pack's record types, as data mason carries: types.yaml and chain.json, embedded
 packs/sparky/margin/ the chain type's code: reading a chain and computing its margins; reads only records
 packs/sparky/sparkytest/ the core's types and the sparky pack's, for sparky's tests
-packs/foreman/      foreman's commands, issue-body, hollow, toolset, install-toolsets and time-limit, compiled into mason; they take what they need from it through foreman.Mason
+packs/foreman/      foreman's commands, issue-body, hollow, toolset, install-toolsets, time-limit and run, compiled into mason; they take what they need from it through foreman.Mason
 packs/foreman/tracker/ work that lives in an issue tracker: its types, and the checks before a task is copied out; never imports graph. `tracker/github` is the `gh` adapter that `cmd/mason` builds the provider over
 packs/foreman/tracker/trackertest/ a recording stand-in tracker for tests
 packs/foreman/toolset/ a toolset is data foreman ships in its `toolsets/` folder; picks the toolset that covers a product's files, and installs through the Installer port and runs a command through the Runner port
