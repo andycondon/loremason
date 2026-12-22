@@ -110,7 +110,7 @@ func syncWorkspace(env *cli.Env, w *workspace.Workspace, o syncOpts) (syncResult
 		warnCache(env, x)
 	}
 	plan := pinning.Sync(res.Graph, res.Broken(), today())
-	pages, _, err := page.Plan(w.Root, x)
+	pages, err := page.Plan(w.Root, x)
 	if err != nil {
 		return syncResult{}, err
 	}
@@ -156,7 +156,7 @@ func syncWorkspace(env *cli.Env, w *workspace.Workspace, o syncOpts) (syncResult
 				return syncResult{}, err
 			}
 			x = again
-			if pages, _, err = page.Plan(w.Root, x); err != nil {
+			if pages, err = page.Plan(w.Root, x); err != nil {
 				return syncResult{}, err
 			}
 		}

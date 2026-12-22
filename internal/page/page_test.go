@@ -205,8 +205,14 @@ func TestREADMETrimsThePurposeAndIndentsAGoalsLaterLines(t *testing.T) {
 		Purpose:    "\n\nMake search fast.\n\n",
 		Goals:      []string{"First line\nsecond line\n", "Another goal"},
 	})
-	assert.Contains(t, got, "run `mason sync`.*\n\nMake search fast.\n\n## Goals\n")
+	assert.Contains(t, got, "run `mason pages`.*\n\nMake search fast.\n\n## Goals\n")
 	assert.Contains(t, got, "\n- First line\n  second line\n- Another goal\n")
+}
+
+func TestREADMETellsItsReaderToRunMasonPages(t *testing.T) {
+	got := readme(t, &index.Overview{Initiative: summary("initiative", iniA, "Alpha", ""), Slug: "alpha"})
+	assert.Contains(t, got, "Edit the records, then run `mason pages`.")
+	assert.NotContains(t, got, "mason sync")
 }
 
 func TestREADMELeavesOutTheBodyPeopleAndOtherRecords(t *testing.T) {
