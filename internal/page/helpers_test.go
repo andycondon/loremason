@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/andycondon/loremason/internal/diag"
 	"github.com/andycondon/loremason/internal/index"
+	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/testws"
 	"github.com/andycondon/loremason/internal/testws/coretypes"
 )
@@ -75,29 +75,29 @@ func stamp(t *testing.T, w *testws.Workspace, rel string) {
 }
 
 // plan opens the index of the workspace and plans its pages.
-func plan(t *testing.T, w *testws.Workspace) (*Changes, diag.List) {
+func plan(t *testing.T, w *testws.Workspace) *Changes {
 	t.Helper()
 	x, err := index.Open(w.Root, coretypes.Registry(), nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer x.Close()
-	p, ds, err := Plan(w.Root, x)
+	p, err := Plan(w.Root, x, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return p, ds
+	return p
 }
 
 // syncPages plans and applies, and checks that a second plan is empty.
 func syncPages(t *testing.T, w *testws.Workspace) {
 	t.Helper()
-	p, _ := plan(t, w)
+	p := plan(t, w)
 	if err := p.Apply(w.Root); err != nil {
 		t.Fatal(err)
 	}
-	if p, ds := plan(t, w); len(p.Actions) != 0 || len(p.Skipped) != 0 || len(ds) != 0 {
-		t.Fatalf("a second plan should be empty: %+v, %v", p, ds)
+	if p := plan(t, w); len(p.Actions) != 0 || len(p.Skipped) != 0 {
+		t.Fatalf("a second plan should be empty: %+v", p)
 	}
 }
 
@@ -126,13 +126,29 @@ func exists(w *testws.Workspace, rel string) bool {
 	return err == nil
 }
 
-// paths lists where diagnostics are, as "path" strings joined by commas.
-func paths(ds diag.List) string {
+// paths lists the paths of actions, joined by commas.
+func paths(actions []Action) string {
 	var out []string
-	for _, d := range ds {
-		out = append(out, d.Path)
+	for _, a := range actions {
+		out = append(out, a.Path)
 	}
 	return strings.Join(out, ",")
+}
+
+// readme renders the page of an overview with no issue states.
+func readme(t *testing.T, o *index.Overview) string {
+	t.Helper()
+	return readmeWith(t, o, nil)
+}
+
+// readmeWith renders the page of an overview.
+func readmeWith(t *testing.T, o *index.Overview, shown map[string]observe.Shown) string {
+	t.Helper()
+	got, err := README(o, shown)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(got)
 }
 
 // overview opens the index and returns the overview of a slug.

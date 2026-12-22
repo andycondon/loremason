@@ -20,7 +20,7 @@ Promoting moves the task's content into an issue. The task is hollowed to its ti
 
 ## Rules
 
-- Only this skill creates issues. `mason where`, `show` and `find` read them through `gh`; `mason issue-body` and `mason hollow` are local.
+- Only this skill creates issues. `mason where`, `show`, `find`, `pages` and `gate` read them through `gh`; `mason issue-body` and `mason hollow` are local.
 - A skill that changes an issue afterwards runs `mason show <task> --refresh`.
 - If `gh issue create` fails, stop and report. Create nothing: no artifact, and no `mason hollow`.
 - If a `mason` step fails after the issue exists, report the issue's URL along with the failure, so the issue isn't lost or filed twice. Never run `gh issue create` again for the task. Create the artifact if it is missing, then run `mason hollow`.

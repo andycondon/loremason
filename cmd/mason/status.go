@@ -40,8 +40,7 @@ var statusCmd = &cli.Command{
 
 // setRecords is what mason status and mason progress share: lock the
 // workspace, check it, plan the change (the judge says what a plan would add
-// to what validate reports), write it, print a line per record, then sync the
-// pages of the records changed.
+// to what validate reports), write it, print a line per record, then sync.
 func setRecords(env *cli.Env, plan func(*registry.Registry, *check.Result, pinning.Judge) (*pinning.StatusPlan, error)) error {
 	w, err := open(env)
 	if err != nil {
@@ -115,19 +114,13 @@ func setRecords(env *cli.Env, plan func(*registry.Registry, *check.Result, pinni
 		}
 		return nil
 	}
-	var changedIDs []string
-	for _, o := range sp.Outcomes {
-		if o.Result == pinning.Changed {
-			changedIDs = append(changedIDs, o.Node.ID)
-		}
-	}
-	if sr, err := syncWorkspace(env, w, syncOpts{ActionsOnly: true, PagesOf: changedIDs}); err != nil {
+	if sr, err := syncWorkspace(env, w, syncOpts{ActionsOnly: true}); err != nil {
 		var changed *pinning.ChangedError
 		cause := err.Error()
 		if errors.As(err, &changed) {
 			cause = "records changed while it ran"
 		}
-		fmt.Fprintf(env.Stdout, "sync didn't finish (%s), so the pages are stale until mason sync runs\n", cause)
+		fmt.Fprintf(env.Stdout, "sync didn't finish (%s); run mason sync to finish\n", cause)
 		if changed != nil {
 			for _, path := range changed.Paths {
 				fmt.Fprintf(env.Stdout, "%s: changed while sync ran\n", path)
@@ -135,10 +128,6 @@ func setRecords(env *cli.Env, plan func(*registry.Registry, *check.Result, pinni
 		}
 		failed = true
 	} else {
-		for _, a := range sr.LeftPages {
-			fmt.Fprintln(env.Stdout, a)
-			failed = true
-		}
 		if sr.Conflicts != nil {
 			fmt.Fprintln(env.Stdout, sr.Conflicts)
 			failed = true

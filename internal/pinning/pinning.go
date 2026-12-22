@@ -76,18 +76,6 @@ type fileEdit struct {
 // Empty reports whether the plan changes nothing.
 func (p *Plan) Empty() bool { return len(p.Actions) == 0 }
 
-// Moves returns how many files the plan moves to another path, so a caller
-// that reads the files again afterwards knows to.
-func (p *Plan) Moves() int {
-	n := 0
-	for _, e := range p.edits {
-		if e.to != "" {
-			n++
-		}
-	}
-	return n
-}
-
 func newPlan() *Plan { return &Plan{edits: map[*graph.File]*fileEdit{}} }
 
 func (p *Plan) edit(f *graph.File) *fileEdit {

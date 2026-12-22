@@ -10,7 +10,8 @@ import (
 
 // TestModesGolden pins, word for word, the output modes that no other
 // golden-file test covers: find, show and where with --links, show with
-// --review, sync with --dry-run, and init, status, gate, reopened, and symbols
+// --review, sync with --dry-run, pages with and
+// without --dry-run, and init, status, gate, reopened, and symbols
 // check and diff. Run with -update to rewrite testdata/modes.
 func TestModesGolden(t *testing.T) {
 	cases := []struct {
@@ -43,6 +44,17 @@ func TestModesGolden(t *testing.T) {
 		{name: "sync-dry-run", run: func(t *testing.T, sb *strings.Builder) *testws.Workspace {
 			w := newWorkspace(t, initiativeWorkspace(t))
 			goldenRun(t, sb, "sync", "--dry-run")
+			return w
+		}},
+		{name: "pages", run: func(t *testing.T, sb *strings.Builder) *testws.Workspace {
+			w := pagesWorkspace(t)
+			goldenRun(t, sb, "pages")
+			goldenRun(t, sb, "pages")
+			return w
+		}},
+		{name: "pages-dry-run", run: func(t *testing.T, sb *strings.Builder) *testws.Workspace {
+			w := pagesWorkspace(t)
+			goldenRun(t, sb, "pages", "--dry-run")
 			return w
 		}},
 		{name: "init", run: func(t *testing.T, sb *strings.Builder) *testws.Workspace {

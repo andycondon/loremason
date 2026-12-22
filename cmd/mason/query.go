@@ -236,21 +236,31 @@ func queryIn(run func(w *workspace.Workspace, x *index.Index, p observe.Provider
 		if err != nil {
 			return err
 		}
-		p, err := newProvider(w)
-		if err != nil {
-			return err
-		}
-		x, err := index.Open(w.Root, types(), w.Config.Allow, p)
+		x, p, err := openGraph(env, w)
 		if err != nil {
 			return err
 		}
 		defer x.Close()
-		warnCache(env, x)
-		if n := x.Problems(); n > 0 {
-			env.Warnf("the graph has %s; run mason validate", words.Plural(n, "error"))
-		}
 		return run(w, x, p, args, env.Stdout)
 	}
+}
+
+// openGraph opens the index for a command and warns when the issue cache
+// can't be read or the graph has errors. The caller closes the index.
+func openGraph(env *cli.Env, w *workspace.Workspace) (*index.Index, observe.Provider, error) {
+	p, err := newProvider(w)
+	if err != nil {
+		return nil, nil, err
+	}
+	x, err := index.Open(w.Root, types(), w.Config.Allow, p)
+	if err != nil {
+		return nil, nil, err
+	}
+	warnCache(env, x)
+	if n := x.Problems(); n > 0 {
+		env.Warnf("the graph has %s; run mason validate", words.Plural(n, "error"))
+	}
+	return x, p, nil
 }
 
 // recordFormat is how a record is written in a list. The zero value writes

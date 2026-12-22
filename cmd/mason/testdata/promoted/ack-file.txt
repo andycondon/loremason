@@ -12,8 +12,6 @@ graph/task/task_c3c3c3.md: write revision 1
 graph/task/task_p1p1p1.md: write revision 1
 graph/part/part_a1a1a1.md: record `datasheets[0]` as checked against art_d1d1d1's acknowledgement
 graph/part/part_b1b1b1.md: record `datasheets[0]` as checked against art_d1d1d1's acknowledgement
-initiatives/.gitattributes: update the lines that mark the pages as generated
-initiatives/search/README.md: write the page
 --- stderr
 $ mason validate
 exit 0

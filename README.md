@@ -85,7 +85,7 @@ sparky --version
 mason init
 ```
 
-The records live beside your code and change in the same pull requests. loremason adds three folders: `.loremason/` (settings, plus an index that git ignores), `graph/` (the records) and `initiatives/` (a generated page per initiative). Commit all three.
+The records live beside your code and change in the same pull requests. loremason adds three folders: `.loremason/` (settings, plus an index that git ignores), `graph/` (the records) and `initiatives/` (a generated page per initiative, written when you run `mason pages`). Commit all three.
 
 The workspace records which version of `mason` made it. loremason is early, so the record format may still change between versions, and `mason` warns when a workspace was made by a different one.
 
@@ -169,8 +169,9 @@ The skills run these for you, but every record is a plain file and `mason` works
 |---|---|
 | `mason init [folder]` | Make a folder (by default this one) a workspace. It refuses a folder inside another workspace, or one that already holds a workspace further down, unless you pass `--nested` |
 | `mason new <type> --title "…"` | Create a record and print its path. Links are flags named after the type's edges (`--part-of`, `--blocked-by`, …), each repeatable except where the field takes one link, such as `--generated-by`, or an idea's `--part-of`. `--part-of` defaults to the session's initiative where the type allows only an initiative. `mason new <type> --help` lists them. A task in an initiative with no accepted requirement is still created, with a warning on stderr. An accepted PRD is locked: adding a requirement to it needs `--reopen`, which puts the PRD back to proposed, with a note on stderr |
-| `mason sync` | Pin links, record fingerprints and regenerate the initiative pages. Run it after editing records. A file that is still the bare template `mason new` wrote is left alone, with a warning, until it is first written; after that sync may add header lines at any time, and if a file changed while sync ran, sync writes nothing (pages included), says so and exits failing; run it again |
-| `mason validate [record]` | Check every record against its schema and the graph, or only the one record named (its own file and the held files it touches, no page checks); exits 1 if the file has errors |
+| `mason sync` | Pin links and record fingerprints. It writes no initiative pages. Run it after editing records. A file that is still the bare template `mason new` wrote is left alone, with a warning, until it is first written; after that sync may add header lines at any time, and if a file changed while sync ran, sync writes nothing, says so and exits failing; run it again |
+| `mason pages` | Write each initiative's page, `initiatives/<slug>/README.md`, from the records, and delete the pages of initiatives that are gone. Run it when you want the pages brought up to date: no other command writes or checks them. `--dry-run` says what it would write or delete and changes nothing. A promoted task's line shows its issue's state, which is fetched as `mason where` fetches it; `--dry-run` goes by the state last fetched. While the records have errors, the page of an initiative that is gone is kept and named, not deleted. A hand-written `README.md` in a page's place is left alone and named, and the command exits 1 |
+| `mason validate [record]` | Check every record against its schema and the graph, or only the one record named (its own file and the held files it touches); exits 1 if the file has errors |
 | `mason show <id>` | Print a record, its shown fields and entries (a bill-of-materials line's candidates), and its links in both directions. `--links` writes each record as a Markdown link to its file; `--review` prints the command that opens it in the review tool set by `review` in the config. A promoted task is shown from its issue; `--refresh` asks GitHub about it now, ignoring the expiry |
 | `mason gate <id or issue address>` | Say whether a task may be planned or built. Exit 0 prints the task's content (a promoted task's from its issue, or a cached copy with a note); exit 1 says why not: not a task, not accepted, its code model isn't accepted (a plan derived from the task, proposed or out of force), its accepted code model's link needs a re-check because the task was revised since, or isn't pinned yet (run `mason sync`), no record or two tracking the issue, the issue unread or deleted. A task that never had a code model passes on its status. It writes nothing and asks GitHub only for an accepted promoted task whose code model passes |
 | `mason find <words>` | List the records whose title or body has all the words. `--links` writes each record as a Markdown link to its file |
@@ -203,9 +204,10 @@ export LOREMASON_SESSION=smoke-1                               # an exported LOR
 mason new initiative --title "Smoke test"                      # prints graph/initiative/ini_….md; it's now the session's initiative
 mason session                                                  # smoke-test
 mason new task --title "Make the widget blue"                  # part of smoke-test, the session's initiative
-mason sync                                                     # pin links and write the pages
+mason sync                                                     # pin links and record fingerprints
 mason validate [record]                                        # check every record, or just one; exits 1 on errors
 mason where                                                    # what's in progress, next, blocked and open, and its notes
+mason pages                                                    # write initiatives/smoke-test/README.md
 ```
 
 In another session, `mason session smoke-test` names the initiative once. `--part-of` still names a different one for a single record.
@@ -218,14 +220,14 @@ In another session, `mason session smoke-test` names the initiative once. `--par
 | `LOREMASON_SESSION` | The session's name; `new` attaches each finding, idea, evidence and task it writes to the session's activity, and `recheck -m` and `rehash -m` attach the evidence they write. Overrides `CLAUDE_CODE_SESSION_ID`; use it outside Claude Code |
 | `CLAUDE_CODE_SESSION_ID` | The session's name inside Claude Code, which sets it. Used when `LOREMASON_SESSION` is unset or blank |
 | `LOREMASON_ACTOR` | Who ran the session |
-| `LOREMASON_ISSUES_FETCH` | `on` or `off`: whether `where`, `show`, `find` and `gate` may ask GitHub about promoted tasks' issues in this run. Wins over `issues.fetch` in the config. Every `mason` command refuses any other value |
+| `LOREMASON_ISSUES_FETCH` | `on` or `off`: whether `where`, `show`, `find`, `pages` and `gate` may ask GitHub about promoted tasks' issues in this run. Wins over `issues.fetch` in the config. Every `mason` command refuses any other value |
 
 `.loremason/config.yaml` takes two keys for promoted tasks' issues:
 
 | Key | Means |
 |---|---|
 | `issues.expiry` | How long a fetched issue is used before GitHub is asked again, a Go duration such as `5m` or `1h`. Default `5m` |
-| `issues.fetch` | `on` (the default) or `off`. `off` stops `where`, `show`, `find` and `gate` asking GitHub |
+| `issues.fetch` | `on` (the default) or `off`. `off` stops `where`, `show`, `find`, `pages` and `gate` asking GitHub |
 
 The `toolsets` key, which lists the toolsets each product uses and the paths each covers, is described in [docs/conventions.md](docs/conventions.md#config-keys-and-command-flags).
 

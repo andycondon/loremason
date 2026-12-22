@@ -6,12 +6,9 @@ graph/question/q_a1b2c3.md: write revision 1
 graph/task/task_a1a1a1.md: write revision 1
 graph/task/task_b2b2b2.md: write revision 1
 graph/task/task_g1g1g1.md: write revision 1
-initiatives/.gitattributes: update the lines that mark the pages as generated
-initiatives/search/README.md: write the page
 --- stderr
 $ mason status accepted task_g1g1g1
 exit 0
 --- stdout
 task_g1g1g1: proposed -> accepted
-initiatives/search/README.md: rewrite the page
 --- stderr

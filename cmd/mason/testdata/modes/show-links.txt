@@ -5,8 +5,6 @@ graph/decision/dec_c3c3c3.md: write revision 1
 graph/question/q_a1b2c3.md: write revision 1
 graph/task/task_a1a1a1.md: write revision 1
 graph/task/task_b2b2b2.md: write revision 1
-initiatives/.gitattributes: update the lines that mark the pages as generated
-initiatives/search/README.md: write the page
 --- stderr
 $ mason show --links task_b2b2b2
 exit 0

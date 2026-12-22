@@ -10,7 +10,6 @@ import (
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/index"
 	"github.com/andycondon/loremason/internal/observe"
-	"github.com/andycondon/loremason/internal/page"
 	"github.com/andycondon/loremason/internal/words"
 )
 
@@ -22,9 +21,8 @@ var validateCmd = &cli.Command{
 	Setup:    func(*flag.FlagSet) cli.Action { return validate },
 }
 
-// validate prints what the check found, and what is wrong with the generated
-// pages, and fails when it found errors. With a record's ID or alias it
-// reports only that record's file, skips the page checks, and fails only if
+// validate prints what the check found and fails when it found errors. With a
+// record's ID or alias it reports only that record's file, and fails only if
 // that file has errors. It also reads, from what the provider holds and asking
 // no one, whether each tracked record is closed.
 func validate(env *cli.Env, args []string) error {
@@ -56,12 +54,7 @@ func validate(env *cli.Env, args []string) error {
 	if len(args) == 1 {
 		return validateRecord(env, res, disk, args[0])
 	}
-	_, pageProblems, err := page.Plan(w.Root, x)
-	if err != nil {
-		return err
-	}
 	all := append(diag.List{}, res.Diagnostics...)
-	all = append(all, pageProblems...)
 	all = append(all, check.HeldFilesOnDisk(disk, res.Graph)...)
 	all.Sort()
 	for _, d := range all {

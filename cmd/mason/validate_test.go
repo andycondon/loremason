@@ -1,8 +1,14 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/andycondon/loremason/internal/page"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestValidateCleanWorkspace(t *testing.T) {
@@ -10,6 +16,22 @@ func TestValidateCleanWorkspace(t *testing.T) {
 	if code, out, errOut := mason("validate"); code != 0 || errOut != "" || out != "0 records: 0 errors, 0 warnings\n" {
 		t.Errorf("exit %d, stderr %q, stdout %q", code, errOut, out)
 	}
+}
+
+func TestValidateSaysNothingAboutThePages(t *testing.T) {
+	w := newWorkspace(t, map[string]string{
+		"initiative/ini_a1a1a1.md": iniRec("ini_a1a1a1", "one"),
+		"initiative/ini_b2b2b2.md": iniRec("ini_b2b2b2", "two"),
+	})
+	mustMason(t, "sync")
+	require.NoError(t, os.RemoveAll(filepath.Dir(w.Path("../"+page.Path("one")))))
+	w.Write("../"+page.Path("two"), "# Two\n\n"+page.Marker+"\n")
+	w.Write("../"+page.Path("gone"), "# Gone\n\n"+page.Marker+"\n")
+
+	code, out, errOut := mason("validate")
+	assert.Equal(t, 0, code, errOut)
+	assert.Contains(t, out, "2 records: 0 errors")
+	assert.NotContains(t, out, "initiatives/")
 }
 
 func TestVersionMismatchWarns(t *testing.T) {

@@ -100,6 +100,7 @@ func TestPacksGolden(t *testing.T) {
 				for _, args := range [][]string{
 					{"sync"}, {"show", "chain_c1c1c1"}, {"find", "5 V rail"}, {"where", "search"},
 					{"dependents", "chain_c1c1c1"}, {"revise", "--non-breaking", "chain_c1c1c1"}, {"recheck", "dec_d4d4d4", "chain_c1c1c1"},
+					{"pages"},
 				} {
 					goldenRun(t, sb, args...)
 				}

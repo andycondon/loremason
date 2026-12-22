@@ -1,0 +1,61 @@
+{{- /* The layout of an initiative's page. Its data is an index.Overview, with
+Record to write a record and Standing to say where a task stands; the other
+functions are in page.go. A section starts with an if and ends with "end -",
+which drops the blank lines up to the next one, so a section can be moved,
+added or removed here alone. */ -}}
+# {{text .Initiative.Title}}
+
+{{marker}}
+
+*Generated from the initiative record {{.Record .Initiative}}. Edit the records, then run `mason pages`.*
+{{with trim .Purpose}}
+{{.}}
+{{end -}}
+
+{{if .Goals}}
+## Goals
+
+{{range .Goals -}}
+- {{item .}}
+{{end}}{{end -}}
+
+{{if .Ideas}}
+## Ideas
+
+{{range .Ideas -}}
+- {{$.Record .Summary}}
+{{end}}{{end -}}
+
+{{if .Findings}}
+## Findings
+
+{{range .Findings -}}
+- {{$.Record .Summary}}
+{{end}}{{end -}}
+
+{{if .PRDs}}
+## PRD
+
+{{range .PRDs -}}
+- {{$.Record .Summary}}{{with .Status}}: {{.}}{{end}}
+{{end}}{{end -}}
+
+{{if .Tasks}}
+## Tasks
+{{if .Order}}
+```mermaid
+flowchart LR
+{{range .Tasks}}  {{.ID}}["{{box .Title}}"]
+{{end}}{{range .Order}}  {{.After}} --> {{.Task}}
+{{end}}```
+{{end}}
+{{range .Tasks -}}
+- {{$.Record .Summary}}{{with $.Standing .}}: {{.}}{{end}}
+{{end}}{{end -}}
+
+{{if .BOM}}
+## Bill of materials
+
+{{range .BOM -}}
+- {{$.Record .Summary}}{{with .Quantity}} ×{{.}}{{end}}, {{.Status}}{{with .Part}}: {{$.Record .}}{{end}}
+{{end}}{{end -}}

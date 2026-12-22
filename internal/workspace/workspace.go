@@ -224,7 +224,7 @@ func checkToolsetName(key, s, hint string) error {
 // IssuesConfig is the issues section of .loremason/config.yaml.
 type IssuesConfig struct {
 	Expiry string `yaml:"expiry,omitempty"` // how long a fetched issue is used before GitHub is asked again, as a Go duration such as 5m; 5m when empty
-	Fetch  string `yaml:"fetch,omitempty"`  // on (the default) or off; off means mason where, show and find never ask GitHub
+	Fetch  string `yaml:"fetch,omitempty"`  // on (the default) or off; off means mason where, show, find, pages and gate never ask GitHub
 }
 
 // DefaultExpiry is the expiry when the config sets none.

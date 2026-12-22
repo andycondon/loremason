@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/andycondon/loremason/internal/check"
 	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/graph"
@@ -262,7 +265,7 @@ func TestWhereNextUpTakesOnlyTasks(t *testing.T) {
 	}
 }
 
-func TestWhereNotesAndOverviewBodyHaveLFAndAreTrimmed(t *testing.T) {
+func TestWhereNotesHaveLFAndAreTrimmed(t *testing.T) {
 	body := "\r\n\r\nFirst.\r\n\r\nSecond.\r\n\r\n"
 	w := newWS(t, map[string]string{
 		"initiative/" + iniA + ".md": "---\nid: " + iniA + "\ntitle: A\nslug: alpha\nstatus: active\ncreated: 2026-11-22\n---\n" + body,
@@ -271,13 +274,6 @@ func TestWhereNotesAndOverviewBodyHaveLFAndAreTrimmed(t *testing.T) {
 	want := "First.\n\nSecond."
 	if got := where(t, x, "alpha").Notes; got != want {
 		t.Errorf("notes = %q, want %q", got, want)
-	}
-	o, err := x.Overview("alpha")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if o.Body != want {
-		t.Errorf("body = %q, want %q", o.Body, want)
 	}
 }
 
@@ -946,10 +942,7 @@ func TestOverviewHoldsWhatTheREADMEShows(t *testing.T) {
 	w := newWS(t, map[string]string{
 		"initiative/" + iniA + ".md": record(iniA, "Make it robust",
 			"slug: alpha", "status: active", "purpose: it should cope",
-			"goals:", "  - First goal", "  - Second goal",
-			"involves:", "  - {to: who_k1m2n3, role: decides}", "  - {to: who_k4m5n6, role: consulted}"),
-		"actor/who_k1m2n3.md":        record("who_k1m2n3", "Zed", "kind: person"),
-		"actor/who_k4m5n6.md":        record("who_k4m5n6", "Ann", "kind: person"),
+			"goals:", "  - First goal", "  - Second goal"),
 		"prd/prd_p1p1p1.md":          withList(record("prd_p1p1p1", "The PRD", "status: leaning", "part_of: "+iniA)),
 		"task/task_t3t3t3.md":        task("task_t3t3t3", "Same title", iniA, "progress: done"),
 		"task/task_t1t1t1.md":        task("task_t1t1t1", "Same title", iniA, "progress: in_progress"),
@@ -965,14 +958,11 @@ func TestOverviewHoldsWhatTheREADMEShows(t *testing.T) {
 	if o.Initiative.ID != iniA || o.Initiative.Title != "Make it robust" || o.Slug != "alpha" || o.Purpose != "it should cope" {
 		t.Errorf("header = %+v", o)
 	}
-	if o.Initiative.Path != "graph/initiative/"+iniA+".md" || !strings.Contains(o.Body, "Body of "+iniA) {
-		t.Errorf("path %q, body %q", o.Initiative.Path, o.Body)
+	if o.Initiative.Path != "graph/initiative/"+iniA+".md" {
+		t.Errorf("path %q", o.Initiative.Path)
 	}
 	if !reflect.DeepEqual(o.Goals, []string{"First goal", "Second goal"}) {
 		t.Errorf("goals = %v", o.Goals)
-	}
-	if len(o.People) != 2 || o.People[0].Title != "Zed" || o.People[0].Role != "decides" || o.People[1].Title != "Ann" || o.People[1].Role != "consulted" {
-		t.Errorf("people = %+v, want the record's order, not sorted", o.People)
 	}
 	if len(o.PRDs) != 1 || o.PRDs[0].Path != "graph/prd/prd_p1p1p1.md" || o.PRDs[0].Status != "leaning" || o.PRDs[0].Progress != "" {
 		t.Errorf("prds = %+v", o.PRDs)
@@ -987,7 +977,7 @@ func TestOverviewHoldsWhatTheREADMEShows(t *testing.T) {
 	}
 }
 
-func TestOverviewListsPromotedTasksApart(t *testing.T) {
+func TestOverviewListsPromotedTasksAmongTheTasks(t *testing.T) {
 	w := newWS(t, map[string]string{
 		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
 		"artifact/art_a1a1a1.md":     issue("art_a1a1a1", "https://github.com/o/r/issues/1"),
@@ -997,36 +987,138 @@ func TestOverviewListsPromotedTasksApart(t *testing.T) {
 		"task/task_t1t1t1.md":        task("task_t1t1t1", "Local", iniA, "progress: todo"),
 	})
 	o, err := open(t, w).Overview("alpha")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var tasks []string
-	for _, e := range o.Tasks {
-		tasks = append(tasks, e.ID)
-	}
-	if !reflect.DeepEqual(tasks, []string{"task_t1t1t1"}) {
-		t.Errorf("tasks = %v, want only the local task", tasks)
-	}
+	require.NoError(t, err)
 	want := []Tracked{
 		{Task: Summary{ID: "task_p2p2p2", Type: "task", Title: "Alpha", Status: "accepted", Path: "graph/task/task_p2p2p2.md"}, URL: "https://github.com/o/r/issues/2", Artifact: "art_a2a2a2"},
 		{Task: Summary{ID: "task_p1p1p1", Type: "task", Title: "Zeta", Status: "accepted", Path: "graph/task/task_p1p1p1.md"}, URL: "https://github.com/o/r/issues/1", Artifact: "art_a1a1a1"},
 	}
-	if !reflect.DeepEqual(o.Tracked, want) {
-		t.Errorf("promoted = %+v, want %+v", o.Tracked, want)
-	}
+	require.Equal(t, []string{"task_p2p2p2", "task_t1t1t1", "task_p1p1p1"}, entryIDs(o.Tasks))
+	assert.Equal(t, want[0], *o.Tasks[0].Tracked)
+	assert.Nil(t, o.Tasks[1].Tracked)
+	assert.Equal(t, want[1], *o.Tasks[2].Tracked)
 }
 
-func TestOverviewListsFindingsMadeInTheInitiativesActivities(t *testing.T) {
+func TestOverviewSaysWhichListedTaskWaitsOnWhich(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"initiative/" + iniB + ".md": initiative(iniB, "beta"),
+		"question/q_c1c1c1.md":       record("q_c1c1c1", "Which engine", "status: open", "part_of: "+iniA),
+		"task/task_t1t1t1.md":        task("task_t1t1t1", "Zeta", iniA, "aliases: [T-1]", "blocked_by: [task_t1t1t1, q_c1c1c1]", "mentions: [task_t2t2t2]"),
+		"task/task_t2t2t2.md":        task("task_t2t2t2", "Yoke", iniA, "blocked_by: [task_t1t1t1, T-1]"),
+		"task/task_t3t3t3.md":        task("task_t3t3t3", "Alpha", iniA, "progress: done", "blocked_by: [task_t2t2t2, task_t1t1t1]"),
+		"task/task_r1r1r1.md":        record("task_r1r1r1", "Rejected", "status: rejected", "part_of: "+iniA, "blocked_by: [task_t1t1t1]"),
+		"task/task_u1u1u1.md":        task("task_u1u1u1", "Elsewhere", iniB, "blocked_by: [task_t1t1t1]"),
+	})
+	o, err := open(t, w).Overview("alpha")
+	require.NoError(t, err)
+	assert.Equal(t, []TaskOrder{
+		{Task: "task_t2t2t2", After: "task_t1t1t1"},
+		{Task: "task_t3t3t3", After: "task_t1t1t1"},
+		{Task: "task_t3t3t3", After: "task_t2t2t2"},
+	}, o.Order)
+}
+
+func TestOverviewListsTheInitiativesIdeas(t *testing.T) {
+	idea := func(id, title, ini string) string {
+		return record(id, title, "status: open", "part_of: "+ini)
+	}
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"initiative/" + iniB + ".md": initiative(iniB, "beta"),
+		"idea/idea_d1d1d1.md":        idea("idea_d1d1d1", "banana", iniA),
+		"idea/idea_d2d2d2.md":        idea("idea_d2d2d2", "Apple", iniA),
+		"idea/idea_d3d3d3.md":        idea("idea_d3d3d3", "Elsewhere", iniB),
+	})
+	o, err := open(t, w).Overview("alpha")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"idea_d2d2d2", "idea_d1d1d1"}, entryIDs(o.Ideas))
+}
+
+func TestOverviewLeavesOutRecordsNotInForce(t *testing.T) {
+	part := "part_of: " + iniA
+	rejected := strings.Replace(promotedTask("task_p1p1p1", "Promoted", iniA, "art_a1a1a1"), "status: accepted", "status: rejected", 1)
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"idea/idea_d1d1d1.md":        record("idea_d1d1d1", "Dropped", "status: dropped", part),
+		"prd/prd_p1p1p1.md":          record("prd_p1p1p1", "Old", "status: superseded", part),
+		"prd/prd_p2p2p2.md":          record("prd_p2p2p2", "New", "status: proposed", part),
+		"task/task_t1t1t1.md":        record("task_t1t1t1", "Rejected", "status: rejected", part),
+		"task/task_t2t2t2.md":        record("task_t2t2t2", "Deprecated", "status: deprecated", part),
+		"task/task_t3t3t3.md":        task("task_t3t3t3", "Live", iniA),
+		"artifact/art_a1a1a1.md":     issue("art_a1a1a1", "https://github.com/o/r/issues/1"),
+		"task/task_p1p1p1.md":        rejected,
+	})
+	o, err := open(t, w).Overview("alpha")
+	require.NoError(t, err)
+	assert.Empty(t, o.Ideas)
+	assert.Equal(t, []string{"prd_p2p2p2"}, entryIDs(o.PRDs))
+	assert.Equal(t, []string{"task_t3t3t3"}, entryIDs(o.Tasks))
+}
+
+func TestOverviewListsTheBOMLinesStillToDecideFirst(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"initiative/" + iniB + ".md": initiative(iniB, "beta"),
+		"bom-line/bom_a1a1a1.md":     sectionLine("bom_a1a1a1", "banana", iniA, "have"),
+		"bom-line/bom_b2b2b2.md":     sectionLine("bom_b2b2b2", "Apple", iniA, "need"),
+		"bom-line/bom_c3c3c3.md":     sectionLine("bom_c3c3c3", "Zener", iniA, "decide"),
+		"bom-line/bom_d4d4d4.md":     sectionLine("bom_d4d4d4", "Yoke", iniA, "decide"),
+		"bom-line/bom_e5e5e5.md":     sectionLine("bom_e5e5e5", "Elsewhere", iniB, "decide"),
+	})
+	o, err := open(t, w).Overview("alpha")
+	require.NoError(t, err)
+	var ids []string
+	for _, l := range o.BOM {
+		ids = append(ids, l.ID)
+	}
+	assert.Equal(t, []string{"bom_d4d4d4", "bom_c3c3c3", "bom_b2b2b2", "bom_a1a1a1"}, ids)
+}
+
+func TestOverviewNamesTheFirstOfABOMLinesSelectedParts(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"part/part_a1a1a1.md":        record("part_a1a1a1", "Buffer", "lifecycle: active"),
+		"part/part_b1b1b1.md":        record("part_b1b1b1", "Quad buffer", "lifecycle: active"),
+		"part/part_c1c1c1.md":        record("part_c1c1c1", "Slow buffer", "lifecycle: active"),
+		"bom-line/bom_a1a1a1.md": record("bom_a1a1a1", "Level shifter", "status: need", "quantity: 2", "part_of: "+iniA,
+			`candidates:
+  - {id: c3, title: Too slow, part: part_c1c1c1, status: set_aside}
+  - {id: c2, title: Quad version, part: part_b1b1b1, status: selected}
+  - {id: c1, title: Fits and in stock, part: part_a1a1a1, status: selected}`),
+		"bom-line/bom_b2b2b2.md": record("bom_b2b2b2", "Search box", "status: decide", "quantity: 1", "part_of: "+iniA,
+			`candidates:
+  - {id: c1, title: Not chosen yet, part: part_a1a1a1, status: candidate}`),
+	})
+	o, err := open(t, w).Overview("alpha")
+	require.NoError(t, err)
+	require.Len(t, o.BOM, 2)
+	assert.Equal(t, "bom_b2b2b2", o.BOM[0].ID)
+	assert.Nil(t, o.BOM[0].Part, "no candidate is selected")
+	assert.Equal(t, "2", o.BOM[1].Quantity)
+	assert.Equal(t, &Summary{ID: "part_b1b1b1", Type: "part", Title: "Quad buffer", Status: "active", Path: "graph/part/part_b1b1b1.md"}, o.BOM[1].Part)
+}
+
+// entryIDs returns the IDs of the entries, in order.
+func entryIDs(es []PageEntry) []string {
+	var ids []string
+	for _, e := range es {
+		ids = append(ids, e.ID)
+	}
+	return ids
+}
+
+func TestOverviewListsFindingsFromTheInitiativesSessionsOrThatMentionIt(t *testing.T) {
 	w := newWS(t, map[string]string{
 		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
 		"initiative/" + iniB + ".md": initiative(iniB, "beta"),
 		"activity/actv_a1a1a1.md":    record("actv_a1a1a1", "Session one", "started_at: 2026-11-22", "part_of: "+iniA),
 		"activity/actv_b2b2b2.md":    record("actv_b2b2b2", "Session two", "started_at: 2026-11-22", "part_of: "+iniB),
 		"finding/fnd_f1f1f1.md":      record("fnd_f1f1f1", "banana", "generated_by: [actv_a1a1a1]"),
-		"finding/fnd_f2f2f2.md":      record("fnd_f2f2f2", "Apple", "generated_by: [actv_a1a1a1]"),
-		"finding/fnd_f3f3f3.md":      record("fnd_f3f3f3", "Elsewhere", "generated_by: [actv_b2b2b2]"),
+		"finding/fnd_f2f2f2.md":      record("fnd_f2f2f2", "Apple", "generated_by: [actv_a1a1a1]", "mentions: ["+iniA+", alpha-alias]"),
+		"finding/fnd_f3f3f3.md":      record("fnd_f3f3f3", "Elsewhere", "generated_by: [actv_b2b2b2]", "mentions: ["+iniB+"]"),
 		"finding/fnd_f4f4f4.md":      record("fnd_f4f4f4", "Loose"),
-		"evidence/ev_e1e1e1.md":      record("ev_e1e1e1", "Seen", "observed_at: 2026-11-22", "from: [who_k1m2n3]", "generated_by: [actv_a1a1a1]"),
+		"finding/fnd_f5f5f5.md":      record("fnd_f5f5f5", "Cherry", "generated_by: [actv_b2b2b2]", "mentions: ["+iniA+"]"),
+		"evidence/ev_e1e1e1.md":      record("ev_e1e1e1", "Seen", "observed_at: 2026-11-22", "from: [who_k1m2n3]", "generated_by: [actv_a1a1a1]", "mentions: ["+iniA+"]"),
 		"actor/who_k1m2n3.md":        record("who_k1m2n3", "Zed", "kind: person"),
 	})
 	x := open(t, w)
@@ -1038,9 +1130,9 @@ func TestOverviewListsFindingsMadeInTheInitiativesActivities(t *testing.T) {
 	for _, e := range o.Findings {
 		got = append(got, e.ID+":"+e.Status+":"+e.Path)
 	}
-	want := []string{"fnd_f2f2f2::graph/finding/fnd_f2f2f2.md", "fnd_f1f1f1::graph/finding/fnd_f1f1f1.md"}
+	want := []string{"fnd_f2f2f2::graph/finding/fnd_f2f2f2.md", "fnd_f1f1f1::graph/finding/fnd_f1f1f1.md", "fnd_f5f5f5::graph/finding/fnd_f5f5f5.md"}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("findings = %v, want %v (by title, no status; evidence, another initiative's and an unattached finding left out)", got, want)
+		t.Errorf("findings = %v, want %v (by title, each once, no status; evidence, another initiative's finding that doesn't mention this one and an unattached finding left out)", got, want)
 	}
 	var rows int
 	if err := x.db.QueryRow(`SELECT count(*) FROM produced WHERE initiative = ?`, iniA).Scan(&rows); err != nil || rows != 3 {
@@ -1060,7 +1152,7 @@ func TestOverviewOfAnUnknownSlug(t *testing.T) {
 func TestOverviewWithNoGoalsHasAnEmptyList(t *testing.T) {
 	w := newWS(t, map[string]string{"initiative/" + iniA + ".md": initiative(iniA, "alpha")})
 	o, err := open(t, w).Overview("alpha")
-	if err != nil || o.Goals == nil || len(o.Goals) != 0 || len(o.People) != 0 {
+	if err != nil || o.Goals == nil || len(o.Goals) != 0 {
 		t.Errorf("Overview = %+v, %v", o, err)
 	}
 }
@@ -1236,17 +1328,10 @@ func TestPromotedAgreesWithTheGraphWhenTheLinkLeadsNowhere(t *testing.T) {
 		t.Errorf("where: promoted = %q, want task_p1p1p1", got)
 	}
 	o, err := x.Overview("alpha")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := promotedIDs(o.Tracked); got != "task_p1p1p1" {
-		t.Errorf("overview: promoted = %q, want task_p1p1p1", got)
-	}
-	for _, e := range o.Tasks {
-		if e.ID == "task_p1p1p1" {
-			t.Errorf("overview lists the promoted task among the tasks")
-		}
-	}
+	require.NoError(t, err)
+	require.Equal(t, []string{"task_t1t1t1", "task_p1p1p1"}, entryIDs(o.Tasks))
+	assert.Nil(t, o.Tasks[0].Tracked)
+	assert.NotNil(t, o.Tasks[1].Tracked)
 }
 
 // withTrackedBy makes the named types track by the edges given, for the
@@ -1424,29 +1509,10 @@ func TestOverviewKeepsTheFrozenTitlesWithAnIssueCached(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(o.Tracked) != 1 || o.Tracked[0].Task.Title != "Promoted" || o.Tracked[0].URL != url {
-		t.Errorf("Overview.Promoted = %+v, want the frozen title", o.Tracked)
-	}
-}
-
-func TestSlugsOf(t *testing.T) {
-	const iniC = "ini_c7c7c7"
-	w := newWS(t, map[string]string{
-		"initiative/" + iniA + ".md": initiative(iniA, "a"),
-		"initiative/" + iniB + ".md": initiative(iniB, "b"),
-		"initiative/" + iniC + ".md": record(iniC, "No slug", "status: active"),
-		"task/task_t1t1t1.md":        task("task_t1t1t1", "Member", iniA),
-		"activity/actv_b2b2b2.md":    record("actv_b2b2b2", "Session", "started_at: 2026-11-22", "part_of: "+iniB),
-		"finding/fnd_f1f1f1.md":      record("fnd_f1f1f1", "Produced", "generated_by: [actv_b2b2b2]"),
-	})
-	x := open(t, w)
-	got, err := x.SlugsOf([]string{"task_t1t1t1", "fnd_f1f1f1", iniA, iniC, "nope"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := []string{"a", "b", "a"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("SlugsOf = %v, want %v (member, produced, the initiative itself; no slug and unknown add nothing)", got, want)
-	}
+	require.Len(t, o.Tasks, 1)
+	assert.Equal(t, "Promoted", o.Tasks[0].Title)
+	require.NotNil(t, o.Tasks[0].Tracked)
+	assert.Equal(t, url, o.Tasks[0].Tracked.URL)
 }
 
 func TestTrackedTarget(t *testing.T) {

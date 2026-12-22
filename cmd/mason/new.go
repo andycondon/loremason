@@ -246,8 +246,8 @@ func warnUnaccepted(env *cli.Env, w *workspace.Workspace, inis []string) {
 			continue
 		}
 		name := ini
-		if slugs, err := x.SlugsOf([]string{ini}); err == nil && len(slugs) > 0 {
-			name = slugs[0]
+		if i, err := x.ResolveInitiative(ini); err == nil && i.Slug != "" {
+			name = i.Slug
 		}
 		env.Warnf("%s's requirements aren't accepted yet; `mason where %s` shows what is missing", name, name)
 	}

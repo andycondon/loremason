@@ -58,35 +58,42 @@ type RecheckLink struct {
 	Link // Other is the record holding the link; Concerns is never 0
 }
 
-// Overview is what an initiative's README shows.
+// Overview is what an initiative's README shows. Records no longer in force
+// are left out.
 type Overview struct {
 	Initiative Summary
 	Slug       string
 	Purpose    string
-	Body       string // the initiative's body, trimmed (see trimBody); "" when it has none
 	Goals      []string
-	People     []Person // in the order the record lists them
+	Ideas      []PageEntry // the initiative's ideas
 	PRDs       []PageEntry
-	// Requirements are the members of the spec's requirement type
-	// (registry.Spec), each with the status it holds (a PRD's); none
-	// without a spec.
-	Requirements []PageEntry
-	Tasks        []PageEntry
-	Tracked      []Tracked   // member tasks with a tracking link, by title (see sortByTitle)
-	Findings     []PageEntry // findings produced in the initiative's activities; not members, and with no status
-}
-
-// Person is someone an initiative involves, and their role in it.
-type Person struct {
-	Summary
-	Role string // "" when the link names none
+	Tasks      []PageEntry // the initiative's tasks, promoted ones included
+	Order      []TaskOrder // which of Tasks waits on which other, by the ID waited on, then the ID waiting
+	Findings   []PageEntry // findings produced in the initiative's activities or that mention it; not members, and with no status
+	BOM        []BOMLine   // the initiative's bill of materials: the lines still to decide first, each group by title (see byTitle)
 }
 
 // PageEntry is a member record listed on an initiative's page, by title (see
 // sortByTitle).
 type PageEntry struct {
 	Summary
-	Progress string // a task's progress; "" for other records
+	Progress string   // a task's progress; "" for a promoted task and for other records
+	Tracked  *Tracked // a promoted task's tracking link; nil for every other record
+}
+
+// TaskOrder is one listed task that comes after another: Task is blocked_by
+// After. Unlike Waiting, it covers tasks of any progress, and no blocker that
+// isn't listed.
+type TaskOrder struct {
+	Task, After string // IDs of two of an Overview's Tasks
+}
+
+// BOMLine is a line of an initiative's bill of materials, as its page lists
+// it. Its status is its supply: have, need or decide.
+type BOMLine struct {
+	Summary
+	Quantity string   // "" when the record gives none
+	Part     *Summary // the part of the selected candidate, the first in file order if several are; nil when none is selected
 }
 
 // DuplicateSlugError says two initiatives have the same slug, so the slug
@@ -216,35 +223,6 @@ func (x *Index) Initiatives() ([]Initiative, error) {
 		out = append(out, i)
 	}
 	return out, rows.Err()
-}
-
-// SlugsOf returns the slugs of the initiatives the records are part of: those
-// they are members of or produced for, and the record itself if it is an
-// initiative. An initiative with no slug is left out. Unknown IDs add nothing.
-func (x *Index) SlugsOf(ids []string) ([]string, error) {
-	var out []string
-	for _, id := range ids {
-		rows, err := x.db.Query(`SELECT i.slug FROM initiatives i WHERE i.slug != '' AND (i.id = ?1
-			OR i.id IN (SELECT initiative FROM members WHERE id = ?1)
-			OR i.id IN (SELECT initiative FROM produced WHERE id = ?1))`, id)
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
-			var slug string
-			if err := rows.Scan(&slug); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			out = append(out, slug)
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
 }
 
 // Where returns where the initiative stands, as View says. name is its slug,
@@ -552,40 +530,68 @@ func (x *Index) Overview(slug string) (*Overview, error) {
 	}
 	o := &Overview{Slug: slug}
 	var goals string
-	if err := x.db.QueryRow(`SELECT `+summaryCols+`, n.body, i.purpose, i.goals
+	if err := x.db.QueryRow(`SELECT `+summaryCols+`, i.purpose, i.goals
 		FROM nodes n JOIN initiatives i ON i.id = n.id WHERE n.id = ?`, id).Scan(
 		&o.Initiative.ID, &o.Initiative.Type, &o.Initiative.Title, &o.Initiative.Status, &o.Initiative.Path,
-		&o.Body, &o.Purpose, &goals); err != nil {
+		&o.Purpose, &goals); err != nil {
 		return nil, err
 	}
-	o.Body = trimBody(o.Body)
 	if err := json.Unmarshal([]byte(goals), &o.Goals); err != nil {
 		return nil, fmt.Errorf("%s: goals: %w", id, err)
-	}
-	if o.People, err = x.people(id); err != nil {
-		return nil, err
 	}
 	for _, list := range []struct {
 		typ string
 		to  *[]PageEntry
-	}{{"prd", &o.PRDs}, {"task", &o.Tasks}} {
+	}{{"idea", &o.Ideas}, {"prd", &o.PRDs}, {"task", &o.Tasks}} {
 		if *list.to, err = x.entries(id, list.typ); err != nil {
 			return nil, err
 		}
 	}
-	if sp := x.reg.Spec; sp != nil {
-		if o.Requirements, err = x.entries(id, sp.Requirement); err != nil {
-			return nil, err
-		}
-	}
-	if o.Tracked, err = x.tracked(id, false); err != nil {
+	promoted, err := x.Tracked(id)
+	if err != nil {
 		return nil, err
 	}
-	slices.SortStableFunc(o.Tracked, func(a, b Tracked) int { return byTitle(a.Task, b.Task) })
+	for _, t := range promoted {
+		o.Tasks = append(o.Tasks, PageEntry{Summary: t.Task, Tracked: &t})
+	}
+	sortByTitle(o.Tasks)
+	if o.Order, err = x.taskOrder(id, o.Tasks); err != nil {
+		return nil, err
+	}
 	if o.Findings, err = x.findings(id); err != nil {
 		return nil, err
 	}
+	if o.BOM, err = x.bom(id); err != nil {
+		return nil, err
+	}
 	return o, nil
+}
+
+// taskOrder returns which of tasks, the initiative's listed tasks, waits on which
+// other of them, by the ID waited on, then the ID waiting. A blocked_by link to
+// any other record is left out.
+func (x *Index) taskOrder(ini string, tasks []PageEntry) ([]TaskOrder, error) {
+	listed := map[string]bool{}
+	for _, t := range tasks {
+		listed[t.ID] = true
+	}
+	rows, err := x.db.Query(`SELECT DISTINCT e.src, e.dst FROM edges e JOIN members m ON m.id = e.src
+		WHERE m.initiative = ? AND e.name = 'blocked_by' AND e.src != e.dst ORDER BY e.dst, e.src`, ini)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TaskOrder
+	for rows.Next() {
+		var o TaskOrder
+		if err := rows.Scan(&o.Task, &o.After); err != nil {
+			return nil, err
+		}
+		if listed[o.Task] && listed[o.After] {
+			out = append(out, o)
+		}
+	}
+	return out, rows.Err()
 }
 
 // trimBody returns a record's body with CRLF line endings made LF and the
@@ -605,11 +611,12 @@ func byTitle(a, b Summary) int {
 	return cmp.Or(strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)), strings.Compare(a.ID, b.ID))
 }
 
-// findings returns the findings produced in the initiative's activities, by
-// title (see sortByTitle).
+// findings returns the findings produced in the initiative's activities and
+// those that mention the initiative, each once, by title (see sortByTitle).
 func (x *Index) findings(ini string) ([]PageEntry, error) {
-	rows, err := x.db.Query(`SELECT `+summaryCols+`, n.progress FROM nodes n JOIN produced p ON p.id = n.id
-		WHERE p.initiative = ? AND n.type = 'finding' ORDER BY n.id`, ini)
+	rows, err := x.db.Query(`SELECT `+summaryCols+`, n.progress FROM nodes n
+		WHERE n.type = 'finding' AND n.id IN (SELECT id FROM produced WHERE initiative = ?
+			UNION SELECT src FROM edges WHERE dst = ? AND name = 'mentions') ORDER BY n.id`, ini, ini)
 	if err != nil {
 		return nil, err
 	}
@@ -629,33 +636,13 @@ func (x *Index) findings(ini string) ([]PageEntry, error) {
 	return out, nil
 }
 
-// people returns the actors the initiative involves, in the order its record
-// lists them: the links were stored in that order.
-func (x *Index) people(ini string) ([]Person, error) {
-	rows, err := x.db.Query(`SELECT `+summaryCols+`, e.role FROM edges e JOIN nodes n ON n.id = e.dst
-		WHERE e.src = ? AND e.name = 'involves' ORDER BY e.rowid`, ini)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []Person
-	for rows.Next() {
-		var p Person
-		if err := rows.Scan(&p.ID, &p.Type, &p.Title, &p.Status, &p.Path, &p.Role); err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
-}
-
-// entries returns the initiative's members of one type, by title (see
-// sortByTitle). It leaves out promoted tasks: they are promoted
-// to an issue and listed apart (see promoted).
+// entries returns the initiative's members of one type that are in force, by
+// title (see sortByTitle); it leaves out promoted tasks, which Overview adds
+// from Tracked.
 func (x *Index) entries(ini, typ string) ([]PageEntry, error) {
 	rows, err := x.db.Query(`SELECT `+summaryCols+`, n.progress FROM nodes n JOIN members m ON m.id = n.id
 		WHERE m.initiative = ? AND n.type = ?
-		AND n.tracked = 0 ORDER BY n.id`, ini, typ)
+		AND n.in_force = 1 AND n.tracked = 0 ORDER BY n.id`, ini, typ)
 	if err != nil {
 		return nil, err
 	}
@@ -673,6 +660,63 @@ func (x *Index) entries(ini, typ string) ([]PageEntry, error) {
 	}
 	sortByTitle(out)
 	return out, nil
+}
+
+// bom returns the lines of the initiative's bill of materials: those still to
+// decide first, then the others, each group by title (see byTitle).
+func (x *Index) bom(ini string) ([]BOMLine, error) {
+	lines, err := x.entries(ini, "bom_line")
+	if err != nil {
+		return nil, err
+	}
+	var decide, rest []BOMLine
+	for _, e := range lines {
+		l := BOMLine{Summary: e.Summary}
+		if l.Quantity, err = x.quantity(e.ID); err != nil {
+			return nil, err
+		}
+		if l.Part, err = x.selectedPart(e.ID); err != nil {
+			return nil, err
+		}
+		if l.Status == "decide" {
+			decide = append(decide, l)
+		} else {
+			rest = append(rest, l)
+		}
+	}
+	return append(decide, rest...), nil
+}
+
+// quantity returns the quantity of a bill of materials line, "" when it has
+// none.
+func (x *Index) quantity(line string) (string, error) {
+	var text string
+	if err := x.db.QueryRow(`SELECT shown FROM nodes WHERE id = ?`, line).Scan(&text); err != nil {
+		return "", err
+	}
+	shown, err := decodeShown(text)
+	if err != nil {
+		return "", err
+	}
+	for _, f := range shown {
+		if f.Name == "quantity" {
+			return f.Value, nil
+		}
+	}
+	return "", nil
+}
+
+// selectedPart returns the part of a bill of materials line's selected
+// candidate, the first in file order if several are, or nil when none is.
+func (x *Index) selectedPart(line string) (*Summary, error) {
+	parts, err := x.summaries(`SELECT `+summaryCols+` FROM nodes c
+		JOIN edges e ON e.src = c.id AND e.name = 'part'
+		JOIN nodes n ON n.id = e.dst
+		WHERE c.record = ? AND c.list = 'candidates' AND c.status = 'selected' ORDER BY c.seq LIMIT 1`, line)
+	if err != nil || len(parts) == 0 {
+		return nil, err
+	}
+	return &parts[0], nil
 }
 
 // ResolveInitiative returns the initiative that name stands for, with its

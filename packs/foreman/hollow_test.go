@@ -68,7 +68,7 @@ func TestHollowSaysWhenSyncFails(t *testing.T) {
 	s := newStub(t, records())
 	s.syncErr = errors.New("disk full")
 	code, out, errOut := s.run("hollow", "task_9w4hzd", "--tracked-in", "art_a1a1a1")
-	want := "mason: task_9w4hzd is hollow, but pinning its links or writing the pages failed: disk full; run `mason sync` to finish\n"
+	want := "mason: task_9w4hzd is hollow, but pinning its links failed: disk full; run `mason sync` to finish\n"
 	if code != 1 || errOut != want || !strings.Contains(out, "link to art_a1a1a1") {
 		t.Errorf("exit %d, stdout %q, stderr %q; want %q", code, out, errOut, want)
 	}

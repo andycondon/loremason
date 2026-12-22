@@ -30,7 +30,7 @@ type Mason struct {
 	// Commit returns the commit that holds a file exactly as it is now, or
 	// "" when none does, as revisions record it.
 	Commit func(root, rel string) string
-	// Sync pins links and regenerates the pages, as mason sync does, after a
+	// Sync pins links, as mason sync does, after a
 	// command's own write. Conflicts, when not nil, are artifacts it left
 	// alone; the caller says so.
 	Sync func(env *cli.Env, w *workspace.Workspace) (conflicts *pinning.AckConflictError, err error)

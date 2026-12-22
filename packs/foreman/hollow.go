@@ -54,11 +54,11 @@ func hollow(m Mason) *cli.Command {
 				for _, a := range plan.Actions {
 					fmt.Fprintln(env.Stdout, a)
 				}
-				// Re-pin what the new content changed and regenerate the pages. The first write is done, so a
+				// Re-pin what the new content changed. The first write is done, so a
 				// failure here leaves the task hollow and sync to finish.
 				conflicts, err := m.Sync(env, w)
 				if err != nil {
-					return fmt.Errorf("%s is hollow, but pinning its links or writing the pages failed: %v; run `mason sync` to finish", task.ID, err)
+					return fmt.Errorf("%s is hollow, but pinning its links failed: %v; run `mason sync` to finish", task.ID, err)
 				}
 				if conflicts != nil {
 					fmt.Fprintln(env.Stdout, conflicts)
