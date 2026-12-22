@@ -92,6 +92,7 @@ classDiagram
     loremason: Version
     suite: Command
     slowTests: Command?
+    passes: Path[]
     tasks: TaskState[]
   }
   class TaskState {
@@ -109,7 +110,7 @@ classDiagram
     symbols: Symbol[]
     tests: ScenarioTest[]
     briefs: Brief[]
-    gaps: string[]
+    open: OpenItem[]
   }
   class Symbol {
     name: string
@@ -157,6 +158,7 @@ classDiagram
   class CodeReview {
     findings: int
     fixes: Brief[]
+    open: OpenItem[]
   }
   class SuiteResult {
     commit: Commit
@@ -192,14 +194,15 @@ The task order isn't here: it is read from the tasks' `blocked_by` links.
 | `run.json` | the Run, without its tasks |
 | `tasks/<task>/state.json` | one TaskState, without its plan |
 | `tasks/<task>/plan.json` | the Plan |
-| `log.jsonl` | one line for each thinking agent: what it did, its tokens and its time |
+| `tasks/<task>/plan-draft.json` | the Plan before its review, written by the planner |
+| `log.jsonl` | one line for each agent: its part, its task and brief, its tokens and its time |
 | `end-of-run.md` | the open items, stops and proposed decisions, for a person |
 
 One line of stats goes to `.loremason/build-stats.jsonl` in the main checkout, outside the run folder.
 
 ## The commands
 
-Each reads and writes the state itself, and prints JSON for the script. Each writes a file whole or not at all, so a run cut off midway leaves the last good state.
+Each reads and writes the state itself, and prints JSON. The session that starts the workflow runs `start`, `log-pass` and `end`; the planner saves its own plan and fix briefs; a small agent runs each of the others. Agents read plans, briefs and failures from the run folder, so the script passes only names between them. Each writes a file whole or not at all, so a run cut off midway leaves the last good state.
 
 | `mason run …` | Does |
 |---|---|
@@ -212,6 +215,7 @@ Each reads and writes the state itself, and prints JSON for the script. Each wri
 | `save-review` | Records the code review: how many findings, and the briefs that fix them. |
 | `finish-task` | Refuses until the code review is saved, its fixes are built and the full suite passed on the latest commit. Records the open items. |
 | `stop-task` | Records the reason and throws away uncommitted changes. |
+| `log-pass` | Notes where the host keeps the transcripts of this pass's agents. A pass is one start of the workflow. |
 | `status` | Prints each task's state, for status updates. |
 | `end` | Writes the end-of-run list and the stats line. |
 
