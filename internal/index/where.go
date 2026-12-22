@@ -69,7 +69,7 @@ type Overview struct {
 	PRDs       []PageEntry
 	Tasks      []PageEntry // the initiative's tasks, promoted ones included
 	Order      []TaskOrder // which of Tasks waits on which other, by the ID waited on, then the ID waiting
-	Findings   []PageEntry // findings produced in the initiative's activities; not members, and with no status
+	Findings   []PageEntry // findings produced in the initiative's activities or that mention it; not members, and with no status
 	BOM        []BOMLine   // the initiative's bill of materials: the lines still to decide first, each group by title (see byTitle)
 }
 
@@ -611,11 +611,12 @@ func byTitle(a, b Summary) int {
 	return cmp.Or(strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)), strings.Compare(a.ID, b.ID))
 }
 
-// findings returns the findings produced in the initiative's activities, by
-// title (see sortByTitle).
+// findings returns the findings produced in the initiative's activities and
+// those that mention the initiative, each once, by title (see sortByTitle).
 func (x *Index) findings(ini string) ([]PageEntry, error) {
-	rows, err := x.db.Query(`SELECT `+summaryCols+`, n.progress FROM nodes n JOIN produced p ON p.id = n.id
-		WHERE p.initiative = ? AND n.type = 'finding' ORDER BY n.id`, ini)
+	rows, err := x.db.Query(`SELECT `+summaryCols+`, n.progress FROM nodes n
+		WHERE n.type = 'finding' AND n.id IN (SELECT id FROM produced WHERE initiative = ?
+			UNION SELECT src FROM edges WHERE dst = ? AND name = 'mentions') ORDER BY n.id`, ini, ini)
 	if err != nil {
 		return nil, err
 	}
