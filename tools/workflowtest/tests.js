@@ -2289,7 +2289,8 @@ function reviewOf(block, detail) { return { ok: true, problem: '', verdict: 'nee
 
 async function runAll() {
   var all = Object.assign({}, TESTS, REVISION_TESTS)
-  var names = Object.keys(all)
+  var names = Object.keys(all).filter(function (n) { return !ONLY || new RegExp(ONLY).test(n) })
+  if (!names.length) throw new Error('no workflow test matches ' + ONLY)
   for (var i = 0; i < names.length; i++) {
     reset()
     var before = FAILED.length
