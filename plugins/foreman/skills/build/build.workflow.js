@@ -1242,6 +1242,21 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
       if (slow) return { why: `${reason}; the re-cut brief's test: ${slow}` }
       return { b2: { ...b, ...nb, id: b.id, wave: b.wave, model: nb.model || b.model, derived: b.derived, inline: true } }
     }
+    // a re-cut brief's call sites and golden files: the first cut's, and those of each symbol the re-cut removes or re-signs that the first cut's bounds didn't, worked out from the code as it stands, for a re-cut of covered code too (the symbol tables predate the task's waves; today such a symbol gets none); a failed step leaves it the first cut's, logged; a re-cut of a task with no change contract derives nothing, as today
+    const recutDerive = async (b, b2) => {
+      const had = (y) => ((b.bounds && b.bounds.symbols) || []).some((x) => x.name === y.name && x.op === y.op)
+      const ys = contractID ? ((b2.bounds && b2.bounds.symbols) || []).filter((y) => (y.op === 'remove' || y.op === 'change signature') && !had(y)) : []
+      const d0 = { callSites: [], goldenFiles: [], ...(b.derived || {}) }
+      if (!ys.length) return { ...b2, derived: d0 }
+      const d = await step(`${id} ${label}${b.id} recut derive`, 'Build',
+        `${HEAD(folder)}\n\nFor re-cut brief ${b.id}, derive what its changes reach. Change nothing.\nSymbols removed or with a changed signature:\n${ys.map((y) => `- ${y.name} (${y.op})`).join('\n')}\nWork out each symbol's callers from the code itself in ${I.worktree}, as it stands: the symbol tables predate this task's waves. Return in callSites the repository paths of the files declaring those callers, and in goldenFiles the golden files the tests of those call sites' packages compare output against.`, S.derive)
+      if (!good(d)) {
+        log(`${id}: brief ${b.id} re-cut derive step failed; it keeps the first cut's call sites`)
+        return { ...b2, derived: d0 }
+      }
+      const union = (a, c) => [...new Set([...a, ...(c || [])])]
+      return { ...b2, derived: { callSites: union(d0.callSites, d.callSites), goldenFiles: union(d0.goldenFiles, d.goldenFiles) } }
+    }
     // builds a re-cut brief inline with a new implementer, judges it and records it; restarts and recuts are what the brief keeps
     const buildCut = async (b, b2, v, w, start, waveBriefs, built, restarts, recuts) => {
       const r2 = await A(implPrompt(b2), { label: `${id} ${label}${b.id} recut implement`, phase: 'Build', model: modelOf(b2), agentType: 'foreman:implementer', schema: S.impl })

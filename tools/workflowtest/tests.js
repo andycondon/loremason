@@ -6,6 +6,21 @@ function eq(name, got, want) {
 }
 function has(c) { return CALLS.indexOf(c) >= 0 }
 function brief(id, wave, files) { return { id: id, wave: wave, title: 't', brief: 'do ' + id, model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: files } } }
+// a brief bounded by symbols, each given as [name, op]
+function symBrief(id, wave, symbols, files) { var b = brief(id, wave, files); b.bounds.symbols = symbols.map(function (y) { return { name: y[0], op: y[1] } }); return b }
+// the latest run log line of task_A's brief in a round, and task_A's first planning line
+function lineOf(id, round) { return latestLog('brief').filter(function (l) { return l.task === 'task_A' && l.id === id && l.round === (round || 0) }).pop() || {} }
+function planLineOf() { return latestLog('planner').filter(function (l) { return l.task === 'task_A' && l.what === 'plan' })[0] || {} }
+function symbolsOf(id, round) { return ((lineOf(id, round).bounds || {}).symbols || []).map(function (y) { return y.name + ' (' + y.op + ')' }) }
+// the files on a prompt's 'Derived from your bounds' line, or '' when it has none
+function derivedOf(label) { var m = (PROMPTS[label] || '').match(/Derived from your bounds \(call sites and golden files your changes reach; you may change them too\): (.*)/); return m ? m[1] : '' }
+// task_A with a change contract whose wave 1 brief B1 fails its gate and its restart and is re-cut
+function recutCase(first, recut) {
+  CONTRACTOF.task_A = 'plan_a'
+  PLANS.task_A = [brief('B0', 0, ['f0']), symBrief('B1', 1, first, ['f1'])]
+  GATE['task_A B1 gate test'] = [gateFails('TestOne fails'), gateFails('TestOne fails'), { ok: true, problem: '', passed: true, failures: [], changed: [] }]
+  RECUT['task_A B1 recut'] = { ok: true, problem: '', cut: true, reason: 'split it', brief: symBrief('B1', 1, recut, ['f1']) }
+}
 var FIX = DEFAULT_TOOLS.concat([{ name: 'tidy', role: 'fixer', command: 'run-tidy' }])
 var A1 = ['base', 'task_A B1', 'task_A B2']
 
@@ -172,14 +187,139 @@ var TESTS = {
     eq('no symbols', PROMPTS['task_A B1'].indexOf('Foo') < 0, true)
     eq('saved bounds', FS[tf('task_A', 1) + '/plan/output.json'].briefs[0].bounds, { symbols: [], helperFiles: [], packages: [], files: ['f1'] })
   },
-  'a brief no toolset covers is bounded by files alone': async function () {
+  'a brief no toolset covers keeps its symbols, helper files and packages': async function () {
     CONTRACTOF.task_A = 'plan_a'
     UNCOVERED.task_A = ['B2']
-    var withSym = function (f) { return { symbols: [{ name: 'Foo', op: 'add' }], helperFiles: [], packages: [], files: [f] } }
-    PLANS.task_A = [{ id: 'B1', wave: 0, title: 't', brief: 'do 1', model: 'sonnet', test: 't', bounds: withSym('f1') }, { id: 'B2', wave: 2, title: 't', brief: 'do 2', model: 'sonnet', test: 't', bounds: withSym('f2') }]
+    var bounds = { symbols: [{ name: 'Foo', op: 'add' }], helperFiles: ['h2'], packages: ['p2'], files: ['f2'] }
+    PLANS.task_A = [brief('B0', 0, ['f0']), { id: 'B2', wave: 1, title: 't', brief: 'do 2', model: 'sonnet', test: 't', bounds: bounds }]
     await runOnce()
-    eq('B1 keeps symbols', PROMPTS['task_A B1'].indexOf('- Foo (add)') >= 0, true)
-    eq('B2 files only', PROMPTS['task_A B2'].indexOf('Bounds (files only): the files you may change: f2') >= 0, true)
+    eq('line bounds', lineOf('B2').bounds, bounds)
+    var p = PROMPTS['task_A B2']
+    eq('symbol', p.indexOf('- Foo (add)') >= 0, true)
+    eq('helper', p.indexOf('Files where you may add new unexported helpers: h2') >= 0, true)
+    eq('not files only', p.indexOf('Bounds (files only)') < 0, true)
+    eq('planner told', PROMPTS['task_A plan'].indexOf('bounded by symbols whether or not a toolset covers its files') >= 0, true)
+  },
+  'a brief no toolset covers that re-signs a symbol gets call sites worked out from the code': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    UNCOVERED.task_A = ['B1']
+    PLANS.task_A = [brief('B0', 0, ['f0']), symBrief('B1', 1, [['Foo', 'change signature']], ['f1'])]
+    DERIVED['task_A B1'] = { callSites: ['c.go'], goldenFiles: [] }
+    await runOnce()
+    var d = PROMPTS['task_A B1 derive'] || ''
+    eq('symbol', d.indexOf('- Foo (change signature)') >= 0, true)
+    eq('uncovered', d.indexOf('No listed toolset covers its files') >= 0, true)
+    eq('from the code', d.indexOf('from the code itself') >= 0, true)
+    eq('derived', derivedOf('task_A B1'), 'c.go')
+  },
+  'a brief no toolset covers that removes a symbol gets call sites worked out from the code': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    UNCOVERED.task_A = ['B1']
+    PLANS.task_A = [brief('B0', 0, ['f0']), symBrief('B1', 1, [['Foo', 'remove']], ['f1'])]
+    DERIVED['task_A B1'] = { callSites: ['c.go'], goldenFiles: [] }
+    await runOnce()
+    var d = PROMPTS['task_A B1 derive'] || ''
+    eq('symbol', d.indexOf('- Foo (remove)') >= 0, true)
+    eq('uncovered', d.indexOf('No listed toolset covers its files') >= 0, true)
+    eq('from the code', d.indexOf('from the code itself') >= 0, true)
+    eq('derived', derivedOf('task_A B1'), 'c.go')
+  },
+  'a brief mixing covered and uncovered files is told to take callers from a table and work out the rest from the code': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    PLANS.task_A = [brief('B0', 0, ['f0']), symBrief('B1', 1, [['p.Foo', 'remove'], ['build.bar', 'remove']], ['p/a.go', 'w/b.js'])]
+    DERIVED['task_A B1'] = { callSites: ['p/c.go', 'w/c.js'], goldenFiles: [] }
+    await runOnce()
+    var d = PROMPTS['task_A B1 derive'] || ''
+    eq('symbols', d.indexOf('- p.Foo (remove)\n- build.bar (remove)') >= 0, true)
+    eq('rest from the code', d.indexOf('work out the callers of a symbol neither table holds (one in a file no listed toolset covers) from the code itself') >= 0, true)
+    eq('derived', derivedOf('task_A B1'), 'p/c.go, w/c.js')
+  },
+  'a brief whose files hold no symbols is bounded by its files': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    UNCOVERED.task_A = ['B2']
+    PLANS.task_A = [brief('B0', 0, ['f0']), brief('B2', 1, ['plugins/x/agents/a.md'])]
+    await runOnce()
+    eq('line bounds', lineOf('B2').bounds, { symbols: [], helperFiles: [], packages: [], files: ['plugins/x/agents/a.md'] })
+    eq('files only', (PROMPTS['task_A B2'] || '').indexOf('Bounds (files only)') >= 0, true)
+    eq('no derive call', has('task_A B2 derive'), false)
+  },
+  'an uncovered brief that only adds a symbol and changes another\'s body gets no call sites': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    UNCOVERED.task_A = ['B2']
+    PLANS.task_A = [brief('B0', 0, ['f0']), symBrief('B2', 1, [['Foo', 'add'], ['Bar', 'change body']], ['f2'])]
+    await runOnce()
+    eq('no derive call', has('task_A B2 derive'), false)
+    eq('files', PROMPTS['task_A B2'].indexOf('Files you may change: f2') >= 0, true)
+    eq('no derived line', PROMPTS['task_A B2'].indexOf('Derived from your bounds') < 0, true)
+  },
+  'a failed coverage step keeps each brief\'s symbols, logs why and works out call sites from the code': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    FAIL['task_A coverage'] = true
+    PLANS.task_A = [brief('B0', 0, ['f0']), symBrief('B1', 1, [['Foo', 'remove']], ['f1'])]
+    DERIVED['task_A B1'] = { callSites: ['c.go'], goldenFiles: [] }
+    await runOnce()
+    eq('log', LOG.indexOf('task_A: coverage step failed; the briefs\' coverage could not be found, so they keep their symbols and their call sites are worked out from the code') >= 0, true)
+    eq('planner line', (planLineOf().coverage || {}).notFound, 'the coverage step failed: failed: task_A coverage')
+    eq('symbols kept', symbolsOf('B1'), ['Foo (remove)'])
+    eq('derive told', (PROMPTS['task_A B1 derive'] || '').indexOf('Its coverage could not be found') >= 0, true)
+    eq('derived', derivedOf('task_A B1'), 'c.go')
+  },
+  'a brief whose coverage command fails keeps its symbols, and the log and its plan\'s line say why': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    var why = 'mason: file: ./f1 isn\'t in clean form; write f1'
+    COVUNKNOWN.task_A = [{ id: 'B1', why: why }]
+    PLANS.task_A = [brief('B0', 0, ['f0']), symBrief('B1', 1, [['Foo', 'remove']], ['./f1'])]
+    DERIVED['task_A B1'] = { callSites: ['c.go'], goldenFiles: [] }
+    await runOnce()
+    eq('log', LOG.indexOf('task_A: brief B1: its coverage could not be found (' + why + '); it keeps its symbols and its call sites are worked out from the code') >= 0, true)
+    eq('planner line', (planLineOf().coverage || {}).unknown, [{ id: 'B1', why: why }])
+    eq('derive told', (PROMPTS['task_A B1 derive'] || '').indexOf('Its coverage could not be found (mason: file: ./f1') >= 0, true)
+    eq('derived', derivedOf('task_A B1'), 'c.go')
+  },
+  'an uncovered fix brief that removes a symbol keeps its symbols and gets its call sites': async function () {
+    CONTRACTOF.task_A = 'plan_a'
+    PLANS.task_A = [brief('B0', 0, ['f0'])]
+    CHOICES['task_A review 1 findings'] = ['f-one']
+    FIXPLANS['task_A fix plan 1'] = [symBrief('F1', 1, [['Foo', 'remove']], ['fx1'])]
+    UNCOVERED.task_A = ['F1']
+    DERIVED['task_A F1'] = { callSites: ['c.go'], goldenFiles: [] }
+    await runOnce()
+    eq('symbols kept', symbolsOf('F1', 1), ['Foo (remove)'])
+    eq('derived', derivedOf('task_A fix 1 F1'), 'c.go')
+  },
+  'a re-cut that removes a symbol the first cut didn\'t gets that symbol\'s call sites': async function () {
+    recutCase([], [['Foo', 'remove']])
+    DERIVED['task_A B1 recut'] = { callSites: ['c.go'], goldenFiles: [] }
+    await runOnce()
+    eq('derive ran', has('task_A B1 recut derive'), true)
+    eq('from the code', (PROMPTS['task_A B1 recut derive'] || '').indexOf('from the code itself') >= 0, true)
+    eq('symbol bounds', (PROMPTS['task_A B1 recut implement'] || '').indexOf('Bounds: the symbols you may touch') >= 0, true)
+    eq('derived', derivedOf('task_A B1 recut implement'), 'c.go')
+    eq('line symbols', symbolsOf('B1'), ['Foo (remove)'])
+  },
+  'a re-cut that keeps the first cut\'s removed symbol derives nothing again': async function () {
+    recutCase([['Foo', 'remove']], [['Foo', 'remove']])
+    DERIVED['task_A B1'] = { callSites: ['c.go'], goldenFiles: [] }
+    await runOnce()
+    eq('no derive call', has('task_A B1 recut derive'), false)
+    eq('first call sites kept', derivedOf('task_A B1 recut implement'), 'c.go')
+  },
+  'a failed re-cut derive keeps the first cut\'s call sites and still builds the re-cut': async function () {
+    recutCase([['Bar', 'remove']], [['Foo', 'remove']])
+    DERIVED['task_A B1'] = { callSites: ['b.go'], goldenFiles: [] }
+    FAIL['task_A B1 recut derive'] = true
+    await runOnce()
+    eq('log', LOG.indexOf('task_A: brief B1 re-cut derive step failed; it keeps the first cut\'s call sites') >= 0, true)
+    eq('derived', derivedOf('task_A B1 recut implement'), 'b.go')
+    eq('gatePassed', outOf('B1').gatePassed, true)
+  },
+  'a re-cut of a task with no change contract derives nothing': async function () {
+    recutCase([], [['Foo', 'remove']])
+    delete CONTRACTOF.task_A
+    PLANS.task_A = [brief('B1', 1, ['f1'])]
+    await runOnce()
+    eq('re-cut built', has('task_A B1 recut implement'), true)
+    eq('no derive call', has('task_A B1 recut derive'), false)
   },
   'every implementer prompt holds one test command, the contract-wrong exit and the brief line': async function () {
     await runOnce()

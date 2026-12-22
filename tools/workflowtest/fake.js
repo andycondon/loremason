@@ -7,10 +7,10 @@ var RF = ARGS.runFolder
 var STAGE_NAMES = ['contract', 'measure', 'plan', 'waves', 'rounds']
 var ACTOR_FAKE = 'run:R'
 var CHOICES = {}
-var FS, GIT, CALLS, FAIL, PLANS, REVIEWED, LOG, STATUS, NOPRODUCT, DEPS, REVIEWS, CONTRA, CONTRACT, PROMPTS, OPTS, CONTRACTOF, UNCOVERED, CWRONG, DERIVED, INFLIGHT, MAXINFLIGHT, BRIEFLINE, FILES, WAVE0, REPORTED, CHECKOUTS, GATE, TOOLS, FIXED, SUITE, EMPTYPICK, HOOKS, CUT, RECUT, MISFIT, MEASURE, MEASURERUN, SLOW, FIXPLANS, FIXPLANBY, SLOWCMD, DECISIONS, REQS, SETBY, DECS, USAGE
+var FS, GIT, CALLS, FAIL, PLANS, REVIEWED, LOG, STATUS, NOPRODUCT, DEPS, REVIEWS, CONTRA, CONTRACT, PROMPTS, OPTS, CONTRACTOF, UNCOVERED, CWRONG, DERIVED, INFLIGHT, MAXINFLIGHT, BRIEFLINE, FILES, WAVE0, REPORTED, CHECKOUTS, GATE, TOOLS, FIXED, SUITE, EMPTYPICK, HOOKS, CUT, RECUT, MISFIT, MEASURE, MEASURERUN, SLOW, FIXPLANS, FIXPLANBY, SLOWCMD, DECISIONS, REQS, SETBY, DECS, USAGE, COVUNKNOWN
 var DEFAULT_TOOLS = ['format', 'build', 'check', 'api', 'test'].map(function (n) { return { name: n, role: 'gate', command: 'run-' + n } })
 
-function reset() { FS = {}; GIT = ['base']; CALLS = []; FAIL = {}; PLANS = {}; REVIEWED = {}; LOG = []; STATUS = {}; NOPRODUCT = {}; DEPS = {}; REVIEWS = {}; CONTRA = {}; CONTRACT = {}; CHOICES = {}; PROMPTS = {}; OPTS = {}; CONTRACTOF = {}; UNCOVERED = {}; CWRONG = {}; DERIVED = {}; INFLIGHT = 0; MAXINFLIGHT = 0; BRIEFLINE = {}; FILES = {}; WAVE0 = {}; REPORTED = {}; CHECKOUTS = []; GATE = {}; TOOLS = {}; FIXED = {}; SUITE = {}; EMPTYPICK = {}; HOOKS = {}; CUT = {}; RECUT = {}; MISFIT = {}; MEASURE = {}; MEASURERUN = {}; SLOW = {}; FIXPLANS = {}; FIXPLANBY = {}; SLOWCMD = {}; DECISIONS = {}; REQS = {}; SETBY = {}; DECS = {}; USAGE = {} }
+function reset() { FS = {}; GIT = ['base']; CALLS = []; FAIL = {}; PLANS = {}; REVIEWED = {}; LOG = []; STATUS = {}; NOPRODUCT = {}; DEPS = {}; REVIEWS = {}; CONTRA = {}; CONTRACT = {}; CHOICES = {}; PROMPTS = {}; OPTS = {}; CONTRACTOF = {}; UNCOVERED = {}; CWRONG = {}; DERIVED = {}; INFLIGHT = 0; MAXINFLIGHT = 0; BRIEFLINE = {}; FILES = {}; WAVE0 = {}; REPORTED = {}; CHECKOUTS = []; GATE = {}; TOOLS = {}; FIXED = {}; SUITE = {}; EMPTYPICK = {}; HOOKS = {}; CUT = {}; RECUT = {}; MISFIT = {}; MEASURE = {}; MEASURERUN = {}; SLOW = {}; FIXPLANS = {}; FIXPLANBY = {}; SLOWCMD = {}; DECISIONS = {}; REQS = {}; SETBY = {}; DECS = {}; USAGE = {}; COVUNKNOWN = {} }
 function head() { return 'c' + (GIT.length - 1) }
 function planOf(id) {
   return PLANS[id] || [{ id: 'B1', wave: 1, title: 't1', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f1'] } }, { id: 'B2', wave: 2, title: 't2', brief: 'do 2', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f2'] } }]
@@ -197,8 +197,8 @@ async function agent(prompt, opts) {
   }
   if (/ [BF]\d (gate|regate) \w+$/.test(L)) return (Array.isArray(GATE[L]) ? GATE[L].shift() : GATE[L]) || { ok: true, problem: '', passed: true, failures: [], changed: [] }
   if (/ wave 0 check$/.test(L)) return WAVE0[L.split(' ')[0]] || { ok: true, problem: '', builds: true, ran: 1, passed: [] }
-  if (/ [BF]\d derive$/.test(L)) { var dl = L.replace(/ derive$/, ''); return { ok: true, problem: '', callSites: DERIVED[dl] ? DERIVED[dl].callSites : [], goldenFiles: DERIVED[dl] ? DERIVED[dl].goldenFiles : [] } }
-  if (/ (fix )?coverage( \d+)?$/.test(L)) return { ok: true, problem: '', uncovered: UNCOVERED[L.split(' ')[0]] || [] }
+  if (/ [BF]\d (recut )?derive$/.test(L)) { var dl = L.replace(/ derive$/, ''); return { ok: true, problem: '', callSites: DERIVED[dl] ? DERIVED[dl].callSites : [], goldenFiles: DERIVED[dl] ? DERIVED[dl].goldenFiles : [] } }
+  if (/ (fix )?coverage( \d+)?$/.test(L)) return { ok: true, problem: '', uncovered: UNCOVERED[L.split(' ')[0]] || [], unknown: COVUNKNOWN[L.split(' ')[0]] || [] }
   if (/ measure setup$/.test(L)) return MEASURE[L.split(' ')[0]] || { ok: true, problem: '', contract: '', folders: [], command: '' }
   if (/ measure run$/.test(L)) return MEASURERUN[L] || { ok: true, problem: '', summary: 'measured', stopped: false }
   if (/ plan$/.test(L)) { var id = L.split(' ')[0]; return { ok: true, problem: '', gaps: [], contradicts: CONTRA['plan ' + id] || [], decisions: DECS[L] || [], briefs: planOf(id) } }
