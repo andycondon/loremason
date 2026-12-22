@@ -65,7 +65,7 @@ const S = {
   accept: obj({ accepted: { type: 'boolean' } }, ['accepted']),
   finish: obj({ tasks: STRS, symbolsCommand: STR }, ['tasks', 'symbolsCommand']),
   fresh: obj({ taskStart: STR, trailer: STR, contract: STR }, ['taskStart', 'trailer', 'contract']),
-  coverage: obj({ uncovered: STRS }, ['uncovered']),
+  coverage: obj({ uncovered: STRS, unknown: { type: 'array', items: { type: 'object', properties: { id: STR, why: STR }, required: ['id', 'why'] } } }, ['uncovered', 'unknown']),
   derive: obj({ callSites: STRS, goldenFiles: STRS }, ['callSites', 'goldenFiles']),
   plan: obj({
     briefs: { type: 'array', items: BRIEF },
@@ -603,11 +603,11 @@ async function buildTask(id, pos, s) {
   return { ...r, log: T }
 }
 async function buildTaskIn(id, pos, s, T) {
-  // planLine adds the run log line of a plan or fix plan, and keeps the decisions and contradictions it reported
-  const planLine = (round, what, p, agentLabel) => {
+  // a planning agent's run log line; coverage, when given, is {uncovered, unknown, notFound}
+  const planLine = (round, what, p, agentLabel, coverage) => {
     T.decisions.push(...((p && p.decisions) || []))
     T.contradicts.push(...((p && p.contradicts) || []))
-    logLine({ kind: 'planner', task: id, round, what, model: AGENT_MODELS['foreman:planner'], briefs: good(p) && p.briefs ? p.briefs.map((b) => b.id) : [], decisions: (p && p.decisions) || [], contradicts: (p && p.contradicts) || [], hitCap: hitCap(p), ended: good(p) ? 'ok' : (p && p.problem) || 'planner failed', cost: { model: AGENT_MODELS['foreman:planner'], agents: 1 } }, [agentLabel])
+    logLine({ kind: 'planner', task: id, round, what, model: AGENT_MODELS['foreman:planner'], briefs: good(p) && p.briefs ? p.briefs.map((b) => b.id) : [], ...(coverage ? { coverage } : {}), decisions: (p && p.decisions) || [], contradicts: (p && p.contradicts) || [], hitCap: hitCap(p), ended: good(p) ? 'ok' : (p && p.problem) || 'planner failed', cost: { model: AGENT_MODELS['foreman:planner'], agents: 1 } }, [agentLabel])
   }
   if (s.saved.includes('rounds') && s.saved.length === STAGES.length) {
     log(`${id}: finished; not built again`)
@@ -823,11 +823,11 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
     for (let m = re.exec(c); m; m = re.exec(c)) if ((m[1] || m[2] || m[3] || '').split(/[\s,"']+/).includes('slow')) hit = true
     return hit ? `the test command selects the slow tag: ${c}` : ''
   }
-  // a brief is bounded by files alone when the task has no change contract or no toolset covers its files; a plan with a brief that has no test or whose test command selects the slow tag, or a symbol whose operation isn't one of four, isn't ok
-  const normalise = (p, contract, uncovered) => {
+  // a brief is bounded by files alone when the task has no change contract; with one, it keeps the symbols, helper files and packages the planner gave, whether or not a toolset covers its files. A plan with a brief that has no test or whose test command selects the slow tag, or a symbol whose operation isn't one of four, isn't ok
+  const normalise = (p, contract) => {
     const briefs = p.briefs.map((b) => {
       const bounds = { ...EMPTY_BOUNDS, ...(b.bounds || {}) }
-      if (!contract || uncovered.includes(b.id)) { bounds.symbols = []; bounds.helperFiles = []; bounds.packages = [] }
+      if (!contract) { bounds.symbols = []; bounds.helperFiles = []; bounds.packages = [] }
       return { ...b, bounds }
     })
     let problem = ''
@@ -840,14 +840,20 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
     }
     return problem ? { ...p, briefs, ok: false, problem } : { ...p, briefs }
   }
-  // the call sites and golden files a brief's removed or signature-changed symbols reach, derived from the symbol tables; the bounds stay as planned
-  const derive = async (p, freshPath) => {
+  // the call sites and golden files a brief's removed or signature-changed symbols reach; the bounds stay as planned. coverage is {uncovered, unknown, notFound}: a symbol's callers come from a symbol table when one holds it, and are worked out from the code itself when none does (a brief coverage found uncovered, a symbol of a covered brief in a file no toolset covers, a brief whose coverage command failed, or every brief when the coverage step failed)
+  const derive = async (p, freshPath, coverage) => {
     const briefs = []
     for (const b of p.briefs) {
       const ys = b.bounds.symbols.filter((y) => y.op === 'remove' || y.op === 'change signature')
       if (!ys.length) { briefs.push({ ...b, derived: { callSites: [], goldenFiles: [] } }); continue }
+      const unknown = coverage.unknown.find((u) => u.id === b.id)
+      const from = coverage.notFound || unknown
+        ? `Its coverage could not be found (${coverage.notFound || unknown.why}): work out each symbol's callers from the code itself.`
+        : coverage.uncovered.includes(b.id)
+          ? 'No listed toolset covers its files, so no symbol table holds its symbols: work out each symbol\'s callers from the code itself.'
+          : `Take each symbol's callers (the table's callers list) from the fresh symbol table ${freshPath} when it holds the symbol, else from ${WT}/symbols.json; work out the callers of a symbol neither table holds (one in a file no listed toolset covers) from the code itself.`
       const d = await step(`${id} ${b.id} derive`, 'Build',
-        `${H('plan')}\n\nFor brief ${b.id}, derive what its changes reach. Change nothing.\nSymbols removed or with a changed signature:\n${ys.map((y) => `- ${y.name} (${y.op})`).join('\n')}\nTake each symbol's callers (the table's callers list) from the fresh symbol table ${freshPath} when it holds the symbol, else from ${WT}/symbols.json. Return in callSites the repository paths of the files declaring those callers (found with the toolset's lookup tool or grep in ${I.worktree}), and in goldenFiles the golden files the tests of those call sites' packages compare output against.`, S.derive)
+        `${H('plan')}\n\nFor brief ${b.id}, derive what its changes reach. Change nothing.\nSymbols removed or with a changed signature:\n${ys.map((y) => `- ${y.name} (${y.op})`).join('\n')}\n${from} Return in callSites the repository paths of the files declaring those callers (found with the toolset's lookup tool, or by reading and searching the code in ${I.worktree}), and in goldenFiles the golden files the tests of those call sites' packages compare output against.`, S.derive)
       if (!good(d)) return { ...p, ok: false, problem: `brief ${b.id}: derive step failed${d && d.problem ? ': ' + d.problem : ''}` }
       briefs.push({ ...b, derived: { callSites: d.callSites, goldenFiles: d.goldenFiles } })
     }
@@ -915,22 +921,29 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
     }
     return { ...p, briefs }
   }
-  // the planning pipeline of the plan, fix plan and revision re-plan: planner, coverage, normalise, derive, the caller's checks, splitWaves, then the planner's run log line
+  // the planning pipeline of the plan, fix plan and revision re-plan: planner, coverage, normalise, derive, the caller's checks, splitWaves, then the planner's run log line, which carries the coverage when the task has a change contract
   const planBriefs = async ({ head, prompt, label, contract, coverageLabel, coverageFailed, freshPath, check, finish, round, what }) => {
     let p = await A(prompt, { label, phase: 'Build', agentType: 'foreman:planner', schema: S.plan })
-    let uncovered = []
+    const coverage = { uncovered: [], unknown: [], notFound: '' }
     if (good(p) && contract) {
       const cov = await step(coverageLabel, 'Build',
-        `${head}\n\nFor each brief below, run mason toolset ${I.product} <its files> and return in uncovered the IDs of the briefs for which no toolset covers the files (the output's toolset is null, or the command fails).\n${p.briefs.map((b) => `- ${b.id}: ${((b.bounds && b.bounds.files) || []).join(' ')}`).join('\n')}`, S.coverage)
-      uncovered = good(cov) ? cov.uncovered : p.briefs.map((b) => b.id)
-      if (!good(cov) && coverageFailed) log(coverageFailed)
+        `${head}\n\nFor each brief below, run mason toolset ${I.product} <its files>. Return in uncovered the IDs of the briefs whose output's toolset is null, and in unknown each brief whose command fails, with its id and, in why, the command's error.\n${p.briefs.map((b) => `- ${b.id}: ${((b.bounds && b.bounds.files) || []).join(' ')}`).join('\n')}`, S.coverage)
+      if (good(cov)) {
+        coverage.uncovered = cov.uncovered
+        coverage.unknown = cov.unknown || []
+        for (const u of coverage.unknown) log(`${id}: brief ${u.id}: its coverage could not be found (${u.why}); it keeps its symbols and its call sites are worked out from the code`)
+      }
+      else {
+        coverage.notFound = `the coverage step failed${cov && cov.problem ? ': ' + cov.problem : ''}`
+        if (coverageFailed) log(coverageFailed)
+      }
     }
-    if (good(p)) p = normalise(p, contract, uncovered)
-    if (good(p)) p = await derive(p, freshPath)
+    if (good(p)) p = normalise(p, contract)
+    if (good(p)) p = await derive(p, freshPath, coverage)
     if (good(p) && check) p = check(p)
     if (good(p)) p = splitWaves(p)
     if (good(p) && finish) p = finish(p)
-    planLine(round, what, p, label)
+    planLine(round, what, p, label, contract ? coverage : null)
     await flushLog()
     return p
   }
@@ -1529,7 +1542,7 @@ Return summary (a short result) and stopped (true when its error says it stopped
   }
 
   // the text that says how a plan's briefs are returned and bounded
-  const BRIEF_RULES = `Return the briefs in order, each with its id, wave, title, full text, model, test and bounds. A brief's test is its one fast test command: it runs no slow test. A brief's bounds are symbols (each with its name, written <package>.<Name> (the package's last path element, then the symbol's name, as the change contract writes it), and one operation: add, change body, change signature or remove), helperFiles (the files where it may add new unexported helpers), packages (the folders of any package it moves: each move's source folder and its destination folder, each its own entry) and files (the files it may change; for a symbol brief, the files holding its symbols). Don't list call sites or golden files in the bounds.`
+  const BRIEF_RULES = `Return the briefs in order, each with its id, wave, title, full text, model, test and bounds. A brief's test is its one fast test command: it runs no slow test. A brief's bounds are symbols (each with its name, written <package>.<Name> (the package's last path element, then the symbol's name, as the change contract writes it), and one operation: add, change body, change signature or remove), helperFiles (the files where it may add new unexported helpers), packages (the folders of any package it moves: each move's source folder and its destination folder, each its own entry) and files (the files it may change; for a symbol brief, the files holding its symbols). With a change contract, a brief is bounded by symbols whether or not a toolset covers its files: where none does, work its symbols out from the code; a brief whose files hold no symbols, such as an agent's instructions in markdown, gives files only. Don't list call sites or golden files in the bounds.`
 
   // plan
   let taskStart = ''
@@ -1573,7 +1586,7 @@ Return taskStart, trailer, contract.`, S.fresh)
 - fresh symbol table: ${freshPath} (absent when no code changed)
 ${measureLine}
 Run no slow test and no slow measurement yourself. ${BRIEF_RULES}`
-    plan = await planBriefs({ head: H('plan'), prompt: planPrompt, label: `${id} plan`, contract: contractID, coverageLabel: `${id} coverage`, coverageFailed: `${id}: coverage step failed; every brief is bounded by files alone`, freshPath, check: (p) => wave0(p, contractID), round: 0, what: 'plan' })
+    plan = await planBriefs({ head: H('plan'), prompt: planPrompt, label: `${id} plan`, contract: contractID, coverageLabel: `${id} coverage`, coverageFailed: `${id}: coverage step failed; the briefs' coverage could not be found, so they keep their symbols and their call sites are worked out from the code`, freshPath, check: (p) => wave0(p, contractID), round: 0, what: 'plan' })
   } else plan = { ok: false, problem: 'plan setup failed' }
   T.contract = contractID || T.contract
   if (!await done('plan', { task: id, branch: I.branch, trailer: good(fresh) ? trailer : null, savedTable: `${WT}/symbols.json`, freshTable: freshPath, setup: fresh, brief: planPrompt }, plan)) return { id, stages }
@@ -1737,7 +1750,7 @@ If nothing changed, or the command is none, write no file. Change nothing else.`
 ${rv.findings.map((f) => `  - ${f}`).join('\n')}
 Run no slow test and no slow measurement yourself. Give the fix briefs ids F1, F2, ... in order and waves from 1; there is no wave 0. A fix brief's test is its one fast test command: it runs no slow test. ${BRIEF_RULES}`
         fp = await planBriefs({
-          head: HEAD(`${RD}/fix-plan`), prompt, label: `${id} fix plan ${n}`, contract: contractID, coverageLabel: `${id} fix coverage ${n}`, coverageFailed: `${id}: round ${n}: fix coverage step failed; every fix brief is bounded by files alone`, freshPath: fixFresh, round: n, what: `fix plan ${n}`,
+          head: HEAD(`${RD}/fix-plan`), prompt, label: `${id} fix plan ${n}`, contract: contractID, coverageLabel: `${id} fix coverage ${n}`, coverageFailed: `${id}: round ${n}: fix coverage step failed; the fix briefs' coverage could not be found, so they keep their symbols and their call sites are worked out from the code`, freshPath: fixFresh, round: n, what: `fix plan ${n}`,
           check: (p) => {
             const zero = p.briefs.find((b) => b.wave === 0)
             if (zero) return { ...p, ok: false, problem: `fix brief ${zero.id}: wave 0; fix briefs start at wave 1` }
