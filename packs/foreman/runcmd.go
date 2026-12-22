@@ -40,7 +40,9 @@ var runSteps = []runStep{
 	{"save-review", saveReviewStep},
 	{"finish-task", finishTaskStep},
 	{"stop-task", stopTaskStep},
+	{"log-pass", logPassStep},
 	{"status", statusStep},
+	{"end", endStep},
 }
 
 // runCmd is `run`: it keeps a build run's state (packs/foreman/buildrun).
@@ -279,6 +281,47 @@ func checkTaskStep(m Mason, fs *flag.FlagSet) func(*cli.Env) error {
 			return err
 		}
 		return printJSON(env, taskCheckReport{t.Report(), t.Suite, result})
+	}
+}
+
+func logPassStep(m Mason, fs *flag.FlagSet) func(*cli.Env) error {
+	load := runFlag(fs)
+	folder := fs.String("transcripts", "", "the `folder` the host keeps the pass's agent transcripts in")
+	return func(env *cli.Env) error {
+		if err := needFlags("log-pass", "transcripts", *folder); err != nil {
+			return err
+		}
+		run, err := load("log-pass")
+		if err != nil {
+			return err
+		}
+		abs, err := filepath.Abs(*folder)
+		if err != nil {
+			return err
+		}
+		if err := run.LogPass(buildrun.Path(abs)); err != nil {
+			return err
+		}
+		return printJSON(env, map[string][]buildrun.Path{"passes": run.Passes})
+	}
+}
+
+func endStep(m Mason, fs *flag.FlagSet) func(*cli.Env) error {
+	load := runFlag(fs)
+	return func(env *cli.Env) error {
+		run, err := load("end")
+		if err != nil {
+			return err
+		}
+		records, err := run.Records(m.Types())
+		if err != nil {
+			return err
+		}
+		ending, err := run.End(records, m.Now())
+		if err != nil {
+			return err
+		}
+		return printJSON(env, ending)
 	}
 }
 

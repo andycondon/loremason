@@ -122,14 +122,18 @@ func read(path string, into any) error {
 	return nil
 }
 
-// write writes v as JSON to path by writing a temporary file beside it and
-// renaming that over it.
-func write(path string, v any) (err error) {
+// write writes v as JSON to path, whole or not at all.
+func write(path string, v any) error {
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
-	data = append(data, '\n')
+	return writeFile(path, append(data, '\n'))
+}
+
+// writeFile writes data to path by writing a temporary file beside it and
+// renaming that over it.
+func writeFile(path string, data []byte) (err error) {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err

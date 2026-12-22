@@ -65,6 +65,9 @@ func (t *TaskState) RecordBrief(r BriefResult) error {
 	default:
 		t.Briefs[i] = r
 	}
+	if !r.Passed && !slices.Contains(t.Retried, r.Brief) {
+		t.Retried = append(t.Retried, r.Brief)
+	}
 	if t.Status == Building && t.allFinal(briefs) {
 		t.Status = InReview
 	}
@@ -139,6 +142,7 @@ func (t *TaskState) Stop(reason StopReason, detail string) error {
 		return t.refuse("stop", fmt.Sprintf("%q isn't a stop reason; give one of %s", reason, joined(StopReasons)))
 	}
 	t.Stopped, t.Status = &Halt{Reason: reason, During: t.Status, Detail: detail}, Stopped
+	t.Stops++
 	return nil
 }
 
@@ -149,7 +153,9 @@ func (t *TaskState) Stop(reason StopReason, detail string) error {
 // again; one that was in review keeps every final result of its plan's
 // briefs. It goes to building when a plan brief is left and to in_review
 // otherwise, with the code review, its fixes' results and the last test suite
-// cleared. A stopped task resumes by where it stopped. A waiting task has
+// cleared. A brief that is built again keeps the report that its plan didn't
+// fit, as a result with no try, and the fixes' history goes with the review. A
+// stopped task resumes by where it stopped. A waiting task has
 // nothing to resume, and a finished one is never reopened.
 func (t *TaskState) Resume() error {
 	if t.Status == Waiting || t.Status == Finished {
@@ -163,12 +169,24 @@ func (t *TaskState) Resume() error {
 	// the stop that is being taken up.
 	t.Stopped, t.Review, t.Suite, t.OpenItems = nil, nil, nil, nil
 	if t.Plan == nil {
-		t.Status, t.Briefs = Planning, nil
+		t.Status, t.Briefs, t.Retried = Planning, nil, nil
 		return nil
 	}
-	t.Briefs = slices.DeleteFunc(t.Briefs, func(r BriefResult) bool {
-		return !r.Final() || (was == Building && !r.Passed) || !slices.ContainsFunc(t.Plan.Briefs, func(b Brief) bool { return b.ID == r.Brief })
-	})
+	planned := func(id BriefID) bool {
+		return slices.ContainsFunc(t.Plan.Briefs, func(b Brief) bool { return b.ID == id })
+	}
+	var kept []BriefResult
+	for _, r := range t.Briefs {
+		switch {
+		case !planned(r.Brief):
+		case r.Final() && (r.Passed || was != Building):
+			kept = append(kept, r)
+		case r.PlanMisfit != "":
+			kept = append(kept, BriefResult{Brief: r.Brief, PlanMisfit: r.PlanMisfit})
+		}
+	}
+	t.Briefs = kept
+	t.Retried = slices.DeleteFunc(t.Retried, func(id BriefID) bool { return !planned(id) })
 	t.Status = InReview
 	if !t.allFinal(t.Plan.Briefs) {
 		t.Status = Building

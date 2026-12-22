@@ -15,6 +15,9 @@ import (
 	"github.com/andycondon/loremason/internal/workspace"
 )
 
+// runTime is how a run's ID writes the UTC time it was started.
+const runTime = "20060102T150405"
+
 // finishedFile marks a run folder whose run is over.
 const finishedFile = "finished.json"
 
@@ -114,7 +117,7 @@ func unfinished(runs string, prd RecordID, product ProductID) (*Run, error) {
 }
 
 func newRun(req StartRequest, prd RecordID, productFolder Path, git Git) (*Run, error) {
-	id := RunID(string(prd) + "-" + req.Now.UTC().Format("20060102T150405"))
+	id := RunID(string(prd) + "-" + req.Now.UTC().Format(runTime))
 	base, err := git.Head(productFolder)
 	if err != nil {
 		return nil, err

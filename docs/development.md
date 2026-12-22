@@ -44,8 +44,9 @@ packs/foreman/toolset/shell/ the adapter that runs a toolset's install command, 
 packs/foreman/toolset/toolsettest/ a recording stand-in Installer and Runner, and the contract each meets
 packs/foreman/gosymbols/ the go toolset's symbol producer: builds the symbol table from type-checked packages; loads nothing
 packs/foreman/gosymbols/goload/ the adapter that loads a module's packages with golang.org/x/tools/go/packages
-packs/foreman/buildrun/ a build run's state: the run, each task's state and plan, the moves between statuses, the build order, the checks of a wave and a task, and the run folder's files; asks git through the Git port and runs commands through a Shell over toolset.Runner
+packs/foreman/buildrun/ a build run's state: the run, each task's state and plan, the moves between statuses, the build order, the checks of a wave and a task, the run log, end-of-run list and stats, and the run folder's files; asks git through the Git port and runs commands through a Shell over toolset.Runner
 packs/foreman/buildrun/gitrepo/ the adapter that asks git for a build run
+packs/foreman/buildrun/transcripts/ reads what a workflow's host keeps of one pass's agents: its journal and their transcripts, with each agent's turns, tokens and times
 packs/foreman/buildrun/buildruntest/ an in-memory fake of the Git port, and the contract it and the adapter meet
 packs/foreman/mcpfilter/ lets an MCP client reach only the tools an allow list names, over JSON-RPC on stdio
 packs/foreman/issuecache/ the local cache of fetched issues, one file per issue

@@ -85,6 +85,13 @@ func TestRunCommandIsWired(t *testing.T) {
 	status := ok("", "status", "--run", folder)
 	assert.Len(t, status["tasks"], 1)
 
+	transcripts := t.TempDir()
+	assert.Equal(t, []any{transcripts}, ok("", "log-pass", "--run", folder, "--transcripts", transcripts)["passes"])
+	ended := ok("", "end", "--run", folder)
+	assert.Equal(t, false, ended["finished"])
+	assert.Contains(t, ended["list"], "end-of-run.md")
+	assert.Contains(t, ended["stats"], "firstTimeShare")
+
 	// A review is saved, and a task finished, only when it is in review.
 	for step, stdin := range map[string]string{"save-review": `{"findings": 0}`, "finish-task": ""} {
 		_, code, errOut := run(stdin, append([]string{step}, on...)...)

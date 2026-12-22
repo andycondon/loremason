@@ -49,6 +49,9 @@ type Run struct {
 	// "" when it names none. SaveTasks sets them.
 	Suite     Command `json:"suite"`
 	SlowTests Command `json:"slowTests,omitempty"`
+	// Passes are the folders the host keeps the transcripts of each pass's
+	// agents in; a pass is one start of the workflow.
+	Passes []Path `json:"passes,omitempty"`
 
 	// Tasks are the run's tasks, by ID. Their build order comes from their
 	// blockers (Order), not from here.
@@ -150,6 +153,11 @@ type TaskState struct {
 	Review      *CodeReview   `json:"review,omitempty"`
 	OpenItems   []OpenItem    `json:"openItems,omitempty"`
 	Stopped     *Halt         `json:"stop,omitempty"` // why it stopped, while it is stopped
+	// Retried and Stops are what the run's stats need that a resume would
+	// otherwise lose: the briefs a check has ever failed, and how many times
+	// the task has stopped.
+	Retried []BriefID `json:"retried,omitempty"`
+	Stops   int       `json:"stops,omitempty"`
 }
 
 // Plan is a task's reviewed design: what changes, the test of each scenario,
