@@ -320,6 +320,8 @@ var TESTS = {
     await runOnce()
     eq('re-cut built', has('task_A B1 recut implement'), true)
     eq('no derive call', has('task_A B1 recut derive'), false)
+    eq('files only', PROMPTS['task_A B1 recut implement'].indexOf('Bounds (files only): the files you may change: f1') >= 0, true)
+    eq('line bounds', lineOf('B1').bounds, { symbols: [], helperFiles: [], packages: [], files: ['f1'] })
   },
   'every implementer prompt holds one test command, the contract-wrong exit and the brief line': async function () {
     await runOnce()

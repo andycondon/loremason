@@ -1031,7 +1031,7 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
         `${head}\n\nFor each brief below, run mason toolset ${I.product} <its files>. Return in uncovered the IDs of the briefs whose output's toolset is null, and in unknown each brief whose command fails, with its id and, in why, the command's error.\n${p.briefs.map((b) => `- ${b.id}: ${((b.bounds && b.bounds.files) || []).join(' ')}`).join('\n')}`, S.coverage)
       if (good(cov)) {
         coverage.uncovered = cov.uncovered
-        coverage.unknown = cov.unknown || []
+        coverage.unknown = (cov.unknown || []).filter((u) => p.briefs.some((b) => b.id === u.id))
         for (const u of coverage.unknown) log(`${id}: brief ${u.id}: its coverage could not be found (${u.why}); it keeps its symbols and its call sites are worked out from the code`)
       }
       else {
@@ -1354,7 +1354,9 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
       if (!nb || !nb.test || !String(nb.test).trim()) return { why: `${reason}; the re-cut brief has no test command` }
       const slow = slowTag(nb.test)
       if (slow) return { why: `${reason}; the re-cut brief's test: ${slow}` }
-      return { b2: { ...b, ...nb, id: b.id, wave: b.wave, model: nb.model || b.model, derived: b.derived, inline: true } }
+      // a re-cut of a task with no change contract is bounded by files alone, as normalise bounds a plan's briefs
+      const nb2 = contractID || !nb.bounds ? nb : { ...nb, bounds: { ...EMPTY_BOUNDS, ...nb.bounds, symbols: [], helperFiles: [], packages: [] } }
+      return { b2: { ...b, ...nb2, id: b.id, wave: b.wave, model: nb2.model || b.model, derived: b.derived, inline: true } }
     }
     // a re-cut brief's call sites and golden files: the first cut's, and those of each symbol the re-cut removes or re-signs that the first cut's bounds didn't, worked out from the code as it stands, for a re-cut of covered code too (the symbol tables predate the task's waves; today such a symbol gets none); a failed step leaves it the first cut's, logged; a re-cut of a task with no change contract derives nothing, as today
     const recutDerive = async (b, b2) => {
@@ -1715,7 +1717,7 @@ Run no slow test and no slow measurement yourself. ${BRIEF_RULES}`
       const head = `${HEAD(RP)}\n- commit trailer: ${trailer}\n- saved symbol table: ${WT}/symbols.json\n- fresh symbol table: ${rFresh} (absent when no code changed)`
       const prompt = replanPrompt(head, id, revision.plan, planned, passed, revision.report, BRIEF_RULES)
       const rp = await planBriefs({
-        head: HEAD(RP), prompt, label: `${id} revision plan`, contract: contractID, coverageLabel: `${id} revision coverage`, freshPath: rFresh, round: revision.round, what: 'revision plan',
+        head: HEAD(RP), prompt, label: `${id} revision plan`, contract: contractID, coverageLabel: `${id} revision coverage`, coverageFailed: `${id}: revision coverage step failed; the briefs' coverage could not be found, so they keep their symbols and their call sites are worked out from the code`, freshPath: rFresh, round: revision.round, what: 'revision plan',
         check: (p) => {
           const ids = p.briefs.map((b) => b.id)
           const zero = p.briefs.filter((b) => b.wave === 0).map((b) => b.id)
