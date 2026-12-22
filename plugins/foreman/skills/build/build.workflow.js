@@ -29,7 +29,7 @@ const STRS = { type: 'array', items: STR }
 const TURN_CAPS = { 'foreman:implementer': { maxTurns: 40, warnAt: 30 }, 'foreman:planner': { maxTurns: 40, warnAt: 30 }, 'foreman:pre-planner': { maxTurns: 30, warnAt: 22 }, 'foreman:task-drafter': { maxTurns: 30, warnAt: 22 }, 'foreman:task-reviewer': { maxTurns: 30, warnAt: 22 }, 'foreman:change-contract-drafter': { maxTurns: 50, warnAt: 38 } }
 // the model each agent's definition names, for the run log's cost when a call names none
 const AGENT_MODELS = { 'foreman:pre-planner': 'opus', 'foreman:task-drafter': 'sonnet', 'foreman:task-reviewer': 'opus', 'foreman:planner': 'opus', 'foreman:implementer': 'sonnet', 'foreman:change-contract-drafter': 'opus' }
-// the run log: one line for each brief, planning agent, contract drafter, write-tasks stage and task, each added as it happens and appended to the run folder's run-log.jsonl at the next flush
+// the run log: one line for each brief, planning agent, contract drafter, change contract sent back and review round of its revision, write-tasks stage and task, each added as it happens and appended to the run folder's run-log.jsonl at the next flush
 const RUN_LOG = []
 // LABELS maps a brief or planner line to the labels of the agents whose turns and tokens it carries; readUsage fills them in at the end of each pass
 const LABELS = new Map()
@@ -1473,15 +1473,61 @@ Run no slow test and no slow measurement yourself. ${BRIEF_RULES}`
   if ((plan.contradicts || []).length) return blockOnPick(plan.contradicts)
   }
 
+  // a send-back: the change contract's revision, its re-plan and its waves, whose result stands as the waves or fix waves stage's
+  const reviseAndBuild = async (planned, passed) => {
+    if (revision.state === 'sent' || revision.state === 'drafted') {
+      const c = await contract(revision)
+      if (c && c.blocked) return { blocked: c.blocked }
+      if (!c) return { stopped: true }
+      revision.state = 'accepted'
+      await saveCw()
+    }
+    let rbriefs
+    if (revision.state === 'accepted') {
+      const RP = `${TF}/revision/plan`
+      const rFresh = `${RP}/fresh-symbols.json`
+      const fr = await step(`${id} revision plan setup`, 'Build',
+        `${HEAD(RP)}\n\nRun git diff --name-only ${I.baseCommit}..HEAD in ${I.worktree}. Keep the files a toolset covers (mason toolset ${I.product} <files>). For each package folder holding such files, run this symbols command with ./<dir> in place of ./... and merge the outputs into ${rFresh} (make the folder first): ${symbolsCommand || '(none: skip this step)'}\nIf nothing changed, or the command is none, write no file. Change nothing else.`)
+      if (!good(fr)) { await record(RP, { task: id }, { ok: false, problem: 'revision plan setup failed' }, 'Build'); return { stopped: true } }
+      const head = `${HEAD(RP)}\n- commit trailer: ${trailer}\n- saved symbol table: ${WT}/symbols.json\n- fresh symbol table: ${rFresh} (absent when no code changed)`
+      const prompt = replanPrompt(head, id, revision.plan, planned, passed, revision.report, BRIEF_RULES)
+      let rp = await A(prompt, { label: `${id} revision plan`, phase: 'Build', agentType: 'foreman:planner', schema: S.plan })
+      if (good(rp)) {
+        const cov = await step(`${id} revision coverage`, 'Build',
+          `${HEAD(RP)}\n\nFor each brief below, run mason toolset ${I.product} <its files> and return in uncovered the IDs of the briefs for which no toolset covers the files (the output's toolset is null, or the command fails).\n${rp.briefs.map((b) => `- ${b.id}: ${((b.bounds && b.bounds.files) || []).join(' ')}`).join('\n')}`, S.coverage)
+        rp = normalise(rp, contractID, good(cov) ? cov.uncovered : rp.briefs.map((b) => b.id))
+      }
+      if (good(rp)) rp = await derive(rp, rFresh)
+      if (good(rp)) rp = splitWaves(rp)
+      if (good(rp)) rp = { ...rp, briefs: rp.briefs.map((b) => ({ ...b, inline: true })) }
+      planLine(revision.round, 'revision plan', rp, `${id} revision plan`)
+      await flushLog()
+      await record(RP, { task: id, brief: prompt }, rp || { ok: false, problem: 'revision plan failed' }, 'Build')
+      if (!good(rp)) return { stopped: true }
+      if ((rp.contradicts || []).length) return { pick: rp.contradicts }
+      revision.state = 'replanned'
+      await saveCw()
+      rbriefs = rp.briefs
+    } else rbriefs = (s.revision.briefs || []).map((b) => ({ ...b, inline: true }))
+    const sr = s.revision && s.revision.state === 'replanned' ? s.revision : { passed: [], implemented: [], failed: [] }
+    return runWaves(rbriefs, `${TF}/revision/waves`, 'revision ', { passed: sr.passed || [], implemented: sr.implemented || [], failed: sr.failed || [] }, revision.round)
+  }
+
   // waves
   const briefs = [...plan.briefs].sort((a, b) => a.wave - b.wave)
   if (skip('waves')) {
     stages.waves = true
     log(`${id}: waves saved; not run again`)
   } else {
-    const wr = await runWaves(plan.briefs, `${TF}/waves`, '', planSaved ? { passed: s.passed, implemented: s.implemented, failed: s.failed } : { passed: [], implemented: [], failed: [] }, 0)
+    let wr = revision && revision.round === 0 ? { sendBack: revision, passed: s.passed } : await runWaves(plan.briefs, `${TF}/waves`, '', planSaved ? { passed: s.passed, implemented: s.implemented, failed: s.failed } : { passed: [], implemented: [], failed: [] }, 0)
     if (wr.blocked) return { id, stages, blocked: wr.blocked }
     if (wr.pick) return blockOnPick(wr.pick)
+    if (wr.sendBack) {
+      wr = await reviseAndBuild(plan.briefs, wr.passed)
+      if (wr.blocked) return { id, stages, blocked: wr.blocked }
+      if (wr.stopped) return { id, stages }
+      if (wr.pick) return blockOnPick(wr.pick)
+    }
     if (!await done('waves', { briefs: briefs.map((b) => ({ id: b.id, wave: b.wave, title: b.title, brief: b.brief })) }, wr.wavesOut)) return { id, stages }
   }
 
@@ -1609,9 +1655,15 @@ Run no slow test and no slow measurement yourself. Give the fix briefs ids F1, F
     if (had('fix-waves')) {
       log(`${id}: round ${n}: fix waves saved; not run again`)
     } else {
-      const wr = await runWaves(fixBriefs, `${RD}/fix-waves`, `fix ${n} `, RS.fixWaves, n)
+      let wr = revision && revision.round === n ? { sendBack: revision, passed: RS.fixWaves.passed } : await runWaves(fixBriefs, `${RD}/fix-waves`, `fix ${n} `, RS.fixWaves, n)
       if (wr.blocked) return { id, stages, blocked: wr.blocked }
       if (wr.pick) return blockOnPick(wr.pick)
+      if (wr.sendBack) {
+        wr = await reviseAndBuild(fixBriefs, wr.passed)
+        if (wr.blocked) return { id, stages, blocked: wr.blocked }
+        if (wr.stopped) return { id, stages }
+        if (wr.pick) return blockOnPick(wr.pick)
+      }
       if (!await save('fix-waves', { briefs: fixBriefs.map((b) => ({ id: b.id, wave: b.wave, title: b.title })) }, wr.wavesOut)) return { id, stages }
     }
   }
