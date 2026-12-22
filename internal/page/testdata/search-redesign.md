@@ -29,3 +29,8 @@ Make search fast and findable.
 - Add the query box ([task_t2t2t2](../../graph/task/task_t2t2t2.md)): done
 - Build the \*index\* ([task_t1t1t1](../../graph/task/task_t1t1t1.md)): in progress
 - Connect the crawler ([task_p1p1p1](../../graph/task/task_p1p1p1.md)): done, [issue](https://github.com/o/r/issues/1)
+
+## Bill of materials
+
+- Search box ([bom_b2b2b2](../../graph/bom-line/bom_b2b2b2.md)) ×1, decide
+- Level \*shifter\* ([bom_a1a1a1](../../graph/bom-line/bom_a1a1a1.md)) ×2, need: SN74LV4T125 ([part_a1a1a1](../../graph/part/part_a1a1a1.md))

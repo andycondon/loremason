@@ -69,6 +69,7 @@ type Overview struct {
 	PRDs       []PageEntry
 	Tasks      []PageEntry // the initiative's tasks, promoted ones included
 	Findings   []PageEntry // findings produced in the initiative's activities; not members, and with no status
+	BOM        []BOMLine   // the initiative's bill of materials: the lines still to decide first, each group by title (see byTitle)
 }
 
 // PageEntry is a member record listed on an initiative's page, by title (see
@@ -77,6 +78,14 @@ type PageEntry struct {
 	Summary
 	Progress string   // a task's progress; "" for a promoted task and for other records
 	Tracked  *Tracked // a promoted task's tracking link; nil for every other record
+}
+
+// BOMLine is a line of an initiative's bill of materials, as its page lists
+// it. Its status is its supply: have, need or decide.
+type BOMLine struct {
+	Summary
+	Quantity string   // "" when the record gives none
+	Part     *Summary // the part of the selected candidate, the first in file order if several are; nil when none is selected
 }
 
 // DuplicateSlugError says two initiatives have the same slug, so the slug
@@ -541,6 +550,9 @@ func (x *Index) Overview(slug string) (*Overview, error) {
 	if o.Findings, err = x.findings(id); err != nil {
 		return nil, err
 	}
+	if o.BOM, err = x.bom(id); err != nil {
+		return nil, err
+	}
 	return o, nil
 }
 
@@ -609,6 +621,63 @@ func (x *Index) entries(ini, typ string) ([]PageEntry, error) {
 	}
 	sortByTitle(out)
 	return out, nil
+}
+
+// bom returns the lines of the initiative's bill of materials: those still to
+// decide first, then the others, each group by title (see byTitle).
+func (x *Index) bom(ini string) ([]BOMLine, error) {
+	lines, err := x.entries(ini, "bom_line")
+	if err != nil {
+		return nil, err
+	}
+	var decide, rest []BOMLine
+	for _, e := range lines {
+		l := BOMLine{Summary: e.Summary}
+		if l.Quantity, err = x.quantity(e.ID); err != nil {
+			return nil, err
+		}
+		if l.Part, err = x.selectedPart(e.ID); err != nil {
+			return nil, err
+		}
+		if l.Status == "decide" {
+			decide = append(decide, l)
+		} else {
+			rest = append(rest, l)
+		}
+	}
+	return append(decide, rest...), nil
+}
+
+// quantity returns the quantity of a bill of materials line, "" when it has
+// none.
+func (x *Index) quantity(line string) (string, error) {
+	var text string
+	if err := x.db.QueryRow(`SELECT shown FROM nodes WHERE id = ?`, line).Scan(&text); err != nil {
+		return "", err
+	}
+	shown, err := decodeShown(text)
+	if err != nil {
+		return "", err
+	}
+	for _, f := range shown {
+		if f.Name == "quantity" {
+			return f.Value, nil
+		}
+	}
+	return "", nil
+}
+
+// selectedPart returns the part of a bill of materials line's selected
+// candidate, the first in file order if several are, or nil when none is.
+func (x *Index) selectedPart(line string) (*Summary, error) {
+	parts, err := x.summaries(`SELECT `+summaryCols+` FROM nodes c
+		JOIN edges e ON e.src = c.id AND e.name = 'part'
+		JOIN nodes n ON n.id = e.dst
+		WHERE c.record = ? AND c.list = 'candidates' AND c.status = 'selected' ORDER BY c.seq LIMIT 1`, line)
+	if err != nil || len(parts) == 0 {
+		return nil, err
+	}
+	return &parts[0], nil
 }
 
 // ResolveInitiative returns the initiative that name stands for, with its

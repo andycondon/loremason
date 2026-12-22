@@ -46,3 +46,10 @@ added or removed here alone. */ -}}
 {{range .Tasks -}}
 - {{$.Record .Summary}}{{with $.Standing .}}: {{.}}{{end}}
 {{end}}{{end -}}
+
+{{if .BOM}}
+## Bill of materials
+
+{{range .BOM -}}
+- {{$.Record .Summary}}{{with .Quantity}} ×{{.}}{{end}}, {{.Status}}{{with .Part}}: {{$.Record .}}{{end}}
+{{end}}{{end -}}

@@ -2,6 +2,7 @@ package page
 
 import (
 	"flag"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -29,6 +30,14 @@ func promoted(title string) string {
 	return "---\nid: task_p1p1p1\ntitle: " + title + "\nstatus: accepted\npart_of: " + iniA + "\ntracked_in: [art_a1a1a1]\ncreated: 2026-11-22\n---\n\nSee the issue.\n"
 }
 
+// bomLine is a bill of materials line of iniA with two candidates,
+// part_a1a1a1 and part_b1b1b1, of the statuses given.
+func bomLine(id, title, supply string, quantity int, first, second string) string {
+	return record(id, title, "status: "+supply, fmt.Sprintf("quantity: %d", quantity), "part_of: "+iniA, "candidates:",
+		"  - {id: c1, title: The first, part: part_a1a1a1, status: "+first+"}",
+		"  - {id: c2, title: The second, part: part_b1b1b1, status: "+second+"}")
+}
+
 // readmeWorkspace is an initiative with purpose, goals, people, a body, and
 // one of each kind of record the page lists.
 func readmeWorkspace(t *testing.T) string {
@@ -50,6 +59,10 @@ func readmeWorkspace(t *testing.T) string {
 		"initiative/" + iniB + ".md": initiative(iniB, "other"),
 		"artifact/art_a1a1a1.md":     record("art_a1a1a1", "Issue", "kind: issue", "url: https://github.com/o/r/issues/1"),
 		"task/task_p1p1p1.md":        promoted("Connect the crawler"),
+		"part/part_a1a1a1.md":        record("part_a1a1a1", "SN74LV4T125", "lifecycle: active"),
+		"part/part_b1b1b1.md":        record("part_b1b1b1", "TXS0108E", "lifecycle: active"),
+		"bom-line/bom_a1a1a1.md":     bomLine("bom_a1a1a1", "Level *shifter*", "need", 2, "selected", "set_aside"),
+		"bom-line/bom_b2b2b2.md":     bomLine("bom_b2b2b2", "Search box", "decide", 1, "candidate", "set_aside"),
 	})
 	return readmeWith(t, overview(t, w, "search-redesign"), map[string]observe.Shown{"task_p1p1p1": {State: "closed", Closed: true}})
 }
@@ -101,7 +114,7 @@ func TestREADMEOmitsEmptySections(t *testing.T) {
 	goals, prd := strings.Index(got, "## Goals\n"), strings.Index(got, "## PRD\n")
 	require.GreaterOrEqual(t, goals, 0, got)
 	assert.Greater(t, prd, goals, got)
-	for _, h := range []string{"## Ideas", "## Findings", "## Tasks", "## Promoted tasks"} {
+	for _, h := range []string{"## Ideas", "## Findings", "## Tasks", "## Promoted tasks", "## Bill of materials"} {
 		assert.NotContains(t, got, h)
 	}
 	if !strings.HasPrefix(got, "# Initiative alpha\n\n"+Marker+"\n") {
@@ -165,6 +178,7 @@ func TestREADMEWritesEveryRecordAsItsTitleAndLinkedID(t *testing.T) {
 	entry := func(typ, id string) []index.PageEntry {
 		return []index.PageEntry{{Summary: summary(typ, id, title, "")}}
 	}
+	part := summary("part", "part_a1a1a1", title, "")
 	got := readme(t, &index.Overview{
 		Initiative: summary("initiative", iniA, title, ""),
 		Slug:       "alpha",
@@ -173,6 +187,7 @@ func TestREADMEWritesEveryRecordAsItsTitleAndLinkedID(t *testing.T) {
 		PRDs:       entry("prd", "prd_p1p1p1"),
 		Tasks: append(entry("task", "task_t1t1t1"),
 			index.PageEntry{Summary: summary("task", "task_p1p1p1", title, ""), Tracked: &index.Tracked{}}),
+		BOM: []index.BOMLine{{Summary: summary("bom-line", "bom_a1a1a1", title, "need"), Part: &part}},
 	})
 	for _, c := range []struct{ name, before, typ, id string }{
 		{"header", "initiative record ", "initiative", iniA},
@@ -181,6 +196,8 @@ func TestREADMEWritesEveryRecordAsItsTitleAndLinkedID(t *testing.T) {
 		{"PRD", "- ", "prd", "prd_p1p1p1"},
 		{"task", "- ", "task", "task_t1t1t1"},
 		{"promoted task", "- ", "task", "task_p1p1p1"},
+		{"BOM line", "- ", "bom-line", "bom_a1a1a1"},
+		{"selected part", ", need: ", "part", "part_a1a1a1"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			want := c.before + "A \\[link\\] and \\`code\\` ([" + c.id + "](../../graph/" + c.typ + "/" + c.id + ".md))"
@@ -300,4 +317,32 @@ func TestREADMEFollowsTheLayout(t *testing.T) {
 	assert.Greater(t, i, k)
 	i, k = order(readme(t, o))
 	assert.Less(t, i, k)
+}
+
+func TestREADMEEndsWithTheBillOfMaterials(t *testing.T) {
+	_, bom, found := strings.Cut(readmeWorkspace(t), "\n## Bill of materials\n\n")
+	require.True(t, found)
+	assert.Equal(t, 2, strings.Count(bom, "\n"), bom)
+	assert.NotContains(t, bom, "\n#")
+}
+
+func TestREADMEEndsABOMLineWithItsSupplyAndSelectedPart(t *testing.T) {
+	const before = "- Level shifter ([bom_a1a1a1](../../graph/bom-line/bom_a1a1a1.md))"
+	for _, c := range []struct{ name, record, want string }{
+		{"a selected part", bomLine("bom_a1a1a1", "Level shifter", "need", 2, "set_aside", "selected"),
+			" ×2, need: Quad buffer ([part_b1b1b1](../../graph/part/part_b1b1b1.md))"},
+		{"no selected part", bomLine("bom_a1a1a1", "Level shifter", "decide", 3, "candidate", "set_aside"), " ×3, decide"},
+		{"no quantity", record("bom_a1a1a1", "Level shifter", "status: have", "part_of: "+iniA), ", have"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := workspace(t, map[string]string{
+				"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+				"part/part_a1a1a1.md":        record("part_a1a1a1", "Buffer", "lifecycle: active"),
+				"part/part_b1b1b1.md":        record("part_b1b1b1", "Quad buffer", "lifecycle: active"),
+				"bom-line/bom_a1a1a1.md":     c.record,
+			})
+			got := readme(t, overview(t, w, "alpha"))
+			assert.True(t, strings.HasSuffix(got, "\n## Bill of materials\n\n"+before+c.want+"\n"), got)
+		})
+	}
 }

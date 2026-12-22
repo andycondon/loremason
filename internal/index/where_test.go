@@ -1035,6 +1035,42 @@ func TestOverviewLeavesOutRecordsNotInForce(t *testing.T) {
 	assert.Equal(t, []string{"task_t3t3t3"}, entryIDs(o.Tasks))
 }
 
+func TestOverviewListsTheBOMLinesStillToDecideFirst(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"initiative/" + iniB + ".md": initiative(iniB, "beta"),
+		"bom-line/bom_a1a1a1.md":     sectionLine("bom_a1a1a1", "banana", iniA, "have"),
+		"bom-line/bom_b2b2b2.md":     sectionLine("bom_b2b2b2", "Apple", iniA, "need"),
+		"bom-line/bom_c3c3c3.md":     sectionLine("bom_c3c3c3", "Zener", iniA, "decide"),
+		"bom-line/bom_d4d4d4.md":     sectionLine("bom_d4d4d4", "Yoke", iniA, "decide"),
+		"bom-line/bom_e5e5e5.md":     sectionLine("bom_e5e5e5", "Elsewhere", iniB, "decide"),
+	})
+	o, err := open(t, w).Overview("alpha")
+	require.NoError(t, err)
+	var ids []string
+	for _, l := range o.BOM {
+		ids = append(ids, l.ID)
+	}
+	assert.Equal(t, []string{"bom_d4d4d4", "bom_c3c3c3", "bom_b2b2b2", "bom_a1a1a1"}, ids)
+}
+
+func TestOverviewNamesTheFirstOfABOMLinesSelectedParts(t *testing.T) {
+	w := newWS(t, map[string]string{
+		"initiative/" + iniA + ".md": initiative(iniA, "alpha"),
+		"part/part_a1a1a1.md":        record("part_a1a1a1", "Buffer", "lifecycle: active"),
+		"part/part_b1b1b1.md":        record("part_b1b1b1", "Quad buffer", "lifecycle: active"),
+		"bom-line/bom_a1a1a1.md": record("bom_a1a1a1", "Level shifter", "status: need", "quantity: 2", "part_of: "+iniA,
+			`candidates:
+  - {id: c2, title: Quad version, part: part_b1b1b1, status: selected}
+  - {id: c1, title: Fits and in stock, part: part_a1a1a1, status: selected}`),
+	})
+	o, err := open(t, w).Overview("alpha")
+	require.NoError(t, err)
+	require.Len(t, o.BOM, 1)
+	assert.Equal(t, "2", o.BOM[0].Quantity)
+	assert.Equal(t, &Summary{ID: "part_b1b1b1", Type: "part", Title: "Quad buffer", Status: "active", Path: "graph/part/part_b1b1b1.md"}, o.BOM[0].Part)
+}
+
 // entryIDs returns the IDs of the entries, in order.
 func entryIDs(es []PageEntry) []string {
 	var ids []string
