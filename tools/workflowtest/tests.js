@@ -1852,6 +1852,50 @@ var REVISION_TESTS = {
     eq('not blocked', part('Blocked tasks'), 'None.')
     eq('no block', r.blocked, [])
   },
+  'two contract wrong reports in one wave send the change contract back once and don\'t block the task': async function () {
+    sendBack()
+    PLANS.task_A = [brief('B1', 0, ['t1']), brief('B2', 1, ['f2']), brief('B3', 1, ['f3'])]
+    CWRONG['task_A B3'] = 'Foo takes a context'
+    HOOKS['task_A revision plan'] = function () { PLANS.task_A = [brief('B2', 1, ['f2']), brief('B3', 1, ['f3'])] }
+    var r = await runOnce()
+    eq('sent back by B2', runLog('contract-sent-back').map(function (l) { return l.id }), ['B2'])
+    eq('B3 not re-cut', has('task_A B3 misfit recut'), false)
+    eq('drafter ran', has('task_A revise contract after report'), true)
+    var cw = FS[tf('task_A', 1) + '/contract-wrong/output.json']
+    eq('counted once', [cw.count, cw.actions], [1, ['revise']])
+    var p = PROMPTS['task_A revision plan']
+    eq('B3 not built', p.indexOf('- B3 (wave 1): ') >= 0 && p.indexOf('- B3 (wave 1, built)') < 0, true)
+    eq('B3 built against the revision', has('task_A revision B3'), true)
+    eq('no block', r.blocked, [])
+    eq('finished', r.finished, true)
+  },
+  'a brief whose regate is pending when the change contract is sent back counts as not built': async function () {
+    regatePendingSendBack()
+    var r = await runOnce()
+    eq('no regate', has('task_A B3 regate checkout'), false)
+    var p = PROMPTS['task_A revision plan']
+    eq('B3 not built', p.indexOf('- B3 (wave 1): ') >= 0 && p.indexOf('- B3 (wave 1, built)') < 0, true)
+    eq('logged', latestLog('brief').filter(function (l) { return !l.revision && l.id === 'B3' }).map(function (l) { return l.ended }), ['not built: the change contract was sent back before its regate'])
+    eq('saved', FS[tf('task_A', 1) + '/waves/briefs/B3/output.json'].gatePassed, false)
+    eq('B3 built against the revision', has('task_A revision B3'), true)
+    eq('no block', r.blocked, [])
+  },
+  'a run started again after a send-back counts a regate-pending brief as not built': async function () {
+    regatePendingSendBack()
+    await stoppedAt('task_A revision plan')
+    await runOnce()
+    var p = PROMPTS['task_A revision plan']
+    eq('B3 not built', p.indexOf('- B3 (wave 1): ') >= 0 && p.indexOf('- B3 (wave 1, built)') < 0, true)
+    eq('B3 built against the revision', has('task_A revision B3'), true)
+  },
+}
+
+// as sendBack, with a brief B3 before B2 whose failure on B2's file leaves its regate pending
+function regatePendingSendBack() {
+  sendBack()
+  PLANS.task_A = [brief('B1', 0, ['t1']), brief('B3', 1, ['f3']), brief('B2', 1, ['f2'])]
+  GATE['task_A B3 gate test'] = { ok: true, problem: '', passed: false, failures: [{ files: ['f2'], text: 'TestBar fails' }] }
+  HOOKS['task_A revision plan'] = function () { PLANS.task_A = [brief('B3', 1, ['f3']), brief('B2', 1, ['f2'])] }
 }
 
 function md() { return FS[RF + '/end-of-run.md'] || '' }

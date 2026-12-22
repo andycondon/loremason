@@ -1252,10 +1252,6 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
       let v
       if (x.exhausted) {
         v = { b, r: { ...(x.exhausted.result || {}), ok: false, problem: x.exhausted.problem }, mine, regate: false, gate: { steps: x.exhausted.gate || [] }, gateCommit: '', strays, foreign, restarts: 1, recuts: x.exhausted.recuts || 0, waveStart: start.head, contractWrong: false }
-        if (v.recuts >= 1) {
-          log(`${id}: brief ${b.id} failed after its re-cut; not re-cut again`)
-          return blockUnbuildable(b, v, 'its one re-cut also failed')
-        }
       }
       else if (x.cwSaved) v = { b, r: { ...(x.cwSaved.result || {}), ok: false, problem: x.cwSaved.problem }, mine, regate: false, gate: { steps: x.cwSaved.gate || [] }, gateCommit: '', strays, foreign, restarts: x.cwSaved.restarts, recuts: x.cwSaved.recuts || 0, waveStart: start.head, contractWrong: true }
       else if (x.saved) v = { b, r: { ...(x.saved.result || {}), ok: false, problem: x.saved.problem }, mine, regate: false, gate: { steps: x.saved.gate || [] }, gateCommit: '', strays, foreign, restarts: 0, waveStart: start.head, contractWrong: false }
@@ -1263,6 +1259,16 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
         v = await judgeBrief(b, r0, mine, w, start, waveBriefs, strays, foreign)
         // a brief owed a regate is not recorded as passed: a re-run reads it as implemented and gates it again
         await saveBrief(v, v.regate ? { gatePassed: false, regatePending: true, implemented: true } : {})
+      }
+      // once the change contract is sent back, the wave's other briefs are saved as they stand, and one that didn't pass counts as not built for the re-plan
+      if (sendBack) {
+        wavesOut.briefs.push({ id: b.id, result: v.r })
+        verdicts.push(v)
+        continue
+      }
+      if (x.exhausted && v.recuts >= 1) {
+        log(`${id}: brief ${b.id} failed after its re-cut; not re-cut again`)
+        return blockUnbuildable(b, v, 'its one re-cut also failed')
       }
       // a brief whose implementer reported 'contract wrong' goes to the planner without using its restart
       const misfit = async (again) => {
@@ -1322,7 +1328,15 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
       verdicts.push(v)
     }
     // a send-back ends the waves once the wave's other results are saved: no regate or suite runs on this wave
-    if (sendBack) return { sendBack, passed: [...resume.passed, ...wavesOut.briefs.filter((e) => !e.skipped && good(e.result)).map((e) => e.id)] }
+    if (sendBack) {
+      // a brief still owed its regate is saved as not built, since it will get none
+      for (const x of verdicts) {
+        if (x.skipped || !good(x.r) || !x.regate) continue
+        x.r = { ...x.r, ok: false, problem: 'not built: the change contract was sent back before its regate' }
+        await saveBrief(x)
+      }
+      return { sendBack, passed: [...resume.passed, ...verdicts.filter((x) => !x.skipped && good(x.r) && !x.regate).map((x) => x.b.id)] }
+    }
     // a brief that had failures deferred is gated again on the wave's final commit, once every brief of the wave has written
     const regates = verdicts.filter((x) => !x.skipped && good(x.r) && x.regate)
     if (regates.length) {
