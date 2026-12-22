@@ -163,7 +163,7 @@ A bill of materials (BOM) is a set of lines, each a record of type `bom_line`. A
 - **Reasons that hold for any board go on the part record**, not the line. The line's body holds this design's own numbers (drops, margins, currents), and anything a one-line reason can't hold.
 - **A line may say which requirement it serves** with `serves`. The link doesn't propagate, so a changed requirement doesn't flag the line. No line needs one.
 - A part's `lifecycle` isn't copied onto the line. `mason show` on the line shows each candidate's part, and its status comes from the part record.
-- `mason where` lists the initiative's lines under "bill of materials", each with its status. `mason show` on a line prints its quantity and its candidates, each with its status, reason and part. `mason show` on a part lists the lines that name it as a candidate.
+- `mason where` lists the initiative's lines under "bill of materials", each with its status. `mason show` on a line prints its quantity and its candidates, each with its status, reason and part. `mason show` on a part lists the lines that name it as a candidate. The initiative's page ends with its lines, those at `decide` first, each with its quantity, its status and its selected part.
 
 ## Margin checks
 
