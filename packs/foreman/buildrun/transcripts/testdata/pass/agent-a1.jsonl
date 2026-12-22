@@ -1,0 +1,5 @@
+{"type":"user","timestamp":"2026-11-22T10:00:00Z","message":{"role":"user","content":"go"}}
+{"type":"assistant","timestamp":"2026-11-22T10:00:05.250Z","message":{"id":"m1","usage":{"input_tokens":10,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":1}}}
+{"type":"assistant","timestamp":"2026-11-22T10:00:06Z","message":{"id":"m1","usage":{"input_tokens":10,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":5}}}
+{"type":"assistant","timestamp":"2026-11-22T10:01:00Z","message":{"id":"m2","usage":{"input_tokens":2,"output_tokens":3}}}
+{"type":"assistant","timestamp":"2026-11-22T10:02:00Z","message":{"id":

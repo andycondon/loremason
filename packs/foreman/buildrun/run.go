@@ -1,0 +1,335 @@
+package buildrun
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/andycondon/loremason/internal/graph"
+	"github.com/andycondon/loremason/internal/registry"
+	"github.com/andycondon/loremason/internal/workspace"
+)
+
+// runTime is how a run's ID writes the UTC time it was started.
+const runTime = "20060102T150405"
+
+// finishedFile marks a run folder whose run is over.
+const finishedFile = "finished.json"
+
+// StartRequest is what starting a run takes.
+type StartRequest struct {
+	PRD     string
+	Product ProductID
+	// Workspace is the workspace the run is started from.
+	Workspace *workspace.Workspace
+	// Types is what its records are read with.
+	Types *registry.Registry
+	// MainCheckout is the workspace's folder in the repository's main
+	// checkout, or the workspace's root where git gives none: the run folder
+	// and the worktree go under it.
+	MainCheckout string
+	Version      Version
+	Now          time.Time
+}
+
+// Start takes up the latest unfinished run of the PRD and product, or makes
+// one when there is none. It refuses a PRD that isn't accepted and a product
+// the workspace doesn't list. A run taken up gets its worktree back when the
+// folder is missing, and each task it had begun is resumed
+// (TaskState.Resume). When one of them was cut off, not stopped, the
+// worktree's uncommitted changes are thrown away first. A new run gets a run folder, and a worktree on a new
+// branch at the product folder's head.
+func Start(req StartRequest, git Git) (*Run, error) {
+	g, _, err := graph.Load(req.Workspace.Root, req.Types, req.Workspace.Config.Allow)
+	if err != nil {
+		return nil, err
+	}
+	prd, err := acceptedPRD(g, req.PRD)
+	if err != nil {
+		return nil, err
+	}
+	product, ok := req.Workspace.Products(req.MainCheckout)[string(req.Product)]
+	if !ok {
+		return nil, fmt.Errorf("the workspace lists no product %s under `products` in its config", req.Product)
+	}
+	runs := filepath.Join(req.MainCheckout, ".loremason", "runs")
+	run, err := unfinished(runs, prd, req.Product)
+	if err != nil {
+		return nil, err
+	}
+	if run != nil {
+		return run, run.takeUp(git)
+	}
+	return newRun(req, prd, Path(product.Folder), git)
+}
+
+// acceptedPRD returns the ID of the accepted PRD that name names.
+func acceptedPRD(g *graph.Graph, name string) (RecordID, error) {
+	n, err := g.Lookup(name)
+	if err != nil {
+		return "", err
+	}
+	if n.Type().Name != "prd" {
+		return "", fmt.Errorf("%s is a %s; a build run starts from an accepted PRD", n.ID, n.Type().Name)
+	}
+	if n.Status() != "accepted" {
+		return "", fmt.Errorf("%s is %s; a build run starts from an accepted PRD", n.ID, n.Status())
+	}
+	return RecordID(n.ID), nil
+}
+
+// unfinished returns the latest run under runs, by folder name, that is of
+// this PRD and product and isn't over, or nil.
+func unfinished(runs string, prd RecordID, product ProductID) (*Run, error) {
+	entries, err := os.ReadDir(runs)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range slices.Backward(entries) { // the name ends in the time
+		if !strings.HasPrefix(e.Name(), string(prd)+"-") {
+			continue
+		}
+		folder := filepath.Join(runs, e.Name())
+		if _, err := os.Stat(filepath.Join(folder, finishedFile)); err == nil {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(folder, runFile)); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		run, err := Store{Folder: folder}.Load()
+		if err != nil {
+			return nil, err
+		}
+		// A run.json with no id is one this code didn't write.
+		if run.ID != "" && run.Product == product {
+			return run, nil
+		}
+	}
+	return nil, nil
+}
+
+func newRun(req StartRequest, prd RecordID, productFolder Path, git Git) (*Run, error) {
+	id := RunID(string(prd) + "-" + req.Now.UTC().Format(runTime))
+	base, err := git.Head(productFolder)
+	if err != nil {
+		return nil, err
+	}
+	run := &Run{
+		ID:            id,
+		PRD:           prd,
+		Product:       req.Product,
+		ProductFolder: productFolder,
+		Workspace:     Path(req.Workspace.Root),
+		Worktree:      Path(filepath.Join(req.MainCheckout, ".worktrees", string(id))),
+		Branch:        string(id),
+		BaseCommit:    base,
+		Loremason:     req.Version,
+		Folder:        Path(filepath.Join(req.MainCheckout, ".loremason", "runs", string(id))),
+	}
+	if err := git.AddWorktree(productFolder, run.Worktree, run.Branch, base); err != nil {
+		return nil, err
+	}
+	return run, run.store().SaveRun(run)
+}
+
+// takeUp readies a run that was started before: it checks its records and
+// worktree are there, putting the worktree back when its folder is missing,
+// then resumes its tasks.
+func (r *Run) takeUp(git Git) error {
+	if _, err := r.records(); err != nil {
+		return err
+	}
+	if err := r.removeCheckouts(git); err != nil {
+		return err
+	}
+	if _, err := os.Stat(string(r.Worktree)); errors.Is(err, fs.ErrNotExist) {
+		ok, err := git.BranchExists(r.ProductFolder, r.Branch)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return fmt.Errorf("the run's branch %s is gone; delete %s to start a new run", r.Branch, r.Folder)
+		}
+		if err := git.RestoreWorktree(r.ProductFolder, r.Worktree, r.Branch); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	}
+	if err := r.onBranch(git); err != nil {
+		return err
+	}
+	// A person may be working in the worktree after a stop, so only what a
+	// cut-off pass left is thrown away.
+	if slices.ContainsFunc(r.Tasks, (*TaskState).underWay) {
+		if err := git.Discard(r.Worktree); err != nil {
+			return err
+		}
+	}
+	for _, t := range r.Tasks {
+		if t.Status == Waiting || t.Status == Finished {
+			continue
+		}
+		if err := t.Resume(); err != nil {
+			return err
+		}
+		if err := r.store().SaveTask(t); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *Run) store() Store { return Store{Folder: string(r.Folder)} }
+
+// onBranch refuses a worktree that isn't on the run's branch.
+func (r *Run) onBranch(git Git) error {
+	branch, err := git.CurrentBranch(r.Worktree)
+	if err != nil {
+		return err
+	}
+	if branch != r.Branch {
+		on := "branch " + branch
+		if branch == "" {
+			on = "a detached head"
+		}
+		return fmt.Errorf("the run's worktree %s is on %s, not the run's branch %s", r.Worktree, on, r.Branch)
+	}
+	return nil
+}
+
+// head returns the head commit of the run's branch, in its worktree.
+func (r *Run) head(git Git) (Commit, error) {
+	if err := r.onBranch(git); err != nil {
+		return "", err
+	}
+	return git.Head(r.Worktree)
+}
+
+// BeginTask moves a waiting task to planning, from the branch's head, and
+// saves it. It refuses while a task of the run that blocks it isn't finished.
+// A task already planning is left as it is, so a planner that died can be
+// started again.
+func (r *Run) BeginTask(git Git, blockers Blockers, id RecordID) (*TaskState, error) {
+	t, err := r.Task(id)
+	if err != nil {
+		return nil, err
+	}
+	if t.Status == Planning {
+		return t, nil
+	}
+	if b := r.unfinishedBlocker(blockers, id); b != nil && t.Status == Waiting {
+		return nil, t.refuse("begin planning", fmt.Sprintf("it is blocked by %s, which is %s", b.Task, b.Status))
+	}
+	head, err := r.head(git)
+	if err != nil {
+		return nil, err
+	}
+	if err := t.BeginPlanning(head); err != nil {
+		return nil, err
+	}
+	return t, r.store().SaveTask(t)
+}
+
+// SavePlan saves a task's reviewed plan in the run folder and moves it to
+// building. The plan is checked against the scenarios of the task's record,
+// read from records.
+func (r *Run) SavePlan(records *graph.Graph, id RecordID, p *Plan) (*TaskState, error) {
+	t, err := r.Task(id)
+	if err != nil {
+		return nil, err
+	}
+	n := records.Node(string(id))
+	if n == nil {
+		return nil, fmt.Errorf("%s has no record in %s", id, r.Workspace)
+	}
+	criteria, _ := n.Section("Acceptance criteria")
+	if err := t.SavePlan(p, Scenarios(criteria)); err != nil {
+		return nil, err
+	}
+	return t, r.store().SaveTask(t)
+}
+
+// SaveReview records a task's code review and saves it.
+func (r *Run) SaveReview(id RecordID, review CodeReview) (*TaskState, error) {
+	t, err := r.Task(id)
+	if err != nil {
+		return nil, err
+	}
+	if err := t.SaveReview(review); err != nil {
+		return nil, err
+	}
+	return t, r.store().SaveTask(t)
+}
+
+// FinishTask finishes a task on the branch's head (TaskState.Finish), adding
+// the items it leaves open, throws away the worktree's uncommitted changes so
+// the next task starts clean, and saves it.
+func (r *Run) FinishTask(git Git, id RecordID, open []OpenItem) (*TaskState, error) {
+	t, err := r.Task(id)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkItems(open); err != nil {
+		return nil, err
+	}
+	// A slow-test failure the code review already left open isn't listed
+	// again.
+	slow := func(o OpenItem) bool { return o.From == FromSlowTests }
+	if t.Review != nil && slices.ContainsFunc(t.Review.Open, slow) {
+		open = slices.DeleteFunc(slices.Clone(open), slow)
+	}
+	head, err := r.head(git)
+	if err != nil {
+		return nil, err
+	}
+	if err := t.Finish(head); err != nil {
+		return nil, err
+	}
+	t.OpenItems = append(t.OpenItems, open...)
+	if err := git.Discard(r.Worktree); err != nil {
+		return nil, err
+	}
+	return t, r.store().SaveTask(t)
+}
+
+// checkItems refuses open items with problems, naming each.
+func checkItems(items []OpenItem) error {
+	if problems := itemProblems(items); len(problems) > 0 {
+		return errors.New("open items:" + list(problems))
+	}
+	return nil
+}
+
+// StopTask stops a task, adding the items it leaves open, throws away the
+// worktree's uncommitted changes and saves it. Its commits stay on the run's
+// branch. The changes go before the
+// state is saved, so a run cut off between the two stops the task again.
+func (r *Run) StopTask(git Git, id RecordID, reason StopReason, detail string, open []OpenItem) (*TaskState, error) {
+	t, err := r.Task(id)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkItems(open); err != nil {
+		return nil, err
+	}
+	if err := r.onBranch(git); err != nil {
+		return nil, err
+	}
+	if err := t.Stop(reason, detail); err != nil {
+		return nil, err
+	}
+	t.OpenItems = append(t.OpenItems, open...)
+	if err := git.Discard(r.Worktree); err != nil {
+		return nil, err
+	}
+	return t, r.store().SaveTask(t)
+}

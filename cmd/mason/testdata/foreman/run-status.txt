@@ -1,0 +1,46 @@
+$ mason run status --run <ws>/.loremason/runs/r
+exit 0
+--- stdout
+{
+  "id": "r",
+  "prd": "prd_aaaaaa",
+  "product": "app",
+  "productFolder": "/app",
+  "workspace": "<ws>",
+  "worktree": "/wt",
+  "branch": "r",
+  "baseCommit": "c0",
+  "loremason": "test",
+  "suite": "make test",
+  "slowTests": "make slow",
+  "runFolder": "<ws>/.loremason/runs/r",
+  "tasks": [
+    {
+      "task": "task_aaaaaa",
+      "status": "stopped",
+      "state": "stopped",
+      "startCommit": "c0",
+      "remainingBriefs": [],
+      "stop": {
+        "reason": "code_broken",
+        "during": "in_review"
+      }
+    },
+    {
+      "task": "task_bbbbbb",
+      "status": "waiting",
+      "state": "waiting",
+      "remainingBriefs": []
+    }
+  ],
+  "next": "",
+  "heldBack": [
+    {
+      "task": "task_bbbbbb",
+      "by": [
+        "task_aaaaaa"
+      ]
+    }
+  ]
+}
+--- stderr

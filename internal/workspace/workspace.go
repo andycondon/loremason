@@ -64,7 +64,7 @@ type ToolsetUse struct {
 	Paths    []string          `yaml:"paths"`              // the folders or files it covers inside the product's checkout, slash-separated; . is the whole checkout
 	Commands map[string]string `yaml:"commands,omitempty"` // by tool name, the command this product runs instead of the toolset's
 	Fixers   []FixerUse        `yaml:"fixers,omitempty"`   // fixers this product runs besides the toolset's
-	Measure  string            `yaml:"measure,omitempty"`  // the slow measurement this product runs before each task's plan, once per package folder the task's change contract touches, with ./<folder> in place of ./...
+	Measure  string            `yaml:"measure,omitempty"`  // the product's slow measurement, such as a mutation run, written for the whole checkout with ./...; `mason toolset` lists it, and ./<folder> in place of ./... narrows it to one package
 }
 
 // FixerUse is a fixer a product runs besides its toolset's.
@@ -174,7 +174,7 @@ func checkToolsets(toolsets map[string][]ToolsetUse, products map[string]string)
 				case strings.TrimSpace(use.Measure) == "":
 					return fmt.Errorf("toolsets.%s[%d].measure is empty; give the command, or remove the key", id, i)
 				case !strings.Contains(use.Measure, "./..."):
-					return fmt.Errorf("toolsets.%s[%d].measure has no ./...; write it for the whole checkout with ./..., and the build runs it with ./<folder> on each package the change contract touches", id, i)
+					return fmt.Errorf("toolsets.%s[%d].measure has no ./...; write it for the whole checkout with ./..., so that ./<folder> in its place narrows it to one package", id, i)
 				case measureAt >= 0:
 					return fmt.Errorf("toolsets.%s[%d].measure: %s lists a slow measurement already, at [%d]; a product lists one", id, i, id, measureAt)
 				}

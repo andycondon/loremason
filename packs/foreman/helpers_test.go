@@ -130,8 +130,13 @@ func (s *stubMason) config(t *testing.T, yaml string) {
 // run runs foreman's commands as mason would, and returns the exit code and
 // what was printed.
 func (s *stubMason) run(args ...string) (code int, stdout, stderr string) {
+	return runWith(s.mason(), args...)
+}
+
+// runWith is run over a Mason a test has changed.
+func runWith(m Mason, args ...string) (code int, stdout, stderr string) {
 	var out, errOut bytes.Buffer
-	app := &cli.App{Name: "mason", Commands: Commands(s.mason())}
+	app := &cli.App{Name: "mason", Commands: Commands(m)}
 	code = app.Run(args, &out, &errOut)
 	return code, out.String(), errOut.String()
 }

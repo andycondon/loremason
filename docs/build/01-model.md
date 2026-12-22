@@ -1,3 +1,5 @@
+> This page describes the earlier build run. The run that replaces it is in [03-run-model.md](03-run-model.md).
+
 [Page 2: the landscape and research →](02-landscape.md)
 
 # Bounded build planning, page 1 of 2: how a build runs from an accepted PRD

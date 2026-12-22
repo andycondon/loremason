@@ -1,20 +1,30 @@
 package main
 
 import (
+	"io"
 	"os"
+	"time"
 
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/pinning"
+	"github.com/andycondon/loremason/internal/vcs"
 	"github.com/andycondon/loremason/internal/workspace"
 	"github.com/andycondon/loremason/packs/foreman"
+	"github.com/andycondon/loremason/packs/foreman/buildrun"
+	"github.com/andycondon/loremason/packs/foreman/buildrun/gitrepo"
 	"github.com/andycondon/loremason/packs/foreman/toolset"
 	"github.com/andycondon/loremason/packs/foreman/toolset/shell"
 )
 
+// stdin is where foreman's commands read their input; a test replaces it.
+var stdin io.Reader = os.Stdin
+
 // foremanCmds are foreman's commands, issue-body, hollow, toolset,
-// install-toolsets and time-limit, compiled into mason and wired here with
-// what they take from it.
-var foremanCmds = foreman.Commands(foreman.Mason{
+// install-toolsets, time-limit and run, compiled into mason.
+var foremanCmds = foreman.Commands(foremanMason)
+
+// foremanMason is what foreman's commands take from mason.
+var foremanMason = foreman.Mason{
 	Open:  open,
 	Types: types,
 	Today: today,
@@ -28,7 +38,20 @@ var foremanCmds = foreman.Commands(foreman.Mason{
 	Toolsets:  toolset.Shipped,
 	Installer: toolsetInstaller,
 	Runner:    commandRunner,
-})
+	Now:       time.Now,
+	// A closure, like Commit's, so that a test's stub is read.
+	Stdin:        func() io.Reader { return stdin },
+	MainCheckout: vcs.MainCheckout,
+	Git:          gitrepo.Repo{Env: os.Environ()},
+	Shell:        checkShell,
+}
+
+// checkShell runs a build run's check in dir, with this process's environment
+// less git's variables, so the check's git is the checkout's, and all it
+// prints going to output.
+func checkShell(dir buildrun.Path, output io.Writer) toolset.Runner {
+	return shell.Runner{Dir: string(dir), Env: gitrepo.WithoutGitVars(os.Environ()), Stdout: output, Stderr: output}
+}
 
 // toolsetInstaller installs a toolset by running its install command in root,
 // with this process's environment and the command's output going to env's.
