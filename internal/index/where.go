@@ -586,8 +586,8 @@ func (x *Index) findings(ini string) ([]PageEntry, error) {
 }
 
 // entries returns the initiative's members of one type that are in force, by
-// title (see sortByTitle); it leaves out promoted tasks, which are listed apart
-// (see Tracked).
+// title (see sortByTitle); it leaves out promoted tasks, which Overview adds
+// from Tracked.
 func (x *Index) entries(ini, typ string) ([]PageEntry, error) {
 	rows, err := x.db.Query(`SELECT `+summaryCols+`, n.progress FROM nodes n JOIN members m ON m.id = n.id
 		WHERE m.initiative = ? AND n.type = ?

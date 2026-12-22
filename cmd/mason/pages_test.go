@@ -186,3 +186,22 @@ func TestPagesDryRunAsksNoOne(t *testing.T) {
 	assert.Empty(t, initiativesOnDisk(t, w))
 	assert.Equal(t, before, w.Read("artifact/art_a1a1a1.md"))
 }
+
+func TestPagesDryRunGoesByTheStatesLastFetched(t *testing.T) {
+	w := newWorkspace(t, promotedFiles(t))
+	useTracker(t, issueFake("Issue title", "Body."))
+	mustMason(t, "pages")
+	before := initiativesOnDisk(t, w)
+	require.Contains(t, before[page.Path("search")], promotedLine+"open, ")
+
+	// Each entry is old enough to fetch again, and this tracker fails the test
+	// on any call.
+	useTracker(t, trackertest.NewStrict(t))
+	old := cachetest.CheckedAt(time.Now().Add(-time.Hour))
+	cachetest.Issue(t, w, issueURL, "Issue title", "Body.", old)
+	assert.Equal(t, "nothing to do\n", mustMason(t, "pages", "--dry-run"))
+
+	cachetest.Issue(t, w, issueURL, "Issue title", "Body.", old, cachetest.State(tracker.Closed))
+	assert.Equal(t, page.Path("search")+": would rewrite the page\n", mustMason(t, "pages", "--dry-run"))
+	assert.Equal(t, before, initiativesOnDisk(t, w))
+}
