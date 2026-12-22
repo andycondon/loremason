@@ -9,6 +9,8 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/andycondon/loremason/schema"
 )
 
@@ -60,7 +62,7 @@ func TestEdgeAllows(t *testing.T) {
 // ---- Type ----
 
 func TestTypeFolder(t *testing.T) {
-	if typ(t, "tech_spec").Folder() != "tech-spec" || typ(t, "belief").Folder() != "belief" {
+	if typ(t, "bom_line").Folder() != "bom-line" || typ(t, "belief").Folder() != "belief" {
 		t.Error("a folder is the type's name in kebab case")
 	}
 }
@@ -72,7 +74,7 @@ func TestTypeMeaning(t *testing.T) {
 		body   bool
 	}{
 		{"belief", []string{"claim"}, false},
-		{"tech_spec", []string{"title"}, true},
+		{"finding", []string{"title"}, true},
 		{"evidence", nil, true},
 	} {
 		typ := typ(t, c.name)
@@ -284,8 +286,8 @@ func TestTypeValidate(t *testing.T) {
 
 func TestRegistryFind(t *testing.T) {
 	r := coreTypes(t)
-	for _, name := range []string{"tech_spec", "tech-spec"} {
-		if typ, err := r.Find(name); err != nil || typ.Name != "tech_spec" {
+	for _, name := range []string{"bom_line", "bom-line"} {
+		if typ, err := r.Find(name); err != nil || typ.Name != "bom_line" {
 			t.Errorf("Find(%q) = %v, %v", name, typ, err)
 		}
 	}
@@ -320,10 +322,10 @@ func TestRegistryTypeOfID(t *testing.T) {
 
 func TestRegistryByPrefixAndByFolder(t *testing.T) {
 	r := coreTypes(t)
-	if r.ByPrefix("ts") != typ(t, "tech_spec") || r.ByPrefix("zzz") != nil {
+	if r.ByPrefix("bom") != typ(t, "bom_line") || r.ByPrefix("zzz") != nil {
 		t.Error("ByPrefix")
 	}
-	if r.ByFolder("tech-spec") != typ(t, "tech_spec") || r.ByFolder("tech_spec") != nil {
+	if r.ByFolder("bom-line") != typ(t, "bom_line") || r.ByFolder("bom_line") != nil {
 		t.Error("ByFolder takes the folder's name, not the type's")
 	}
 }
@@ -334,67 +336,82 @@ func TestRegistryFoldersAndNames(t *testing.T) {
 	if len(folders) != len(r.Types) || len(names) != len(r.Types) || !slices.IsSorted(folders) || !slices.IsSorted(names) {
 		t.Fatalf("folders %v, names %v", folders, names)
 	}
-	if !slices.Contains(folders, "tech-spec") || !slices.Contains(names, "tech_spec") {
+	if !slices.Contains(folders, "bom-line") || !slices.Contains(names, "bom_line") {
 		t.Error("folders are in kebab case, names as types.yaml has them")
 	}
 }
 
 // ---- Registry: a type's former folder and prefixes ----
 
+// withFormerly is the shipped schemas with finding declaring formerly.
+func withFormerly(t *testing.T, formerly string) fstest.MapFS {
+	t.Helper()
+	const finding = "  finding:\n    prefix: fnd\n"
+	return shippedWith(t, finding, finding+"    "+formerly+"\n")
+}
+
+// formerFinding is the core's types with finding once kept in graph/digest/
+// with the prefix dg.
+func formerFinding(t *testing.T) *Registry {
+	t.Helper()
+	r, err := Parse(withFormerly(t, "formerly: {folder: digest, prefixes: [dg]}"))
+	require.NoError(t, err)
+	return r
+}
+
 func TestFormerNameIsNoType(t *testing.T) {
-	r := coreTypes(t)
-	for _, name := range []string{"design_doc", "design-doc"} {
+	r := formerFinding(t)
+	for _, name := range []string{"digest", "dg"} {
 		if typ, err := r.Find(name); err == nil || !strings.Contains(err.Error(), "unknown record type `"+name+"`") {
 			t.Errorf("Find(%q) = %v, %v; want no type", name, typ, err)
 		}
 	}
-	if r.ByFolder("design-doc") != nil || slices.Contains(r.Folders(), "design-doc") {
+	if r.ByFolder("digest") != nil || slices.Contains(r.Folders(), "digest") {
 		t.Error("a former folder is no type's folder")
 	}
 }
 
 func TestFormerFolderAndPrefixes(t *testing.T) {
-	r := coreTypes(t)
-	spec := typ(t, "tech_spec")
-	if spec.Formerly == nil || spec.Formerly.Folder != "design-doc" || !slices.Equal(spec.Formerly.Prefixes, []string{"dd"}) {
-		t.Fatalf("Formerly = %+v", spec.Formerly)
+	r := formerFinding(t)
+	finding := r.Types["finding"]
+	if finding.Formerly == nil || finding.Formerly.Folder != "digest" || !slices.Equal(finding.Formerly.Prefixes, []string{"dg"}) {
+		t.Fatalf("Formerly = %+v", finding.Formerly)
 	}
-	if r.FormerFolder("design-doc") != spec || r.FormerFolder("tech-spec") != nil || r.FormerFolder("task") != nil {
+	if r.FormerFolder("digest") != finding || r.FormerFolder("finding") != nil || r.FormerFolder("task") != nil {
 		t.Error("FormerFolder knows only former folders")
 	}
-	if r.ByPrefix("dd") != spec || r.TypeOfID("dd_c5r1tw") != spec || r.TypeOfID("ts_c5r1tw") != spec {
+	if r.ByPrefix("dg") != finding || r.TypeOfID("dg_c5r1tw") != finding || r.TypeOfID("fnd_c5r1tw") != finding {
 		t.Error("a former prefix names the type, as its own does")
 	}
 }
 
 func TestFormerClashes(t *testing.T) {
-	const core = "formerly: {folder: design-doc, prefixes: [dd]}"
 	formerly := func(f string) packEdit {
 		return packEdit{"types.yaml", "layer: committing", "layer: committing\n    formerly: " + f}
 	}
 	for _, c := range []struct {
 		name   string
-		core   string // replaces the core's formerly, when not ""
+		core   string // finding's formerly, when not digest and dg
 		packs  []Pack
 		kind   ClashKind
 		value  string
 		first  Owner
 		second Owner
 	}{
-		{"former prefix, a core type's", "formerly: {folder: design-doc, prefixes: [task]}", nil,
-			ClashPrefix, "task", Owner{Type: "task"}, Owner{Type: "tech_spec"}},
-		{"former prefix, its own", "formerly: {folder: design-doc, prefixes: [ts]}", nil,
-			ClashPrefix, "ts", Owner{Type: "tech_spec"}, Owner{Type: "tech_spec"}},
-		{"former folder, a core type's", "formerly: {folder: task, prefixes: [dd]}", nil,
-			ClashFolder, "task", Owner{Type: "task"}, Owner{Type: "tech_spec"}},
-		{"a pack's prefix, a core former", "", []Pack{goodPack(t, "good", packEdit{"types.yaml", "prefix: wid", "prefix: dd"})},
-			ClashPrefix, "dd", Owner{Type: "tech_spec"}, Owner{Origin{"good"}, "widget"}},
-		{"a pack's folder, a core former", "", []Pack{variant(t, "good", "design_doc", "wid")},
-			ClashFolder, "design-doc", Owner{Type: "tech_spec"}, Owner{Origin{"good"}, "design_doc"}},
+		{"former prefix, a core type's", "formerly: {folder: digest, prefixes: [task]}", nil,
+			ClashPrefix, "task", Owner{Type: "task"}, Owner{Type: "finding"}},
+		{"former prefix, its own", "formerly: {folder: digest, prefixes: [fnd]}", nil,
+			ClashPrefix, "fnd", Owner{Type: "finding"}, Owner{Type: "finding"}},
+		{"former folder, a core type's", "formerly: {folder: task, prefixes: [dg]}", nil,
+			ClashFolder, "task", Owner{Type: "task"}, Owner{Type: "finding"}},
+		{"a pack's prefix, a core former", "", []Pack{goodPack(t, "good", packEdit{"types.yaml", "prefix: wid", "prefix: dg"})},
+			ClashPrefix, "dg", Owner{Type: "finding"}, Owner{Origin{"good"}, "widget"}},
+		{"a pack's folder, a core former", "", []Pack{variant(t, "good", "digest", "wid")},
+			ClashFolder, "digest", Owner{Type: "finding"}, Owner{Origin{"good"}, "digest"}},
 		{"a pack's former prefix, a core type's", "", []Pack{goodPack(t, "good", formerly("{prefixes: [task]}"))},
 			ClashPrefix, "task", Owner{Type: "task"}, Owner{Origin{"good"}, "widget"}},
-		{"a pack's former folder, a core former", "", []Pack{goodPack(t, "good", formerly("{folder: design-doc}"))},
-			ClashFolder, "design-doc", Owner{Type: "tech_spec"}, Owner{Origin{"good"}, "widget"}},
+		{"a pack's former folder, a core former", "", []Pack{goodPack(t, "good", formerly("{folder: digest}"))},
+			ClashFolder, "digest", Owner{Type: "finding"}, Owner{Origin{"good"}, "widget"}},
 		{"a pack's former folder, a core type's", "", []Pack{goodPack(t, "good", formerly("{folder: task}"))},
 			ClashFolder, "task", Owner{Type: "task"}, Owner{Origin{"good"}, "widget"}},
 		{"a pack's former, another pack's", "", []Pack{
@@ -406,11 +423,10 @@ func TestFormerClashes(t *testing.T) {
 			variant(t, "b", "gadget", "gad"),
 		}, ClashFolder, "gadget", Owner{Origin{"a"}, "widget"}, Owner{Origin{"b"}, "gadget"}},
 	} {
-		var fsys fs.FS = schema.FS
-		if c.core != "" {
-			fsys = shippedWith(t, core, c.core)
+		if c.core == "" {
+			c.core = "formerly: {folder: digest, prefixes: [dg]}"
 		}
-		_, err := Parse(fsys, c.packs...)
+		_, err := Parse(withFormerly(t, c.core), c.packs...)
 		var cl *Clash
 		if !errors.As(err, &cl) {
 			t.Errorf("%s: %v, want a *Clash", c.name, err)
@@ -423,15 +439,14 @@ func TestFormerClashes(t *testing.T) {
 }
 
 func TestFormerMustNameAFolderOrPrefix(t *testing.T) {
-	const core = "formerly: {folder: design-doc, prefixes: [dd]}"
 	for formerly, want := range map[string]string{
-		"formerly: {}":                                   "names no folder and no prefix",
-		"formerly: {folder: Design/doc}":                 "isn't a folder name",
-		"formerly: {folder: design-doc, prefixes: [D_]}": "isn't an ID prefix",
+		"formerly: {}":                               "names no folder and no prefix",
+		"formerly: {folder: Old/digest}":             "isn't a folder name",
+		"formerly: {folder: digest, prefixes: [M_]}": "isn't an ID prefix",
 	} {
-		_, err := Parse(shippedWith(t, core, formerly))
-		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "tech_spec") {
-			t.Errorf("%s: %v, want one naming tech_spec and %q", formerly, err, want)
+		_, err := Parse(withFormerly(t, formerly))
+		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "finding") {
+			t.Errorf("%s: %v, want one naming finding and %q", formerly, err, want)
 		}
 	}
 	_, err := Parse(schema.FS, goodPack(t, "good", packEdit{"types.yaml", "prefix: wid", "prefix: wid\n    formerly: {}"}))
@@ -485,7 +500,7 @@ func TestCalendarDate(t *testing.T) {
 
 // ---- Documents ----
 
-var documentTypes = []string{"finding", "tech_spec", "prd", "plan"}
+var documentTypes = []string{"finding", "idea", "prd", "plan"}
 
 func TestEdgeAllowsDocument(t *testing.T) {
 	from := typ(t, "evidence").Edges["from"]
@@ -517,14 +532,14 @@ func TestCheckDocumentPassesForTheDocumentTypes(t *testing.T) {
 		}
 	}
 	if typ(t, "task").Document || typ(t, "decision").Document {
-		t.Error("only finding, design doc, PRD and plan are documents")
+		t.Error("only finding, idea, PRD and plan are documents")
 	}
 }
 
 func TestCheckDocumentFindsABrokenShape(t *testing.T) {
-	// A copy of tech_spec, broken one way at a time.
+	// A copy of plan, broken one way at a time.
 	broken := func(change func(*Type)) error {
-		d := *typ(t, "tech_spec")
+		d := *typ(t, "plan")
 		d.Edges = maps.Clone(d.Edges)
 		d.Meaning = slices.Clone(d.Meaning)
 		change(&d)
@@ -543,8 +558,8 @@ func TestCheckDocumentFindsABrokenShape(t *testing.T) {
 		{"revisions kept inline", func(d *Type) { d.RevisionsInline = true }, "left to git"},
 	} {
 		err := broken(c.change)
-		if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "tech_spec") {
-			t.Errorf("%s: got %v, want one naming tech_spec and %q", c.name, err, c.want)
+		if err == nil || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "plan") {
+			t.Errorf("%s: got %v, want one naming plan and %q", c.name, err, c.want)
 		}
 	}
 }

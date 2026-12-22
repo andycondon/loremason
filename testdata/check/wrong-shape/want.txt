@@ -11,7 +11,7 @@ graph/task/task_9w4hzd.md:7: error: `relies_on[0].fp` is "3a9c"; it must be a fi
 graph/task/task_9w4hzd.md:7: error: `relies_on[0].rev` is text; it must be a whole number
 graph/task/task_9w4hzd.md:7: error: `relies_on[0].to` points at `task_9w4hzd`, which is of type task; it must point at belief
 graph/task/task_9w4hzd.md:8: error: `implements` is empty; it must be an ID such as bel_7k3m9q or bel_7k3m9q@r2, or a link in map form {to, rev, fp} or {to, acked}, with an optional via, or a list of these
-graph/task/task_9w4hzd.md:9: error: `derived_from` is "two words"; it must be an ID such as bel_7k3m9q or bel_7k3m9q@r2, or a link in map form {to, rev, fp} or {to, acked}, with an optional via, or a list of these
+graph/task/task_9w4hzd.md:9: error: `covers` is "two words"; it must be an ID such as bel_7k3m9q or bel_7k3m9q@r2, or a link in map form {to, rev, fp} or {to, acked}, with an optional via, or a list of these
 graph/task/task_9w4hzd.md:10: error: `created` is "22 Nov 2026"; it must be a date such as 2026-11-22
 graph/task/task_9w4hzd.md:11: error: `aliases` is text; it must be a list of other names for this record
 graph/task/task_9w4hzd.md:12: error: `extra` is text; it must be a map of unchecked fields

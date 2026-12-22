@@ -192,7 +192,7 @@ func TestCreateLinksReplaceTemplateLinesAndKeepOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, _ := os.ReadFile(filepath.Join(root, created.Path))
-	want := "progress: todo\npart_of:\n  - ini_a1b2c3\nimplements: []\nderived_from: []\nblocked_by:\n  - tsk_zzzzzz\n  - tsk_aaaaaa\ncreated:"
+	want := "progress: todo\npart_of:\n  - ini_a1b2c3\nimplements: []\nblocked_by:\n  - tsk_zzzzzz\n  - tsk_aaaaaa\ncreated:"
 	if !strings.Contains(string(data), want) {
 		t.Errorf("missing %q in:\n%s", want, data)
 	}

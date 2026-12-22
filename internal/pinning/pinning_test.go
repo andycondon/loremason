@@ -279,7 +279,7 @@ func TestSyncKeepsANoteInAnActivitysBody(t *testing.T) {
 
 // A task still holding its template is the target of a propagating link.
 func TestLinkToATemplateRecordStaysBare(t *testing.T) {
-	task := "---\nid: task_9w4hzd\ntitle: Report them\nstatus: proposed\nprogress: todo\npart_of: []\nimplements: []\nderived_from: []\ncreated: 2026-11-22\n---\n\n" + coretypes.Registry().ByPrefix("task").Body
+	task := "---\nid: task_9w4hzd\ntitle: Report them\nstatus: proposed\nprogress: todo\npart_of: []\nimplements: []\ncreated: 2026-11-22\n---\n\n" + coretypes.Registry().ByPrefix("task").Body
 	plan := "---\nid: plan_k2x8wd\ntitle: Plan\nstatus: proposed\npart_of: []\nderived_from: [task_9w4hzd]\ncreated: 2026-11-22\n---\n\nChange the read call.\n"
 	w := testws.New(t, map[string]string{"task/task_9w4hzd.md": task, "plan/plan_k2x8wd.md": plan})
 	p := sync(t, w)
@@ -304,7 +304,7 @@ func TestLinkToATemplateRecordStaysBare(t *testing.T) {
 func TestSyncLeavesATemplateTaskAloneWhoseLinkNamesAWrittenRecord(t *testing.T) {
 	reg := coretypes.Registry()
 	req := "---\nid: req_k2x8wd\ntitle: Req\nstatus: proposed\ncreated: 2026-11-22\n---\n\nThe tool shall report unreadable files.\n"
-	task := "---\nid: task_9w4hzd\ntitle: Report them\nstatus: proposed\nprogress: todo\npart_of: []\nimplements: [req_k2x8wd]\nderived_from: []\ncreated: 2026-11-22\n---\n\n" + reg.ByPrefix("task").Body
+	task := "---\nid: task_9w4hzd\ntitle: Report them\nstatus: proposed\nprogress: todo\npart_of: []\nimplements: [req_k2x8wd]\ncreated: 2026-11-22\n---\n\n" + reg.ByPrefix("task").Body
 	w := testws.New(t, map[string]string{"requirement/req_k2x8wd.md": req, "task/task_9w4hzd.md": task})
 	p := sync(t, w)
 	if w.Read("task/task_9w4hzd.md") != task {

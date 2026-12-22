@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/andycondon/loremason/internal/check"
+	"github.com/andycondon/loremason/internal/registry"
 	"github.com/andycondon/loremason/internal/testws"
 	"github.com/andycondon/loremason/internal/testws/coretypes"
 )
@@ -14,7 +15,19 @@ const today = "2026-11-25"
 // checked checks the workspace, as every writing tool does first.
 func checked(t *testing.T, w *testws.Workspace) *check.Result {
 	t.Helper()
-	res, err := check.Run(w.Root, coretypes.Registry(), nil)
+	return checkedWith(t, w, coretypes.Registry())
+}
+
+// checkedAs is checked with the registry the workspace was made with, such as
+// one with a renamed type.
+func checkedAs(t *testing.T, w *testws.Workspace) *check.Result {
+	t.Helper()
+	return checkedWith(t, w, w.Reg())
+}
+
+func checkedWith(t *testing.T, w *testws.Workspace, reg *registry.Registry) *check.Result {
+	t.Helper()
+	res, err := check.Run(w.Root, reg, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,8 +37,17 @@ func checked(t *testing.T, w *testws.Workspace) *check.Result {
 // problems is what validate would report, one diagnostic per line.
 func problems(t *testing.T, w *testws.Workspace) string {
 	t.Helper()
+	return diagnostics(checked(t, w))
+}
+
+func problemsAs(t *testing.T, w *testws.Workspace) string {
+	t.Helper()
+	return diagnostics(checkedAs(t, w))
+}
+
+func diagnostics(res *check.Result) string {
 	var lines []string
-	for _, d := range checked(t, w).Diagnostics {
+	for _, d := range res.Diagnostics {
 		lines = append(lines, d.String())
 	}
 	return strings.Join(lines, "\n")
@@ -34,7 +56,16 @@ func problems(t *testing.T, w *testws.Workspace) string {
 // sync does what `mason sync` does: check, plan, apply. It returns the plan.
 func sync(t *testing.T, w *testws.Workspace) *Plan {
 	t.Helper()
-	res := checked(t, w)
+	return apply(t, w, checked(t, w))
+}
+
+func syncAs(t *testing.T, w *testws.Workspace) *Plan {
+	t.Helper()
+	return apply(t, w, checkedAs(t, w))
+}
+
+func apply(t *testing.T, w *testws.Workspace, res *check.Result) *Plan {
+	t.Helper()
 	p := Sync(res.Graph, res.Broken(), today)
 	if err := Apply(w.Root, p); err != nil {
 		t.Fatal(err)

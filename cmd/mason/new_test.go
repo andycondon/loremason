@@ -17,9 +17,9 @@ func TestNew(t *testing.T) {
 	w := newWorkspace(t, map[string]string{
 		"initiative/" + sessionIni + ".md": "---\nid: " + sessionIni + "\ntitle: Search\nslug: search\nstatus: active\ncreated: 2026-11-22\n---\n\nBody.\n",
 	})
-	code, out, errOut := mason("new", "tech-spec", "--title", "Reading files safely", "--part-of", "search")
+	code, out, errOut := mason("new", "prd", "--title", "Reading files safely", "--part-of", "search")
 	path := strings.TrimSuffix(out, "\n")
-	if code != 0 || errOut != "" || filepath.Dir(path) != filepath.Join(w.Root, "graph", "tech-spec") {
+	if code != 0 || errOut != "" || filepath.Dir(path) != filepath.Join(w.Root, "graph", "prd") {
 		t.Fatalf("exit %d, stderr %q, stdout %q", code, errOut, out)
 	}
 	if data, err := os.ReadFile(path); err != nil || !strings.Contains(string(data), "title: Reading files safely\n") {

@@ -110,8 +110,8 @@ var shares = []struct {
 	pct  int
 }{
 	{"actor", 3}, {"artifact", 4}, {"activity", 4}, {"evidence", 14}, {"belief", 14},
-	{"finding", 6}, {"question", 5}, {"initiative", 1}, {"prd", 3}, {"requirement", 8},
-	{"decision", 7}, {"tech_spec", 4}, {"task", 12}, {"plan", 4}, {"step", 11},
+	{"finding", 10}, {"question", 5}, {"initiative", 1}, {"prd", 3}, {"requirement", 8},
+	{"decision", 7}, {"task", 12}, {"plan", 4}, {"step", 11},
 }
 
 func (g *generator) build(n int) {
@@ -141,14 +141,13 @@ func (g *generator) build(n int) {
 	var decs, tasks []*commitment
 	prds := g.many(count["prd"], "prd", func(id string) string { add(id); return g.prd(id, inis) })
 	reqs, reqFP := g.requirements(count["requirement"], prds, add)
-	specs := g.many(count["tech_spec"], "ts", func(id string) string { add(id); return g.techSpec(id, inis, prds, reqs) })
 	decIDs := g.many(count["decision"], "dec", func(id string) string {
 		decs = append(decs, add(id))
 		return g.decision(id, inis, qs, opts, actors)
 	})
 	taskIDs := g.many(count["task"], "task", func(id string) string {
 		tasks = append(tasks, add(id))
-		return g.task(id, inis, reqs, reqFP, specs)
+		return g.task(id, inis, reqs, reqFP)
 	})
 	_ = decIDs
 	_ = taskIDs
@@ -173,7 +172,7 @@ func (g *generator) many(k int, prefix string, text func(id string) string) []st
 var folders = map[string]string{
 	"who": "actor", "art": "artifact", "actv": "activity", "ev": "evidence", "bel": "belief",
 	"fnd": "finding", "q": "question", "ini": "initiative", "prd": "prd", "req": "requirement",
-	"dec": "decision", "ts": "tech-spec", "task": "task", "plan": "plan", "step": "step",
+	"dec": "decision", "task": "task", "plan": "plan", "step": "step",
 }
 
 func (g *generator) put(prefix, id, text string) { g.files[folders[prefix]+"/"+id+".md"] = text }
@@ -257,8 +256,6 @@ func (g *generator) some(ids []string, max int) []string {
 	}
 	return out
 }
-
-func list(ids []string) string { return "[" + strings.Join(ids, ", ") + "]" }
 
 // record writes a record: the header lines, then a body.
 func record(id, title string, header []string, body string) string {
@@ -401,11 +398,6 @@ func (g *generator) requirements(n int, prds []string, add func(string) *commitm
 	return ids, fps
 }
 
-func (g *generator) techSpec(id string, inis, prds, reqs []string) string {
-	h := []string{g.maturity(), "part_of: " + g.pick(inis), "elaborates: " + list([]string{g.pick(prds), g.pick(reqs)}), "created: " + g.date()}
-	return record(id, g.unique("tech_spec", 4), h, g.paragraph())
-}
-
 func (g *generator) decision(id string, inis, qs, opts, actors []string) string {
 	i := g.rng.IntN(len(qs))
 	h := []string{g.maturity(), "part_of: " + g.pick(inis), "answers: " + qs[i], "chooses: " + opts[i], "decided_by: " + g.pick(actors),
@@ -413,10 +405,10 @@ func (g *generator) decision(id string, inis, qs, opts, actors []string) string 
 	return record(id, g.unique("decision", 4), h, g.paragraph())
 }
 
-func (g *generator) task(id string, inis, reqs []string, reqFP map[string]string, specs []string) string {
+func (g *generator) task(id string, inis, reqs []string, reqFP map[string]string) string {
 	req := g.pick(reqs)
 	h := []string{g.maturity(), "part_of: " + g.pick(inis), "implements:", fmt.Sprintf("  - {to: %s, rev: 1, fp: %q}", req, reqFP[req]),
-		"derived_from: " + g.pick(specs), "created: " + g.date()}
+		"created: " + g.date()}
 	return record(id, g.unique("task", 4), h, "## Intent\n\n"+g.paragraph()+"\n\n## Value\n\n## Scope\n\n## Acceptance criteria\n")
 }
 
