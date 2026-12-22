@@ -7,11 +7,23 @@ var RF = ARGS.runFolder
 var STAGE_NAMES = ['contract', 'measure', 'plan', 'waves', 'rounds']
 var ACTOR_FAKE = 'run:R'
 var CHOICES = {}
-var FS, GIT, CALLS, FAIL, PLANS, REVIEWED, LOG, STATUS, NOPRODUCT, DEPS, REVIEWS, CONTRA, CONTRACT, PROMPTS, OPTS, CONTRACTOF, UNCOVERED, CWRONG, DERIVED, INFLIGHT, MAXINFLIGHT, BRIEFLINE, FILES, WAVE0, REPORTED, CHECKOUTS, GATE, TOOLS, FIXED, SUITE, EMPTYPICK, HOOKS, CUT, RECUT, MISFIT, MEASURE, MEASURERUN, SLOW, FIXPLANS, FIXPLANBY, SLOWCMD, DECISIONS, REQS, SETBY, DECS, USAGE, COVUNKNOWN
+var FS, GIT, CALLS, FAIL, PLANS, REVIEWED, LOG, STATUS, NOPRODUCT, DEPS, REVIEWS, CONTRA, CONTRACT, PROMPTS, OPTS, CONTRACTOF, UNCOVERED, CWRONG, CWTEXT, DERIVED, INFLIGHT, MAXINFLIGHT, BRIEFLINE, FILES, WAVE0, REPORTED, CHECKOUTS, GATE, TOOLS, FIXED, SUITE, EMPTYPICK, HOOKS, CUT, RECUT, MISFIT, MEASURE, MEASURERUN, SLOW, FIXPLANS, FIXPLANBY, SLOWCMD, DECISIONS, REQS, SETBY, DECS, USAGE, COVUNKNOWN
+// OUTLINES: the pre-planner's outline titles, in build order; DIRTY: the files left uncommitted in the run worktree; SWEPT: by implementer label, the uncommitted files its commit took in
+var OUTLINES, DIRTY, SWEPT
 var DEFAULT_TOOLS = ['format', 'build', 'check', 'api', 'test'].map(function (n) { return { name: n, role: 'gate', command: 'run-' + n } })
 
-function reset() { FS = {}; GIT = ['base']; CALLS = []; FAIL = {}; PLANS = {}; REVIEWED = {}; LOG = []; STATUS = {}; NOPRODUCT = {}; DEPS = {}; REVIEWS = {}; CONTRA = {}; CONTRACT = {}; CHOICES = {}; PROMPTS = {}; OPTS = {}; CONTRACTOF = {}; UNCOVERED = {}; CWRONG = {}; DERIVED = {}; INFLIGHT = 0; MAXINFLIGHT = 0; BRIEFLINE = {}; FILES = {}; WAVE0 = {}; REPORTED = {}; CHECKOUTS = []; GATE = {}; TOOLS = {}; FIXED = {}; SUITE = {}; EMPTYPICK = {}; HOOKS = {}; CUT = {}; RECUT = {}; MISFIT = {}; MEASURE = {}; MEASURERUN = {}; SLOW = {}; FIXPLANS = {}; FIXPLANBY = {}; SLOWCMD = {}; DECISIONS = {}; REQS = {}; SETBY = {}; DECS = {}; USAGE = {}; COVUNKNOWN = {} }
+function reset() { FS = {}; GIT = ['base']; CALLS = []; FAIL = {}; PLANS = {}; REVIEWED = {}; LOG = []; STATUS = {}; NOPRODUCT = {}; DEPS = {}; REVIEWS = {}; CONTRA = {}; CONTRACT = {}; CHOICES = {}; PROMPTS = {}; OPTS = {}; CONTRACTOF = {}; UNCOVERED = {}; CWRONG = {}; CWTEXT = {}; DERIVED = {}; INFLIGHT = 0; MAXINFLIGHT = 0; BRIEFLINE = {}; FILES = {}; WAVE0 = {}; REPORTED = {}; CHECKOUTS = []; GATE = {}; TOOLS = {}; FIXED = {}; SUITE = {}; EMPTYPICK = {}; HOOKS = {}; CUT = {}; RECUT = {}; MISFIT = {}; MEASURE = {}; MEASURERUN = {}; SLOW = {}; FIXPLANS = {}; FIXPLANBY = {}; SLOWCMD = {}; DECISIONS = {}; REQS = {}; SETBY = {}; DECS = {}; USAGE = {}; COVUNKNOWN = {}; OUTLINES = ['A', 'B', 'C']; DIRTY = []; SWEPT = {} }
 function head() { return 'c' + (GIT.length - 1) }
+// the GIT indexes of the commits the ranges name, in order, as git log run on each range in turn gives them: 'cA..cB' or 'cA..HEAD' is the commits after A up to B; not leaves out those up to index not
+function rangeIndexes(ranges, not) {
+  var out = []
+  ranges.forEach(function (r) {
+    var m = r.match(/^c(\d+)\.\.(?:c(\d+)|HEAD)$/)
+    var to = m[2] === undefined ? GIT.length - 1 : parseInt(m[2])
+    for (var i = Math.max(parseInt(m[1]), not || 0) + 1; i <= to; i++) out.push(i)
+  })
+  return out
+}
 function planOf(id) {
   return PLANS[id] || [{ id: 'B1', wave: 1, title: 't1', brief: 'do 1', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f1'] } }, { id: 'B2', wave: 2, title: 't2', brief: 'do 2', model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: ['f2'] } }]
 }
@@ -85,6 +97,7 @@ function resume(prompt) {
     return {
       implemented: implemented, failed: failed, id: id, saved: saved, taskStart: hasPlan ? pin.setup.taskStart : '', trailer: hasPlan ? pin.trailer : '',
       measure: saved.indexOf('measure') >= 0 ? FS[TF + '/measure/output.json'] : null,
+      spans: (FS[TF + '/spans/output.json'] || {}).spans || [],
       contract: hasPlan && asks('.setup.contract') ? (pin.setup.contract || '') : '',
       briefs: hasPlan ? FS[TF + '/plan/output.json'].briefs.map(function (b) { return { id: b.id, wave: b.wave, title: b.title, model: b.model, test: b.test, bounds: b.bounds, derived: b.derived } }) : [],
       contractWrong: (FS[TF + '/contract-wrong/output.json'] || {}).count || 0, contractActions: (FS[TF + '/contract-wrong/output.json'] || {}).actions || [],
@@ -92,7 +105,7 @@ function resume(prompt) {
       block: blockOf(TF, asks('openFindings, class}')), passed: passed, rounds: roundsOf(TF),
     }
   })
-  return { ok: true, problem: '', writeTasks: w, tasks: tasks }
+  return { ok: true, problem: '', head: head(), writeTasks: w, tasks: tasks }
 }
 
 async function agent(prompt, opts) {
@@ -111,7 +124,7 @@ async function agent(prompt, opts) {
     return { ok: true, problem: '' }
   }
   if (L === 'resume state') return resume(prompt)
-  if (L === 'pre-planner') return { ok: true, problem: '', initiative: 'x', outlines: ['A', 'B', 'C'].map(function (t) { return { title: t, delivers: t, requirements: [], dependsOn: (DEPS[t] || []) } }) }
+  if (L === 'pre-planner') return { ok: true, problem: '', initiative: 'x', outlines: OUTLINES.map(function (t) { return { title: t, delivers: t, requirements: [], dependsOn: (DEPS[t] || []) } }) }
   if (L.indexOf('draft ') === 0) return { ok: true, problem: '', task: 'task_' + L.slice(6), decisions: DECS[L] || [], contradicts: CONTRA[L.slice(6)] || [] }
   if (L.indexOf('revise task_') === 0) return { ok: true, problem: '', task: L.slice(7), decisions: [], contradicts: CONTRA[L.slice(13)] || [] }
   if (L.indexOf('review task_') === 0) {
@@ -179,13 +192,14 @@ async function agent(prompt, opts) {
   if (/ wave \d+ start$/.test(L)) return { ok: true, problem: '', head: head() }
   if (/ wave \d+ suite$/.test(L)) return SUITE[L] || { ok: true, problem: '', passed: true, failures: [] }
   if (/ wave \d+ final$/.test(L)) return { ok: true, problem: '', head: head() }
+  if (/ (stop|take up) clean$/.test(L)) { DIRTY = []; return { ok: true, problem: '', head: head() } }
   if (/ wave \d+ commits$/.test(L)) {
-    var tid = L.split(' ')[0], from = parseInt(prompt.match(/ c(\d+)\.\.HEAD in/)[1])
+    var tid = L.split(' ')[0], from = parseInt(prompt.match(/\^c(\d+)/)[1])
     var cs = []
-    for (var gi = from + 1; gi < GIT.length; gi++) {
+    for (var gi of rangeIndexes(prompt.match(/Ranges: (.*)/)[1].trim().split(' '), from)) {
       var entry = GIT[gi], bid = entry.split(' ').pop()
       var pb = planOf(tid).concat(FIXPLANBY[tid] || []).filter(function (b) { return b.id === bid })[0]
-      cs.push({ hash: 'c' + gi, brief: BRIEFLINE[entry] !== undefined ? BRIEFLINE[entry] : bid, files: FILES[entry] || (pb ? pb.bounds.files : []) })
+      cs.push({ hash: 'c' + gi, brief: BRIEFLINE[entry] !== undefined ? BRIEFLINE[entry] : bid, files: (FILES[entry] || (pb ? pb.bounds.files : [])).concat(SWEPT[entry] || []) })
     }
     return { ok: true, problem: '', commits: cs }
   }
@@ -204,22 +218,22 @@ async function agent(prompt, opts) {
   if (/ (fix )?coverage( \d+)?$/.test(L)) return { ok: true, problem: '', uncovered: UNCOVERED[L.split(' ')[0]] || [], unknown: COVUNKNOWN[L.split(' ')[0]] || [] }
   if (/ measure setup$/.test(L)) return MEASURE[L.split(' ')[0]] || { ok: true, problem: '', contract: '', folders: [], command: '' }
   if (/ measure run$/.test(L)) return MEASURERUN[L] || { ok: true, problem: '', summary: 'measured', stopped: false }
-  if (/ plan$/.test(L)) { var id = L.split(' ')[0]; return { ok: true, problem: '', gaps: [], contradicts: CONTRA['plan ' + id] || [], decisions: DECS[L] || [], briefs: planOf(id) } }
+  if (/ plan$/.test(L)) { var id = L.split(' ')[0]; return { ok: true, problem: '', notes: CHOICES[L + ' notes'] || [], gaps: CHOICES[L + ' gaps'] || [], contradicts: CONTRA['plan ' + id] || [], decisions: DECS[L] || [], briefs: planOf(id) } }
   if (/ [BF]\d misfit recut$/.test(L)) return MISFIT[L] || { ok: true, problem: '', action: 'recut', reason: 'fake re-cut', brief: Object.assign({}, planOf(L.split(' ')[0]).filter(function (b) { return b.id === L.split(' ')[1] })[0], { brief: 'redo' }) }
   if (/ [BF]\d recut$/.test(L)) return RECUT[L] || { ok: true, problem: '', cut: false, reason: 'fake: no re-cut' }
-  if (/ [BF]\d recut implement$/.test(L)) { GIT.push(L); return { ok: true, problem: '', commits: REPORTED[L] || [head()], departures: [], choices: [], contradicts: [], decisions: DECS[L] || [], contractWrong: CWRONG[L] || '' } }
+  if (/ [BF]\d recut implement$/.test(L)) { GIT.push(L); return { ok: true, problem: '', commits: REPORTED[L] || [head()], departures: [], choices: [], contradicts: [], decisions: DECS[L] || [], contractWrong: L in CWRONG, contractWrongWhy: CWRONG[L] || CWTEXT[L] || '' } }
   if (/ [BF]\d restart$/.test(L)) {
     if (typeof CUT[L] === 'number') { for (var rk = 0; rk < CUT[L]; rk++) GIT.push(L); throw new Error('turn cap') }
     GIT.push(L)
-    return { ok: true, problem: '', commits: REPORTED[L] || [head()], departures: [], choices: CHOICES[L] || [], contradicts: CONTRA[L] || [], decisions: DECS[L] || [], contractWrong: CWRONG[L] || '' }
+    return { ok: true, problem: '', commits: REPORTED[L] || [head()], departures: [], choices: CHOICES[L] || [], contradicts: CONTRA[L] || [], decisions: DECS[L] || [], contractWrong: L in CWRONG, contractWrongWhy: CWRONG[L] || CWTEXT[L] || '' }
   }
-  if (/ [BF]\d$/.test(L)) { INFLIGHT++; if (typeof CUT[L] === 'number') { for (var k = 0; k < CUT[L]; k++) GIT.push(L); INFLIGHT--; throw new Error('turn cap') } MAXINFLIGHT = Math.max(MAXINFLIGHT, INFLIGHT); await null; await null; INFLIGHT--; GIT.push(L); return { ok: true, problem: '', commits: REPORTED[L] || [head()], departures: [], choices: CHOICES[L] || [], contradicts: CONTRA[L] || [], decisions: DECS[L] || [], contractWrong: CWRONG[L] || '' } }
+  if (/ [BF]\d$/.test(L)) { INFLIGHT++; if (typeof CUT[L] === 'number') { for (var k = 0; k < CUT[L]; k++) GIT.push(L); INFLIGHT--; throw new Error('turn cap') } MAXINFLIGHT = Math.max(MAXINFLIGHT, INFLIGHT); await null; await null; INFLIGHT--; GIT.push(L); SWEPT[L] = DIRTY.splice(0); return { ok: true, problem: '', commits: REPORTED[L] || [head()], departures: [], choices: CHOICES[L] || [], contradicts: CONTRA[L] || [], decisions: DECS[L] || [], contractWrong: L in CWRONG, contractWrongWhy: CWRONG[L] || CWTEXT[L] || '' } }
   if (/ slow command \d+$/.test(L)) return { ok: true, problem: '', command: SLOWCMD[L] === undefined ? 'make slow' : SLOWCMD[L] }
   if (/ slow tests \d+$/.test(L)) return SLOW[L] || { ok: true, problem: '', summary: 'pass', passed: true, stopped: false }
-  if (/ review brief \d+$/.test(L)) return { ok: true, problem: '', brief: 'REVIEW RANGE ' + prompt.match(/, (\S*)\.\.HEAD in/)[1] + '..HEAD' }
+  if (/ review brief \d+$/.test(L)) return { ok: true, problem: '', brief: 'REVIEW RANGES ' + prompt.match(/the ranges (.*?) in \//)[1] }
   if (/ review \d+$/.test(L)) {
-    var from = prompt.match(/REVIEW RANGE (\S*)\.\.HEAD/)[1]
-    REVIEWED[L] = GIT.slice(parseInt(from.slice(1)) + 1)
+    var ranges = prompt.match(/REVIEW RANGES ((?:c\d+\.\.(?:c\d+|HEAD) ?)+)/)[1].trim().split(' ')
+    REVIEWED[L] = rangeIndexes(ranges).map(function (i) { return GIT[i] })
     if (CHOICES[L + ' result']) return CHOICES[L + ' result']
     return { ok: true, problem: '', verdict: 'ok', findings: CHOICES[L + ' findings'] || [], deferred: CHOICES[L + ' deferred'] || [] }
   }
@@ -229,7 +243,7 @@ async function agent(prompt, opts) {
     var fl = prompt.split('- findings:\n')[1].split('\n').filter(function (x) { return /^ {2}- /.test(x) })
     var fb = FIXPLANS[L] || fl.map(function (f, i) { return { id: 'F' + (i + 1), wave: 1, title: 'fix ' + (i + 1), brief: f.slice(4), model: 'sonnet', test: 't', bounds: { symbols: [], helperFiles: [], packages: [], files: ['fx' + (i + 1)] } } })
     FIXPLANBY[ftid] = fb.map(function (b, i) { return Object.assign({}, b, { id: 'F' + (i + 1) }) })
-    return { ok: true, problem: '', gaps: [], contradicts: CONTRA[L] || [], decisions: [], briefs: fb }
+    return { ok: true, problem: '', notes: CHOICES[L + ' notes'] || [], gaps: CHOICES[L + ' gaps'] || [], contradicts: CONTRA[L] || [], decisions: [], briefs: fb }
   }
   if (L === 'save finished') { FS.finished = true; return { ok: true, problem: '' } }
   return { ok: true, problem: '' }

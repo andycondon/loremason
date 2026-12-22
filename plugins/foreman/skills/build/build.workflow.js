@@ -69,17 +69,19 @@ const S = {
   fresh: obj({ taskStart: STR, trailer: STR, contract: STR }, ['taskStart', 'trailer', 'contract']),
   coverage: obj({ uncovered: STRS, unknown: { type: 'array', items: { type: 'object', properties: { id: STR, why: STR }, required: ['id', 'why'] } } }, ['uncovered', 'unknown']),
   derive: obj({ callSites: STRS, goldenFiles: STRS }, ['callSites', 'goldenFiles']),
+  // a planner's plan, fix plan or revision re-plan: notes, what it wants the run to know; gaps, the findings or criteria it couldn't cut into a brief
   plan: obj({
     briefs: { type: 'array', items: BRIEF },
+    notes: STRS,
     gaps: STRS,
     decisions: STRS,
     contradicts: STRS,
-  }, ['briefs', 'gaps']),
+  }, ['briefs', 'notes', 'gaps']),
   // the planner's one re-cut of a brief that failed after its restart: cut says whether it made a brief that should pass
   recut: obj({ cut: { type: 'boolean' }, reason: STR, brief: BRIEF }, ['cut', 'reason']),
   // the planner's answer to a 'contract wrong' report: the action it takes ('recut' with a brief that fits the contract, or 'revise' when no brief can and the contract itself needs revising), why, and the re-cut brief
   misfit: obj({ action: STR, reason: STR, brief: BRIEF }, ['action', 'reason']),
-  impl: obj({ commits: STRS, departures: STRS, choices: STRS, decisions: STRS, contradicts: STRS, contractWrong: STR }, ['commits', 'departures', 'choices']),
+  impl: obj({ commits: STRS, departures: STRS, choices: STRS, decisions: STRS, contradicts: STRS, contractWrong: { type: 'boolean' }, contractWrongWhy: STR }, ['commits', 'departures', 'choices', 'contractWrong']),
   gateCheckout: obj({ tools: { type: 'array', items: { type: 'object', properties: { name: STR, role: STR, command: STR }, required: ['name', 'role', 'command'] } } }, ['tools']),
   apiStep: obj({ passed: { type: 'boolean' }, failures: { type: 'array', items: { type: 'object', properties: { files: STRS, text: STR }, required: ['files', 'text'] } }, changed: { type: 'array', items: { type: 'object', properties: { name: STR, file: STR, how: STR }, required: ['name', 'file', 'how'] } } }, ['passed', 'failures', 'changed']),
   gateStep: obj({ passed: { type: 'boolean' }, failures: { type: 'array', items: { type: 'object', properties: { files: STRS, text: STR }, required: ['files', 'text'] } } }, ['passed', 'failures']),
@@ -97,7 +99,8 @@ const S = {
   precheck: obj({ passed: { type: 'boolean' }, report: STR }, ['passed', 'report']),
   resume: obj({
     writeTasks: { type: 'object', properties: { saved: { type: 'boolean' }, tasksSaved: { type: 'boolean' }, tasks: STRS, dependsOn: { type: 'object' }, blocked: { type: 'array', items: { type: 'object' } }, decisions: { type: 'array', items: { type: 'object' } }, logged: { type: 'boolean' }, symbolsCommand: STR }, required: ['saved', 'tasksSaved', 'tasks', 'symbolsCommand'] },
-    tasks: { type: 'array', items: { type: 'object', properties: { id: STR, block: { type: 'object' }, saved: STRS, taskStart: STR, trailer: STR, contract: STR, measure: { type: ['object', 'null'] }, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, model: STR, test: STR, bounds: BOUNDS, derived: { type: 'object', properties: { callSites: STRS, goldenFiles: STRS } } }, required: ['id', 'wave', 'title', 'model', 'test', 'bounds'] } }, passed: STRS, implemented: { type: 'array', items: SAVED_IMPLEMENTED }, failed: { type: 'array', items: SAVED_FAILED }, contractWrong: { type: 'number' }, contractActions: STRS, revision: { type: ['object', 'null'], properties: { plan: STR, round: { type: 'number' }, id: STR, report: STR, why: STR, state: { type: 'string', enum: Object.values(REVISION_STATE) }, redrafted: { type: 'boolean' }, briefs: { type: 'array', items: SAVED_BRIEF }, passed: STRS, implemented: { type: 'array', items: SAVED_IMPLEMENTED }, failed: { type: 'array', items: SAVED_FAILED } }, required: ['plan', 'round', 'id', 'report', 'why', 'state', 'briefs', 'passed', 'implemented', 'failed'] }, rounds: { type: 'array', items: { type: 'object', properties: { n: { type: 'number' }, saved: STRS, slow: { type: ['object', 'null'] }, review: { type: ['object', 'null'] }, fixPlan: { type: 'array', items: SAVED_BRIEF }, fixWaves: { type: 'object', properties: { passed: STRS, implemented: { type: 'array', items: { type: 'object' } }, failed: { type: 'array', items: { type: 'object' } } }, required: ['passed', 'implemented', 'failed'] } }, required: ['n', 'saved', 'fixWaves'] } } }, required: ['id', 'saved', 'taskStart', 'trailer', 'contract', 'briefs', 'passed', 'rounds'] } },
+    head: STR,
+    tasks: { type: 'array', items: { type: 'object', properties: { id: STR, spans: { type: 'array', items: obj({ from: STR, to: STR }, ['from', 'to']) }, block: { type: 'object' }, saved: STRS, taskStart: STR, trailer: STR, contract: STR, measure: { type: ['object', 'null'] }, briefs: { type: 'array', items: { type: 'object', properties: { id: STR, wave: { type: 'number' }, title: STR, model: STR, test: STR, bounds: BOUNDS, derived: { type: 'object', properties: { callSites: STRS, goldenFiles: STRS } } }, required: ['id', 'wave', 'title', 'model', 'test', 'bounds'] } }, passed: STRS, implemented: { type: 'array', items: SAVED_IMPLEMENTED }, failed: { type: 'array', items: SAVED_FAILED }, contractWrong: { type: 'number' }, contractActions: STRS, revision: { type: ['object', 'null'], properties: { plan: STR, round: { type: 'number' }, id: STR, report: STR, why: STR, state: { type: 'string', enum: Object.values(REVISION_STATE) }, redrafted: { type: 'boolean' }, briefs: { type: 'array', items: SAVED_BRIEF }, passed: STRS, implemented: { type: 'array', items: SAVED_IMPLEMENTED }, failed: { type: 'array', items: SAVED_FAILED } }, required: ['plan', 'round', 'id', 'report', 'why', 'state', 'briefs', 'passed', 'implemented', 'failed'] }, rounds: { type: 'array', items: { type: 'object', properties: { n: { type: 'number' }, saved: STRS, slow: { type: ['object', 'null'] }, review: { type: ['object', 'null'] }, fixPlan: { type: 'array', items: SAVED_BRIEF }, fixWaves: { type: 'object', properties: { passed: STRS, implemented: { type: 'array', items: { type: 'object' } }, failed: { type: 'array', items: { type: 'object' } } }, required: ['passed', 'implemented', 'failed'] } }, required: ['n', 'saved', 'fixWaves'] } } }, required: ['id', 'saved', 'taskStart', 'trailer', 'contract', 'briefs', 'passed', 'rounds'] } },
   }, ['writeTasks', 'tasks']),
   readDecisions: obj({ decisions: { type: 'array', items: { type: 'object', properties: { id: STR, task: STR, title: STR, status: STR, options: STRS, against: STRS }, required: ['id', 'task', 'title', 'status', 'options', 'against'] } }, requirements: STRS }, ['decisions', 'requirements']),
   readAcceptances: obj({ acceptances: { type: 'array', items: { type: 'object', properties: { id: STR, type: STR, title: STR }, required: ['id', 'type', 'title'] } } }, ['acceptances']),
@@ -130,6 +133,9 @@ function record(stageFolder, input, output, phase) {
 }
 
 const good = (r) => r && r.ok
+
+// what an implementer's report says doesn't fit in the change contract, when its flag is set; empty when it isn't, whatever text the report holds
+const contractWrongOf = (r) => (r && r.contractWrong === true ? String(r.contractWrongWhy || '').trim() || 'no reason given' : '')
 
 // The run log is appended to run-log.jsonl as the run goes: flushLog appends the lines made since the last flush, so a host stop loses at most the work since the last flush. A re-run adds its own lines after the earlier ones. Only readLog reads the file back.
 let LOG_SAVED = 0
@@ -185,7 +191,7 @@ const viewOf = (lines) => [...latest(lines.filter((l) => l.kind !== 'task')), ..
 // a brief whose distinct files outside its bounds, other wave briefs' files included, number more than this has its plan marked off; the threshold starts at more than 2 and is retuned from the run logs
 const STRAYS_OVER = 2
 // the classes of a block, typed when the block is made
-const BLOCK_CLASSES = ['not accepted', 'names no product', 'depends on blocked task', 'contradicts', 'trace', 'scope', 'public interface', 'review not settled', 'examples do not build', 'unbuildable', 'contract broken', 'full test suite fails', 'findings still open', 'other']
+const BLOCK_CLASSES = ['not accepted', 'names no product', 'depends on blocked task', 'held back by a stopped task', 'contradicts', 'trace', 'scope', 'public interface', 'review not settled', 'examples do not build', 'unbuildable', 'contract broken', 'full test suite fails', 'findings still open', 'other']
 // the scorecard: brief and round counts from the run log, blocked tasks by the class each block was typed with
 function scorecard(lines, counts, blocks) {
   const ls = viewOf(lines)
@@ -410,8 +416,16 @@ async function saveEndOfRun(blocks, known, finished) {
   return text
 }
 
-// a block or a refusal: kind is 'blocked' (stops the task until a person deletes its block file) or 'refused' (an unaccepted task, rechecked on every run) or 'dependent' (a dependency is blocked, rechecked on every run); cls is one of BLOCK_CLASSES
+// a block or a refusal: kind is 'blocked' (stops the task until a person deletes its block file) or 'refused' (an unaccepted task, rechecked on every run) or 'dependent' (a dependency is blocked, or stopped or held back in this pass; rechecked on every run); cls is one of BLOCK_CLASSES
 const makeBlock = (task, reason, lastVerdict, openFindings, kind, cls) => ({ task, reason, lastVerdict, openFindings, kind, class: BLOCK_CLASSES.includes(cls) ? cls : 'other' })
+
+// the block for a task this pass doesn't build: a dependency is blocked, or else one stopped without a block or is itself held back (held); null when neither. Both kinds are 'dependent', so a re-run checks them again
+function holdBack(id, deps, blockedBy, held) {
+  const blocked = deps.find((d) => blockedBy[d])
+  if (blocked) return makeBlock(id, `${id} depends on blocked task ${blocked}`, '', [], 'dependent', 'depends on blocked task')
+  const by = deps.find((d) => held.has(d))
+  return by ? makeBlock(id, `${id} is held back by ${by}, which didn't finish in this pass`, '', [], 'dependent', 'held back by a stopped task') : null
+}
 const recordBlock = (folder, b) => record(folder, { task: b.task }, { ok: true, problem: '', blocked: true, ...b }, 'Build')
 // the last 'Verdict:' line of a review report, lowercased; empty when there is none
 const verdictLine = (r) => { const m = r.match(/^Verdict:\s*(.+)$/gmi); return m ? m[m.length - 1].replace(/^Verdict:\s*/i, '').trim().toLowerCase() : '' }
@@ -578,7 +592,7 @@ async function writeTasks() {
   for (const e of stage.tasks) byTitle[e.title] = e.task || e.title
   for (const o of pre.outlines) dependsOn[byTitle[o.title]] = (o.dependsOn || []).map((t) => byTitle[t] || t)
   const st = await wtStep('save tasks', 'Write tasks',
-    `${HEAD(WT)}\n\n${exactly(`printf '%s' ${shq(JSON.stringify({ tasks: accepted, dependsOn, blocked: stage.blocked, decisions: wtDecisions(stage) }))} | jq . > ${shq(WT + '/tasks.json')}`)}`)
+    `${HEAD(WT)}\n\n${exactly(`mkdir -p ${shq(WT)} && printf '%s' ${shq(JSON.stringify({ tasks: accepted, dependsOn, blocked: stage.blocked, decisions: wtDecisions(stage) }))} | jq . > ${shq(WT + '/tasks.json')}`)}`)
   stage.tasksSaved = !!good(st)
   writeBlocked = stage.blocked
   if (!good(st)) {
@@ -614,6 +628,7 @@ Return tasks (the task IDs: ${JSON.stringify(accepted)}) and symbolsCommand (the
 function resumeState() {
   return step('resume state', 'Write tasks',
     `${HEAD(I.runFolder)}\n\nRead what the run folder holds, using jq, and change nothing.
+- head is what git rev-parse HEAD prints in ${I.worktree}.
 - writeTasks.dependsOn is tasks.json's .dependsOn, or {} when absent; writeTasks.blocked is its .blocked, or [] when absent; writeTasks.decisions is its .decisions, or [] when absent. writeTasks.logged is true when ${I.runFolder}/run-log.jsonl exists and has a line whose .kind is write-tasks, else false.
 - writeTasks.tasksSaved is true when ${WT}/tasks.json exists, and tasks is then its .tasks (else []). writeTasks.saved is true only when tasksSaved and ${WT}/output.json exists with .ok true; symbolsCommand is then output.json's .symbolsCommand (empty when absent), else ''.
 - For each task ID at 1-based position p in those tasks, its folder is ${I.runFolder}/tasks/<p as two digits>-<ID>. Return one entry per task:
@@ -621,6 +636,7 @@ function resumeState() {
   - saved: the names, in the order ${STAGES.join(', ')}, of the stages whose <stage>/output.json exists with .ok true, except that plan counts only when plan/input.json also has a non-empty .setup.taskStart;
   - taskStart: plan/input.json .setup.taskStart, trailer: plan/input.json .trailer, and contract: plan/input.json .setup.contract (empty when absent), when plan counts, else '';
   - measure: measure/output.json when measure counts, else null;
+  - spans: spans/output.json .spans, [] when that file is absent;
   - briefs: plan/output.json .briefs mapped to {id, wave, title, model, test, bounds, derived}, when plan counts, else [];
   - passed: the IDs of the direct subfolders of waves/briefs/ (not folders deeper down) whose output.json has .gatePassed true;
   - implemented: one {id, waveStart, result} for each direct subfolder of waves/briefs/ whose output.json has .implemented true and .gatePassed false: its ID, its .waveStart and its .result;
@@ -648,20 +664,60 @@ function replanPrompt(head, id, plan, briefs, passed, report, rules) {
   return `${head}\n\nRe-plan task ${id} against its revised change contract ${plan}, accepted by the run after a brief reported 'contract wrong'.\nThe report: ${report}\nThe briefs planned before the revision:\n${list}\n\nReturn the briefs the revision affects: each brief not yet built, re-cut to fit the revision (keep its id), and a brief with a new id for code already built that the revision changes. Leave out a built brief the revision doesn't change. At most one brief is wave 0, for tests the revision adds or changes. ${rules}`
 }
 
+// a task's spans when it is taken up again at head: the spans saved for it (when none are, or they start elsewhere because its plan was made again, one from its task start), any left open by a pass the host stopped closed at the head the pass started from, then a new open span from head
+function takenUp(taskStart, spans, passHead, head) {
+  const saved = spans.length && spans[0].from === taskStart ? spans : [{ from: taskStart, to: '' }]
+  const before = saved.map((x) => (x.to ? x : { from: x.from, to: passHead }))
+  return [...before, { from: head, to: '' }]
+}
+
+// the git ranges holding a task's own commits, in order: one per span, an open span running to HEAD, an empty closed span left out
+function ownRanges(spans) {
+  return spans.filter((x) => !(x.to && x.to === x.from)).map((x) => `${x.from}..${x.to || 'HEAD'}`)
+}
+
+// throws away the run worktree's uncommitted changes (an unfinished cherry-pick, revert or merge, and untracked files, but not ignored ones) and gives its head
+function cleanWorktree(label, folder) {
+  const g = `git -C ${shq(I.worktree)}`
+  return step(label, 'Build',
+    `${HEAD(folder)}\n\nRun this one command with Bash, exactly as written, changing nothing in it, and run no other command. Return ok true and head, the last line of its output, when it exits 0; otherwise return ok false with its output in problem.\n\n${g} cherry-pick --abort 2>/dev/null; ${g} revert --abort 2>/dev/null; ${g} merge --abort 2>/dev/null; ${g} reset -q --hard HEAD && ${g} clean -fdq && ${g} rev-parse HEAD`,
+    obj({ head: STR }, ['head']))
+}
+
+// after a task stops without a block: its uncommitted changes are thrown away, so no later task commits them, and its spans are saved closed at the head it stopped at; false when the worktree couldn't be cleaned, which ends the pass
+async function afterStop(id, pos, spans) {
+  const TF = `${I.runFolder}/tasks/${String(pos).padStart(2, '0')}-${id}`
+  const c = await cleanWorktree(`${id} stop clean`, TF)
+  if (!good(c)) { log(`${id}: stopped, and its uncommitted changes could not be thrown away, so the pass ends: ${(c && c.problem) || 'clean step failed'}`); return false }
+  if (spans.length) await record(`${TF}/spans`, { task: id }, { ok: true, problem: '', spans: spans.map((x) => (x.to ? x : { from: x.from, to: c.head })) }, 'Build')
+  return true
+}
+
+// saves, closed at head, the spans a pass the host stopped left open, so a later pass never closes them at its own head; false when one couldn't be saved. The spans read into tasks stay open: takenUp closes them at the same head
+async function closeOpenSpans(tasks, order, head) {
+  for (const t of tasks) {
+    const pos = order.indexOf(t.id)
+    if (!head || pos < 0 || (t.saved || []).includes('rounds') || !(t.spans || []).some((x) => !x.to)) continue
+    const st = await record(`${I.runFolder}/tasks/${String(pos + 1).padStart(2, '0')}-${t.id}/spans`, { task: t.id }, { ok: true, problem: '', spans: t.spans.map((x) => (x.to ? x : { from: x.from, to: head })) }, 'Build')
+    if (!good(st)) return false
+  }
+  return true
+}
+
 // ---- per task ----
 // the task's part of the run log: its review rounds, the decisions and contradictions its agents reported, and its change contract
-const newTaskLog = () => ({ rounds: [], decisions: [], contradicts: [], contract: '' })
+const newTaskLog = () => ({ rounds: [], decisions: [], contradicts: [], contract: '', spans: [] })
 async function buildTask(id, pos, s) {
   const T = newTaskLog()
   const r = await buildTaskIn(id, pos, s, T)
   return { ...r, log: T }
 }
 async function buildTaskIn(id, pos, s, T) {
-  // a planning agent's run log line; coverage, when given, is {uncovered, unknown, notFound}
+  // a planning agent's run log line, with the planner's notes; coverage, when given, is {uncovered, unknown, notFound}
   const planLine = (round, what, p, agentLabel, coverage) => {
     T.decisions.push(...((p && p.decisions) || []))
     T.contradicts.push(...((p && p.contradicts) || []))
-    logLine({ kind: 'planner', task: id, round, what, model: AGENT_MODELS['foreman:planner'], briefs: good(p) && p.briefs ? p.briefs.map((b) => b.id) : [], ...(coverage ? { coverage } : {}), decisions: (p && p.decisions) || [], contradicts: (p && p.contradicts) || [], hitCap: hitCap(p), ended: good(p) ? 'ok' : (p && p.problem) || 'planner failed', cost: { model: AGENT_MODELS['foreman:planner'], agents: 1 } }, [agentLabel])
+    logLine({ kind: 'planner', task: id, round, what, model: AGENT_MODELS['foreman:planner'], briefs: good(p) && p.briefs ? p.briefs.map((b) => b.id) : [], ...(coverage ? { coverage } : {}), notes: (p && p.notes) || [], decisions: (p && p.decisions) || [], contradicts: (p && p.contradicts) || [], hitCap: hitCap(p), ended: good(p) ? 'ok' : (p && p.problem) || 'planner failed', cost: { model: AGENT_MODELS['foreman:planner'], agents: 1 } }, [agentLabel])
   }
   if (s.saved.includes('rounds') && s.saved.length === STAGES.length) {
     log(`${id}: finished; not built again`)
@@ -884,7 +940,8 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
         report = rv.report
         // the report's 'Block:' line decides; the structured field counts only when the report has none
         const bl = rv.report.match(/^Block:\s*(\S+)/gmi)
-        const blk = (bl ? bl[bl.length - 1].replace(/^Block:\s*/i, '') : (rv.block || '')).toLowerCase()
+        const named = (bl ? bl[bl.length - 1].replace(/^Block:\s*/i, '') : (rv.block || '')).trim().toLowerCase()
+        const blk = /^(none|n\/a|no|-)[.,;:]?$/.test(named) ? '' : named
         if (blk === 'trace') return blockWith(`${plan} and ${id} don't trace to an accepted requirement: ${rv.blockDetail}`, rv.verdict, [rv.report], 'trace')
         if (blk === 'scope') return blockWith(`${plan} and ${id} go past the PRD's scope: ${rv.blockDetail}`, rv.verdict, [rv.report], 'scope')
         if (blk === 'interface') return blockWith(`${plan} changes a public interface the PRD doesn't call for: ${rv.blockDetail}`, rv.verdict, [rv.report], 'public interface')
@@ -916,12 +973,13 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
   }
 
 const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
-  // a test command that selects the slow tag (a -tags or TAGS value naming it, alone or among several, quoted or not, or a test-slow target), as the message that says so; empty otherwise
+  // a test command that runs the slow tests (a -tags or TAGS value naming it, alone or among several, quoted or not, or a test-slow target; a vet command only compiles them, so its tags don't count), as the message that says so; empty otherwise
   const slowTag = (cmd) => {
     const c = cmd || ''
     const re = /(?:-{1,2}tags|\bTAGS)[=\s]+(?:"([^"]*)"|'([^']*)'|(\S+))/gi
-    let hit = /\btest-slow\b/.test(c)
-    for (let m = re.exec(c); m; m = re.exec(c)) if ((m[1] || m[2] || m[3] || '').split(/[\s,"']+/).includes('slow')) hit = true
+    const runs = c.replace(/\bvet\b[^&|;\n]*/g, '')
+    let hit = /\btest-slow\b/.test(runs)
+    for (let m = re.exec(runs); m; m = re.exec(runs)) if ((m[1] || m[2] || m[3] || '').split(/[\s,"']+/).includes('slow')) hit = true
     return hit ? `the test command selects the slow tag: ${c}` : ''
   }
   // a brief is bounded by files alone when the task has no change contract; with one, it keeps the symbols, helper files and packages the planner gave, whether or not a toolset covers its files. A plan with a brief that has no test or whose test command selects the slow tag, or a symbol whose operation isn't one of four, isn't ok
@@ -1050,6 +1108,9 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
   }
   // the task's count of 'contract wrong' reports, saved before the planner is called
   let cwCount = s.contractWrong || 0
+  // a count the planner hasn't answered stands only when a saved failure's report set the flag: a pass before the flag counted any text
+  const savedFailed = [...(s.failed || []), ...(s.rounds || []).flatMap((x) => (x.fixWaves && x.fixWaves.failed) || [])]
+  if (cwCount && !(s.contractActions || []).length && !savedFailed.some((x) => contractWrongOf(x.result))) cwCount = 0
   let cwActions = [...(s.contractActions || [])]
   // the revision a resumed run holds, or null: saved is the lists of its re-plan and waves, which stand only once it was replanned
   const revisionFrom = (r) => {
@@ -1086,7 +1147,7 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
     const derived = dv.length ? `\nDerived from your bounds (call sites and golden files your changes reach; you may change them too): ${dv.join(', ')}` : ''
     const commit = `\nCommit only your own files, with git commit --only -- <your files>, never a bare git commit: the briefs of your wave share this worktree and its index. Retry when the index is locked.`
     const checks = `\nYour one test command replaces the repo's pre-commit test run; of the pre-commit checks run only format and lint on your own files. A failure that names only files outside your bounds is not yours to fix: report it, don't work around it. Your bounds guide the work: a change the brief needs outside them, when the change contract fits the code, is made and listed in your report's departures.${b.wave === 0 ? ' This is wave 0: commit your tests even though they fail.' : ''}`
-    const tail = `${bounds}${derived}\nThese lines override the brief's own bounds, test and wave fields.\nTest command (your one test command; run no other test and no slow test): ${b.test}${checks}${commit}\nContract wrong: if the change contract doesn't fit the code, stop. Don't work around it. Commit what passes and return contractWrong saying what in the change contract doesn't fit.\nCommits: end every commit message with the line Brief: ${b.id}, before the trailer lines.`
+    const tail = `${bounds}${derived}\nThese lines override the brief's own bounds, test and wave fields.\nTest command (your one test command; run no other test and no slow test): ${b.test}${checks}${commit}\nContract wrong: if the change contract doesn't fit the code, stop. Don't work around it. Commit what passes and return contractWrong true, with what in the change contract doesn't fit in contractWrongWhy. Otherwise return contractWrong false: a problem in this brief's own text or test, with a change contract that fits, goes in departures.\nCommits: end every commit message with the line Brief: ${b.id}, before the trailer lines.`
     return (planSaved && !b.inline
       ? `${HEAD(folder)}\n\nImplement step brief ${b.id} of task ${id}, in ${I.worktree}, on branch ${I.branch}. Commit locally as you go. Its text is the brief field of the entry whose id is ${b.id} in ${TF}/plan/output.json; read it with jq -r '.briefs[] | select(.id == "${b.id}") | .brief' ${TF}/plan/output.json and follow it as your whole brief.`
       : `${HEAD(folder)}\n\nImplement this step brief of task ${id}, in ${I.worktree}, on branch ${I.branch}. Commit locally as you go.\n\n${b.brief}`) + `\n\n${tail}`
@@ -1126,20 +1187,20 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
   const recutPrompt = (b, v, waveStartHead) => {
     const text = (planSaved && !b.inline) ? `Its text is the brief field of the entry whose id is ${b.id} in ${TF}/plan/output.json; read it with jq -r '.briefs[] | select(.id == "${b.id}") | .brief' ${TF}/plan/output.json.` : `Its text:\n${b.brief}`
     const bd = b.bounds || EMPTY_BOUNDS
-    return `${HEAD(folder)}\n\nBrief ${b.id} of task ${id} failed after its one restart. ${text}\nIts test command: ${b.test}\nIts bounds: ${JSON.stringify(bd)}\nWhat failed: ${v.r.problem}\nThe gate's output:\n${gateText(v)}\nThe old diff: git -C ${I.worktree} diff ${waveStartHead}..HEAD -- ${filesOf(b).join(' ')}\nIts last report:\n${JSON.stringify(v.r)}\n\nRe-cut it once. Return cut true with a brief that passes (the same id ${b.id} and wave ${b.wave}; one fast test command, no slow tag; files that no other brief of the wave owns) and the reason, or cut false and the reason when no cut would pass.`
+    return `${HEAD(folder)}\n\nBrief ${b.id} of task ${id} failed after its one restart. ${text}\nIts test command: ${b.test}\nIts bounds: ${JSON.stringify(bd)}\nWhat failed: ${v.r.problem}\nThe gate's output:\n${gateText(v)}\nThe old diff: git -C ${I.worktree} log -p <range> ^${waveStartHead} -- ${filesOf(b).join(' ')}, run for each of the ranges ${ownRanges(T.spans).join(' ')} in turn\nIts last report:\n${JSON.stringify(v.r)}\n\nRe-cut it once. Return cut true with a brief that passes (the same id ${b.id} and wave ${b.wave}; one fast test command, no slow tag; files that no other brief of the wave owns) and the reason, or cut false and the reason when no cut would pass.`
   }
   // a brief whose implementer reported 'contract wrong': the planner gets the report, the brief, the change contract's ID and the old diff
   const misfitPrompt = (b, v, waveStartHead) => {
     const text = (planSaved && !b.inline) ? `Its text is the brief field of the entry whose id is ${b.id} in ${TF}/plan/output.json; read it with jq -r '.briefs[] | select(.id == "${b.id}") | .brief' ${TF}/plan/output.json.` : `Its text:\n${b.brief}`
     const bd = b.bounds || EMPTY_BOUNDS
-    const report = (v.r && v.r.contractWrong) || (v.r && v.r.problem) || ''
-    return `${HEAD(folder)}\n\nThe implementer of brief ${b.id} of task ${id} reported that the change contract doesn't fit the code. ${text}\nIts test command: ${b.test}\nIts bounds: ${JSON.stringify(bd)}\nThe change contract: ${contractID || 'none'}\nThe report: ${report}\nThe old diff: git -C ${I.worktree} diff ${waveStartHead}..HEAD -- ${filesOf(b).join(' ')}\n\nRe-cut the brief so it fits the change contract as it stands. Return action 'recut' with a brief (the same id ${b.id} and wave ${b.wave}; one fast test command, no slow tag; files that no other brief of the wave owns) and the reason. When no brief can fit the contract, return action 'revise' and the reason: the contract itself needs revising.`
+    const report = contractWrongOf(v.r) || (v.r && v.r.problem) || ''
+    return `${HEAD(folder)}\n\nThe implementer of brief ${b.id} of task ${id} reported that the change contract doesn't fit the code. ${text}\nIts test command: ${b.test}\nIts bounds: ${JSON.stringify(bd)}\nThe change contract: ${contractID || 'none'}\nThe report: ${report}\nThe old diff: git -C ${I.worktree} log -p <range> ^${waveStartHead} -- ${filesOf(b).join(' ')}, run for each of the ranges ${ownRanges(T.spans).join(' ')} in turn\n\nRe-cut the brief so it fits the change contract as it stands. Return action 'recut' with a brief (the same id ${b.id} and wave ${b.wave}; one fast test command, no slow tag; files that no other brief of the wave owns) and the reason. When no brief can fit the contract, return action 'revise' and the reason: the contract itself needs revising.`
   }
   // a failed brief's one restart: its prompt, then what failed, the gate's output, its commits and the diff to read, and its report
   const restartPrompt = (b, v, waveStartHead) => {
     const hashes = v.mine.map((c) => c.hash).join(', ') || 'none'
     const report = v.r && v.r.writtenBy === 'build' ? "Its report (written by the build from git, not by the implementer):" : 'Its report:'
-    return `${implPrompt(b)}\n\nRestart: this brief's first attempt failed and you are its one restart, in a fresh context. Don't redo what is already committed; fix only what failed.\nWhat failed: ${v.r.problem}\nThe gate's output:\n${gateText(v)}\nThe first attempt's commits, on the branch: ${hashes}; read its diff with git -C ${I.worktree} diff ${waveStartHead}..HEAD -- ${filesOf(b).join(' ')}\n${report}\n${JSON.stringify(v.r)}`
+    return `${implPrompt(b)}\n\nRestart: this brief's first attempt failed and you are its one restart, in a fresh context. Don't redo what is already committed; fix only what failed.\nWhat failed: ${v.r.problem}\nThe gate's output:\n${gateText(v)}\nThe first attempt's commits, on the branch: ${hashes}; read its diff with git -C ${I.worktree} log -p <range> ^${waveStartHead} -- ${filesOf(b).join(' ')}, run for each of the ranges ${ownRanges(T.spans).join(' ')} in turn\n${report}\n${JSON.stringify(v.r)}`
   }
   // a brief's gate, on a throwaway checkout of its last commit (never the shared worktree, where other briefs may still be writing): the steps of GATE_STEPS in order, stopping at the first that fails, and the checkout removed when the gate ends. loose is assignCommits' loose for it ([] on a regate). The api step runs after GATE_STEPS on a gate (not a regate) whenever the checkout succeeded and the fixers didn't fail; it is not one of the gate's steps and is logged as `${id}: brief ${b.id} gate api: listed N symbols` or `... gate api: not checked: <why>`. Every return carries drift; on a failed checkout or fixers, symbolsNotChecked is 'the gate stopped before the symbol comparison'
   const runGate = async (b, w, commit, waveStart, mine, loose, waveBriefs, tag) => {
@@ -1260,7 +1321,7 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
   // a brief's verdict on one attempt, the first or its restart: the change contract fits, the gate passes, the report is ok; with no report (r0 null) the build's report from git stands in
   const judgeBrief = async (b, r00, mine, w, start, waveBriefs, loose) => {
     const r0 = r00 && r00.agentFailed ? null : r00
-    const cw = r0 && r0.ok && r0.contractWrong ? r0.contractWrong : ''
+    const cw = r0 && r0.ok ? contractWrongOf(r0) : ''
     let problem = cw ? `contract wrong: ${cw}` : ''
     let gate = null
     let gateCommit = ''
@@ -1282,7 +1343,7 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
   }
   // the commits of a wave from git, from its start head
   const listWaveCommits = (label, w, start) => step(label, 'Build',
-    `${HEAD(folder)}\n\nList the commits of wave ${w}: run git log --reverse --name-only --format='%x01%H%x02%B%x03' ${start.head}..HEAD in ${I.worktree}. For each commit return its hash, its brief (the value of the last line of its message that reads Brief: <id>, or an empty string when it has none) and the files it touches. Change nothing.`,
+    `${HEAD(folder)}\n\nList the commits of wave ${w}: in ${I.worktree}, run git log --reverse --name-only --format='%x01%H%x02%B%x03' <range> ^${start.head} for each range below in turn, joining the lists in that order.\nRanges: ${ownRanges(T.spans).join(' ')}\nFor each commit return its hash, its brief (the value of the last line of its message that reads Brief: <id>, or an empty string when it has none) and the files it touches. Change nothing.`,
     obj({ commits: { type: 'array', items: { type: 'object', properties: { hash: STR, brief: STR, files: STRS }, required: ['hash', 'brief', 'files'] } } }, ['commits']))
   for (const w of waveNums) {
     const waveBriefs = briefs.filter((b) => b.wave === w)
@@ -1290,8 +1351,8 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
     const prior = (b) => resume.implemented.find((x) => x.id === b.id && x.waveStart)
     // a saved failed brief (not a contract-wrong one, which a re-run builds again) is restarted, or failed for good when it has used its restart
     const failedOf = (b) => resume.failed.find((x) => x.id === b.id && x.waveStart && !/^contract wrong:/.test(x.problem))
-    // a saved 'contract wrong' failure, counted once with no re-cut made yet: the planner is asked again without counting again
-    const cwOf = (b) => planSaved && s.contractWrong === 1 && !(s.contractActions || []).includes('recut') ? resume.failed.find((x) => x.id === b.id && x.waveStart && /^contract wrong/.test(x.problem)) : undefined
+    // a saved 'contract wrong' failure whose report set the flag, counted once with no re-cut made yet: the planner is asked again without counting again
+    const cwOf = (b) => planSaved && s.contractWrong === 1 && !(s.contractActions || []).includes('recut') ? resume.failed.find((x) => x.id === b.id && x.waveStart && contractWrongOf(x.result)) : undefined
     const startOf = (b) => prior(b) || failedOf(b) || cwOf(b)
     const modelOf = (b) => w === 0 ? 'sonnet' : (b.model === 'haiku' || b.model === 'sonnet' ? b.model : 'sonnet')
     let start = null
@@ -1411,7 +1472,7 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
     }
     // a second 'contract wrong' report, or one the planner can't re-cut, stops the task; why says which
     const blockContractBroken = async (b, v, why) => {
-      const report = (v.r && v.r.contractWrong) || (v.r && v.r.problem) || ''
+      const report = contractWrongOf(v.r) || (v.r && v.r.problem) || ''
       const blocked = makeBlock(id, why ? `${id}: contract broken: brief ${b.id} reported 'contract wrong' (${report}); ${why}` : `${id}: contract broken: a second 'contract wrong' report, from brief ${b.id}: ${report}`, '', [], 'blocked', 'contract broken')
       await recordBlock(`${TF}/block`, blocked)
       log(`${id}: blocked: ${blocked.reason}`)
@@ -1440,7 +1501,7 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
       }
       if (!b2 && sendsBack(rc, contractID, cwActions)) {
         // no brief can fit a first report and the task has a change contract: it goes back to its drafter with the report, once per task
-        const report = (v.r && v.r.contractWrong) || (v.r && v.r.problem) || ''
+        const report = contractWrongOf(v.r) || (v.r && v.r.problem) || ''
         cwActions = [...cwActions, 'revise']
         revision = { plan: contractID, round, id: b.id, report, why, state: REVISION_STATE.sent, saved: { briefs: [], passed: [], implemented: [], failed: [] } }
         await saveCw()
@@ -1646,8 +1707,8 @@ Return summary (a short result) and stopped (true when its error says it stopped
     }
   }
 
-  // the text that says how a plan's briefs are returned and bounded
-  const BRIEF_RULES = `Return the briefs in order, each with its id, wave, title, full text, model, test and bounds. A brief's test is its one fast test command: it runs no slow test. A brief's bounds are symbols (each with its name, written <package>.<Name> (the package's last path element, then the symbol's name, as the change contract writes it), and one operation: add, change body, change signature or remove), helperFiles (the files where it may add new unexported helpers), packages (the folders of any package it moves: each move's source folder and its destination folder, each its own entry) and files (the files it may change; for a symbol brief, the files holding its symbols). With a change contract, a brief is bounded by symbols whether or not a toolset covers its files: where none does, work its symbols out from the code; a brief whose files hold no symbols, such as an agent's instructions in markdown, gives files only. Don't list call sites or golden files in the bounds.`
+  // the text that says how a plan's briefs are returned and bounded, and what goes in notes and what in gaps
+  const BRIEF_RULES = `Return the briefs in order, each with its id, wave, title, full text, model, test and bounds. A brief's test is its one fast test command: it runs no slow test. A brief's bounds are symbols (each with its name, written <package>.<Name> (the package's last path element, then the symbol's name, as the change contract writes it), and one operation: add, change body, change signature or remove), helperFiles (the files where it may add new unexported helpers), packages (the folders of any package it moves: each move's source folder and its destination folder, each its own entry) and files (the files it may change; for a symbol brief, the files holding its symbols). With a change contract, a brief is bounded by symbols whether or not a toolset covers its files: where none does, work its symbols out from the code; a brief whose files hold no symbols, such as an agent's instructions in markdown, gives files only. Don't list call sites or golden files in the bounds. Give what you want the run to know, such as coverage, waves and choices below the bar, as notes. Gaps hold only the findings or acceptance criteria you couldn't cut into a brief: a moved issue, a cached copy, or a change contract (or task) that looks wrong is a note unless it leaves one uncut.`
 
   // plan
   let taskStart = ''
@@ -1664,6 +1725,10 @@ Return summary (a short result) and stopped (true when its error says it stopped
     planSaved = true
     stages.plan = true
     log(`${id}: plan saved; reused, not planned again`)
+    const tc = await cleanWorktree(`${id} take up clean`, TF)
+    if (!good(tc)) return { id, stages }
+    T.spans = takenUp(s.taskStart, s.spans || [], s.passHead, tc.head)
+    await record(`${TF}/spans`, { task: id }, { ok: true, problem: '', spans: T.spans }, 'Build')
   } else {
   const fresh = await step(`${id} plan setup`, 'Build',
     `${H('plan')}\n\nDo these in order.
@@ -1695,6 +1760,8 @@ Run no slow test and no slow measurement yourself. ${BRIEF_RULES}`
   } else plan = { ok: false, problem: 'plan setup failed' }
   T.contract = contractID || T.contract
   if (!await done('plan', { task: id, branch: I.branch, trailer: good(fresh) ? trailer : null, savedTable: `${WT}/symbols.json`, freshTable: freshPath, setup: fresh, brief: planPrompt }, plan)) return { id, stages }
+  T.spans = [{ from: taskStart, to: '' }]
+  await record(`${TF}/spans`, { task: id }, { ok: true, problem: '', spans: T.spans }, 'Build')
   if ((plan.contradicts || []).length) return blockOnPick(plan.contradicts)
   }
 
@@ -1798,9 +1865,9 @@ Run no slow test and no slow measurement yourself. ${BRIEF_RULES}`
       const ls = await readLog()
       const drift = driftText(ls, id) + (ls.partial ? "\n- the run log couldn't be read back: the rows above are this pass's briefs only" : '')
       const rb = await step(`${id} review brief ${n}`, 'Build',
-        `${HEAD(`${RD}/review`)}\n\nBuild the brief for a reviewer of task ${id}'s change, which is the commits task ${id} made on the run's branch, ${taskStart}..HEAD in ${I.worktree}; it doesn't cover earlier tasks' commits. Read ${SKILL('review-change')}. Write the brief as its step 2 says, with:
+        `${HEAD(`${RD}/review`)}\n\nBuild the brief for a reviewer of task ${id}'s change, which is the commits task ${id} made on the run's branch, the ranges ${ownRanges(T.spans).join(' ')} in ${I.worktree} (read each with git log -p); it doesn't cover earlier tasks' commits. Read ${SKILL('review-change')}. Write the brief as its step 2 says, with:
 - Intent: the task's Intent and Acceptance criteria from mason show ${id};
-- What to read: the change ${taskStart}..HEAD in ${I.worktree}, and its development guide;
+- What to read: the change in the ranges ${ownRanges(T.spans).join(' ')} in ${I.worktree} (each read with git log -p), and its development guide;
 - the checklist, word for word from that step;
 - the text of the foreman:testing-method skill (${SKILL('testing-method')}), pasted in word for word;
 - the slow step's result for this round: ${slow.summary} (${slow.passed ? 'passed' : slow.stopped ? 'stopped at the time limit' : 'failed'});
@@ -1816,7 +1883,7 @@ Return the whole brief in brief.`, S.reviewBrief)
       const found = reviewed ? (r.findings.length || r.ok ? r.findings : [r.problem || r.verdict]) : []
       const toFix = reviewed ? [...found, ...(slow.passed ? [] : [`slow tests ${slow.stopped ? 'stopped at the time limit' : 'failed'}: ${slow.summary}`])] : []
       rv = reviewed ? { ok: true, problem: '', verdict: r.verdict, findings: toFix, deferred: r.deferred || [] } : r
-      if (!await save('review', { change: taskStart + '..HEAD', brief: given }, rv)) return { id, stages }
+      if (!await save('review', { change: ownRanges(T.spans).join(' '), brief: given }, rv)) return { id, stages }
     }
 
     T.rounds.push({ n, verdict: rv.verdict, findings: rv.findings || [], deferred: rv.deferred || [] })
@@ -1917,6 +1984,11 @@ if (!writeTasksOK) {
   const endOfRun = await saveEndOfRun([], accepted)
   return { runID: I.runID, finished: false, problem: 'write-tasks not saved', endOfRun }
 }
+if (!await closeOpenSpans(saved.tasks, accepted, saved.head || '')) {
+  log("resume: could not save the spans a stopped pass left open; stopping so no review reads another task's commits")
+  const endOfRun = await saveEndOfRun([], accepted)
+  return { runID: I.runID, finished: false, problem: 'could not save open spans', endOfRun }
+}
 // taskLine adds a task's line to the run log: its review rounds, what was left open, whether it blocked and why, and the agent calls it used
 async function taskLine(id, T, blocked, stopped, calls0) {
   const last = T.rounds.length ? T.rounds[T.rounds.length - 1] : null
@@ -1929,14 +2001,15 @@ const results = []
 const blockedBy = {}
 const blocks = []
 for (const b of writeBlocked) { blockedBy[b.task] = b.reason; blocks.push(b) }
+const held = new Set()
 for (let i = 0; i < accepted.length; i++) {
   const id = accepted[i]
-  const dep = (dependsOn[id] || []).find((d) => blockedBy[d])
-  if (dep) {
-    const blocked = makeBlock(id, `${id} depends on blocked task ${dep}`, '', [], 'dependent', 'depends on blocked task')
+  const blocked = holdBack(id, dependsOn[id] || [], blockedBy, held)
+  if (blocked) {
     await recordBlock(`${I.runFolder}/tasks/${String(i + 1).padStart(2, '0')}-${id}/block`, blocked)
     log(`${id}: blocked: ${blocked.reason}`)
-    blockedBy[id] = blocked.reason
+    if (blocked.class === 'depends on blocked task') blockedBy[id] = blocked.reason
+    else held.add(id)
     blocks.push(blocked)
     results.push({ id, stages: {}, blocked })
     await taskLine(id, newTaskLog(), blocked, '', AGENT_CALLS)
@@ -1953,12 +2026,14 @@ for (let i = 0; i < accepted.length; i++) {
     continue
   }
   const calls0 = AGENT_CALLS
-  const r = await buildTask(id, i + 1, s)
+  const r = await buildTask(id, i + 1, { ...s, passHead: saved.head || '' })
   results.push(r)
   if (!r.skipped) await taskLine(id, r.log, r.blocked, r.stages && r.stages.rounds === true ? '' : STAGES.find((st) => !(r.stages && r.stages[st])) || 'unknown', calls0)
   if (r.blocked) { blockedBy[id] = r.blocked.reason; blocks.push(r.blocked); continue }
-  // stop at the first task that doesn't finish, so no later task commits ahead of it and a re-run resumes there
-  if (!(r.stages && r.stages.rounds === true)) break
+  if (!(r.stages && r.stages.rounds === true)) {
+    held.add(id)
+    if (!await afterStop(id, i + 1, r.log.spans)) break
+  }
 }
 const finished = writeTasksOK && results.length === accepted.length && results.every((r) => r.blocked || (r.stages && r.stages.rounds === true))
 if (finished) {

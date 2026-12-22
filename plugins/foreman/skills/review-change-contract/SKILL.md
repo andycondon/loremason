@@ -45,7 +45,7 @@ Hold the count as this draft's rounds. **Three or more:** say "<plan> has had th
 
 When $ARGUMENTS gives a product id and its folder, use them. Otherwise find the product from the task by the same rules as `foreman:draft-change-contract`'s step 3, given here as it gives them:
 
-The workspace's products are under `products` in `.loremason/config.yaml`, each id with its checkout's folder. A relative folder is read from the workspace's main checkout (the parent of the folder `git rev-parse --path-format=absolute --git-common-dir` prints), or from the workspace root when git can't give it; an absolute one is used as written.
+The workspace's products are under `products` in `.loremason/config.yaml`, each id with its checkout's folder. A relative folder is read from the workspace's main checkout, the folder `sh <this skill's base directory>/../build/main-checkout.sh <workspace root>` prints: the workspace's folder in the repository's main checkout, by the same rule mason resolves product folders by, or the workspace root when git gives no main checkout (not a repository, a bare repository, a separate git dir, a submodule, or git older than 2.31); an absolute one is used as written.
 
 **A workspace inside its product's repo** (`products` is absent or empty, and the workspace root is in a git repository): that repository is the product, and its folder is what `git rev-parse --show-toplevel` prints from the workspace root; use the folder's name as the product id. Name no product and ask nothing, unless $ARGUMENTS names an id, which then goes through the rules below.
 
