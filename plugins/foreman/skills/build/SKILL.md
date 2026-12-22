@@ -51,5 +51,6 @@ The workflow returns `ok`, `problem` and `runFolder`. When it returns, or ends w
 2. Read `end-of-run.md` and tell the person the result from it: what stopped and why, what that holds back, what was left open, and the decisions to make: every proposed decision on the PRD's requirements. Those are theirs to accept or reject.
 3. When `ok` is false, or there was no result, give the problem too.
 4. When a task isn't finished, say that running the build again takes up the same run.
+5. Run `mason show <prd>`. For each of its requirements, name any task that implements it and isn't in the run: it is for another repository, and still to build.
 
 Name the run's branch and worktree, and the workspace that holds its records (`branch`, `worktree` and `workspace` in what `start` printed). Merging the branch is the person's.

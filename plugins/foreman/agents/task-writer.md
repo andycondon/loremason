@@ -25,6 +25,7 @@ The run may have been cut off before. Before creating a task, look for tasks tha
 - **One outcome a task.** A task that holds two outcomes is two tasks.
 - **Every requirement covered once:** each requirement the PRD lists is implemented by exactly one task, and no task goes into anything the PRD lists as out of scope or doesn't mention.
 - Order them so each comes after what it needs.
+- **Work for another repository is its own task, outside the run.** The run builds only in its product's repository. When a requirement is met by changing another one (the PRD's scope says which), give it a task of its own: write it, accept it and block it on what it needs like the others, but don't save it in the run. No task of the run may be blocked by it. If one has to be, save nothing, and return `ok` false saying the other repository's part comes first.
 
 ## Write each task
 
@@ -51,7 +52,7 @@ A choice is above the bar when it changes what a requirement or scenario commits
 3. Find, in the product's development guide, the command that runs its **full test suite** (every test) and the one that runs its **slow tests** alone, if it names one. Both run with sh in the product's folder. Don't invent a slow-test command: leave it "" when the guide names none, or when the full suite's command already runs them.
 4. Save, with the command your brief gives, feeding it on standard input:
    `{"tasks": ["<task ID>", ...], "suite": "<command>", "slowTests": "<command or empty>"}`
-   When it refuses, fix what it names and run it again.
+   Leave out the tasks for another repository. When it refuses, fix what it names and run it again.
 
 ## Return
 
