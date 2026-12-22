@@ -272,14 +272,17 @@ function driftItems(d) {
   return items
 }
 
-// the drift on each of a task's brief lines in the run log, the latest line of each brief, fix briefs' included, as lines for the review brief: each brief with where it ran, its commits and its drift
+// the drift on each of a task's brief lines in the run log, the latest line of each brief, fix briefs' included, as lines for the reviewer: each brief with where it ran (waves or fix round), whether it is a change contract revision's line, how it ended when that wasn't 'gate passed', its commits and its drift
 function driftText(lines, task) {
   const rows = latest(lines).filter((l) => l.kind === 'brief' && l.task === task).map((l) => {
     const items = driftItems(l.drift || { files: l.acceptedStrays || [] })
-    return `- brief ${l.id} (${l.round ? `fix round ${l.round}` : 'waves'}; commits ${(l.commits || []).join(', ') || 'none'}): ${items.length ? items.join('; ') : 'no drift'}`
+    const where = `${l.round ? `fix round ${l.round}` : 'waves'}${l.revision ? ', change contract revision' : ''}${l.ended && l.ended !== 'gate passed' ? `; ended: ${l.ended}` : ''}`
+    return `- brief ${l.id} (${where}; commits ${(l.commits || []).join(', ') || 'none'}): ${items.length ? items.join('; ') : 'no drift'}`
   })
   return rows.length ? rows.join('\n') : '- no brief lines'
 }
+// the reviewer's prompt: the review brief, then each brief's drift from the run log, added by the workflow so it never depends on the brief's writer
+const reviewerPrompt = (brief, drift) => `${brief}\n\n## Each brief's drift\n\nWhat each brief changed outside its bounds, from its line in the run log, beside its commits in the change; judge whether each was right:\n${drift}`
 // every deferred (low severity) finding of every task's review rounds
 const leftForNextBuild = (lines) => mergeTasks(lines).flatMap((l) => (l.rounds || []).flatMap((r) => (r.deferred || []).map((finding) => ({ task: l.task, round: r.n, finding }))))
 // a requirement is marked unclear when more than this many of the run's decisions bear on it, or when any decision contradicts it; the threshold is a starting one, retuned from the run logs
@@ -1659,26 +1662,28 @@ Run no slow test and no slow measurement yourself. ${BRIEF_RULES}`
       rv = RS.review
       log(`${id}: round ${n}: review saved; not run again`)
     } else {
+      const ls = await readLog()
+      const drift = driftText(ls, id) + (ls.partial ? "\n- the run log couldn't be read back: the rows above are this pass's briefs only" : '')
       const rb = await step(`${id} review brief ${n}`, 'Build',
         `${HEAD(`${RD}/review`)}\n\nBuild the brief for a reviewer of task ${id}'s change, which is the commits task ${id} made on the run's branch, ${taskStart}..HEAD in ${I.worktree}; it doesn't cover earlier tasks' commits. Read ${SKILL('review-change')}. Write the brief as its step 2 says, with:
 - Intent: the task's Intent and Acceptance criteria from mason show ${id};
 - What to read: the change ${taskStart}..HEAD in ${I.worktree}, and its development guide;
 - the checklist, word for word from that step;
 - the text of the foreman:testing-method skill (${SKILL('testing-method')}), pasted in word for word;
-- each brief's drift, to paste into the brief word for word, beside the change:\n${((ls) => driftText(ls, id) + (ls.partial ? "\n- the run log couldn't be read back: the rows above are this pass's briefs only" : ''))(await readLog())}
 - the slow step's result for this round: ${slow.summary} (${slow.passed ? 'passed' : slow.stopped ? 'stopped at the time limit' : 'failed'});
 - this definition: a finding that changes no behaviour, test, type or interface (wording, naming, comment style) is low severity; the reviewer returns it in deferred, not in findings.
 Return the whole brief in brief.`, S.reviewBrief)
+      const given = good(rb) ? reviewerPrompt(rb.brief, drift) : null
       let r
       if (!taskStart) r = { ok: false, problem: 'no task start to review from' }
-      else if (good(rb)) r = await A(rb.brief, { label: `${id} review ${n}`, phase: 'Build', agentType: 'loremason:reviewer', schema: S.review })
+      else if (given) r = await A(given, { label: `${id} review ${n}`, phase: 'Build', agentType: 'loremason:reviewer', schema: S.review })
       else r = { ok: false, problem: 'review brief failed' }
       // a reviewer that returned a verdict and findings reviewed the change, even when it set ok false: that is its verdict, not a failed stage, and its findings go to the fix rounds
       const reviewed = !!(r && !r.agentFailed && typeof r.verdict === 'string' && Array.isArray(r.findings))
       const found = reviewed ? (r.findings.length || r.ok ? r.findings : [r.problem || r.verdict]) : []
       const toFix = reviewed ? [...found, ...(slow.passed ? [] : [`slow tests ${slow.stopped ? 'stopped at the time limit' : 'failed'}: ${slow.summary}`])] : []
       rv = reviewed ? { ok: true, problem: '', verdict: r.verdict, findings: toFix, deferred: r.deferred || [] } : r
-      if (!await save('review', { change: taskStart + '..HEAD', brief: good(rb) ? rb.brief : null }, rv)) return { id, stages }
+      if (!await save('review', { change: taskStart + '..HEAD', brief: given }, rv)) return { id, stages }
     }
 
     T.rounds.push({ n, verdict: rv.verdict, findings: rv.findings || [], deferred: rv.deferred || [] })

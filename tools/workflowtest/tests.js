@@ -22,7 +22,7 @@ function wellFormed(l) { return typeof l.ended === 'string' && l.ended !== '' &&
 // the named brief's output and the drift on the latest run log line of task_A's brief
 function outOf(id) { return FS[tf('task_A', 1) + '/waves/briefs/' + id + '/output.json'] || {} }
 function driftOf(id) { var l = latestLog('brief').filter(function (x) { return x.task === 'task_A' && x.id === id }).pop() || {}; return l.drift || {} }
-// the review brief's row for a brief, or '' when it has none
+// the row for a brief in the reviewer's prompt, or '' when it has none
 function rowOf(label, id) { return (PROMPTS[label] || '').split('\n').filter(function (l) { return l.indexOf('- brief ' + id + ' (') === 0 })[0] || '' }
 function apiChanged(changed) { return { ok: true, problem: '', passed: true, failures: [], changed: changed } }
 function gateFails(text) { return { ok: true, problem: '', passed: false, failures: [{ files: ['f2'], text: text }], changed: [] } }
@@ -374,15 +374,15 @@ var TESTS = {
     eq('restart before re-cut', CALLS.indexOf('task_A B2 restart') >= 0 && CALLS.indexOf('task_A B2 restart') < CALLS.indexOf('task_A B2 recut'), true)
     eq('noBriefLine', driftOf('B2').noBriefLine, ['c' + GIT.indexOf('task_A B2')])
   },
-  'a symbol comparison that can\'t run passes the gate, and the brief\'s line and the review brief say why': async function () {
+  'a symbol comparison that can\'t run passes the gate, and the brief\'s line and the reviewer\'s prompt say why': async function () {
     PLANS.task_A = [brief('B1', 1, ['f1'])]
     GATE['task_A B1 gate api'] = gateFails('symbols command failed')
     await runOnce()
     eq('gate', outOf('B1').gatePassed, true)
     eq('no restart', has('task_A B1 restart'), false)
     eq('line', String(driftOf('B1').symbolsNotChecked).indexOf('symbols command failed') >= 0, true)
-    var row = rowOf('task_A review brief 1', 'B1')
-    eq('review brief', row.indexOf('symbols not checked: ') >= 0 && row.indexOf('symbols command failed') >= 0, true)
+    var row = rowOf('task_A review 1', 'B1')
+    eq('reviewer prompt', row.indexOf('symbols not checked: ') >= 0 && row.indexOf('symbols command failed') >= 0, true)
   },
   'a brief whose toolset has no symbol comparison passes its gate and its line says its symbols weren\'t checked': async function () {
     TOOLS.task_A = DEFAULT_TOOLS.filter(function (t) { return t.name !== 'api' })
@@ -397,15 +397,16 @@ var TESTS = {
     eq('unnamed failure gate', outOf('B1').gatePassed, true)
     eq('unnamed failure line', driftOf('B1').symbolsNotChecked, 'the symbol comparison failed and named no failure')
   },
-  'the review brief gives each brief\'s drift, fix briefs\' included, beside its commits': async function () {
+  'the reviewer is given each brief\'s drift, fix briefs\' included, beside its commits': async function () {
     FILES['task_A B1'] = ['f1', 'h1']
     CHOICES['task_A review 1 findings'] = ['f-one']
     FILES['task_A fix 1 F1'] = ['fx1', 'h2']
     await runOnce()
     var has3 = function (row, a, b, c) { return row.indexOf(a) >= 0 && row.indexOf(b) >= 0 && row.indexOf(c) >= 0 }
-    eq('B1 row', has3(rowOf('task_A review brief 2', 'B1'), '(waves; ', 'commits c' + GIT.indexOf('task_A B1'), 'h1'), true)
-    eq('F1 row', has3(rowOf('task_A review brief 2', 'F1'), '(fix round 1; ', 'commits c' + GIT.indexOf('task_A fix 1 F1'), 'h2'), true)
-    eq('no drift', rowOf('task_A review brief 2', 'B2').indexOf('no drift') >= 0, true)
+    eq('B1 row', has3(rowOf('task_A review 2', 'B1'), '(waves; ', 'commits c' + GIT.indexOf('task_A B1'), 'h1'), true)
+    eq('F1 row', has3(rowOf('task_A review 2', 'F1'), '(fix round 1; ', 'commits c' + GIT.indexOf('task_A fix 1 F1'), 'h2'), true)
+    eq('no drift', rowOf('task_A review 2', 'B2').indexOf('no drift') >= 0, true)
+    eq('not left to the brief writer', (PROMPTS['task_A review brief 2'] || '').indexOf('- brief B1 ('), -1)
   },
   'a run stopped before the review gives the reviewer the drift of briefs gated in an earlier pass': async function () {
     var setup = function () {
@@ -418,13 +419,13 @@ var TESTS = {
     var read = CALLS.indexOf('read run log')
     eq('log read before the review brief', read >= 0 && read < CALLS.indexOf('task_A review brief 1'), true)
     eq('not built again', has('task_A B1'), false)
-    eq('row', rowOf('task_A review brief 1', 'B1').indexOf('h1') >= 0, true)
+    eq('row', rowOf('task_A review 1', 'B1').indexOf('h1') >= 0, true)
     reset()
     setup()
     await stoppedAt('task_A review brief 1')
     FAIL['read run log'] = true
     await runOnce()
-    eq('partial', (PROMPTS['task_A review brief 1'] || '').indexOf("- the run log couldn't be read back") >= 0, true)
+    eq('partial', (PROMPTS['task_A review 1'] || '').indexOf("- the run log couldn't be read back") >= 0, true)
   },
   'fixers run on the gate checkout before the first gate step': async function () {
     TOOLS.task_A = FIX
@@ -1751,6 +1752,15 @@ function sendBack() {
 }
 
 var REVISION_TESTS = {
+  'the reviewer can tell a sent-back brief\'s row from its rebuild against the revised contract': async function () {
+    sendBack()
+    FILES['task_A B2'] = ['f2', 'h9']
+    await runOnce()
+    var rows = (PROMPTS['task_A review 1'] || '').split('\n').filter(function (l) { return l.indexOf('- brief B2 (') === 0 })
+    eq('two rows', rows.length, 2)
+    eq('sent back', rows.filter(function (r) { return r.indexOf('; ended: contract wrong') >= 0 && r.indexOf('change contract revision') < 0 }).length, 1)
+    eq('rebuilt', rows.filter(function (r) { return r.indexOf('- brief B2 (waves, change contract revision; commits ') === 0 }).length, 1)
+  },
   'an empty revision re-plan stops the task': async function () {
     sendBack()
     HOOKS['task_A revision plan'] = function () { PLANS.task_A = [] }
