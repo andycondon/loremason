@@ -840,6 +840,25 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
     }
     return { ...p, briefs }
   }
+  // the planning pipeline of the plan, fix plan and revision re-plan: planner, coverage, normalise, derive, the caller's checks, splitWaves, then the planner's run log line
+  const planBriefs = async ({ head, prompt, label, contract, coverageLabel, coverageFailed, freshPath, check, finish, round, what }) => {
+    let p = await A(prompt, { label, phase: 'Build', agentType: 'foreman:planner', schema: S.plan })
+    let uncovered = []
+    if (good(p) && contract) {
+      const cov = await step(coverageLabel, 'Build',
+        `${head}\n\nFor each brief below, run mason toolset ${I.product} <its files> and return in uncovered the IDs of the briefs for which no toolset covers the files (the output's toolset is null, or the command fails).\n${p.briefs.map((b) => `- ${b.id}: ${((b.bounds && b.bounds.files) || []).join(' ')}`).join('\n')}`, S.coverage)
+      uncovered = good(cov) ? cov.uncovered : p.briefs.map((b) => b.id)
+      if (!good(cov) && coverageFailed) log(coverageFailed)
+    }
+    if (good(p)) p = normalise(p, contract, uncovered)
+    if (good(p)) p = await derive(p, freshPath)
+    if (good(p) && check) p = check(p)
+    if (good(p)) p = splitWaves(p)
+    if (good(p) && finish) p = finish(p)
+    planLine(round, what, p, label)
+    await flushLog()
+    return p
+  }
   // the task's count of 'contract wrong' reports, saved before the planner is called
   let cwCount = s.contractWrong || 0
   let cwActions = [...(s.contractActions || [])]
@@ -1335,7 +1354,9 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
         x.r = { ...x.r, ok: false, problem: 'not built: the change contract was sent back before its regate' }
         await saveBrief(x)
       }
-      return { sendBack, passed: [...resume.passed, ...verdicts.filter((x) => !x.skipped && good(x.r) && !x.regate).map((x) => x.b.id)] }
+      // every brief of an earlier wave passed, or the waves would have ended there
+      const earlier = briefs.filter((b) => b.wave < w).map((b) => b.id)
+      return { sendBack, passed: [...new Set([...resume.passed, ...earlier, ...verdicts.filter((x) => !x.skipped && good(x.r) && !x.regate).map((x) => x.b.id)])] }
     }
     // a brief that had failures deferred is gated again on the wave's final commit, once every brief of the wave has written
     const regates = verdicts.filter((x) => !x.skipped && good(x.r) && x.regate)
@@ -1456,7 +1477,6 @@ Return taskStart, trailer, contract.`, S.fresh)
     ? `- slow measurement: ${measured.results} (${measured.command})${measured.stopped ? '; it was stopped at its time limit, so plan without it' : measured.failed ? '; it failed, so plan without it' : ''}`
     : '- slow measurement: none'
   let planPrompt = null
-  let uncovered = []
   if (good(fresh)) {
     planPrompt = `${H('plan')}\n\nPlan task ${id}.
 - task: ${id}
@@ -1467,20 +1487,7 @@ Return taskStart, trailer, contract.`, S.fresh)
 - fresh symbol table: ${freshPath} (absent when no code changed)
 ${measureLine}
 Run no slow test and no slow measurement yourself. ${BRIEF_RULES}`
-    plan = await A(planPrompt,
-      { label: `${id} plan`, phase: 'Build', agentType: 'foreman:planner', schema: S.plan })
-    if (good(plan) && contractID) {
-      const cov = await step(`${id} coverage`, 'Build',
-        `${H('plan')}\n\nFor each brief below, run mason toolset ${I.product} <its files> and return in uncovered the IDs of the briefs for which no toolset covers the files (the output's toolset is null, or the command fails).\n${plan.briefs.map((b) => `- ${b.id}: ${((b.bounds && b.bounds.files) || []).join(' ')}`).join('\n')}`, S.coverage)
-      uncovered = good(cov) ? cov.uncovered : plan.briefs.map((b) => b.id)
-      if (!good(cov)) log(`${id}: coverage step failed; every brief is bounded by files alone`)
-    }
-    plan = normalise(plan, contractID, uncovered)
-    if (good(plan)) plan = await derive(plan, freshPath)
-    if (good(plan)) plan = wave0(plan, contractID)
-    if (good(plan)) plan = splitWaves(plan)
-    planLine(0, 'plan', plan, `${id} plan`)
-    await flushLog()
+    plan = await planBriefs({ head: H('plan'), prompt: planPrompt, label: `${id} plan`, contract: contractID, coverageLabel: `${id} coverage`, coverageFailed: `${id}: coverage step failed; every brief is bounded by files alone`, freshPath, check: (p) => wave0(p, contractID), round: 0, what: 'plan' })
   } else plan = { ok: false, problem: 'plan setup failed' }
   T.contract = contractID || T.contract
   if (!await done('plan', { task: id, branch: I.branch, trailer: good(fresh) ? trailer : null, savedTable: `${WT}/symbols.json`, freshTable: freshPath, setup: fresh, brief: planPrompt }, plan)) return { id, stages }
@@ -1505,17 +1512,19 @@ Run no slow test and no slow measurement yourself. ${BRIEF_RULES}`
       if (!good(fr)) { await record(RP, { task: id }, { ok: false, problem: 'revision plan setup failed' }, 'Build'); return { stopped: true } }
       const head = `${HEAD(RP)}\n- commit trailer: ${trailer}\n- saved symbol table: ${WT}/symbols.json\n- fresh symbol table: ${rFresh} (absent when no code changed)`
       const prompt = replanPrompt(head, id, revision.plan, planned, passed, revision.report, BRIEF_RULES)
-      let rp = await A(prompt, { label: `${id} revision plan`, phase: 'Build', agentType: 'foreman:planner', schema: S.plan })
-      if (good(rp)) {
-        const cov = await step(`${id} revision coverage`, 'Build',
-          `${HEAD(RP)}\n\nFor each brief below, run mason toolset ${I.product} <its files> and return in uncovered the IDs of the briefs for which no toolset covers the files (the output's toolset is null, or the command fails).\n${rp.briefs.map((b) => `- ${b.id}: ${((b.bounds && b.bounds.files) || []).join(' ')}`).join('\n')}`, S.coverage)
-        rp = normalise(rp, contractID, good(cov) ? cov.uncovered : rp.briefs.map((b) => b.id))
-      }
-      if (good(rp)) rp = await derive(rp, rFresh)
-      if (good(rp)) rp = splitWaves(rp)
-      if (good(rp)) rp = { ...rp, briefs: rp.briefs.map((b) => ({ ...b, inline: true })) }
-      planLine(revision.round, 'revision plan', rp, `${id} revision plan`)
-      await flushLog()
+      const rp = await planBriefs({
+        head: HEAD(RP), prompt, label: `${id} revision plan`, contract: contractID, coverageLabel: `${id} revision coverage`, freshPath: rFresh, round: revision.round, what: 'revision plan',
+        check: (p) => {
+          const ids = p.briefs.map((b) => b.id)
+          const zero = p.briefs.filter((b) => b.wave === 0).map((b) => b.id)
+          const missing = planned.filter((b) => !passed.includes(b.id) && !ids.includes(b.id)).map((b) => b.id)
+          const problem = !ids.length ? 'the revision plan has no briefs'
+            : zero.length > 1 ? `the revision plan has ${zero.length} wave 0 briefs (${zero.join(', ')}); at most one is allowed`
+              : missing.length ? `the revision plan leaves out briefs not yet built: ${missing.join(', ')}` : ''
+          return problem ? { ...p, ok: false, problem } : p
+        },
+        finish: (p) => ({ ...p, briefs: p.briefs.map((b) => ({ ...b, inline: true })) }),
+      })
       await record(RP, { task: id, brief: prompt }, rp || { ok: false, problem: 'revision plan failed' }, 'Build')
       if (!good(rp)) return { stopped: true }
       if ((rp.contradicts || []).length) return { pick: rp.contradicts }
@@ -1627,7 +1636,6 @@ Return the whole brief in brief.`, S.reviewBrief)
 If nothing changed, or the command is none, write no file. Change nothing else.`)
       let fp
       let prompt = null
-      let uncovered = []
       if (good(fresh)) {
         prompt = `${HEAD(`${RD}/fix-plan`)}\n\nCut the open review findings of task ${id}'s change into fix briefs, by the same rules and schema as a plan.
 - task: ${id}
@@ -1639,26 +1647,18 @@ If nothing changed, or the command is none, write no file. Change nothing else.`
 - findings:
 ${rv.findings.map((f) => `  - ${f}`).join('\n')}
 Run no slow test and no slow measurement yourself. Give the fix briefs ids F1, F2, ... in order and waves from 1; there is no wave 0. A fix brief's test is its one fast test command: it runs no slow test. ${BRIEF_RULES}`
-        fp = await A(prompt, { label: `${id} fix plan ${n}`, phase: 'Build', agentType: 'foreman:planner', schema: S.plan })
-        if (good(fp) && contractID) {
-          const cov = await step(`${id} fix coverage ${n}`, 'Build',
-            `${HEAD(`${RD}/fix-plan`)}\n\nFor each brief below, run mason toolset ${I.product} <its files> and return in uncovered the IDs of the briefs for which no toolset covers the files (the output's toolset is null, or the command fails).\n${fp.briefs.map((b) => `- ${b.id}: ${((b.bounds && b.bounds.files) || []).join(' ')}`).join('\n')}`, S.coverage)
-          uncovered = good(cov) ? cov.uncovered : fp.briefs.map((b) => b.id)
-          if (!good(cov)) log(`${id}: round ${n}: fix coverage step failed; every fix brief is bounded by files alone`)
-        }
-        fp = normalise(fp, contractID, uncovered)
-        if (good(fp)) fp = await derive(fp, fixFresh)
-        if (good(fp)) {
-          const zero = fp.briefs.find((b) => b.wave === 0)
-          if (zero) fp = { ...fp, ok: false, problem: `fix brief ${zero.id}: wave 0; fix briefs start at wave 1` }
-        }
-        if (good(fp) && (fp.briefs.length === 0 || (fp.gaps || []).length)) {
-          fp = { ...fp, ok: false, problem: `the fix plan can't cut ${fp.briefs.length === 0 ? 'any brief' : 'every finding'} (${(fp.gaps || []).join('; ') || 'no briefs returned'}); findings left open: ${rv.findings.join('; ')}` }
-        }
-        if (good(fp)) fp = splitWaves(fp)
-        if (good(fp)) fp = { ...fp, briefs: fp.briefs.map((b, k) => ({ ...b, id: `F${k + 1}`, inline: true })) }
-        planLine(n, `fix plan ${n}`, fp, `${id} fix plan ${n}`)
-        await flushLog()
+        fp = await planBriefs({
+          head: HEAD(`${RD}/fix-plan`), prompt, label: `${id} fix plan ${n}`, contract: contractID, coverageLabel: `${id} fix coverage ${n}`, coverageFailed: `${id}: round ${n}: fix coverage step failed; every fix brief is bounded by files alone`, freshPath: fixFresh, round: n, what: `fix plan ${n}`,
+          check: (p) => {
+            const zero = p.briefs.find((b) => b.wave === 0)
+            if (zero) return { ...p, ok: false, problem: `fix brief ${zero.id}: wave 0; fix briefs start at wave 1` }
+            if (p.briefs.length === 0 || (p.gaps || []).length) {
+              return { ...p, ok: false, problem: `the fix plan can't cut ${p.briefs.length === 0 ? 'any brief' : 'every finding'} (${(p.gaps || []).join('; ') || 'no briefs returned'}); findings left open: ${rv.findings.join('; ')}` }
+            }
+            return p
+          },
+          finish: (p) => ({ ...p, briefs: p.briefs.map((b, k) => ({ ...b, id: `F${k + 1}`, inline: true })) }),
+        })
       } else fp = { ok: false, problem: 'fix plan setup failed' }
       if (!await save('fix-plan', { findings: rv.findings, brief: prompt }, fp)) return { id, stages }
       if ((fp.contradicts || []).length) return blockOnPick(fp.contradicts)

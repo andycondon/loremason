@@ -1663,6 +1663,30 @@ function sendBack() {
 }
 
 var REVISION_TESTS = {
+  'an empty revision re-plan stops the task': async function () {
+    sendBack()
+    HOOKS['task_A revision plan'] = function () { PLANS.task_A = [] }
+    var r = await runOnce()
+    eq('no re-planned brief built', CALLS.some(function (c) { return /^task_A revision B\d/.test(c) }), false)
+    eq('plan not ok', latestLog('planner').filter(function (l) { return l.what === 'revision plan' }).map(function (l) { return l.ended !== 'ok' }), [true])
+    eq('not finished', r.finished, false)
+  },
+  'a revision re-plan that leaves out an unbuilt brief stops the task': async function () {
+    sendBack()
+    PLANS.task_A = [brief('B1', 0, ['t1']), brief('B2', 1, ['f2']), brief('B3', 2, ['f3'])]
+    var r = await runOnce()
+    eq('B2 not built', has('task_A revision B2'), false)
+    eq('names B3', latestLog('planner').filter(function (l) { return l.what === 'revision plan' }).map(function (l) { return l.ended.indexOf('B3') >= 0 }), [true])
+    eq('not finished', r.finished, false)
+  },
+  'a revision re-plan with two wave 0 briefs stops the task': async function () {
+    sendBack()
+    HOOKS['task_A revision plan'] = function () { PLANS.task_A = [brief('B4', 0, ['t4']), brief('B5', 0, ['t5']), brief('B2', 1, ['f2'])] }
+    var r = await runOnce()
+    eq('wave 0 briefs not built', has('task_A revision B4') || has('task_A revision B5'), false)
+    eq('names wave 0', latestLog('planner').filter(function (l) { return l.what === 'revision plan' }).map(function (l) { return l.ended.indexOf('wave 0') >= 0 }), [true])
+    eq('not finished', r.finished, false)
+  },
   'a contract wrong report no re-cut can fit sends the change contract back to its drafter with the report': async function () {
     sendBack()
     var r = await runOnce()
