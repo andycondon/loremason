@@ -597,10 +597,11 @@ async function buildTaskIn(id, pos, s, T) {
   }
 
   // contract: draft, review and accept (or re-check) the task's change contract
-  async function contract() {
-    const CF = `${TF}/contract`
+  async function contract(rev) {
+    const CF = rev ? `${TF}/revision/contract` : `${TF}/contract`
     const CH = HEAD(CF)
-    const st = await step(`${id} contract state`, 'Build',
+    const LP = rev ? `${id} revision` : id
+    const st = await step(`${LP} contract state`, 'Build',
       `${CH}\n\nRead mason show ${id} (the plans in by derived_from, each with its status) and run mason gate ${id}. Return state:
 - none: no plan derived from the task is in force (there is none, or all are dropped);
 - proposed: a plan derived from the task is proposed;
@@ -608,7 +609,7 @@ async function buildTaskIn(id, pos, s, T) {
 - ready: gate exits 0 and the task has an accepted change contract.
 Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, the number of this draft's review rounds already recorded, counted as the 'Count the rounds' section of ${SKILL('review-change-contract')} counts them (round records on the plan's current revision, observed after its latest re-draft record), else 0. Return lastReport: for proposed with priorRounds above 0, the body of the latest of those round records, word for word, else empty.`, S.contractState)
     if (!good(st)) { await record(CF, { task: id }, st || { ok: false, problem: 'state step failed' }, 'Build'); log(`${id}: contract state failed`); return false }
-    if (st.state === 'ready') return true
+    if (st.state === 'ready' && (!rev || rev.state !== 'sent')) return true
     const info = { task: id, state: st.state, plan: st.plan, rounds: 0, verdicts: [], decisions: [] }
     const finish = async (ok, extra) => {
       const out = { ok, problem: ok ? '' : (extra || 'contract not accepted'), ...info }
@@ -628,13 +629,13 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
     let drafterN = 0
     const contradiction = async (d, agentLabel) => {
       info.decisions.push(...(d.decisions || [])); T.decisions.push(...(d.decisions || [])); T.contradicts.push(...(d.contradicts || []))
-      logLine({ kind: 'contract-drafter', task: id, what: `drafter ${++drafterN}`, decisions: d.decisions || [], contradicts: d.contradicts || [], ended: 'ok', cost: { model: 'opus', agents: 1 } }, [agentLabel])
+      logLine({ kind: 'contract-drafter', task: id, what: `${rev ? 'revision ' : ''}drafter ${++drafterN}`, decisions: d.decisions || [], contradicts: d.contradicts || [], ended: 'ok', cost: { model: 'opus', agents: 1 } }, [agentLabel])
       await flushLog()
       return (d.contradicts || []).length ? blockWith(`${id}: the change contract's pick contradicts ${d.contradicts.join(', ')}`, '', [], 'contradicts') : null
     }
     const verdictOf = (r) => verdictLine(r) || 'needs changes'
     const acceptPlan = async () => {
-      const acc = await step(`${id} accept contract`, 'Build',
+      const acc = await step(`${LP} accept contract`, 'Build',
         `${CH}\n\nRun mason show ${plan}. Only if its status is proposed, run mason status accepted --by ${ACTOR} ${plan}, then confirm with mason show and mason gate ${id}. Return ok false if the plan isn't accepted.`)
       return finish(!!good(acc), good(acc) ? '' : 'accept failed')
     }
@@ -642,7 +643,27 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
     const brief = (mode) => `${CH}\n\nDraft a change contract in mode ${mode}.\n- task: ${id}\n- workspace: ${I.workspace}\n- product: ${I.product}, its run worktree ${I.worktree}\n- initiative slug: the initiative the task is part_of (read it with mason show ${id})\nThis is a run from PRD ${I.prd}: do your In a run steps.\nReturn noSymbols true when your report is the ### No symbols one; plan is the plan's ID; decisions are the IDs of the decisions you recorded and contradicts the IDs your pick contradicts (empty when none).`
     let plan = st.plan
     let prior = 0
-    if (st.state === 'none') {
+    // the prompt that records a re-draft of the plan
+    const redraft = () => `${CH}\n\nThe plan ${plan} was re-drafted. Write the re-draft evidence record exactly as the 'After the drafter' section of ${SKILL('draft-change-contract')} says for a re-draft (its title form, count and body). Then run mason sync and mason validate and fix what they report about the evidence record.`
+    if (rev && rev.state === 'sent') {
+      const fail = (why) => blockWith(`${id}: the change contract's revision failed: ${why}`, '', [], 'other')
+      if (st.state !== 'ready' && st.state !== 'proposed') return fail(`its state is ${st.state}`)
+      if (st.state === 'ready') {
+        const ro = await step(`${id} reopen contract after report`, 'Build', `${CH}\n\nRun mason status proposed --by ${ACTOR} ${st.plan} (a plan's status doesn't seal it, so mason revise isn't needed), then confirm with mason show ${st.plan}.`)
+        if (!good(ro)) return fail('could not reopen the contract')
+      }
+      const d = await A(brief(`revise ${st.plan}`) + sentBackText(st.plan, rev.id, rev.report, rev.why), { label: `${id} revise contract after report`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
+      if (!good(d)) return fail(`the drafter failed${d ? ': ' + d.problem : ''}`)
+      { const b = await contradiction(d, `${id} revise contract after report`); if (b) return b }
+      if (!d.plan || d.noSymbols) return fail('the drafter returned no revision')
+      plan = d.plan
+      const rd = await step(`${LP} record re-draft`, 'Build', redraft())
+      if (!good(rd)) return finish(false, 're-draft not recorded')
+      rev.state = 'drafted'
+      await saveCw()
+    } else if (rev) {
+      prior = st.priorRounds || 0
+    } else if (st.state === 'none') {
       const d = await A(brief('new'), { label: `${id} draft contract`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
       if (!good(d)) return finish(false, 'drafter failed' + (d ? ': ' + d.problem : ''))
       { const b = await contradiction(d, `${id} draft contract`); if (b) return b }
@@ -663,8 +684,7 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
       if (!good(d)) return finish(false, 'drafter failed' + (d ? ': ' + d.problem : ''))
       { const b = await contradiction(d, `${id} revise contract`); if (b) return b }
       plan = d.plan || st.plan
-      const rd = await step(`${id} record re-draft`, 'Build',
-        `${CH}\n\nThe plan ${plan} was re-drafted. Write the re-draft evidence record exactly as the 'After the drafter' section of ${SKILL('draft-change-contract')} says for a re-draft (its title form, count and body). Then run mason sync and mason validate and fix what they report about the evidence record.`)
+      const rd = await step(`${LP} record re-draft`, 'Build', redraft())
       if (!good(rd)) return finish(false, 're-draft not recorded')
     } else {
       prior = st.priorRounds || 0
@@ -678,23 +698,23 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
     if (prior >= 3) return unsettled(lastVerdict, report)
     if (prior > 0) {
       const f = await A(`${CH}\n\nApply the last review round's fixes, resuming a run. This is a run from PRD ${I.prd}: do your In a run steps.\n- task: ${id}\n- workspace: ${I.workspace}\n- mode: fix ${plan}\n- report, word for word:\n${report}\nReturn plan (its ID), noSymbols false, decisions and contradicts.`,
-        { label: `${id} resume fix contract`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
+        { label: `${LP} resume fix contract`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
       if (!good(f)) return finish(false, 'resume fix step failed')
-      { const b = await contradiction(f, `${id} resume fix contract`); if (b) return b }
+      { const b = await contradiction(f, `${LP} resume fix contract`); if (b) return b }
     }
     for (let n = prior + 1; n <= 3; n++) {
       info.rounds = n
-      const pc = await step(`${id} pre-round check ${n}`, 'Build',
+      const pc = await step(`${LP} pre-round check ${n}`, 'Build',
         `${CH}\n\nDo the pre-round check, the 'Check the contract before the round' section of ${SKILL('review-change-contract')}, for plan ${plan}. Use a scratch clone of ${I.worktree}; change nothing in the worktree. Return passed true when both checks pass (or when the check can't run and that section says to go on to the round). When it fails, passed is false and report is that section's failure report, word for word. The report is empty when passed.`, S.precheck)
       if (!good(pc)) return finish(false, 'pre-round check step failed')
       let verdict
       if (!pc.passed && n === 3) return blockWith(`${plan} and ${id}: the change contract's examples don't build`, 'needs changes', [pc.report], 'examples do not build')
       if (!pc.passed) { report = pc.report; verdict = 'needs changes' }
       else {
-        const rb = await step(`${id} contract review brief ${n}`, 'Build',
+        const rb = await step(`${LP} contract review brief ${n}`, 'Build',
           `${CH}\n\nBuild the reviewer's brief for round ${n} of plan ${plan}, word for word as the 'Run a round' section of ${SKILL('review-change-contract')} gives it, including its 'In a run' bullet (this is a run from PRD ${I.prd}), filled in: the plan ${plan}, task ${id}, the task's accepted decisions (its 'Gather the decisions' section), product ${I.product} at ${I.worktree}, the round number${n > 1 ? ', and the previous round\'s report word for word with which of its fixes the drafter applied (previous report:\n' + report + ')' : ''}. Paste in the text of ${SKILL('testing-method')}, word for word. Return the whole brief in brief.`, S.contractBrief)
         if (!good(rb)) return finish(false, 'review brief step failed')
-        const rv = await A(rb.brief, { label: `${id} contract review ${n}`, phase: 'Build', model: 'opus', agentType: 'loremason:reviewer', schema: S.contractReview })
+        const rv = await A(rb.brief, { label: `${LP} contract review ${n}`, phase: 'Build', model: 'opus', agentType: 'loremason:reviewer', schema: S.contractReview })
         if (!good(rv)) return finish(false, 'reviewer failed')
         report = rv.report
         // the report's 'Block:' line decides; the structured field counts only when the report has none
@@ -708,15 +728,16 @@ Return plan (the plan's ID, or empty for none) and priorRounds: for proposed, th
         verdict = last === 'ready' && rv.verdict === 'ready' ? 'ready' : (last === rv.verdict ? rv.verdict : 'needs changes')
       }
       info.verdicts.push(verdict)
-      const sv = await step(`${id} save contract round ${n}`, 'Build',
+      if (rev) { logLine({ kind: 'contract-round', task: id, what: `revision round ${n}`, examplesBuilt: !!pc.passed, verdict }); await flushLog() }
+      const sv = await step(`${LP} save contract round ${n}`, 'Build',
         `${CH}\n\nRun mason show ${plan} and take its current (last) revision <rev>. Write this round's evidence record as the 'After each round' section of ${SKILL('review-change-contract')} says (its title form and count), about ${plan}, with this report in its body word for word, once. Then run mason sync and mason validate and fix what they report about the evidence record.\n\nReport:\n${report}`)
       if (!good(sv)) return finish(false, 'round not saved')
       if (verdict === 'ready') return acceptPlan()
       if (n < 3) {
         const f = await A(`${CH}\n\nApply this review round's fixes. This is a run from PRD ${I.prd}: do your In a run steps.\n- task: ${id}\n- workspace: ${I.workspace}\n- mode: fix ${plan}\n- report, word for word:\n${report}\nReturn plan (its ID), noSymbols false, decisions and contradicts.`,
-          { label: `${id} fix contract ${n}`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
+          { label: `${LP} fix contract ${n}`, phase: 'Build', model: 'opus', agentType: 'foreman:change-contract-drafter', schema: S.contractDraft })
         if (!good(f)) return finish(false, 'fix step failed')
-        { const b = await contradiction(f, `${id} fix contract ${n}`); if (b) return b }
+        { const b = await contradiction(f, `${LP} fix contract ${n}`); if (b) return b }
       }
     }
     return unsettled(info.verdicts[info.verdicts.length - 1] || 'needs changes', report)
