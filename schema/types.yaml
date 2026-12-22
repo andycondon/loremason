@@ -45,8 +45,8 @@
 #                   {at, to}: `mason new` and `mason revise` on the record set a holder whose
 #                   status is in `at` to `to`, with a trail naming the record, and write no
 #                   revision; each holder type needs a status_set_field. At a status in `at` the
-#                   holder is locked: changing it or the record needs `--reopen`. Its in-force state and
-#                   sealed key follow the status it reads. Validate warns about a record that
+#                   holder is locked: changing it or the record needs `--reopen`. The record's in-force
+#                   state and sealed key follow the status it reads. Validate warns about a record that
 #                   stores an in-force status it takes from a holder, and `mason sync` removes
 #                   it; a record with two holders is an error. Optional.
 # closed            Statuses (from the type's schema) that mean the record is no longer in force

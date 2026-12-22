@@ -146,3 +146,22 @@ func TestStatusFromChecks(t *testing.T) {
 		t.Errorf("holder with no status_set_field: %v", err)
 	}
 }
+
+// A type takes its lock from the type that reopens it, and a second type that
+// reopens it differently is an error.
+func TestSetLocked(t *testing.T) {
+	r := &Registry{Types: maps.Clone(coreTypes(t).Types)} // the parsed core is shared
+	prd := *r.Types["prd"]
+	prd.Locked = nil
+	r.Types["prd"] = &prd
+	if err := r.setLocked(r.Types["requirement"]); err != nil || prd.Locked == nil || prd.Locked.To != "proposed" {
+		t.Fatalf("locked %+v, %v", prd.Locked, err)
+	}
+	other := *r.Types["requirement"]
+	from := *other.StatusFrom
+	from.Reopens = &Reopen{At: []string{"accepted"}, To: "leaning"}
+	other.StatusFrom = &from
+	if err := r.setLocked(&other); err == nil || !strings.Contains(err.Error(), "reopens it differently") {
+		t.Errorf("got %v", err)
+	}
+}

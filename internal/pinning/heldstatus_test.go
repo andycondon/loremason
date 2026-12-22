@@ -9,6 +9,8 @@ import (
 
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func heldPRD(id, status string) string {
@@ -208,6 +210,23 @@ func TestReviseReopensTheLockedRecordItself(t *testing.T) {
 			t.Errorf("breaking %v: %d revisions, want %d", breaking, len(prd.Revisions), revs+1)
 		}
 	}
+}
+
+// An accepted PRD that nothing pins needs no new revision, but revising it
+// still puts it back to proposed, rather than leaving it to be edited while
+// accepted.
+func TestReviseReopensALockedRecordNothingSeals(t *testing.T) {
+	w := testws.New(t, map[string]string{"prd/prd_a1a1a1.md": heldPRD("prd_a1a1a1", "accepted")})
+	res := checked(t, w)
+	n := res.Graph.Node("prd_a1a1a1")
+	revs := len(n.Revisions)
+	require.False(t, n.Sealed(n.Revisions[revs-1].Rev), "something seals the PRD")
+	p, err := Revise(n, true, res.Broken(), today, "", Trail{Session: "s1"})
+	require.NoError(t, err)
+	require.NoError(t, Apply(w.Root, p))
+	prd := w.Node("prd_a1a1a1")
+	assert.Equal(t, "proposed", prd.Status())
+	assert.Len(t, prd.Revisions, revs)
 }
 
 // An accepted PRD and its requirements are locked, and the refusal names the
