@@ -98,6 +98,7 @@ classDiagram
     plan: Plan?
     briefs: BriefResult[]
     suite: SuiteResult?
+    review: CodeReview?
     openItems: OpenItem[]
     stop: Stop?
   }
@@ -150,6 +151,10 @@ classDiagram
     during: Status
     detail: string
   }
+  class CodeReview {
+    findings: int
+    fixes: Brief[]
+  }
   class SuiteResult {
     commit: Commit
     passed: bool
@@ -160,6 +165,7 @@ classDiagram
   TaskState *-- BriefResult
   TaskState *-- OpenItem
   TaskState *-- SuiteResult
+  TaskState *-- CodeReview
   TaskState *-- Stop
   Plan *-- Symbol
   Plan *-- ScenarioTest
@@ -195,10 +201,12 @@ Each reads and writes the state itself, and prints JSON for the script. Each wri
 | `mason run …` | Does |
 |---|---|
 | `start` | Makes the run, or finds the unfinished one. Puts the worktree back if it is missing. Prints every task's state. |
+| `save-tasks` | Takes the written tasks. Refuses one that isn't accepted, or a circle of blockers. Saves each as waiting, in build order. |
 | `save-plan` | Refuses a plan where a wave has two briefs changing one file, a scenario has no test, or a brief has no test command. Saves it. |
 | `check-wave` | Finds each brief's commits, then runs format, build, static check and its test on a clean checkout. Records what passed. |
 | `check-task` | Runs the full test suite, then the slow tests under a time limit. |
-| `finish-task` | Refuses while the last full suite didn't pass. Records the open items. |
+| `save-review` | Records the code review: how many findings, and the briefs that fix them. |
+| `finish-task` | Refuses until the code review is saved, its fixes are built and the full suite passed on the latest commit. Records the open items. |
 | `stop-task` | Records the reason and throws away uncommitted changes. |
 | `status` | Prints each task's state, for status updates. |
 | `end` | Writes the end-of-run list and the stats line. |
