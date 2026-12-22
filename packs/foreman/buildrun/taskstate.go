@@ -1,0 +1,196 @@
+package buildrun
+
+import (
+	"fmt"
+	"slices"
+)
+
+// refuse is the error of a transition the task's state doesn't allow: asked
+// says what was asked, and why, when not empty, what stands in the way.
+func (t *TaskState) refuse(asked, why string) error {
+	if why == "" {
+		return fmt.Errorf("%s is %s: it can't %s", t.Task, t.Status, asked)
+	}
+	return fmt.Errorf("%s is %s: it can't %s: %s", t.Task, t.Status, asked, why)
+}
+
+// BeginPlanning moves a waiting task to planning, with head the commit its
+// work starts from.
+func (t *TaskState) BeginPlanning(head Commit) error {
+	if t.Status != Waiting {
+		return t.refuse("begin planning", "")
+	}
+	t.Status, t.StartCommit = Planning, head
+	return nil
+}
+
+// SavePlan gives a planning task its reviewed plan and moves it to building.
+// It refuses a plan with problems (Plan.Check, given the task's scenarios),
+// and names each.
+func (t *TaskState) SavePlan(p *Plan, scenarios []string) error {
+	if t.Status != Planning {
+		return t.refuse("save a plan", "")
+	}
+	if problems := p.Check(scenarios); len(problems) > 0 {
+		return t.refuse("save the plan", list(problems))
+	}
+	t.Status, t.Plan, t.Briefs = Building, p, nil
+	return nil
+}
+
+// RecordBrief records how a brief went: one of the plan's while building, or
+// one of the code review's fixes while in review. A final result isn't
+// replaced. A building task whose plan's briefs all have a final result moves
+// to in_review.
+func (t *TaskState) RecordBrief(r BriefResult) error {
+	asked := fmt.Sprintf("record brief %s", r.Brief)
+	var briefs []Brief
+	switch {
+	case t.Status == Building && t.Plan != nil:
+		briefs = t.Plan.Briefs
+	case t.Status == InReview && t.Review != nil:
+		briefs = t.Review.Fixes
+	default:
+		return t.refuse(asked, "")
+	}
+	if !slices.ContainsFunc(briefs, func(b Brief) bool { return b.ID == r.Brief }) {
+		return t.refuse(asked, "it has no such brief to build")
+	}
+	i := slices.IndexFunc(t.Briefs, func(have BriefResult) bool { return have.Brief == r.Brief })
+	switch {
+	case i < 0:
+		t.Briefs = append(t.Briefs, r)
+	case t.Briefs[i].Final():
+		return t.refuse(asked, "the brief already has its final result")
+	default:
+		t.Briefs[i] = r
+	}
+	if t.Status == Building && t.allFinal(briefs) {
+		t.Status = InReview
+	}
+	return nil
+}
+
+// RecordSuite records the last run of the full test suite on a task that is
+// building or in review.
+func (t *TaskState) RecordSuite(s SuiteResult) error {
+	if t.Status != Building && t.Status != InReview {
+		return t.refuse("record a test suite", "")
+	}
+	t.Suite = &s
+	return nil
+}
+
+// SaveReview records the code review of a task in review, once. Its fix
+// briefs are held to the rules of a plan's (Plan.Check), and may not reuse a
+// plan brief's ID, since results are kept by ID.
+func (t *TaskState) SaveReview(r CodeReview) error {
+	if t.Status != InReview {
+		return t.refuse("save a code review", "")
+	}
+	if t.Review != nil {
+		return t.refuse("save a code review", "it has one already")
+	}
+	var taken []Brief
+	if t.Plan != nil {
+		taken = t.Plan.Briefs
+	}
+	if problems := briefProblems(r.Fixes, taken); len(problems) > 0 {
+		return t.refuse("save the code review", list(problems))
+	}
+	t.Review = &r
+	return nil
+}
+
+// Finish moves a task in review to finished, when head, the branch's head
+// commit, is where the work stands: the code review is saved, each of its fix
+// briefs has a final result, and the last full test suite passed on head.
+func (t *TaskState) Finish(head Commit) error {
+	const asked = "finish"
+	switch {
+	case t.Status != InReview:
+		return t.refuse(asked, "")
+	case t.Review == nil:
+		return t.refuse(asked, "its code review isn't saved")
+	case !t.allFinal(t.Review.Fixes):
+		return t.refuse(asked, "the code review's fixes aren't all built")
+	case t.Suite == nil:
+		return t.refuse(asked, "the full test suite hasn't run")
+	case !t.Suite.Passed:
+		why := "the last full test suite failed"
+		if t.Suite.Failure != "" {
+			why += ": " + t.Suite.Failure
+		}
+		return t.refuse(asked, why)
+	case t.Suite.Commit != head:
+		return t.refuse(asked, fmt.Sprintf("the full test suite passed on %s, and the branch is now at %s", t.Suite.Commit, head))
+	}
+	t.Status = Finished
+	return nil
+}
+
+// Stop stops a task that is planning, building or in review, recording why
+// and the status it stopped in.
+func (t *TaskState) Stop(reason StopReason, detail string) error {
+	if t.Status != Planning && t.Status != Building && t.Status != InReview {
+		return t.refuse("stop", "")
+	}
+	if !slices.Contains(StopReasons, reason) {
+		return t.refuse("stop", fmt.Sprintf("%q isn't a stop reason; give one of %s", reason, joined(StopReasons)))
+	}
+	t.Stopped, t.Status = &Halt{Reason: reason, During: t.Status, Detail: detail}, Stopped
+	return nil
+}
+
+// Resume takes up a task again when its run is started again, from what it
+// has kept. With no plan it goes back to planning with nothing else kept but
+// its start commit. With a plan brief that has neither passed nor failed for
+// good it goes to building, those briefs' results dropped. Otherwise it goes
+// to in_review, with the code review, its fixes' results and the last test
+// suite cleared. A stopped task resumes the same way. A waiting task has
+// nothing to resume, and a finished one is never reopened.
+func (t *TaskState) Resume() error {
+	if t.Status == Waiting || t.Status == Finished {
+		return t.refuse("resume", "")
+	}
+	t.Stopped, t.Review, t.Suite = nil, nil, nil
+	if t.Plan == nil {
+		t.Status, t.Briefs, t.OpenItems = Planning, nil, nil
+		return nil
+	}
+	t.Briefs = slices.DeleteFunc(t.Briefs, func(r BriefResult) bool {
+		return !r.Final() || !slices.ContainsFunc(t.Plan.Briefs, func(b Brief) bool { return b.ID == r.Brief })
+	})
+	t.Status = InReview
+	if !t.allFinal(t.Plan.Briefs) {
+		t.Status = Building
+	}
+	return nil
+}
+
+// Remaining lists the briefs still to build: the plan's while building, and
+// the code review's fixes while in review, that have no final result.
+func (t *TaskState) Remaining() []Brief {
+	var briefs []Brief
+	switch {
+	case t.Status == Building && t.Plan != nil:
+		briefs = t.Plan.Briefs
+	case t.Status == InReview && t.Review != nil:
+		briefs = t.Review.Fixes
+	}
+	var left []Brief
+	for _, b := range briefs {
+		if !t.final(b.ID) {
+			left = append(left, b)
+		}
+	}
+	return left
+}
+
+func (t *TaskState) final(id BriefID) bool {
+	return slices.ContainsFunc(t.Briefs, func(r BriefResult) bool { return r.Brief == id && r.Final() })
+}
+
+func (t *TaskState) allFinal(briefs []Brief) bool {
+	return !slices.ContainsFunc(briefs, func(b Brief) bool { return !t.final(b.ID) })
+}

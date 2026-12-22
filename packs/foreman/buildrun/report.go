@@ -1,0 +1,63 @@
+package buildrun
+
+// Report is a run as `mason run` prints it: the run, each task's state in
+// words and as its value, in build order, the next task to build and the
+// tasks a stopped one holds back.
+type Report struct {
+	Run
+	RunFolder Path         `json:"runFolder"`
+	Tasks     []TaskReport `json:"tasks"`
+	Next      RecordID     `json:"next"` // "" when there is none
+	HeldBack  []Held       `json:"heldBack"`
+}
+
+// TaskReport is one task as printed.
+type TaskReport struct {
+	Task            RecordID `json:"task"`
+	Status          Status   `json:"status"`
+	State           string   `json:"state"` // Status in words
+	StartCommit     Commit   `json:"startCommit,omitempty"`
+	RemainingBriefs []Brief  `json:"remainingBriefs"`
+	Stopped         *Halt    `json:"stop,omitempty"`
+}
+
+// Report returns the task as printed.
+func (t *TaskState) Report() TaskReport {
+	remaining := t.Remaining()
+	if remaining == nil {
+		remaining = []Brief{}
+	}
+	return TaskReport{
+		Task:            t.Task,
+		Status:          t.Status,
+		State:           t.Status.String(),
+		StartCommit:     t.StartCommit,
+		RemainingBriefs: remaining,
+		Stopped:         t.Stopped,
+	}
+}
+
+// Report returns the run as printed, with its tasks ordered by blockers.
+func (r *Run) Report(blockers Blockers) (Report, error) {
+	rep := Report{Run: *r, RunFolder: r.Folder, Tasks: []TaskReport{}, HeldBack: []Held{}}
+	tasks, err := r.InOrder(blockers)
+	if err != nil {
+		return Report{}, err
+	}
+	for _, t := range tasks {
+		rep.Tasks = append(rep.Tasks, t.Report())
+	}
+	next, err := r.Next(blockers)
+	if err != nil {
+		return Report{}, err
+	}
+	if next != nil {
+		rep.Next = next.Task
+	}
+	held, err := r.HeldBack(blockers)
+	if err != nil {
+		return Report{}, err
+	}
+	rep.HeldBack = append(rep.HeldBack, held...)
+	return rep, nil
+}

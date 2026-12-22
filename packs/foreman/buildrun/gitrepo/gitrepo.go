@@ -1,0 +1,97 @@
+// Package gitrepo is buildrun.Git over the git program.
+package gitrepo
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/andycondon/loremason/packs/foreman/buildrun"
+)
+
+// Repo runs git for a build run.
+type Repo struct {
+	// Env is the environment git runs with. The variables that would point it
+	// at a repository other than the folder asked about (GIT_DIR and its
+	// kin, as inside a git hook) are left out.
+	Env []string
+}
+
+var _ buildrun.Git = Repo{}
+
+func (r Repo) git(dir buildrun.Path, args ...string) (string, error) {
+	cmd := exec.Command("git", append([]string{"-C", string(dir)}, args...)...)
+	cmd.Env = slices.DeleteFunc(slices.Clone(r.Env), func(v string) bool {
+		name, _, _ := strings.Cut(v, "=")
+		return slices.Contains([]string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"}, name)
+	})
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("git %s in %s: %w: %s", strings.Join(args, " "), dir, err, strings.TrimSpace(errOut.String()))
+	}
+	return strings.TrimSpace(out.String()), nil
+}
+
+// AddWorktree runs git worktree add with a new branch at base.
+func (r Repo) AddWorktree(repo, worktree buildrun.Path, branch string, base buildrun.Commit) error {
+	_, err := r.git(repo, "worktree", "add", "-q", "-b", branch, string(worktree), string(base))
+	return err
+}
+
+// RestoreWorktree runs git worktree add on the existing branch, first
+// dropping git's note of the worktree that was there.
+func (r Repo) RestoreWorktree(repo, worktree buildrun.Path, branch string) error {
+	// It fails when git has no such note, as after git worktree remove.
+	_, _ = r.git(repo, "worktree", "remove", string(worktree))
+	_, err := r.git(repo, "worktree", "add", "-q", string(worktree), branch)
+	return err
+}
+
+// Head returns the commit checked out in dir.
+func (r Repo) Head(dir buildrun.Path) (buildrun.Commit, error) {
+	out, err := r.git(dir, "rev-parse", "--verify", "HEAD")
+	return buildrun.Commit(out), err
+}
+
+// CurrentBranch returns the branch checked out in dir, or "".
+func (r Repo) CurrentBranch(dir buildrun.Path) (string, error) {
+	return r.git(dir, "branch", "--show-current")
+}
+
+// BranchExists reports whether the repository has branch.
+func (r Repo) BranchExists(repo buildrun.Path, branch string) (bool, error) {
+	_, err := r.git(repo, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// Discard resets the worktree to its head and removes its untracked files,
+// keeping ignored ones.
+func (r Repo) Discard(worktree buildrun.Path) error {
+	top, err := r.git(worktree, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return err
+	}
+	if !samePath(top, string(worktree)) {
+		return fmt.Errorf("%s isn't the top of a worktree, so nothing in it was thrown away", worktree)
+	}
+	if _, err := r.git(worktree, "reset", "-q", "--hard"); err != nil {
+		return err
+	}
+	_, err = r.git(worktree, "clean", "-q", "-fd")
+	return err
+}
+
+func samePath(a, b string) bool {
+	ra, errA := filepath.EvalSymlinks(a)
+	rb, errB := filepath.EvalSymlinks(b)
+	return errA == nil && errB == nil && ra == rb
+}
