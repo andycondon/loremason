@@ -882,14 +882,14 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
     return record(`${TF}/contract-wrong`, { task: id }, { ok: true, problem: '', count: cwCount, actions: cwActions, ...(revision ? { revision: kept } : {}) }, 'Build')
   }
   // runs the waves of briefs in folder: what a run saved there is in resume (passed, implemented, failed); label goes before each step label
-  // runWaves builds the briefs wave by wave; round is 0 for the waves stage and n for fix round n. Each brief's run log line is added and flushed when its result is saved.
-  const runWaves = async (briefs0, folder, label, resume, round) => {
+  // runWaves builds the briefs wave by wave; round is 0 for the waves stage and n for fix round n; revised is true only for a change contract revision's waves, and marks their run log lines. Each brief's run log line is added and flushed when its result is saved.
+  const runWaves = async (briefs0, folder, label, resume, round, revised) => {
     const briefRs = {}
-    const out = await runWavesIn(briefs0, folder, label, resume, round, briefRs)
+    const out = await runWavesIn(briefs0, folder, label, resume, round, briefRs, revised)
     for (const r of Object.values(briefRs)) if (r) { T.decisions.push(...(r.decisions || [])); T.contradicts.push(...(r.contradicts || [])) }
     return out
   }
-  const runWavesIn = async (briefs0, folder, label, resume, round, briefRs) => {
+  const runWavesIn = async (briefs0, folder, label, resume, round, briefRs, revised) => {
   const briefs = [...briefs0].sort((a, b) => a.wave - b.wave)
   const wavesOut = { ok: true, problem: '', briefs: [] }
   // the implementer's prompt: the brief's text, then its bounds, its one test command, the contract-wrong exit and the commit line
@@ -1173,7 +1173,7 @@ const EMPTY_BOUNDS = { symbols: [], helperFiles: [], packages: [], files: [] }
     const saveBrief = async (x, extra) => {
       const e = extra || {}
       const o = briefOut(x, e)
-      logLine({ kind: 'brief', task: id, round, ...(label === 'revision ' ? { revision: true, what: 'revision' } : {}), id: x.b.id, wave: x.b.wave, title: x.b.title, model: modelOf(x.b), bounds: x.b.bounds, commits: o.commits, gate: o.gate, regate: e.regate || [], restarts: o.restarts, recuts: o.recuts, acceptedStrays: o.acceptedStrays, noReport: !!x.noReport, hitCap: hitCap(x.r) || !!x.hitCap, ended: e.regatePending ? 'regate pending' : good(x.r) ? 'gate passed' : o.problem, decisions: (x.r && x.r.decisions) || [], contradicts: (x.r && x.r.contradicts) || [], cost: { model: modelOf(x.b), agents: 1 + o.restarts + o.recuts } }, [`${id} ${label}${x.b.id}`, `${id} ${label}${x.b.id} restart`, `${id} ${label}${x.b.id} recut implement`])
+      logLine({ kind: 'brief', task: id, round, ...(revised ? { revision: true, what: 'revision' } : {}), id: x.b.id, wave: x.b.wave, title: x.b.title, model: modelOf(x.b), bounds: x.b.bounds, commits: o.commits, gate: o.gate, regate: e.regate || [], restarts: o.restarts, recuts: o.recuts, acceptedStrays: o.acceptedStrays, noReport: !!x.noReport, hitCap: hitCap(x.r) || !!x.hitCap, ended: e.regatePending ? 'regate pending' : good(x.r) ? 'gate passed' : o.problem, decisions: (x.r && x.r.decisions) || [], contradicts: (x.r && x.r.contradicts) || [], cost: { model: modelOf(x.b), agents: 1 + o.restarts + o.recuts } }, [`${id} ${label}${x.b.id}`, `${id} ${label}${x.b.id} restart`, `${id} ${label}${x.b.id} recut implement`])
       briefRs[x.b.id] = x.r
       const out = await record(`${folder}/briefs/${x.b.id}`, { id: x.b.id, wave: x.b.wave, title: x.b.title }, o, 'Build')
       await flushLog()
@@ -1549,7 +1549,7 @@ Run no slow test and no slow measurement yourself. ${BRIEF_RULES}`
       rbriefs = rp.briefs
     } else rbriefs = revision.saved.briefs.map((b) => ({ ...b, inline: true }))
     const { passed: done, implemented, failed } = revision.saved
-    return runWaves(rbriefs, `${TF}/revision/waves`, 'revision ', { passed: done, implemented, failed }, revision.round)
+    return runWaves(rbriefs, `${TF}/revision/waves`, 'revision ', { passed: done, implemented, failed }, revision.round, true)
   }
 
   // waves
@@ -1558,7 +1558,7 @@ Run no slow test and no slow measurement yourself. ${BRIEF_RULES}`
     stages.waves = true
     log(`${id}: waves saved; not run again`)
   } else {
-    let wr = revision && revision.round === 0 ? { sendBack: revision, passed: s.passed } : await runWaves(plan.briefs, `${TF}/waves`, '', planSaved ? { passed: s.passed, implemented: s.implemented, failed: s.failed } : { passed: [], implemented: [], failed: [] }, 0)
+    let wr = revision && revision.round === 0 ? { sendBack: revision, passed: s.passed } : await runWaves(plan.briefs, `${TF}/waves`, '', planSaved ? { passed: s.passed, implemented: s.implemented, failed: s.failed } : { passed: [], implemented: [], failed: [] }, 0, false)
     if (wr.blocked) return { id, stages, blocked: wr.blocked }
     if (wr.pick) return blockOnPick(wr.pick)
     if (wr.sendBack) {
@@ -1685,7 +1685,7 @@ Run no slow test and no slow measurement yourself. Give the fix briefs ids F1, F
     if (had('fix-waves')) {
       log(`${id}: round ${n}: fix waves saved; not run again`)
     } else {
-      let wr = revision && revision.round === n ? { sendBack: revision, passed: RS.fixWaves.passed } : await runWaves(fixBriefs, `${RD}/fix-waves`, `fix ${n} `, RS.fixWaves, n)
+      let wr = revision && revision.round === n ? { sendBack: revision, passed: RS.fixWaves.passed } : await runWaves(fixBriefs, `${RD}/fix-waves`, `fix ${n} `, RS.fixWaves, n, false)
       if (wr.blocked) return { id, stages, blocked: wr.blocked }
       if (wr.pick) return blockOnPick(wr.pick)
       if (wr.sendBack) {

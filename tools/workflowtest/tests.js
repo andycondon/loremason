@@ -1735,6 +1735,7 @@ var REVISION_TESTS = {
     eq('re-plan prompt gives the report', PROMPTS['task_A revision plan'].indexOf('The report: Foo takes a context') >= 0, true)
     eq('planner line', latestLog('planner').filter(function (l) { return l.what === 'revision plan' }).map(function (l) { return l.briefs }), [['B2']])
     eq('built against the revision', latestLog('brief').filter(function (l) { return l.revision }).map(function (l) { return [l.id, l.ended] }), [['B2', 'gate passed']])
+    eq('first-pass lines not marked as revision', latestLog('brief').filter(function (l) { return !l.revision }).every(function (l) { return l.what === undefined }), true)
     eq('not blocked', part('Blocked tasks'), 'None.')
     eq('finished', r.finished, true)
   },
