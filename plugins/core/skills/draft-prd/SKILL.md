@@ -21,7 +21,7 @@ Run `mason where <slug>`; it prints the initiative's ID. If it fails because no 
 
 ## 2. Check what the initiative has
 
-Run `mason show <initiative ID>`. "In force" means not rejected, deprecated or superseded (for an idea, not dropped). From its links in, note each PRD in force, each tech spec in force, each requirement in force filed on the initiative itself (`part_of` the initiative, not a PRD), each open idea, and each decision with its status. From its links out, note each decision the initiative record `mentions`, with its status. For a PRD in force, run `mason show <prd>`: its links in that are `part_of` are its requirements, and its links out list the decisions it `mentions`.
+Run `mason show <initiative ID>`. "In force" means not rejected, deprecated or superseded (for an idea, not dropped). From its links in, note each PRD in force, each requirement in force filed on the initiative itself (`part_of` the initiative, not a PRD), each open idea, and each decision with its status. From its links out, note each decision the initiative record `mentions`, with its status. For a PRD in force, run `mason show <prd>`: its links in that are `part_of` are its requirements, and its links out list the decisions it `mentions`.
 
 **The initiative's accepted decisions** are the accepted decisions `part_of` it, and the accepted decisions one of its PRDs or its initiative record `mentions`, even when they are part of another initiative.
 

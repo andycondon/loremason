@@ -6,7 +6,7 @@ argument-hint: "<initiative slug> [<PRD ID>] [round <2 or 3> and the previous ro
 
 # Review a PRD
 
-This is the spec lens on the core's `loremason:reviewer` agent: the reviewer reviews any work against its intent, and this skill adds the checks for a PRD and its requirements. It runs in the main session so it can refuse a round before any agent starts.
+This is the PRD lens on the core's `loremason:reviewer` agent: the reviewer reviews any work against its intent, and this skill adds the checks for a PRD and its requirements. It runs in the main session so it can refuse a round before any agent starts.
 
 It changes no file: no record, no status, no sync. It only reads, with `mason session`, `mason where` and `mason show`, and reports. Fixing what it finds is the person's call, or another skill's.
 
@@ -61,7 +61,7 @@ Start the `loremason:reviewer` agent on Opus with this brief, and nothing about 
   8. No two accepted decisions conflict, where at least one is in the PRD's scope. Name both decisions, the point they conflict on, and each requirement resting on either.
   9. No requirement rests only on proposed or leaning decisions, or on none. Name the requirement and the decisions it rests on. With no accepted decisions, report each requirement as resting on none.
   10. Every requirement in the PRD's scope is taken in by it. Name each requirement filed on the initiative and under no PRD, about something the PRD's scope takes in, as not taken in by the PRD. List any other requirement filed on the initiative and under no PRD in the `Not covered by any PRD` note, not as a finding.
-- **Report:** one finding per problem. Each finding names the record (its ID) and quotes the text at fault. Leave out the Input column's reproduction; a spec finding cites the record and the checklist item instead. After the findings, give the `Not covered by any PRD` and `For another PRD` notes when they hold anything; they don't count toward the verdict. End with a verdict line: `Verdict: ready` when there are no findings, otherwise `Verdict: needs changes`.
+- **Report:** one finding per problem. Each finding names the record (its ID) and quotes the text at fault. Leave out the Input column's reproduction; a finding here cites the record and the checklist item instead. After the findings, give the `Not covered by any PRD` and `For another PRD` notes when they hold anything; they don't count toward the verdict. End with a verdict line: `Verdict: ready` when there are no findings, otherwise `Verdict: needs changes`.
   - **Round 2 or 3:** say which of the previous round's findings are fixed, and which are still open.
   - **Round 3:** each finding's suggested fix is the exact text to paste in, naming the record and what it replaces. Give no fix that needs further thought. Where no text can fix it, because the fix is a choice only the person can make (accepting or superseding a decision, settling two conflicting decisions, taking a requirement into the PRD), the fix names that choice, the records it touches and each option, and nothing else. Say this is the last round, and list the findings still open.
 
