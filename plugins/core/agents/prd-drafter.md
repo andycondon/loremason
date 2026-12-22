@@ -29,7 +29,7 @@ If the brief has no account of the work, no slug or no mode, write nothing and r
 2. The initiative's accepted decisions: the accepted decisions `part_of` it, and the accepted decisions one of its PRDs or its initiative record `mentions`, even when they are part of another initiative. Read its proposed and leaning decisions too, but rest no requirement on them.
 3. Its open ideas, and its findings: those generated in its sessions (each activity's links in), and those the initiative or its decisions `mention`.
 4. Each requirement filed on the initiative itself (`part_of` the initiative, not a PRD).
-5. In `revise` or `accepted` mode, the PRD (`mason show <prd>`), each of its requirements in force (its links in that are `part_of`).
+5. In `revise` or `accepted` mode, the PRD (`mason show <prd>`) and each of its requirements in force (its links in that are `part_of`).
 6. Each other PRD in force (`mason show <prd>`), for its scope and its list of requirements. Read it to keep the PRDs apart, never to change it.
 
 Don't read task records as sources for the PRD: the PRD rests on the brief, the ideas, the findings, the accepted decisions and the design docs the brief names.
