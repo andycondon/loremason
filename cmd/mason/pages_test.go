@@ -5,9 +5,13 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/andycondon/loremason/internal/page"
 	"github.com/andycondon/loremason/internal/testws"
+	"github.com/andycondon/loremason/packs/foreman/issuecache/cachetest"
+	"github.com/andycondon/loremason/packs/foreman/tracker"
+	"github.com/andycondon/loremason/packs/foreman/tracker/trackertest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -119,4 +123,66 @@ func TestPagesSaysWhenItStoppedPartWay(t *testing.T) {
 	assert.Contains(t, errOut, "stopped part way")
 	assert.Contains(t, errOut, "run `mason pages` again")
 	assert.Contains(t, initiativesOnDisk(t, w)[page.Path("one")], "Find things.")
+}
+
+// promotedLine starts the promoted task's line on the page of promotedFiles.
+const promotedLine = "- Promoted one ([task_p1p1p1](../../graph/task/task_p1p1p1.md)): "
+
+func TestPagesShowsAnIssueClosedSinceThePageWasWritten(t *testing.T) {
+	w := newWorkspace(t, promotedFiles(t))
+	f := issueFake("Issue title", "Body.")
+	useTracker(t, f)
+
+	code, _, errOut := mason("pages")
+	assert.Equal(t, 0, code)
+	assert.Equal(t, ackLine(f), errOut)
+	assert.Contains(t, initiativesOnDisk(t, w)[page.Path("search")], promotedLine+"open, [issue]("+issueURL+")\n")
+
+	i := f.Issues[issueURL]
+	i.State, i.Updated = tracker.Closed, issueTime.Add(time.Hour)
+	f.Issues[issueURL] = i
+	cachetest.Issue(t, w, issueURL, "Issue title", "Body.", cachetest.CheckedAt(time.Now().Add(-time.Hour)))
+
+	mustMason(t, "pages")
+	assert.Contains(t, initiativesOnDisk(t, w)[page.Path("search")], promotedLine+"done, [issue]("+issueURL+")\n")
+}
+
+func TestPagesWritesThePagesOffline(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		cached bool
+		want   string
+	}{
+		{"fetched before", true, "open"},
+		{"never fetched", false, "state unknown"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorkspace(t, promotedFiles(t))
+			if c.cached {
+				cachetest.Issue(t, w, issueURL, "Issue title", "Body.", cachetest.CheckedAt(time.Now().Add(-3*time.Hour)))
+			}
+			f := trackertest.New()
+			f.Errs[issueURL] = &tracker.Error{Kind: tracker.Unreachable}
+			useTracker(t, f)
+
+			code, _, errOut := mason("pages")
+			assert.Equal(t, 0, code)
+			assert.Contains(t, errOut, "GitHub couldn't be reached")
+			assert.NotEmpty(t, f.Calls)
+			assert.Contains(t, initiativesOnDisk(t, w)[page.Path("search")], promotedLine+c.want+", [issue]("+issueURL+")\n")
+		})
+	}
+}
+
+func TestPagesDryRunAsksNoOne(t *testing.T) {
+	// newWorkspace's tracker fails the test on any call.
+	w := newWorkspace(t, promotedFiles(t))
+	cachetest.Issue(t, w, issueURL, "Issue title", "Body.", cachetest.CheckedAt(time.Now().Add(-time.Hour)))
+	before := w.Read("artifact/art_a1a1a1.md")
+
+	code, out, _ := mason("pages", "--dry-run")
+	assert.Equal(t, 0, code)
+	assert.Contains(t, out, "would write the page")
+	assert.Empty(t, initiativesOnDisk(t, w))
+	assert.Equal(t, before, w.Read("artifact/art_a1a1a1.md"))
 }

@@ -82,7 +82,7 @@ func plan(t *testing.T, w *testws.Workspace) *Changes {
 		t.Fatal(err)
 	}
 	defer x.Close()
-	p, err := Plan(w.Root, x)
+	p, err := Plan(w.Root, x, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

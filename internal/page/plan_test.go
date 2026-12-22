@@ -284,7 +284,7 @@ func TestPlanKeepsTheOldWideLineWhileARecordCannotBeLoaded(t *testing.T) {
 	if x.Problems() == 0 {
 		t.Fatal("the broken record should be a problem")
 	}
-	p, err := Plan(w.Root, x)
+	p, err := Plan(w.Root, x, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -486,7 +486,7 @@ func TestPlanLeavesPagesAloneWhileARecordCannotBeLoaded(t *testing.T) {
 	if x.Problems() == 0 {
 		t.Fatal("the broken record should be a problem")
 	}
-	p, err := Plan(w.Root, x)
+	p, err := Plan(w.Root, x, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

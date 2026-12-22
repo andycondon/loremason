@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/andycondon/loremason/internal/cli"
+	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/page"
 	"github.com/andycondon/loremason/internal/workspace"
 )
@@ -20,6 +21,10 @@ var pagesCmd = &cli.Command{
 			if err != nil {
 				return err
 			}
+			p, shown, err := pageIssues(env, w, *dryRun)
+			if err != nil {
+				return err
+			}
 			if !*dryRun {
 				unlock, err := w.Lock()
 				if err != nil {
@@ -27,22 +32,54 @@ var pagesCmd = &cli.Command{
 				}
 				defer unlock()
 			}
-			return writePages(env, w, *dryRun)
+			return writePages(env, w, p, shown, *dryRun)
 		}
 	},
+}
+
+// pageIssues returns how each promoted task's issue stands, by task ID, and the
+// provider that holds what is known of them. It reads the issues as mason where
+// does. A dry run asks no one and records nothing, so it goes by the states last
+// fetched. It must be called without the workspace lock, since refreshed takes
+// that lock to record a first acknowledgement and would wait on itself for ever.
+func pageIssues(env *cli.Env, w *workspace.Workspace, dryRun bool) (observe.Provider, map[string]observe.Shown, error) {
+	x, p, err := openGraph(env, w)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer x.Close()
+	ts, err := x.Tracked("")
+	if err != nil {
+		return nil, nil, err
+	}
+	if dryRun {
+		held := p.Held(targets(ts))
+		for _, l := range held.Warnings {
+			env.Warnf("%s", l)
+		}
+		return p, held.Shown, nil
+	}
+	rep, _, closeIndex, err := refreshed(env, w, p, x, ts, false)
+	defer closeIndex()
+	if err != nil {
+		return nil, nil, err
+	}
+	return p, rep.Shown, nil
 }
 
 // writePages writes and deletes the pages as the records say, or with dryRun
 // only plans it, and prints each page it skipped or kept and each change. A
 // skipped page fails the command, after the other pages are done; a kept one
 // doesn't.
-func writePages(env *cli.Env, w *workspace.Workspace, dryRun bool) error {
-	x, _, err := openGraph(env, w)
+func writePages(env *cli.Env, w *workspace.Workspace, p observe.Provider, shown map[string]observe.Shown, dryRun bool) error {
+	// The graph is read again now the lock is held. pageIssues has printed the
+	// warnings.
+	x, err := openIndex(w.Root, types(), w.Config.Allow, p)
 	if err != nil {
 		return err
 	}
 	defer x.Close()
-	plan, err := page.Plan(w.Root, x)
+	plan, err := page.Plan(w.Root, x, shown)
 	if err != nil {
 		return err
 	}

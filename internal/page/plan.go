@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/andycondon/loremason/internal/index" //nolint:depguard // Plan reads the initiatives from the index the command opens; turning this around is left for later
+	"github.com/andycondon/loremason/internal/observe"
 )
 
 // AttributesPath is the file where `mason pages` keeps the line that marks the
@@ -107,7 +108,9 @@ var kebab = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 //     not generated is removed, and so is the old `*/README.md` line. Every
 //     other line is the user's and is kept, byte for byte. A folder in the
 //     file's place is skipped when a page is generated.
-func Plan(root string, x *index.Index) (*Changes, error) {
+//
+// shown is how each promoted task's issue stands, by task ID (see README).
+func Plan(root string, x *index.Index, shown map[string]observe.Shown) (*Changes, error) {
 	p := &Changes{}
 	slugs, err := slugs(x)
 	if err != nil {
@@ -130,7 +133,7 @@ func Plan(root string, x *index.Index) (*Changes, error) {
 		if err != nil {
 			return nil, err
 		}
-		want, err := README(o, nil)
+		want, err := README(o, shown)
 		if err != nil {
 			return nil, err
 		}
