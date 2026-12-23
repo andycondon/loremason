@@ -20,7 +20,7 @@ To work through the list, ask Claude to re-check it. That uses the `loremason:re
 
 ## How it works
 
-We'll use the example project that comes with loremason's tests. It has a program called `validate`, which checks a folder of files and used to crash on some of them. The PRD says it should always finish. One of its requirements is that unreadable files are reported clearly, and there is a task to do that and a plan for the task:
+We'll use the example project that comes with loremason's tests. It has a program called `validate`, which checks a folder of files and used to crash on some of them. Its PRD (product requirements document) says it should always finish. One of its requirements is that unreadable files are reported clearly, and there is a task to do that and a plan for the task:
 
 ```mermaid
 flowchart RL
