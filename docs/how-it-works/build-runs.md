@@ -2,7 +2,7 @@
 
 ## What it is
 
-A build run takes a PRD (product requirements document) you've accepted and builds it. It writes the tasks, builds them, tests and reviews the result, and leaves the code on a branch for you to merge. It doesn't stop to ask questions. At the end you get a list of what didn't get finished and what you need to decide.
+A build run takes a PRD (product requirements document) you've accepted and leaves the code for it on a branch for you to merge. It writes the tasks itself, tests and reviews what it builds, and doesn't stop to ask questions. At the end you get a list of what didn't get finished and what you need to decide.
 
 If all the tasks finish, the branch has passed the full test suite. Read the list before you merge even so. A finished task can still have a part that was never completed, or a failing slow test if your project runs those separately. A task that stopped has left its code on the branch too.
 
@@ -29,11 +29,11 @@ When it finishes, read `end-of-run.md` in the run folder, which is under `.lorem
 
 ## How it works
 
-Three things work together in a run. *Agents* plan, write code and review it. A command called `mason run` tests the work and keeps the records. A script decides what happens next and starts the agents.
+*Agents* plan, write code and review it. A script starts them and controls the order of the steps. A command called `mason run` tests the work and keeps the records.
 
 Agents do say how their work went, but the run doesn't go by that. `mason run` tests the code itself, and it refuses to mark a task finished unless its own records show that the tests passed.
 
-The script can start agents and nothing else. It can't run a command or read a file. So when it needs `mason run`, it starts a small agent to run the command and pass back the result. That's why a run starts many agents that do no thinking at all.
+The script can only start agents. It can't run a command or read a file, so when it needs `mason run`, it starts a small agent to run the command and pass back the result. Many of a run's agents do nothing else.
 
 | Agent | Model | What it does |
 |---|---|---|
@@ -43,15 +43,15 @@ The script can start agents and nothing else. It can't run a command or read a f
 | Implementer | Haiku or Sonnet | writes the code for one part of the plan |
 | Command runner | Sonnet | runs `mason run` for the script |
 
-The run makes a branch and a separate folder (a git worktree) for the code. Agents are told to work there and to leave your own checkout alone. Tasks and decisions are written to your workspace as usual.
+The run makes a branch and a separate folder (a git worktree) for the code. Agents are told to work there and to leave your own checkout alone. The run writes tasks and decisions to your workspace as usual.
 
 ### From a PRD to tasks
 
-The task writer splits the PRD by outcome, so a task is something that will be true for somebody once it's done, such as "the page lists all the tasks in one place". It doesn't use the symbol map described below, and it's told not to design any code. It's also told to give a requirement to exactly one task. The run then accepts the tasks itself, without waiting for you. `mason run` refuses tasks that wait on each other in a circle, but nothing checks that together they cover the whole PRD. If something turns out to be missing, look here first.
+The task writer splits the PRD by outcome, so a task is something that will be true for somebody once it's done, such as "the page lists all the tasks in one place". It doesn't use the symbol map described below. It's told not to design any code, and to give a requirement to only one task. The run then accepts the tasks itself, without waiting for you. `mason run` refuses tasks that wait on each other in a circle, but nothing checks that together they cover the whole PRD. If something turns out to be missing, look here first.
 
 A run builds in one repository. If a requirement needs a change in another one, the task writer is told to write and accept a task for it but leave it out of the run. That task is still yours to get built, and Claude is told to name it when the run ends. If a task in the run would have to wait for it, the task writer is told to save nothing and say that the other repository's part comes first.
 
-It describes when a task is done as a few concrete situations, called *scenarios*. This is one from a real task:
+The task writer describes when a task is done as a few concrete situations, called *scenarios*. This is one from a real task:
 
 ```gherkin
 Scenario: A promoted task whose issue is open
@@ -62,7 +62,7 @@ Scenario: A promoted task whose issue is open
 
 A scenario says what someone would see, and nothing about the code. The planner has to name a test for it, and the reviewers check the plan and the code against it.
 
-The task writer also notes which tasks need another one first. `mason run` puts them in order, and they're built one at a time. Two tasks often change the same files, and that's fine, because the later one isn't planned until the earlier one is built. Its planner sees the code as it is by then.
+The task writer also notes which tasks need another one first. `mason run` puts them in order, and they're built one at a time. Tasks often change the same files. That doesn't cause conflicts, because nobody plans the later task until the earlier one is built, so its planner sees the code as it is by then.
 
 ### The steps of a task
 
@@ -86,15 +86,15 @@ flowchart TD
   classDef think fill:#ffe9bf,stroke:#b37400,color:#111
 ```
 
-We'll follow one real task through them. loremason writes a summary page for a project, listing its tasks. Tasks that had been moved to GitHub were in a section of their own, with no sign of whether they were done. The job was to put all the tasks in one list and show where they stand.
+We'll follow one real task through them. loremason writes a summary page for a project, listing its tasks. It kept tasks that had moved to GitHub in a section of their own and didn't show whether they were done. The job was to put all the tasks in one list and show where they stand.
 
 ### Planning
 
 The planner decides what will change in the code, and cuts the work into *briefs*. A brief is a set of instructions for one implementer.
 
-A change to one piece of code often forces changes elsewhere. In our example, a function called `README` writes the text of a page, and it needed a new parameter so that it could be told whether an issue is open. In Go, adding a parameter breaks the code that calls the function until that code is updated too. `README` is called by a function called `Plan`, so `Plan` had to change. `Plan` is called by the `mason pages` command, so that did as well. The planner has to find all of this in advance, or an implementer will run into it halfway through.
+A change to one piece of code often forces changes elsewhere. In our example, a function called `README` writes the text of a page, and it needed a new parameter so that it could be told whether an issue is open. In Go, adding a parameter breaks the code that calls the function until that code is updated too. A function called `Plan` calls `README`, so `Plan` had to change. So did the `mason pages` command, which calls `Plan`. The planner has to find all of this in advance, or an implementer will run into it halfway through.
 
-For Go there's a tool to help, `foreman go-symbols`. It parses and type-checks the code and lists its *symbols*, which are the named things in it, such as functions and types. This is one of its entries, slightly shortened:
+For Go there's a tool to help, `foreman go-symbols`. It parses and type-checks the code and lists its *symbols*, which are the names it defines, such as functions and types. This is one of its entries, slightly shortened:
 
 ```json
 {
@@ -118,7 +118,7 @@ It ended up with three briefs. The first merged the two lists and gave `README` 
 >
 > Test with `go vet` and `go test` on `./internal/page` and `./cmd/mason`.
 
-Briefs are written as if the implementer will see nothing else, so that a cheaper model can follow them. The planner picks the model as well: Haiku when the edits are spelled out exactly, and Sonnet when some judgment is needed.
+The planner writes a brief as if the implementer will see nothing else, so that a cheaper model can follow it. It picks the model as well: Haiku when the brief spells out the edits, and Sonnet when the work needs some judgment.
 
 A reviewer then goes over the plan, once. In our example it built the first brief in a scratch copy and found that it didn't compile. The planner had missed a test that used a field the brief removes. The planner corrected that and saved the plan.
 
@@ -126,13 +126,13 @@ Before saving, `mason run` checks the plan for things a program can see. A scena
 
 ### Building
 
-Briefs are built in *waves*. The ones in a wave are built at the same time, and a brief that needs another's code goes in a later wave. In our example the first brief had a wave to itself, and the other two followed together.
+A *wave* is a set of briefs that implementers build at the same time. A brief that needs another's code goes in a later wave. In our example the first brief had a wave to itself, and the other two followed together.
 
 The implementers in a wave share one folder and one branch. They're told to change and commit only the files in their brief, but nothing stops them from going further, and they can see each other's unfinished work. What keeps them apart is that the plan gave them different files.
 
-They can look beyond the brief too, at the whole plan and the task, and they usually do. They find their way around the code with text search. In two small trials, giving them a tool to look up symbols made the work no cheaper and no more accurate, so they don't get one.
+They can look beyond the brief too, at the whole plan and the task, and they usually do. They search the code as text. In two small trials, a tool for looking up symbols made the work no cheaper and no more accurate, so they don't get one.
 
-A commit message carries a line saying which brief it belongs to:
+A line in the commit message says which brief it belongs to:
 
 ```text
 Brief: <task>/B2
@@ -158,13 +158,13 @@ If the second try fails too, the work stays on the branch and the task goes on w
 
 Next, `mason run` runs all of the product's tests, with a limit of 20 minutes. If they fail, one implementer gets to repair the code, and the suite runs again. If it fails a second time, the task stops.
 
-Some products keep their slow tests separate. Those run after the suite. If they fail, the task isn't stopped, and the failure is handled along with the review's findings. They run again after the fixes. If they fail then, nothing more is done about it, and the failure goes on your list.
+Some products keep their slow tests separate. Those run after the suite. If they fail, the task goes on, and the run handles the failure along with the review's findings. They run again after the fixes. If they still fail, the run leaves it there and puts the failure on your list.
 
 ### Reviewing the code
 
 A reviewer compares the commits with the task and the plan. It can run code as well as read it. In our example, it broke the program on purpose in a scratch copy, making `mason pages --dry-run` ignore what it knew about the issues. All the tests still passed, which meant that no test covered this.
 
-The findings go to the planner. It writes fix briefs for the ones it wants fixed, and they're built and checked like the others. Here it wrote one, which added the missing test and corrected a comment. The findings it decides against are supposed to go on your list at the end. It's told to put them there, and nothing checks that it did.
+The findings go to the planner. It writes fix briefs for the ones it wants fixed, and they're built and checked like the others. Here it wrote one, which added the missing test and corrected a comment. It's told to put the findings it decides against on your list, but nothing checks that it does.
 
 After the fixes the full test suite runs again. `mason run` won't mark the task finished unless the suite passed on the latest commit. The fixes don't get a review of their own.
 
@@ -184,7 +184,7 @@ Smaller questions don't stop anything. If a requirement could be read two ways, 
 { "brief": "B2", "tries": 1, "passed": true, "commits": ["…"] }
 ```
 
-When you give the command again, it reads those files. A task that was being built keeps its plan and the briefs that passed. A task that was in review keeps its code, and the tests and the review are done again. A task that was still being planned starts over, even if there was a draft. A stopped task is taken up again from where it stopped, by the same rules. If the run was cut off in the middle of a task, changes that weren't committed are thrown away.
+When you give the command again, it reads those files. A task that was being built keeps its plan and the briefs that passed. One in review keeps its code but goes through the tests and the review again. One still being planned starts over, even if there was a draft. A stopped task continues from where it stopped, by the same rules. If the run was cut off in the middle of a task, it throws away changes that weren't committed.
 
 As of December 2026, a failed brief, a stopped task and a restarted run have been tested in code, but none of them has come up in a real run of this version.
 
