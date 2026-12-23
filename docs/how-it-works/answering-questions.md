@@ -146,7 +146,7 @@ blocked
 
 Without a saved copy it says that the issue's state "isn't known", and the second task stays blocked.
 
-The first time `mason` fetches an issue, it also writes a fingerprint of the issue's text into the record that holds its address, and into the links of work that follows it, such as the task's plan. That's how it notices later changes to the issue. It also means that `mason where` can leave you with changed files to commit.
+The first time `mason` fetches an issue, it also writes a fingerprint of the issue's text into the record that holds its address. It writes it into the links of work that follows the issue too, such as the task's plan. That's how it notices later changes to the issue. It also means that `mason where` can leave you with changed files to commit.
 
 To stop `mason` asking GitHub at all, set `fetch: off` under `issues` in `.loremason/config.yaml`. The environment variable `LOREMASON_ISSUES_FETCH` overrides that.
 
