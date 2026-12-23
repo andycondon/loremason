@@ -4,13 +4,18 @@
 
 A build run takes a PRD (product requirements document) you've accepted and builds it. It writes the tasks, builds them, tests and reviews the result, and leaves the code on a branch for you to merge. It doesn't stop to ask questions. At the end you get a list of what didn't get finished and what you need to decide.
 
-If all the tasks finish, the branch has passed the full test suite. If one stopped, its code is still on the branch, so read the list before you merge.
+If all the tasks finish, the branch has passed the full test suite. Read the list before you merge even so. A finished task can still have a part that was never completed, or a failing slow test if your project runs those separately. A task that stopped has left its code on the branch too.
 
 ## How to use it
 
-You need an accepted PRD, and the product you're building has to be listed in the workspace's `.loremason/config.yaml` with the folder its code is in.
+You need an accepted PRD, and the product you're building has to be listed in the workspace's `.loremason/config.yaml` with the folder its code is in:
 
-If it's a Go project, list the `go` toolset for it there too, and run `mason install-toolsets`. That gives the run its tools for formatting, compiling and mapping the code. Without a toolset those steps are skipped, and only the tests are left to catch mistakes.
+```yaml
+products:
+  myapp: ../myapp
+```
+
+If it's a Go project, list the `go` toolset for it there too, and run `mason install-toolsets`. That gives the run its tools for formatting, compiling and mapping the code. Without a toolset there's no automatic formatting or compile check, and the planner has to map the code by reading it.
 
 The run gets the command for your full test suite from the product's development guide, so make sure it's written down there.
 
@@ -42,7 +47,7 @@ The run makes a branch and a separate folder (a git worktree) for the code. Agen
 
 ### From a PRD to tasks
 
-The task writer splits the PRD by outcome, so a task is something that will be true for somebody once it's done, such as "the page lists all the tasks in one place". It doesn't use the symbol map described below, and it's told not to design any code. It's also told to give a requirement to exactly one task. Nobody reviews this step and nothing checks it, so if a PRD turns out to be built incompletely, look here first.
+The task writer splits the PRD by outcome, so a task is something that will be true for somebody once it's done, such as "the page lists all the tasks in one place". It doesn't use the symbol map described below, and it's told not to design any code. It's also told to give a requirement to exactly one task. The run then accepts the tasks itself, without waiting for you. `mason run` refuses tasks that wait on each other in a circle, but nothing checks that together they cover the whole PRD. If something turns out to be missing, look here first.
 
 It describes when a task is done as a few concrete situations, called *scenarios*. This is one from a real task:
 
@@ -123,7 +128,7 @@ Briefs are built in *waves*. The ones in a wave are built at the same time, and 
 
 The implementers in a wave share one folder and one branch. They're told to change and commit only the files in their brief, but nothing stops them from going further, and they can see each other's unfinished work. What keeps them apart is that the plan gave them different files.
 
-They can look beyond the brief too, at the whole plan and the task, and they usually do. They find their way around the code with text search. The tools that look up symbols for them were tried and made no difference, so implementers don't get any.
+They can look beyond the brief too, at the whole plan and the task, and they usually do. They find their way around the code with text search. In two small trials, giving them a tool to look up symbols made the work no cheaper and no more accurate, so they don't get one.
 
 A commit message carries a line saying which brief it belongs to:
 
@@ -139,25 +144,25 @@ An implementer has 40 turns at most. If the plan doesn't fit the code it finds, 
 
 When the implementers have finished, `mason run` makes a fresh copy of the branch and checks the briefs there. The copy has only what was committed, so a file that somebody forgot to commit shows up as a failure.
 
-For Go, it first tidies the formatting and the list of dependencies, and commits what that changed. Then it checks the formatting, compiles the code and runs `go vet`, which looks for common mistakes. If one of these fails and the error names only files that belong to other briefs, it isn't held against this one.
+For Go, it first tidies the formatting and the list of dependencies. It commits what that changed in the brief's own files and drops the rest. Then it checks the formatting, compiles the code and runs `go vet`, which looks for common mistakes. If one of these fails and the error is only about files elsewhere, it isn't held against this brief. The full test suite is left to catch it.
 
 Last, it runs the brief's own test. There's no such allowance here. If the test fails, the brief fails, even if somebody else's change was the cause.
 
 A brief that fails gets a second try from a new implementer, which is told where to find the error and the earlier commits. In [one study](https://arxiv.org/abs/2608.03222), starting over with the earlier changes at hand solved more problems (71.8%) than starting over without them (66.8%).
 
-If the second try fails too, the work stays on the branch and the task goes on. The full test suite then shows whether the code is broken.
+If the second try fails too, the work stays on the branch and the task goes on without it. The full test suite then shows whether the code is broken. If it isn't, the task can still finish, and the failed brief goes on your list.
 
 ### The full test suite
 
 Next, `mason run` runs all of the product's tests, with a limit of 20 minutes. If they fail, one implementer gets to repair the code, and the suite runs again. If it fails a second time, the task stops.
 
-Some products keep their slow tests separate. Those run after the suite. If they fail, the task isn't stopped, and the failure is handled along with the review's findings.
+Some products keep their slow tests separate. Those run after the suite. If they fail, the task isn't stopped, and the failure is handled along with the review's findings. They run again after the fixes. If they fail then, nothing more is done about it, and the failure goes on your list.
 
 ### Reviewing the code
 
 A reviewer compares the commits with the task and the plan. It can run code as well as read it. In our example, it broke the program on purpose in a scratch copy, making `mason pages --dry-run` ignore what it knew about the issues. All the tests still passed, which meant that no test covered this.
 
-The findings go to the planner. It writes fix briefs for the ones it wants fixed, and they're built and checked like the others. Here it wrote one, for the missing test. The findings it decides against are supposed to go on your list at the end. It's told to put them there, and nothing checks that it did.
+The findings go to the planner. It writes fix briefs for the ones it wants fixed, and they're built and checked like the others. Here it wrote one, which added the missing test and corrected a comment. The findings it decides against are supposed to go on your list at the end. It's told to put them there, and nothing checks that it did.
 
 After the fixes the full test suite runs again. `mason run` won't mark the task finished unless the suite passed on the latest commit. The fixes don't get a review of their own.
 
@@ -177,7 +182,7 @@ Smaller questions don't stop anything. If a requirement could be read two ways, 
 { "brief": "B2", "tries": 1, "passed": true, "commits": ["…"] }
 ```
 
-When you give the command again, it reads those files. A task that was being built keeps its plan and the briefs that passed. A task that was in review keeps its code, and the tests and the review are done again. A task that was still being planned starts over, even if there was a draft. If the run was cut off in the middle of a task, changes that weren't committed are thrown away.
+When you give the command again, it reads those files. A task that was being built keeps its plan and the briefs that passed. A task that was in review keeps its code, and the tests and the review are done again. A task that was still being planned starts over, even if there was a draft. A stopped task is taken up again from where it stopped, by the same rules. If the run was cut off in the middle of a task, changes that weren't committed are thrown away.
 
 As of December 2026, a failed brief, a stopped task and a restarted run have been tested in code, but none of them has come up in a real run of this version.
 
@@ -195,6 +200,8 @@ Sometimes you want to stay closer to the work, or you have one task and no PRD. 
 2. **Agree on the change.** If the task changes code, `foreman:draft-change-contract` writes a *change contract*. It lists the symbols that will change, with code examples and tests for the scenarios. It's reviewed first, and then you accept it, before any code is written.
 3. **Plan and build.** `foreman:planner` cuts the work into briefs, and `foreman:implementer` builds them. When there's a change contract, the first brief writes the tests, and they fail until the later briefs make them pass. A build run can't work that way, because it expects a brief's test to pass as soon as the brief is done.
 4. **Review.** `foreman:review-change` has a separate agent compare the result with the task. What to do about its findings is up to you.
+
+`mason run` isn't involved here, so there's no separate check of a brief on a fresh copy. The implementer runs the brief's test and reports the result, and the reviewer is the one who can catch a mistake in that.
 
 The main difference is where you come in. By hand, you approve the design of a task before it's built. In a build run nobody waits for you to read the plan.
 
