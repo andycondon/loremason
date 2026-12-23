@@ -12,7 +12,7 @@ loremason keeps a project's records (its requirements, tasks, plans and so on) a
 mason stale
 ```
 
-This lists the links that need another look, and why. `mason where <initiative>` shows the same thing for one initiative, along with the rest of its status.
+This lists the links that need another look, and why. `mason where <initiative>` shows the same thing for the records in one initiative, along with the rest of its status.
 
 You have to ask. Neither `mason sync`, which you run after editing records, nor `mason validate`, which checks them for errors, shows this list.
 
@@ -35,11 +35,11 @@ flowchart RL
 
 Each arrow is a link. When the record it points to changes, the record it starts from needs another look. A few other links work this way too, such as the one from a plan's step to its plan.
 
-Most kinds of link don't. If a task `mentions` a decision, that's a note for the reader, and revising the decision won't flag the task. No link carries a change out of a decision, so when one changes, you have to work out for yourself what it affects.
+Most kinds of link don't. If a task `mentions` a decision, that's a note for the reader, and revising the decision won't flag the task. No link carries a change out of a decision, so when one is revised, you have to work out for yourself what it affects. If it's replaced instead, `mason validate` warns about a task or requirement when all the decisions it mentions have been replaced.
 
 ### Remembering which version you built on
 
-When you write a link, you only write an ID:
+When you write one of the links that carry changes, you only write an ID:
 
 ```yaml
 implements: [req_5txk3a]
@@ -142,7 +142,7 @@ These work in two stages. At first, a changed datasheet is a warning from `mason
 
 Evidence can make work doubtful too. You can record a *belief*, such as "validate doesn't handle non-UTF-8 input", list the evidence for it, and link a task or decision to it with `relies_on`.
 
-Those links are pinned like the others, and they also react to the evidence. In the example, someone recorded that one of the test files was damaged, which undermines the earlier evidence. So `mason stale` lists the task and a decision that rely on the belief, even though the belief's text hasn't changed. You can answer "it still holds" here, and the link is clear until someone records newer evidence against the belief.
+Those links are pinned like the others, and they also react to the evidence. In the example, someone recorded that one of the test files was damaged, which undermines the earlier evidence. So `mason stale` lists the task and a decision that rely on the belief, even though the belief's text hasn't changed. You can answer "it still holds" here, and the link is clear until someone records newer evidence that weakens the belief's support.
 
 If the belief turns out to be wrong, you set its status to `incorrect` in the file. `mason reopened` and `mason stale` then list the work that relied on it. `mason recheck` refuses "it still holds" here too.
 
