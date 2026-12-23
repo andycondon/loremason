@@ -192,6 +192,8 @@ As of December 2026, a failed brief, a stopped task and a restarted run have bee
 
 The branch has the code. The run folder keeps the plans, the test results and `end-of-run.md`, which help when you want to know why something was built the way it was.
 
+The run doesn't mark its tasks as done, because the work isn't merged yet. After you merge, run `mason progress done <task>` for the finished ones, or `mason where` will still list them as not done.
+
 It also keeps count of what the run cost. `log.jsonl` in the run folder has the turns and tokens its agents used, and `.loremason/build-stats.jsonl` gets one line for the whole run, so that runs can be compared. The one in our example took 83 minutes. It built six tasks, and all of its briefs passed the first time. Of its 91 agents, 36 only ran commands.
 
 ## Building a single task by hand

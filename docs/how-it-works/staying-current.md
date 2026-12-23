@@ -35,7 +35,7 @@ flowchart RL
 
 Each arrow is a link. When the record it points to changes, the record it starts from needs another look. A few other links work this way too, such as the one from a plan's step to its plan.
 
-Most kinds of link don't. If a task `mentions` a decision, that's a note for the reader, and revising the decision won't flag the task. No link carries a change out of a decision, so when one is revised, you have to work out for yourself what it affects. If it's replaced instead, `mason validate` warns about a task or requirement when all the decisions it mentions have been replaced.
+Most kinds of link don't. If a task `mentions` a decision, that's a note for the reader, and revising the decision won't flag the task. No link carries a change out of a decision, so when one is revised, you have to work out for yourself what it affects. If it's replaced instead, and you mark the old one as `superseded`, `mason validate` warns about a task or requirement when all the decisions it mentions have been replaced.
 
 ### Remembering which version you built on
 
