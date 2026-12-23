@@ -25,7 +25,7 @@ The run gets the command for your full test suite from the product's development
 
 You can ask Claude how it's going at any point. If the run is interrupted, or a task stops, give the same command again and it continues from what it has saved.
 
-When it finishes, read `end-of-run.md` in the run folder, which is under `.loremason/runs/` in your workspace.
+When it finishes, read `end-of-run.md` in the run folder, which is under `.loremason/runs/` in your workspace. If you started the run from a git worktree of the workspace, look in the main checkout instead.
 
 ## How it works
 
@@ -48,6 +48,8 @@ The run makes a branch and a separate folder (a git worktree) for the code. Agen
 ### From a PRD to tasks
 
 The task writer splits the PRD by outcome, so a task is something that will be true for somebody once it's done, such as "the page lists all the tasks in one place". It doesn't use the symbol map described below, and it's told not to design any code. It's also told to give a requirement to exactly one task. The run then accepts the tasks itself, without waiting for you. `mason run` refuses tasks that wait on each other in a circle, but nothing checks that together they cover the whole PRD. If something turns out to be missing, look here first.
+
+A run builds in one repository. If a requirement needs a change in another one, the task writer is told to write and accept a task for it but leave it out of the run. That task is still yours to get built, and Claude is told to name it when the run ends. If a task in the run would have to wait for it, the task writer is told to save nothing and say that the other repository's part comes first.
 
 It describes when a task is done as a few concrete situations, called *scenarios*. This is one from a real task:
 
