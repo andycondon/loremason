@@ -8,6 +8,8 @@ Your say comes at the two ends. You accept the PRD before the run starts, and yo
 
 ## How to use it
 
+You need an accepted PRD, and the product you're building has to be listed in the workspace's `.loremason/config.yaml` with the folder its code is in. If it's a Go project, list the `go` toolset for it there too. That gives the run its tools for formatting, compiling and mapping the code. The run finds the command for your full test suite in the product's development guide, so make sure it's written down there.
+
 ```text
 /foreman:build <prd ID> <product id>
 ```
@@ -22,7 +24,28 @@ Three things work together in a run. *Agents* do the thinking: they plan, write 
 
 The split exists because agents are good at judgment and unreliable at bookkeeping. An agent will sometimes say its tests pass when they don't. So the agents here never report on their own success. `mason run` is an ordinary program that runs the tests itself and writes down what happened.
 
-The run first has an agent split the PRD into tasks and note which ones depend on others. Then it builds them one at a time, so that later tasks are planned against code that already exists. A task goes through these steps, with agents doing the yellow ones:
+The run works on its own branch, in its own folder, so your checkout isn't touched while it's going.
+
+### From a PRD to tasks
+
+A PRD is a list of requirements, and that's too much to build in one go. So an agent first splits it into tasks. A task delivers one thing, and a requirement belongs to exactly one task, so nothing is built twice or forgotten.
+
+The agent describes when a task is done as a few concrete situations, called *scenarios*. This is one from the task we'll follow below:
+
+```gherkin
+Scenario: A promoted task whose issue is open
+  Given a promoted task whose issue is open
+  When mason pages runs
+  Then the task's line under Tasks ends with "open", followed by a link to the issue
+```
+
+A scenario says what someone would see, and nothing about the code. It comes back twice: the planner picks a test to prove it, and the reviewer checks the finished work against it.
+
+The agent also notes which tasks need another one first. `mason run` uses that to put them in order, and they're built one at a time, so that a later task is planned against code that already exists. If part of the PRD belongs in a different repository, it gets a task too, but this run leaves it for you to build separately.
+
+### The steps of a task
+
+A task goes through these steps, with agents doing the yellow ones:
 
 ```mermaid
 flowchart LR
@@ -131,6 +154,23 @@ Smaller questions don't stop it. If a requirement could be read two ways, the ru
 ```
 
 When you start the run again, it reads those files to see where it was. If the task was halfway through building, the plan and the briefs that passed are kept, and only the rest are built. If it was in review, the code is kept and the tests and review are done again. If it was still being planned, planning starts over, since there was nothing finished to keep.
+
+### What a run leaves behind
+
+The branch has the code, with commits you can trace back to their briefs. The run folder keeps the plans, the test results and `end-of-run.md`, which is useful when you want to know why something was built the way it was.
+
+The run also records what it cost. `log.jsonl` in the run folder has the turns and tokens its agents used, and `.loremason/build-stats.jsonl` gets one line for the whole run. The run in our example took 83 minutes and used 91 agents, 36 of which only ran commands. All its briefs passed the first time. Comparing those lines over time is how we find out whether a change to the process made it better.
+
+## Building a single task by hand
+
+A build run suits a PRD you're ready to hand over. Sometimes you want to stay closer, or you have one task and no PRD. The same ideas apply, with you in charge of moving from one step to the next.
+
+1. **Get the task accepted.** `foreman:draft-task` writes it up from your conversation, and `foreman:review-task` looks for problems. Nothing gets built until you accept it. The agents check that with `mason gate` and refuse otherwise.
+2. **Agree on the change.** If the task changes code, `foreman:draft-change-contract` writes a *change contract*. It lists the symbols that will change, with code examples and a test for the scenarios, and it's reviewed before you see it. You accept it before any code is written. In a build run the plan does this job, and nobody waits for you to read it.
+3. **Plan and build.** `foreman:planner` cuts the work into briefs, and `foreman:implementer` agents build them. Here the first brief writes the tests, which fail until the later briefs make them pass. A build run doesn't do that, because it expects a brief's test to pass as soon as the brief is done.
+4. **Review.** `foreman:review-change` has a separate agent compare the result with the task. What to do about its findings is up to you.
+
+So the difference is mostly about where you come in. By hand, you approve the design of a task before it's built. In a build run, you approve the PRD and see the result.
 
 ## Where to look in the code
 
