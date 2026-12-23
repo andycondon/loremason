@@ -20,6 +20,7 @@ import (
 	"github.com/andycondon/loremason/internal/version"
 	"github.com/andycondon/loremason/internal/words"
 	"github.com/andycondon/loremason/packs/foreman/buildrun"
+	"github.com/andycondon/loremason/packs/foreman/toolset"
 )
 
 // runStep is one step of `mason run`: its name and what declares its flags
@@ -242,11 +243,7 @@ func checkWaveStep(m Mason, fs *flag.FlagSet) func(*cli.Env) error {
 		if err := input(m, "an array of implementers' reports", &reports); err != nil && !errors.Is(err, errNoInput) {
 			return err
 		}
-		cat, err := m.Toolsets()
-		if err != nil {
-			return fmt.Errorf("the shipped toolsets are broken: %w", err)
-		}
-		tools, err := run.Toolsets(cat)
+		tools, err := toolsOf(m, run)
 		if err != nil {
 			return err
 		}
@@ -270,18 +267,23 @@ type taskCheckReport struct {
 func checkTaskStep(m Mason, fs *flag.FlagSet) func(*cli.Env) error {
 	on := taskFlags(fs, "check-task")
 	suite := fs.Duration("suite-limit", 20*time.Minute, "how long the full test suite may run, as a `duration` such as 20m")
+	mutation := fs.Duration("mutation-limit", 2*time.Minute, "how long the mutation test may run, as a `duration` such as 2m")
 	slow := fs.Duration("slow-limit", 20*time.Minute, "how long the slow tests may run, as a `duration` such as 20m")
 	return func(env *cli.Env) error {
-		if *suite <= 0 || *slow <= 0 {
-			return cli.Usagef("--suite-limit and --slow-limit must each be a time, such as 20m")
+		if *suite <= 0 || *mutation <= 0 || *slow <= 0 {
+			return cli.Usagef("--suite-limit, --mutation-limit and --slow-limit must each be a time, such as 20m")
 		}
 		run, id, err := on()
 		if err != nil {
 			return err
 		}
+		tools, err := toolsOf(m, run)
+		if err != nil {
+			return err
+		}
 		ctx, stop := untilInterrupted()
 		defer stop()
-		t, result, err := run.CheckTask(ctx, checker(m), id, buildrun.Limits{Suite: *suite, Slow: *slow})
+		t, result, err := run.CheckTask(ctx, checker(m), tools, id, buildrun.Limits{Suite: *suite, Mutation: *mutation, Slow: *slow})
 		if err != nil {
 			return err
 		}
@@ -339,6 +341,15 @@ func openItems(m Mason) ([]buildrun.OpenItem, error) {
 		return nil, err
 	}
 	return open, nil
+}
+
+// toolsOf resolves the toolsets the run's product lists.
+func toolsOf(m Mason, run *buildrun.Run) (toolset.Product, error) {
+	cat, err := m.Toolsets()
+	if err != nil {
+		return toolset.Product{}, fmt.Errorf("the shipped toolsets are broken: %w", err)
+	}
+	return run.Toolsets(cat)
 }
 
 func checker(m Mason) buildrun.Checker { return buildrun.Checker{Git: m.Git, Shell: m.Shell} }

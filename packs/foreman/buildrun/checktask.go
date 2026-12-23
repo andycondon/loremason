@@ -4,7 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path"
+	"slices"
+	"strings"
 	"time"
+
+	"github.com/andycondon/loremason/packs/foreman/toolset"
 )
 
 // SlowResult is how a task's slow tests went. They don't decide the full
@@ -16,17 +21,18 @@ type SlowResult struct {
 	Output  string `json:"output"`
 }
 
-// Limits are how long a task's tests may run.
+// Limits are how long a task's tests, and its mutation test, may run.
 type Limits struct {
-	Suite, Slow time.Duration
+	Suite, Mutation, Slow time.Duration
 }
 
 // CheckTask runs the run's full test suite on a clean checkout of the
 // branch's head and records the result; a suite stopped at its limit has
-// failed. When it passes and the run has slow tests, it runs those too,
-// stopping them at their limit. It refuses a task whose
+// failed. When it passes, it mutation-tests what the task changed, unless the
+// task has had that or its code review, and then runs the run's slow tests, if
+// it has any, stopping each at its limit. It refuses a task whose
 // plan's briefs don't all have a final result.
-func (r *Run) CheckTask(ctx context.Context, with Checker, id RecordID, limit Limits) (*TaskState, SlowResult, error) {
+func (r *Run) CheckTask(ctx context.Context, with Checker, tools toolset.Product, id RecordID, limit Limits) (*TaskState, SlowResult, error) {
 	var slow SlowResult
 	t, err := r.Task(id)
 	if err != nil {
@@ -67,7 +73,15 @@ func (r *Run) CheckTask(ctx context.Context, with Checker, id RecordID, limit Li
 	if err := r.store().SaveTask(t); err != nil {
 		return nil, slow, err
 	}
-	if !suite.Passed || r.SlowTests == "" {
+	if !suite.Passed {
+		return t, slow, nil
+	}
+	if t.Mutation == nil && t.Review == nil {
+		if err := r.mutate(ctx, with.Shell, tools, t, co.product, head, limit.Mutation); err != nil {
+			return nil, slow, err
+		}
+	}
+	if r.SlowTests == "" {
 		return t, slow, nil
 	}
 
@@ -79,4 +93,63 @@ func (r *Run) CheckTask(ctx context.Context, with Checker, id RecordID, limit Li
 	}
 	slow = SlowResult{Ran: true, Passed: err == nil, Stopped: errors.Is(err, context.DeadlineExceeded), Output: tail(out)}
 	return t, slow, nil
+}
+
+// mutate runs the mutation command of each toolset that covers a file of the
+// task's plan, in dir, all within the one limit, and records and saves what
+// they print. It records nothing when there is no such command. A command that
+// breaks or is stopped is recorded, not returned: the task goes on.
+func (r *Run) mutate(ctx context.Context, shell Shell, tools toolset.Product, t *TaskState, dir Path, head Commit, limit time.Duration) error {
+	commands := mutateCommands(tools, t.Plan)
+	if len(commands) == 0 {
+		return nil
+	}
+	limited, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	result := MutationResult{Commit: head}
+	var printed, failures []string
+	for _, c := range commands {
+		out, err := shell.run(limited, dir, Command(fmt.Sprintf("base=%s\n%s", t.StartCommit, c)))
+		if ctx.Err() != nil {
+			return fmt.Errorf("stopped while mutation-testing the task: %w", ctx.Err())
+		}
+		if err != nil && !errors.Is(err, context.DeadlineExceeded) {
+			failures = append(failures, failureOf("the mutation test", out, err))
+			continue
+		}
+		printed = append(printed, strings.TrimSpace(out))
+		if err != nil {
+			result.Stopped = true
+			break
+		}
+	}
+	result.Uncaught = tail(strings.Join(printed, "\n"))
+	result.Failure = strings.Join(failures, "\n")
+	if err := t.RecordMutation(result); err != nil {
+		return err
+	}
+	return r.store().SaveTask(t)
+}
+
+// mutateCommands lists the mutation commands of the toolsets that cover a
+// file of the plan's briefs.
+func mutateCommands(tools toolset.Product, plan *Plan) []toolset.Command {
+	if plan == nil {
+		return nil
+	}
+	var commands []toolset.Command
+	for _, use := range tools.Uses {
+		covers := func(b Brief) bool {
+			return slices.ContainsFunc(b.Files, func(f Path) bool { return use.Covers(path.Clean(string(f))) })
+		}
+		if !slices.ContainsFunc(plan.Briefs, covers) {
+			continue
+		}
+		for _, tl := range use.Tools() {
+			if tl.Role == toolset.RoleMutate {
+				commands = append(commands, tl.Command)
+			}
+		}
+	}
+	return commands
 }

@@ -56,6 +56,7 @@ toolsets:
         check: "true"
         gofmt: 'for f in *.go; do sed s/messy/tidy/ "$f" > t && cp t "$f"; done; rm -f t'
         tidy: "true"
+        mutate: echo "LIVED since $base"
 `)
 	write(w.Root, ".gitignore", ".worktrees/\n.loremason/runs/\n")
 	write(w.Root, "app/keep.go", "package app\n")
@@ -121,6 +122,16 @@ toolsets:
 	require.NoError(t, json.Unmarshal(call("", append([]string{"check-task", "--suite-limit", "1m", "--slow-limit", "300ms"}, on...)...), &checked))
 	assert.True(t, checked.Suite.Passed)
 	assert.Equal(t, struct{ Ran, Passed, Stopped bool }{Ran: true, Stopped: true}, checked.SlowTests)
+
+	state, err := os.ReadFile(filepath.Join(run.RunFolder, "tasks", task, "state.json"))
+	require.NoError(t, err)
+	var kept struct {
+		StartCommit string
+		Mutation    struct{ Uncaught, Failure string }
+	}
+	require.NoError(t, json.Unmarshal(state, &kept))
+	assert.Empty(t, kept.Mutation.Failure)
+	assert.Equal(t, "LIVED since "+kept.StartCommit, kept.Mutation.Uncaught, "the command is told where the task began")
 }
 
 // A run started from a linked worktree leaves its stats in the main checkout,

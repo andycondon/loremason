@@ -84,6 +84,22 @@ func (t *TaskState) RecordSuite(s SuiteResult) error {
 	return nil
 }
 
+// RecordMutation records the mutation test of a task in review, once, and
+// before its code review, which reads it.
+func (t *TaskState) RecordMutation(m MutationResult) error {
+	const asked = "record a mutation test"
+	switch {
+	case t.Status != InReview:
+		return t.refuse(asked, "")
+	case t.Mutation != nil:
+		return t.refuse(asked, "it has one already")
+	case t.Review != nil:
+		return t.refuse(asked, "its code review is over")
+	}
+	t.Mutation = &m
+	return nil
+}
+
 // SaveReview records the code review of a task in review, once. Its fix
 // briefs are held to the rules of a plan's (Plan.Check), and may not reuse a
 // plan brief's ID, since results are kept by ID.
@@ -153,7 +169,7 @@ func (t *TaskState) Stop(reason StopReason, detail string) error {
 // again; one that was in review keeps every final result of its plan's
 // briefs. It goes to building when a plan brief is left and to in_review
 // otherwise, with the code review, its fixes' results and the last test suite
-// cleared. A brief that is built again keeps the report that its plan didn't
+// cleared. The mutation test is kept: a task gets one. A brief that is built again keeps the report that its plan didn't
 // fit, as a result with no try, and the fixes' history goes with the review. A
 // stopped task resumes by where it stopped. A waiting task has
 // nothing to resume, and a finished one is never reopened.

@@ -35,6 +35,17 @@ func TestParseReadsAToolset(t *testing.T) {
 	assert.False(t, ok)
 }
 
+func TestAToolsetMayHaveAMutationCommand(t *testing.T) {
+	ts, err := toolset.Parse([]byte(good + "mutate: m\n"))
+	require.NoError(t, err)
+	assert.Equal(t, toolset.Tool{Name: "mutate", Role: toolset.RoleMutate, Command: "m", From: toolset.FromToolset}, ts.Tools[len(ts.Tools)-1])
+
+	ts, err = toolset.Parse([]byte(good))
+	require.NoError(t, err)
+	_, ok := ts.Tool("mutate")
+	assert.False(t, ok)
+}
+
 const good = `name: x
 files: ["*.x"]
 install: i
@@ -66,6 +77,7 @@ func TestParseRefuses(t *testing.T) {
 		{"fixer named like a step", "name: tidy", "name: format", "already has a tool named format"},
 		{"fixer named symbols", "name: tidy", "name: symbols", "already has a tool named symbols"},
 		{"fixer named lookup", "name: tidy", "name: lookup", "already has a tool named lookup"},
+		{"fixer named mutate", "name: tidy", "name: mutate", "already has a tool named mutate"},
 		{"two fixers alike", "  - {name: tidy, run: r}", "  - {name: tidy, run: r}\n  - {name: tidy, run: r2}", "fixers[1]"},
 	}
 	for _, c := range cases {
@@ -133,7 +145,7 @@ func TestShippedGoGivesEachGateStepAndItsFixers(t *testing.T) {
 		names = append(names, tl.Name)
 		assert.NotContains(t, string(tl.Command), "staticcheck", tl.Name)
 	}
-	assert.Equal(t, []string{"format", "build", "check", "api", "test", "gofmt", "tidy", "symbols", "lookup"}, names)
+	assert.Equal(t, []string{"format", "build", "check", "api", "test", "gofmt", "tidy", "symbols", "lookup", "mutate"}, names)
 	assert.Equal(t, toolset.GateSteps, names[:5])
 	for _, tl := range ts.Tools[:5] {
 		assert.Equal(t, toolset.RoleGate, tl.Role, tl.Name)

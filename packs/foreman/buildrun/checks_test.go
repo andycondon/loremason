@@ -33,7 +33,7 @@ func (s *shell) make(dir buildrun.Path, out io.Writer) toolset.Runner { return s
 
 func (r shellRun) Run(ctx context.Context, c toolset.Command) error {
 	r.s.ran = append(r.s.ran, c)
-	if c == "hang" {
+	if c == "hang" || strings.HasSuffix(string(c), "\nhang") {
 		<-ctx.Done()
 		return ctx.Err()
 	}
@@ -368,7 +368,7 @@ func TestAnInterruptedCheckRecordsNothingAndLeavesNoCheckout(t *testing.T) {
 
 // ---- check-task ----
 
-func limits(d time.Duration) buildrun.Limits { return buildrun.Limits{Suite: d, Slow: d} }
+func limits(d time.Duration) buildrun.Limits { return buildrun.Limits{Suite: d, Mutation: d, Slow: d} }
 
 // built is a run whose task A has every brief built.
 func built(t *testing.T) *building {
@@ -393,7 +393,7 @@ func TestCheckingATask(t *testing.T) {
 	}
 	b.shell.cmds["slow"] = fails("slow broke")
 
-	ts, slow, err := b.run.CheckTask(context.Background(), b.checker(), taskA, limits(time.Minute))
+	ts, slow, err := b.run.CheckTask(context.Background(), b.checker(), toolset.Product{}, taskA, limits(time.Minute))
 	require.NoError(t, err)
 	assert.Equal(t, &buildrun.SuiteResult{Commit: head, Passed: true}, ts.Suite)
 	assert.Equal(t, buildrun.SlowResult{Ran: true, Output: "slow broke"}, slow)
@@ -405,7 +405,7 @@ func TestCheckingATask(t *testing.T) {
 func TestSlowTestsPastTheirLimitAreStopped(t *testing.T) {
 	b := built(t)
 	b.run.SlowTests = "hang"
-	ts, slow, err := b.run.CheckTask(context.Background(), b.checker(), taskA, buildrun.Limits{Suite: time.Minute, Slow: 10 * time.Millisecond})
+	ts, slow, err := b.run.CheckTask(context.Background(), b.checker(), toolset.Product{}, taskA, buildrun.Limits{Suite: time.Minute, Slow: 10 * time.Millisecond})
 	require.NoError(t, err)
 	assert.Equal(t, buildrun.SlowResult{Ran: true, Stopped: true}, slow)
 	assert.True(t, ts.Suite.Passed, "the suite's own result stands")
@@ -414,7 +414,7 @@ func TestSlowTestsPastTheirLimitAreStopped(t *testing.T) {
 func TestAFailingSuiteRunsNoSlowTests(t *testing.T) {
 	b := built(t)
 	b.shell.cmds["suite"] = fails("TestX")
-	ts, slow, err := b.run.CheckTask(context.Background(), b.checker(), taskA, limits(time.Minute))
+	ts, slow, err := b.run.CheckTask(context.Background(), b.checker(), toolset.Product{}, taskA, limits(time.Minute))
 	require.NoError(t, err)
 	assert.False(t, ts.Suite.Passed)
 	assert.Equal(t, "the full test suite failed:\nTestX", ts.Suite.Failure)
@@ -424,7 +424,7 @@ func TestAFailingSuiteRunsNoSlowTests(t *testing.T) {
 
 func TestATaskIsntCheckedUntilItsBriefsAreBuilt(t *testing.T) {
 	b := newBuilding(t, nil)
-	_, _, err := b.run.CheckTask(context.Background(), b.checker(), taskA, limits(time.Minute))
+	_, _, err := b.run.CheckTask(context.Background(), b.checker(), toolset.Product{}, taskA, limits(time.Minute))
 	assert.ErrorContains(t, err, "task_aaaaaa is building: it can't check the task: its briefs aren't all built")
 	assert.Empty(t, b.shell.ran)
 }
@@ -432,9 +432,104 @@ func TestATaskIsntCheckedUntilItsBriefsAreBuilt(t *testing.T) {
 func TestASuitePastItsLimitIsAFailedSuiteThatSaysSo(t *testing.T) {
 	b := built(t)
 	b.run.Suite = "hang"
-	ts, slow, err := b.run.CheckTask(context.Background(), b.checker(), taskA, buildrun.Limits{Suite: 10 * time.Millisecond, Slow: time.Minute})
+	ts, slow, err := b.run.CheckTask(context.Background(), b.checker(), toolset.Product{}, taskA, buildrun.Limits{Suite: 10 * time.Millisecond, Slow: time.Minute})
 	require.NoError(t, err)
 	assert.False(t, ts.Suite.Passed)
 	assert.Contains(t, ts.Suite.Failure, "the full test suite was stopped at its limit of 10ms")
 	assert.False(t, slow.Ran)
+}
+
+// ---- the mutation test ----
+
+// mutating is the kit toolset with a mutation command, resolved for the
+// product as use says.
+func mutating(t *testing.T, command string, use workspace.ToolsetUse) toolset.Product {
+	t.Helper()
+	ts, err := toolset.Parse([]byte(kit + "mutate: " + command + "\n"))
+	require.NoError(t, err)
+	c, err := toolset.NewCatalogue(ts)
+	require.NoError(t, err)
+	use.Toolset = "kit"
+	p, err := toolset.ForProduct("app", []workspace.ToolsetUse{use}, c)
+	require.NoError(t, err)
+	return p
+}
+
+var everywhere = workspace.ToolsetUse{Paths: []string{"."}}
+
+// mutateFrom is the command that is run: the toolset's, told where task A
+// started.
+func (b *building) mutateFrom() toolset.Command {
+	return toolset.Command("base=" + string(task(b.t, b.run, taskA).StartCommit) + "\nkit-mutate")
+}
+
+func (b *building) checkTask(tools toolset.Product, limit buildrun.Limits) *buildrun.TaskState {
+	b.t.Helper()
+	ts, _, err := b.run.CheckTask(context.Background(), b.checker(), tools, taskA, limit)
+	require.NoError(b.t, err)
+	return ts
+}
+
+func TestATaskIsMutationTestedOnceAfterItsSuitePasses(t *testing.T) {
+	b := built(t)
+	tools := mutating(t, "kit-mutate", everywhere)
+	mutate := b.mutateFrom()
+	b.shell.cmds[mutate] = func(buildrun.Path) (string, error) { return "LIVED a.k:3\n", nil }
+
+	b.shell.cmds["suite"] = fails("TestX")
+	assert.Nil(t, b.checkTask(tools, limits(time.Minute)).Mutation, "not on broken code")
+	delete(b.shell.cmds, "suite")
+
+	head, err := b.git.Head(b.run.Worktree)
+	require.NoError(t, err)
+	want := &buildrun.MutationResult{Commit: head, Uncaught: "LIVED a.k:3"}
+	assert.Equal(t, want, b.checkTask(tools, limits(time.Minute)).Mutation)
+	assert.Equal(t, want, task(t, b.reload(b.run), taskA).Mutation, "saved for the code review")
+	assert.Equal(t, []toolset.Command{"suite", "suite", mutate, "slow"}, b.shell.ran)
+
+	b.shell.ran = nil
+	b.checkTask(tools, limits(time.Minute))
+	assert.Equal(t, []toolset.Command{"suite", "slow"}, b.shell.ran, "the task has had its one")
+	ts := task(t, b.run, taskA)
+	require.NoError(t, ts.Resume())
+	assert.Equal(t, want, ts.Mutation, "kept when the run is taken up again")
+}
+
+func TestAReviewedTaskIsntMutationTested(t *testing.T) {
+	b := built(t)
+	_, err := b.run.SaveReview(taskA, buildrun.CodeReview{})
+	require.NoError(t, err)
+	assert.Nil(t, b.checkTask(mutating(t, "kit-mutate", everywhere), limits(time.Minute)).Mutation)
+}
+
+func TestAMutationTestThatBreaksOrRunsOutOfTimeStopsNothing(t *testing.T) {
+	t.Run("breaks", func(t *testing.T) {
+		b := built(t)
+		b.shell.cmds[b.mutateFrom()] = fails("not found")
+		ts := b.checkTask(mutating(t, "kit-mutate", everywhere), limits(time.Minute))
+		assert.Equal(t, "the mutation test failed:\nnot found", ts.Mutation.Failure)
+		assert.Empty(t, ts.Mutation.Uncaught)
+		assert.True(t, ts.Suite.Passed)
+		assert.Contains(t, b.shell.ran, toolset.Command("slow"), "the check goes on")
+	})
+	t.Run("runs out of time", func(t *testing.T) {
+		b := built(t)
+		ts := b.checkTask(mutating(t, "hang", everywhere), buildrun.Limits{Suite: time.Minute, Mutation: 10 * time.Millisecond, Slow: time.Minute})
+		assert.True(t, ts.Mutation.Stopped)
+		assert.Empty(t, ts.Mutation.Failure)
+		assert.Equal(t, buildrun.InReview, ts.Status)
+	})
+}
+
+func TestNoMutationTestWithoutACommandForTheTasksFiles(t *testing.T) {
+	for name, use := range map[string]workspace.ToolsetUse{
+		"the product skips it":     {Paths: []string{"."}, Skip: []string{"mutate"}},
+		"the files aren't covered": {Paths: []string{"elsewhere"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := built(t)
+			assert.Nil(t, b.checkTask(mutating(t, "kit-mutate", use), limits(time.Minute)).Mutation)
+			assert.Equal(t, []toolset.Command{"suite", "slow"}, b.shell.ran)
+		})
+	}
 }

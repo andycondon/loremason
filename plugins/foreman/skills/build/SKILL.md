@@ -6,7 +6,7 @@ argument-hint: "<prd ID> <product id>"
 
 # Build from an accepted PRD
 
-A build run asks the person nothing. `mason run` keeps its state in a run folder; the workflow script in this skill's base directory starts the agents that do the thinking. Your part is to start it, record where its transcripts are, end it and tell the person what happened.
+A build run asks the person nothing. `mason run` keeps its state in a run folder; the workflow script in this skill's base directory starts the agents that do the thinking. You start it, record where its transcripts are, end it and report.
 
 ## Starting
 
@@ -36,9 +36,9 @@ A run keeps the checkout its records go to, so starting it again from another ch
 
 What the workflow does, so you can answer questions about it:
 
-- When the run has no tasks, one agent writes them all, with what each is blocked by, accepts them as `run:<run id>` and saves them.
-- Each task is planned by one agent and the plan reviewed once. Its briefs are built in waves, a wave's briefs in parallel, each checked and retried once.
-- The full test suite runs on the built task, with one repair if it fails. The code is reviewed once, with one round of fixes.
+- When the run has no tasks, one agent writes them with their blockers, accepts them as `run:<run id>` and saves them.
+- One agent plans each task, in briefs without code. One review checks for a missed scenario, overlap, contradiction or lost data. Briefs are built in parallel waves, each retried once, on a stronger model.
+- The full test suite runs on the built task, with one repair, then a mutation tool on its changes. The code gets one review and one round of fixes.
 - A task stops only when it contradicts something accepted, goes past the PRD's scope, changes a public interface the PRD doesn't call for, has code still broken after the repair, or has a step that fails twice. Its commits stay, the tasks blocked by it wait, and the others are built.
 
 **Status updates.** When the person asks how the run is going, run `mason run status --run <run folder>` and report each task by its `state`, in those words. Never call a task done or finished unless its state is `finished`: a task that is "built, in review" is neither.

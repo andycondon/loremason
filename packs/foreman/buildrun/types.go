@@ -150,9 +150,11 @@ type TaskState struct {
 	Plan        *Plan         `json:"-"`
 	Briefs      []BriefResult `json:"briefs,omitempty"` // of the plan's briefs and the review's fixes
 	Suite       *SuiteResult  `json:"suite,omitempty"`  // the last full test suite
-	Review      *CodeReview   `json:"review,omitempty"`
-	OpenItems   []OpenItem    `json:"openItems,omitempty"`
-	Stopped     *Halt         `json:"stop,omitempty"` // why it stopped, while it is stopped
+	// Mutation is the task's one mutation test, nil when none was run.
+	Mutation  *MutationResult `json:"mutation,omitempty"`
+	Review    *CodeReview     `json:"review,omitempty"`
+	OpenItems []OpenItem      `json:"openItems,omitempty"`
+	Stopped   *Halt           `json:"stop,omitempty"` // why it stopped, while it is stopped
 	// Retried and Stops are what the run's stats need that a resume would
 	// otherwise lose: the briefs a check has ever failed, and how many times
 	// the task has stopped.
@@ -247,4 +249,15 @@ type SuiteResult struct {
 	Commit  Commit `json:"commit"`
 	Passed  bool   `json:"passed"`
 	Failure string `json:"failure,omitempty"`
+}
+
+// MutationResult is the mutation test of what a task changed, for its code
+// review to read. It never fails or stops the task.
+type MutationResult struct {
+	Commit Commit `json:"commit"`
+	// Uncaught is what the tool printed, the mutants no test caught: only
+	// some of them when Stopped, and "" when Failure says why it broke.
+	Uncaught string `json:"uncaught"`
+	Stopped  bool   `json:"stopped"` // at the time limit
+	Failure  string `json:"failure,omitempty"`
 }

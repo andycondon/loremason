@@ -21,7 +21,9 @@ const HEAD = `This is build run ${RUN.id} of PRD ${RUN.prd}. It asks the person 
 - workspace: ${RUN.workspace}; run mason with LOREMASON_WORKSPACE=${RUN.workspace}
 - product: ${RUN.product}, its folder ${RUN.productFolder}
 - worktree: ${RUN.worktree}, a checkout of the product's repository on branch ${RUN.branch}: read, build and commit there, never in the product folder. Where the product folder is below its repository's root, the product is at the same place below the worktree's root.
-- run folder: ${FOLDER}`
+- run folder: ${FOLDER}
+- no mutation testing by hand: never change or remove code to see whether a test notices, in the worktree or in a copy. Judge by reading whether a test would fail without the change. One small test to confirm a fault you suspect is fine.
+- time limit: give each command you choose yourself at most 2 minutes. One that reaches the limit is stopped, not retried. Run only the tests of the packages concerned. The commands this prompt or your brief gives you, and one run of the full test suite, are not bound by it.`
 
 // ---- shapes the agents return ----
 
@@ -133,7 +135,12 @@ Then design the task and write the plan to ${draft}.`, { ...planner, schema: SCH
 Review the plan drafted for task ${task}, before anything is built from it. Change nothing.
 - Intent: the task's Intent, Scope and Acceptance criteria (mason show ${task}).
 - Work: the plan in ${draft}, against the code in the worktree.
-- Checklist: every scenario has a test that would fail without the change, at the lowest layer that proves it (${skillFile('testing-method')}); every symbol's callers are all listed; each brief can be built by an agent that sees only it, naming the symbols to touch, the callers affected, what to read first and the helpers to reuse; no two briefs of a wave share a file; each brief's test command is fast and passes once that brief and the earlier waves are built; the plan stays inside the task and contradicts no accepted decision or requirement.
+- Report only these four faults, and nothing else:
+  1. a scenario of the task that no brief builds or no test proves;
+  2. two briefs of one wave that change the same file, or one that needs the other's code;
+  3. a contradiction of an accepted decision or requirement;
+  4. something that would lose the user's data.
+- The plan leaves the code to its builders on purpose. A choice it leaves open is not a fault, and neither is a corner case the task doesn't name. Faults in how the code behaves are for the code review, which comes later.
 Return findings, each with severity, text (the problem and its fix) and file; none when there are none.`, reviewer)
 
   const fixed = await call('fixing and saving the plan', `fix plan: ${task}`, `${about}
@@ -146,6 +153,9 @@ Return briefs: each saved brief's id, wave, title and model.`,
     { ...planner, schema: SCHEMA.briefs }, (r) => r.briefs.length > 0)
   return fixed.briefs
 }
+
+// A brief's second try goes to a stronger model than its first.
+const STRONGER = { haiku: 'sonnet', sonnet: 'opus' }
 
 // build builds briefs wave by wave, each brief tried at most twice. `where`
 // says where an agent reads a brief from.
@@ -163,11 +173,13 @@ async function build(task, briefs, where) {
         ? `\nThis is the brief's second try. Its commits are on the branch; read why it failed in ${state}, under \`briefs\`, its \`failure\`.${misfit[b.id] ? ' The last try flagged that the plan does not fit the code: read its reason there, under `planMisfit`.' : ''}`
         : ''
       tries[b.id] = (tries[b.id] || 0) + 1
+      const first = b.model || 'sonnet'
+      const model = second ? STRONGER[first] || first : first
       return call(`brief ${b.id}`, `build: ${task}/${b.id}`, `${HEAD}
 
 This is a run brief. Task: ${task}. Brief: ${b.id} (${b.title}).
 Read the brief in ${where(F, b.id)}. End each commit message with the line \`Brief: ${task}/${b.id}\`.${second}`,
-        { ...implementer, model: b.model || 'sonnet', schema: SCHEMA.built })
+        { ...implementer, model, schema: SCHEMA.built })
         .then((r) => ({ id: b.id, r }), (e) => ({ e }))
     }))
     // Every implementer has ended before anything else touches the worktree.
@@ -226,6 +238,7 @@ Review the code of task ${task}, once. Change nothing.
 - Intent: the task's Intent and Acceptance criteria (mason show ${task}).
 - Change: the commits \`git -C ${RUN.worktree} log --reverse -p --grep='^Brief: ${task}/' ${RUN.baseCommit}..HEAD\` shows.
 - The approved plan: ${F}/plan.json. Compare the change with it.
+- Mutation test: \`mutation\` in ${F}/state.json, when it is there. A tool made small changes to the task's lines, and \`uncaught\` is what it printed: the changes no fast test noticed. Report one only when it matters, because wrong behaviour could go in unnoticed; most don't. Its "Not covered" count takes in code that only slow tests reach. When \`stopped\` is true the list is partial, and with a \`failure\` there may be none: go on without it, and don't run the tool yourself.
 - Checklist: the one under step 2 of ${skillFile('review-change')}; the testing method it names is ${skillFile('testing-method')}.
 Return findings, each with severity, text (the problem and its fix) and file; none when there are none.`, reviewer)
 

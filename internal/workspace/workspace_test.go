@@ -505,7 +505,7 @@ func TestAProductFolderWithSpacesAroundItIsRefused(t *testing.T) {
 }
 
 func TestLoadReadsEachProductsToolsets(t *testing.T) {
-	root := newWorkspace(t, "version: 1\nproducts:\n  iot: ../iot\ntoolsets:\n  iot:\n    - toolset: go\n      paths: [server, cmd/tool]\n      commands:\n        test: make test\n      fixers:\n        - {name: tidy, run: make tidy}\n      measure: go test -run Mutate ./...\n")
+	root := newWorkspace(t, "version: 1\nproducts:\n  iot: ../iot\ntoolsets:\n  iot:\n    - toolset: go\n      paths: [server, cmd/tool]\n      commands:\n        test: make test\n      fixers:\n        - {name: tidy, run: make tidy}\n      skip: [mutate]\n      measure: go test -run Mutate ./...\n")
 	w, err := Find(root, "")
 	require.NoError(t, err)
 	assert.Equal(t, []ToolsetUse{{
@@ -513,6 +513,7 @@ func TestLoadReadsEachProductsToolsets(t *testing.T) {
 		Paths:    []string{"server", "cmd/tool"},
 		Commands: map[string]string{"test": "make test"},
 		Fixers:   []FixerUse{{Name: "tidy", Run: "make tidy"}},
+		Skip:     []string{"mutate"},
 		Measure:  "go test -run Mutate ./...",
 	}}, w.Config.Toolsets["iot"])
 
@@ -546,6 +547,7 @@ func TestLoadReadsEachProductsToolsets(t *testing.T) {
 		"fixer with empty name":      {head + "    - {toolset: go, paths: ['.'], fixers: [{name: '', run: x}]}\n", "toolsets.iot[0].fixers[0]"},
 		"fixer with empty run":       {head + "    - {toolset: go, paths: ['.'], fixers: [{name: a, run: ''}]}\n", "toolsets.iot[0].fixers[0]"},
 		"two fixers with one name":   {head + "    - {toolset: go, paths: ['.'], fixers: [{name: a, run: x}, {name: a, run: y}]}\n", "toolsets.iot[0].fixers[1]"},
+		"blank skip":                 {head + "    - {toolset: go, paths: ['.'], skip: [' ']}\n", "toolsets.iot[0].skip[0]"},
 		"blank measure":              {head + "    - {toolset: go, paths: ['.'], measure: '  '}\n", "toolsets.iot[0].measure"},
 		"measure without ./...":      {head + "    - {toolset: go, paths: ['.'], measure: 'go test ./x'}\n", "toolsets.iot[0].measure"},
 	} {

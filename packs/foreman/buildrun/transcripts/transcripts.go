@@ -5,8 +5,11 @@
 //
 // A turn is a distinct assistant message. A transcript may split one message
 // across several lines that repeat its usage, so each message counts once,
-// with the usage of its last line. An agent started and ended at the first and
-// last time its transcript's lines name.
+// with the usage of its last line.
+//
+// An agent started at its first reply and ended at the last time a line names.
+// The lines before that reply don't say when it started: a transcript can open
+// with messages copied from before the agent was.
 package transcripts
 
 import (
@@ -46,7 +49,8 @@ type Agent struct {
 	Available bool
 	Turns     int
 	Tokens    Tokens
-	// Started and Ended are zero when no line names a time.
+	// Started is zero when the agent never replied, and Ended when no line
+	// names a time.
 	Started, Ended time.Time
 }
 
@@ -102,7 +106,7 @@ func (a *Agent) read(path string) {
 			return
 		}
 		if at, err := time.Parse(time.RFC3339, l.Timestamp); err == nil {
-			if read.Started.IsZero() || at.Before(read.Started) {
+			if l.Type == "assistant" && (read.Started.IsZero() || at.Before(read.Started)) {
 				read.Started = at
 			}
 			if at.After(read.Ended) {

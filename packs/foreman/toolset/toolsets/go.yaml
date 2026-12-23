@@ -1,6 +1,6 @@
 name: go
 files: ["*.go", "go.mod", "go.sum"]
-install: go install github.com/andycondon/loremason/cmd/foreman@latest && go install golang.org/x/tools/gopls@latest
+install: go install github.com/andycondon/loremason/cmd/foreman@latest && go install golang.org/x/tools/gopls@latest && go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.9.2
 gate:
   format: |
     files="$(go list -f '{{$d:=.Dir}}{{range .GoFiles}}{{$d}}/{{.}} {{end}}{{range .CgoFiles}}{{$d}}/{{.}} {{end}}{{range .TestGoFiles}}{{$d}}/{{.}} {{end}}{{range .XTestGoFiles}}{{$d}}/{{.}} {{end}}' ./...)" || exit 1
@@ -18,3 +18,4 @@ fixers:
     run: go mod tidy
 symbols: foreman go-symbols ./...
 lookup: foreman lookup --allow go_search,go_symbol_references,go_package_api,go_diagnostics -- gopls mcp
+mutate: gremlins unleash --diff "$base" --workers 4 -S l .

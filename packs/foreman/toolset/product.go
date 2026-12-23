@@ -22,6 +22,8 @@ type Use struct {
 	Overrides map[string]Command
 	// Fixers are the fixers the config adds beside the toolset's.
 	Fixers []Tool
+	// Skip are the names of the tools the build doesn't run for this product.
+	Skip []string
 	// Measure is the slow measurement the config lists, empty when none.
 	Measure Command
 }
@@ -50,11 +52,14 @@ func (u Use) Covers(file string) bool {
 
 // Tools returns every tool the build runs for this use: the toolset's tools
 // in order, an overridden one taking the config's command, and the config's
-// own fixers right before the symbol producer. A listed measure comes last,
-// as a tool named measure with the measure role.
+// own fixers right before the symbol producer. A skipped tool is left out.
+// A listed measure comes last, as a tool named measure with the measure role.
 func (u Use) Tools() []Tool {
 	out := make([]Tool, 0, len(u.Toolset.Tools)+len(u.Fixers)+1)
 	for _, tl := range u.Toolset.Tools {
+		if slices.Contains(u.Skip, tl.Name) {
+			continue
+		}
 		if tl.Role == RoleSymbols {
 			out = append(out, u.Fixers...)
 		}
@@ -120,7 +125,8 @@ type Product struct {
 
 // Resolve resolves a product's listed toolsets against the catalogue and
 // returns every fault, in the order listed: an unknown toolset (an error
-// wrapping an *UnknownError), an override of a tool the toolset lacks, and a
+// wrapping an *UnknownError), an override of a tool the toolset lacks, a skip
+// of any tool but mutate, the only one a build can do without, and a
 // config fixer named like one of the toolset's tools or, when the entry lists
 // a measure, named measure. One entry's fault never
 // hides another's, so the faults don't depend on the order of the entries. An
@@ -147,7 +153,12 @@ func Resolve(id string, listed []workspace.ToolsetUse, c Catalogue) (Product, []
 					id, i, n, ts.Name, n, strings.Join(toolNames, ", ")))
 			}
 		}
-		u := Use{Toolset: ts, Paths: append([]string(nil), e.Paths...)}
+		for j, n := range e.Skip {
+			if n != string(RoleMutate) {
+				faults = append(faults, fmt.Errorf("toolsets.%s[%d].skip[%d]: %s can't be skipped; only mutate can", id, i, j, n))
+			}
+		}
+		u := Use{Toolset: ts, Paths: append([]string(nil), e.Paths...), Skip: append([]string(nil), e.Skip...)}
 		if len(e.Commands) > 0 {
 			u.Overrides = make(map[string]Command, len(e.Commands))
 			for n, cmd := range e.Commands {
