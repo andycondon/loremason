@@ -114,7 +114,7 @@ func setRecords(env *cli.Env, plan func(*registry.Registry, *check.Result, pinni
 		}
 		return nil
 	}
-	if sr, err := syncWorkspace(env, w, syncOpts{ActionsOnly: true}); err != nil {
+	if _, err := syncWorkspace(env, w, syncOpts{ActionsOnly: true}); err != nil {
 		var changed *pinning.ChangedError
 		cause := err.Error()
 		if errors.As(err, &changed) {
@@ -127,11 +127,6 @@ func setRecords(env *cli.Env, plan func(*registry.Registry, *check.Result, pinni
 			}
 		}
 		failed = true
-	} else {
-		if sr.Conflicts != nil {
-			fmt.Fprintln(env.Stdout, sr.Conflicts)
-			failed = true
-		}
 	}
 	after, err := check.Run(w.Root, reg, w.Config.Allow)
 	if err != nil {

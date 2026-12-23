@@ -56,13 +56,8 @@ func hollow(m Mason) *cli.Command {
 				}
 				// Re-pin what the new content changed. The first write is done, so a
 				// failure here leaves the task hollow and sync to finish.
-				conflicts, err := m.Sync(env, w)
-				if err != nil {
+				if err := m.Sync(env, w); err != nil {
 					return fmt.Errorf("%s is hollow, but pinning its links failed: %v; run `mason sync` to finish", task.ID, err)
-				}
-				if conflicts != nil {
-					fmt.Fprintln(env.Stdout, conflicts)
-					return cli.ErrFailed
 				}
 				return nil
 			}

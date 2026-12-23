@@ -123,8 +123,7 @@ func recordFirstAcks(w *workspace.Workspace, acks []observe.FirstAck) (recorded 
 		}
 		seen[o.Artifact] = true
 		p, err := pinning.Acknowledge(o.Artifact, ack.FP, res.Broken())
-		var old *pinning.OldAckError
-		if errors.Is(err, pinning.ErrAlreadyAcknowledged) || errors.As(err, &old) {
+		if errors.Is(err, pinning.ErrAlreadyAcknowledged) {
 			continue
 		}
 		if err == nil {

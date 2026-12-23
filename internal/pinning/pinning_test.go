@@ -427,3 +427,22 @@ func TestCoversRepinsOnlyAcrossNonBreakingRevisions(t *testing.T) {
 		t.Errorf("after the sync the covers link should be the one stale link, got %v", stale)
 	}
 }
+
+// A record that is a symlink stays one: the file it points at gets the edit.
+func TestSyncWritesThroughASymlink(t *testing.T) {
+	w := testws.New(t, map[string]string{"belief/bel_7k3m9q.md": testws.Belief})
+	path, shared := w.Path("belief/bel_7k3m9q.md"), filepath.Join(w.Root, "shared.md")
+	if err := os.Rename(path, shared); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../../shared.md", path); err != nil {
+		t.Fatal(err)
+	}
+	sync(t, w)
+	if link, err := os.Readlink(path); err != nil || link != "../../shared.md" {
+		t.Errorf("the record isn't the same link: %q, %v", link, err)
+	}
+	if got, err := os.ReadFile(shared); err != nil || !strings.Contains(string(got), "revisions:") {
+		t.Errorf("the linked file didn't get the edit: %v\n%s", err, got)
+	}
+}

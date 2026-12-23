@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"hash"
 	"io/fs"
@@ -41,10 +40,9 @@ type Registry struct {
 	Spec        *Spec            `yaml:"spec"`         // nil when types.yaml has none
 	Types       map[string]*Type `yaml:"types"`
 
-	byPrefix       map[string]*Type // every type's prefix, and its former ones
-	byFolder       map[string]*Type
-	byFormerFolder map[string]*Type // the folders types were once kept in (Type.Formerly)
-	compiler       *jsonschema.Compiler
+	byPrefix map[string]*Type // every type's prefix
+	byFolder map[string]*Type
+	compiler *jsonschema.Compiler
 
 	owners    map[string]Owner // every type and sub-record kind name
 	byAddress map[string]Owner // the address of each pack schema
@@ -145,7 +143,6 @@ type Type struct {
 	TrackedBy        string              `yaml:"tracked_by"`        // the edge that, when a record has a link by it, means the record's content and state live elsewhere
 	AckField         string              `yaml:"ack_field"`         // the header field holding the acknowledged fingerprint of the content tracked at the record's url (an issue's artifact: acked_fp); outside the meaning, so writing it opens no revision; mason writes it on first fetch, with rehash -m, and in sync's one-time move
 	AckViaField      string              `yaml:"ack_via_field"`     // the header field holding the evidence for the current acknowledgement (acked_via); outside the meaning; rehash -m writes it in the same plan as the acknowledgement; needs held_file or ack_field
-	OldAckField      string              `yaml:"old_ack_field"`     // the header field, outside the meaning, where older workspaces held the acknowledgement on the tracked record (a task's issue_fp); needs tracked_by, and every type that edge leads to declares ack_field; only sync's move and validate read it
 	StatusSetField   string              `yaml:"status_set_field"`  // the header field where mason status writes what it set: the status, and the session and actor
 	Locked           *Reopen             `yaml:"-"`                 // on a type whose status another type's status_from reopens (a PRD, by its requirements): the statuses at which its records are locked, and the one reopening sets; nil: never locked
 	DropField        string              `yaml:"drop_field"`        // the header field whose presence means the record was given up on
@@ -157,7 +154,6 @@ type Type struct {
 	List             *ListSpec           `yaml:"list"`              // the list of member records mason sync writes into the body (a PRD's requirements); nil for none
 	TakenInBy        *InboundEdge        `yaml:"taken_in_by"`       // the type whose records in force take a record of this type in by a link (an idea, by a PRD's draws_on); nil for none
 	CodeModel        *InboundEdge        `yaml:"code_model"`        // the type whose records, linking to a record of this type, are its code model (a task's plan, by derived_from); nil for none, and mason gate passes the record on its status alone
-	Formerly         *Former             `yaml:"formerly"`          // the folder and ID prefixes the type's records had under a name it no longer has; nil for none
 
 	// Origin is who declared the type; Parse sets it.
 	Origin   Origin             `yaml:"-"`
@@ -166,16 +162,6 @@ type Type struct {
 	// Settleable is set when a link can settle the type's records: some edge
 	// that settles names it as a target (a question).
 	Settleable bool `yaml:"-"`
-}
-
-// Former is where a type's records were kept, and the ID prefixes they had,
-// under a name the type no longer has. Records still under those prefixes
-// keep their IDs; a record still in Folder loads as the type's, and mason
-// sync moves it to the type's own folder. Folder is never a type's folder, so
-// Find doesn't know it.
-type Former struct {
-	Folder   string   `yaml:"folder"`
-	Prefixes []string `yaml:"prefixes"`
 }
 
 // Sealed says when a record's current revision is sealed by state. Status
@@ -609,9 +595,8 @@ func (t *Type) checkSessionAttached() error {
 // checkBehaviour reports a progress field or drop field the type's schema
 // lacks, a progress field with no enum, a done value outside it, an empty or
 // repeated done list, a tracked_by that isn't one of the type's edges, and a
-// ack_field, ack_via_field or old_ack_field with no schema field or a place in
-// the meaning, an old_ack_field with no tracked_by, and an ack_via_field with
-// neither held_file nor ack_field.
+// ack_field or ack_via_field with no schema field or a place in the meaning, and
+// an ack_via_field with neither held_file nor ack_field.
 func (t *Type) checkBehaviour() error {
 	if t.DropField != "" && t.Kind.field(t.DropField) == nil {
 		return fmt.Errorf("types.yaml: %s has drop_field `%s`, but its schema has no such field", t.Name, t.DropField)
@@ -621,12 +606,9 @@ func (t *Type) checkBehaviour() error {
 			return fmt.Errorf("types.yaml: %s has tracked_by `%s`, but it isn't one of its edges", t.Name, t.TrackedBy)
 		}
 	}
-	for _, k := range []struct{ key, field string }{{"ack_field", t.AckField}, {"ack_via_field", t.AckViaField}, {"old_ack_field", t.OldAckField}} {
+	for _, k := range []struct{ key, field string }{{"ack_field", t.AckField}, {"ack_via_field", t.AckViaField}} {
 		if k.field == "" {
 			continue
-		}
-		if k.key == "old_ack_field" && t.TrackedBy == "" {
-			return fmt.Errorf("types.yaml: %s has old_ack_field `%s`, but no tracked_by", t.Name, k.field)
 		}
 		if t.Kind.field(k.field) == nil {
 			return fmt.Errorf("types.yaml: %s has %s `%s`, but its schema has no such field", t.Name, k.key, k.field)
@@ -797,20 +779,6 @@ func (r *Registry) checkSealed(t *Type) error {
 	for _, st := range s.Status {
 		if !slices.Contains(statuses, st) {
 			return fmt.Errorf("types.yaml: %s is sealed at `%s`, but its schema has no such status", t.Name, st)
-		}
-	}
-	return nil
-}
-
-// checkOldAck reports an old_ack_field whose tracked_by edge leads to a type
-// that declares no ack_field: the move has nowhere to put the acknowledgement.
-func (r *Registry) checkOldAck(t *Type) error {
-	if t.OldAckField == "" || t.TrackedBy == "" {
-		return nil
-	}
-	for _, to := range t.Edges[t.TrackedBy].To {
-		if target := r.Types[to]; target == nil || target.AckField == "" {
-			return fmt.Errorf("types.yaml: %s has old_ack_field `%s`, but its tracked_by edge leads to `%s`, which declares no ack_field", t.Name, t.OldAckField, to)
 		}
 	}
 	return nil
@@ -1233,8 +1201,7 @@ func (t *Type) checkFixed() error {
 func (t *Type) Validate(fields map[string]any) error { return t.Schema.Validate(fields) }
 
 // Find returns a type by its name or its folder's name, so bom_line and
-// bom-line both work. A former folder (Type.Formerly) isn't one. When
-// there's none, the error suggests what was meant.
+// bom-line both work. When there's none, the error suggests what was meant.
 func (r *Registry) Find(name string) (*Type, error) {
 	if t := r.Types[name]; t != nil {
 		return t, nil
@@ -1286,13 +1253,8 @@ func (r *Registry) WhereTypes() []*Type {
 // ByPrefix returns the type with an ID prefix, or nil.
 func (r *Registry) ByPrefix(p string) *Type { return r.byPrefix[p] }
 
-// ByFolder returns the type a folder holds, or nil. A former folder isn't
-// one; see FormerFolder.
+// ByFolder returns the type a folder holds, or nil.
 func (r *Registry) ByFolder(f string) *Type { return r.byFolder[f] }
-
-// FormerFolder returns the type whose records a former folder (Type.Formerly)
-// held, or nil.
-func (r *Registry) FormerFolder(f string) *Type { return r.byFormerFolder[f] }
 
 // Folders lists the type folders in order.
 func (r *Registry) Folders() []string {
@@ -1373,7 +1335,7 @@ func Parse(core fs.FS, packs ...Pack) (*Registry, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &Registry{byPrefix: map[string]*Type{}, byFolder: map[string]*Type{}, byFormerFolder: map[string]*Type{}, compiler: jsonschema.NewCompiler(),
+	r := &Registry{byPrefix: map[string]*Type{}, byFolder: map[string]*Type{}, compiler: jsonschema.NewCompiler(),
 		owners: map[string]Owner{}, byAddress: map[string]Owner{}, hasher: sha256.New()}
 	if err := hashFS(r.hasher, core); err != nil {
 		return nil, err
@@ -1426,11 +1388,6 @@ func Parse(core fs.FS, packs ...Pack) (*Registry, error) {
 		}
 	}
 	for _, name := range r.Names() {
-		if err := r.addFormer(r.Types[name]); err != nil {
-			return nil, fmt.Errorf("types.yaml: %s: %w", name, err)
-		}
-	}
-	for _, name := range r.Names() {
 		t := r.Types[name]
 		r.owners[name] = Owner{Type: name}
 		for _, list := range slices.Sorted(maps.Keys(t.Subrecords)) {
@@ -1470,7 +1427,6 @@ func Parse(core fs.FS, packs ...Pack) (*Registry, error) {
 		t := r.Types[name]
 		for _, check := range []func() error{
 			func() error { return r.checkSealed(t) },
-			func() error { return r.checkOldAck(t) },
 			func() error { return r.checkWatches(t) },
 			func() error { return r.checkConstraints(t) },
 			func() error { return r.checkOutdatedLinks(t) },
@@ -1496,52 +1452,6 @@ func Parse(core fs.FS, packs ...Pack) (*Registry, error) {
 	}
 	r.hash = hex.EncodeToString(r.hasher.Sum(nil))
 	return r, nil
-}
-
-var (
-	formerFolder = regexp.MustCompile(`^[a-z]+(-[a-z]+)*$`)
-	formerPrefix = regexp.MustCompile(`^[a-z]+$`)
-)
-
-// addFormer adds the former folder and prefixes of t (Type.Formerly) to the
-// registry: each prefix so that IDs under it name t, and the folder so that
-// FormerFolder finds t. It refuses one that another type, or t itself,
-// already has as a prefix or folder, its own or former, with a *Clash, and a
-// folder or prefix that isn't one, with an error. t's own prefix and folder
-// are already added.
-func (r *Registry) addFormer(t *Type) error {
-	f := t.Formerly
-	if f == nil {
-		return nil
-	}
-	self := Owner{t.Origin, t.Name}
-	if f.Folder == "" && len(f.Prefixes) == 0 {
-		return errors.New("formerly names no folder and no prefix")
-	}
-	if f.Folder != "" {
-		if !formerFolder.MatchString(f.Folder) {
-			return fmt.Errorf("formerly's folder `%s` isn't a folder name: lowercase words joined by -", f.Folder)
-		}
-		if other := r.byFolder[f.Folder]; other != nil {
-			return &Clash{ClashFolder, f.Folder, Owner{other.Origin, other.Name}, self}
-		}
-		if other := r.byFormerFolder[f.Folder]; other != nil {
-			return &Clash{ClashFolder, f.Folder, Owner{other.Origin, other.Name}, self}
-		}
-	}
-	for _, p := range f.Prefixes {
-		if !formerPrefix.MatchString(p) {
-			return fmt.Errorf("formerly's prefix `%s` isn't an ID prefix: lowercase letters", p)
-		}
-		if other := r.byPrefix[p]; other != nil {
-			return &Clash{ClashPrefix, p, Owner{other.Origin, other.Name}, self}
-		}
-		r.byPrefix[p] = t
-	}
-	if f.Folder != "" {
-		r.byFormerFolder[f.Folder] = t
-	}
-	return nil
 }
 
 // checkAll runs the checks every type passes, once its schema is set.

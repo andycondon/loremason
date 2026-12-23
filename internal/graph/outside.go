@@ -15,25 +15,14 @@ const (
 	TrackedSource                       // content tracked at the artifact's url (Type.AckField)
 )
 
-// OldAck is an acknowledgement still held where older workspaces kept it: a
-// tracked record's Type.OldAckField.
-type OldAck struct {
-	Holder *Node
-	FP     fingerprint.FP
-}
-
 // Outside is an outside source as the graph holds it.
 type Outside struct {
 	Artifact *Node // the record naming the source
 	Kind     SourceKind
 	// Acked is what was acknowledged. FileSource: checksumFP of the recorded
 	// sha256, zero when none or malformed. TrackedSource: the artifact's
-	// AckField; when that is unset, the one value every OldAck agrees on, so
-	// a workspace not yet upgraded reads as it did; zero otherwise.
+	// AckField, zero when unset.
 	Acked fingerprint.FP
-	// Own is TrackedSource only: the artifact's own AckField, zero when
-	// unset. Acked is Own, else OldAgreed.
-	Own fingerprint.FP
 	// URL is the artifact's url when its kind is tracked (its type declares
 	// AckField), even if it also holds a file. It reads the `url` field, an
 	// excepted name (see docs/development.md); this is the one home of that
@@ -42,27 +31,10 @@ type Outside struct {
 	// Observed is TrackedSource only: the content as last fetched in this
 	// checkout (Graph.Observe); zero when none.
 	Observed fingerprint.FP
-	// OldAcks is TrackedSource only: the tracked records still holding the
-	// old field, by Holder ID.
-	OldAcks []OldAck
 	// AckedVia is the evidence the artifact's AckViaField names: the rehash
 	// that recorded the current acknowledgement. nil when unset, unresolved,
 	// or not evidence.
 	AckedVia *Node
-}
-
-// OldAgreed returns the one value every OldAck holds, and whether they all
-// agree. ok is false when there are none or they differ.
-func (o Outside) OldAgreed() (fp fingerprint.FP, ok bool) {
-	if len(o.OldAcks) == 0 {
-		return fingerprint.FP{}, false
-	}
-	for _, a := range o.OldAcks {
-		if a.FP != o.OldAcks[0].FP {
-			return fingerprint.FP{}, false
-		}
-	}
-	return o.OldAcks[0].FP, true
 }
 
 // Changed reports a change not yet acknowledged: TrackedSource, Observed
@@ -120,24 +92,9 @@ func (n *Node) Outside() (Outside, bool) {
 		return o, true
 	}
 	if field := n.Type().AckField; field != "" {
-		if tracked := n.TrackedIn(); len(tracked) > 0 {
+		if len(n.TrackedIn()) > 0 {
 			o := Outside{Artifact: n, Kind: TrackedSource, Observed: n.observed, AckedVia: n.ackedVia, URL: n.Fields.Text("url")}
-			o.Own, _ = fingerprint.Parse(n.Fields.Text(field))
-			o.Acked = o.Own
-			for _, r := range tracked {
-				name := r.Type().OldAckField
-				if name == "" {
-					continue
-				}
-				if fp, err := fingerprint.Parse(r.Fields.Text(name)); err == nil && !fp.IsZero() {
-					o.OldAcks = append(o.OldAcks, OldAck{Holder: r, FP: fp})
-				}
-			}
-			if o.Acked.IsZero() {
-				if fp, ok := o.OldAgreed(); ok {
-					o.Acked = fp
-				}
-			}
+			o.Acked, _ = fingerprint.Parse(n.Fields.Text(field))
 			return o, true
 		}
 	}

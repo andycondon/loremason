@@ -22,7 +22,7 @@ func nodeIDs(ns ...*Node) []string {
 }
 
 func TestOutside(t *testing.T) {
-	const task1, task2 = "task_x1x1x1", "task_x2x2x2"
+	const task1 = "task_x1x1x1"
 	tr := func(id string, extra ...string) string {
 		return file(id, append([]string{"tracked_in: [" + promotedIssue + "]"}, extra...)...)
 	}
@@ -36,21 +36,17 @@ func TestOutside(t *testing.T) {
 		ok      bool
 		kind    SourceKind
 		acked   string // "" for zero
-		oldAcks []string
 	}{
-		{"held file", []string{file("art_2b4cdf", "kind: file", "path: sheets/a.pdf", "sha256: "+goodSum)}, "art_2b4cdf", true, FileSource, checksumFP(goodSum).String(), nil},
-		{"malformed sum", []string{file("art_2b4cdf", "kind: file", "path: sheets/a.pdf", "sha256: abc")}, "art_2b4cdf", true, FileSource, "", nil},
-		{"artifact with acked_fp", []string{art(`acked_fp: "` + fpA + `"`), tr(task1)}, promotedIssue, true, TrackedSource, fpA, nil},
-		{"tracked task gives its artifact's", []string{art(`acked_fp: "` + fpA + `"`), tr(task1)}, task1, true, TrackedSource, fpA, nil},
-		{"page artifact", []string{file("art_2b4cdf", "kind: page", "url: https://example.com/")}, "art_2b4cdf", false, 0, "", nil},
-		{"tracked artifact without a tracker", []string{art(`acked_fp: "` + fpA + `"`)}, promotedIssue, false, 0, "", nil},
+		{"held file", []string{file("art_2b4cdf", "kind: file", "path: sheets/a.pdf", "sha256: "+goodSum)}, "art_2b4cdf", true, FileSource, checksumFP(goodSum).String()},
+		{"malformed sum", []string{file("art_2b4cdf", "kind: file", "path: sheets/a.pdf", "sha256: abc")}, "art_2b4cdf", true, FileSource, ""},
+		{"artifact with acked_fp", []string{art(`acked_fp: "` + fpA + `"`), tr(task1)}, promotedIssue, true, TrackedSource, fpA},
+		{"tracked task gives its artifact's", []string{art(`acked_fp: "` + fpA + `"`), tr(task1)}, task1, true, TrackedSource, fpA},
+		{"page artifact", []string{file("art_2b4cdf", "kind: page", "url: https://example.com/")}, "art_2b4cdf", false, 0, ""},
+		{"tracked artifact without a tracker", []string{art(`acked_fp: "` + fpA + `"`)}, promotedIssue, false, 0, ""},
 		{"file and tracking: file wins", []string{
 			file(promotedIssue, "kind: issue", "url: "+issueURL, "path: sheets/a.pdf", "sha256: "+goodSum), tr(task1)},
-			promotedIssue, true, FileSource, checksumFP(goodSum).String(), nil},
-		{"issue with a path still has its url", []string{file(promotedIssue, "kind: issue", "url: "+issueURL, "path: sheets/a.pdf")}, promotedIssue, true, FileSource, "", nil},
-		{"agreeing old acks", []string{art(), tr(task1, `issue_fp: "`+fpA+`"`), tr(task2, `issue_fp: "`+fpA+`"`)}, promotedIssue, true, TrackedSource, fpA, []string{task1, task2}},
-		{"disagreeing old acks", []string{art(), tr(task1, `issue_fp: "`+fpA+`"`), tr(task2, `issue_fp: "`+fpB+`"`)}, promotedIssue, true, TrackedSource, "", []string{task1, task2}},
-		{"acked_fp beats old acks", []string{art(`acked_fp: "` + fpB + `"`), tr(task1, `issue_fp: "`+fpA+`"`)}, promotedIssue, true, TrackedSource, fpB, []string{task1}},
+			promotedIssue, true, FileSource, checksumFP(goodSum).String()},
+		{"issue with a path still has its url", []string{file(promotedIssue, "kind: issue", "url: "+issueURL, "path: sheets/a.pdf")}, promotedIssue, true, FileSource, ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -73,13 +69,6 @@ func TestOutside(t *testing.T) {
 			}
 			if tc.name == "issue with a path still has its url" && o.URL != issueURL {
 				t.Errorf("URL = %q, want %q", o.URL, issueURL)
-			}
-			var holders []string
-			for _, a := range o.OldAcks {
-				holders = append(holders, a.Holder.ID)
-			}
-			if !slices.Equal(holders, tc.oldAcks) {
-				t.Errorf("OldAcks holders = %v, want %v", holders, tc.oldAcks)
 			}
 		})
 	}

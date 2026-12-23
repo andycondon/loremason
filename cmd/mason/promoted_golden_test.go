@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -17,8 +16,7 @@ import (
 func TestPromotedGolden(t *testing.T) {
 	driftA := tracker.Issue{Title: "Issue title", Body: "one\nsame\n"}
 	driftFiles := promotedFiles(t)
-	driftFiles["task/task_p1p1p1.md"] = strings.Replace(driftFiles["task/task_p1p1p1.md"],
-		"tracked_in: [art_a1a1a1]\n", "tracked_in: [art_a1a1a1]\nissue_fp: \""+driftA.Fingerprint().String()+"\"\n", 1)
+	driftFiles["artifact/art_a1a1a1.md"] = rec("art_a1a1a1", "Issue one", "kind: issue", "url: "+issueURL, "acked_fp: \""+driftA.Fingerprint().String()+"\"")
 	driftFiles["plan/plan_p1p1p1.md"] = rec("plan_p1p1p1", "Plan", "status: accepted", "part_of: "+ini, "derived_from: [task_p1p1p1]")
 
 	driftCache := func(t *testing.T, w *testws.Workspace) {
@@ -37,36 +35,6 @@ func TestPromotedGolden(t *testing.T) {
 	}
 	ackFileFiles := held(promotedFiles(t))
 	ackFileFiles["finding/fnd_a1a1a1.md"] = "---\nid: fnd_a1a1a1\ntitle: Sheet notes\nmentions: [art_d1d1d1]\ncreated: 2026-11-22\n---\n\nNotes on the sheet.\n"
-
-	promotedTask := func(id, art, fp string) string {
-		return "---\nid: " + id + "\ntitle: Promoted " + id + "\nstatus: accepted\npart_of: " + ini + "\ntracked_in: [" + art + "]\nissue_fp: \"" + fp + "\"\ncreated: 2026-11-22\n---\n\nSee the issue.\n"
-	}
-	issueURLn := func(n int) string { return fmt.Sprintf("https://github.com/o/r/issues/%d", n) }
-	upgradeFiles := held(promotedFiles(t))
-	delete(upgradeFiles, "part/part_b1b1b1.md")
-	delete(upgradeFiles, "task/task_p1p1p1.md")
-	for n, id := range []string{"1", "2", "3"} {
-		art := "art_a" + id + "a" + id + "a" + id
-		upgradeFiles["artifact/"+art+".md"] = rec(art, "Issue "+id, "kind: issue", "url: "+issueURLn(n+1))
-		fp := driftA.Fingerprint()
-		if n > 0 {
-			fp = tracker.Issue{Title: "Issue title", Body: "same\n"}.Fingerprint()
-		}
-		upgradeFiles["task/task_p"+id+"p"+id+"p"+id+".md"] = promotedTask("task_p"+id+"p"+id+"p"+id, art, fp.String())
-	}
-	upgradeCache := func(t *testing.T, w *testws.Workspace) {
-		at := cachetest.CheckedAt(time.Now().Add(-3 * time.Hour))
-		cachetest.Issue(t, w, issueURLn(1), "Issue title", "two\nsame\n", at, cachetest.Acknowledged("Issue title", "one\nsame\n"))
-		cachetest.Issue(t, w, issueURLn(2), "Issue title", "same\n", at)
-		cachetest.Issue(t, w, issueURLn(3), "Issue title", "same\n", at)
-	}
-
-	conflictFiles := promotedFiles(t)
-	delete(conflictFiles, "task/task_p1p1p1.md")
-	conflictFiles["artifact/art_a2a2a2.md"] = rec("art_a2a2a2", "Issue two", "kind: issue", "url: "+issueURLn(2))
-	conflictFiles["task/task_p1p1p1.md"] = promotedTask("task_p1p1p1", "art_a1a1a1", driftA.Fingerprint().String())
-	conflictFiles["task/task_p2p2p2.md"] = promotedTask("task_p2p2p2", "art_a1a1a1", tracker.Issue{Title: "Issue title", Body: "other\n"}.Fingerprint().String())
-	conflictFiles["task/task_p3p3p3.md"] = promotedTask("task_p3p3p3", "art_a2a2a2", driftA.Fingerprint().String())
 
 	cases := []struct {
 		name  string
@@ -96,11 +64,6 @@ func TestPromotedGolden(t *testing.T) {
 			cmds: [][]string{{"validate"}, {"recheck", "part_a1a1a1", "art_d1d1d1"}, {"rehash", "art_d1d1d1"},
 				{"rehash", "art_d1d1d1", "-m", "the sheet was revised"}, {"stale"}, {"validate"},
 				{"recheck", "part_a1a1a1", "art_d1d1d1"}, {"recheck", "part_a1a1a1", "art_d1d1d1", "-m", "still holds"}, {"stale"}}},
-		{name: "upgrade", files: upgradeFiles, off: true, disk: map[string]string{"datasheets/a.pdf": "sheet v1"}, cache: upgradeCache,
-			cmds: [][]string{{"validate"}, {"where", "search"}, {"stale"}},
-			read: []string{"graph/artifact/art_a1a1a1.md", "graph/artifact/art_a2a2a2.md", "graph/artifact/art_a3a3a3.md", "graph/artifact/art_d1d1d1.md"}},
-		{name: "upgrade-conflict", files: conflictFiles, off: true, cmds: [][]string{},
-			read: []string{"graph/task/task_p1p1p1.md", "graph/task/task_p2p2p2.md", "graph/task/task_p3p3p3.md", "graph/artifact/art_a1a1a1.md", "graph/artifact/art_a2a2a2.md"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

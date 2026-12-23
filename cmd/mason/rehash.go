@@ -116,9 +116,6 @@ var rehashCmd = &cli.Command{
 // as evidence. It reads only this checkout's cache; it asks the tracker
 // nothing.
 func rehashTracked(env *cli.Env, w *workspace.Workspace, n *graph.Node, o graph.Outside, broken pinning.Broken, reason string, reasonSet bool) error {
-	if len(o.OldAcks) > 0 {
-		return &pinning.OldAckError{Artifact: n, Holders: o.OldAcks}
-	}
 	url := o.URL
 	p, err := newProvider(w)
 	if err != nil {

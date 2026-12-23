@@ -253,14 +253,4 @@ func TestAcknowledgeChangeRefuses(t *testing.T) {
 	if p, err := AcknowledgeChange(n, fp(t, "fp1:aaaaaaaaaaaa"), res.Broken(), graph.Ref{}); !errors.Is(err, ErrSameAck) || p != nil {
 		t.Errorf("same: %v, %v", p, err)
 	}
-	w = testws.New(t, map[string]string{
-		"artifact/art_a1a1a1.md": promotedIssue,
-		"task/task_9w4hzd.md":    strings.Replace(hollowedTask(), "created: 2026-11-22\n", "issue_fp: \"fp1:bbbbbbbbbbbb\"\ncreated: 2026-11-22\n", 1),
-	})
-	res = checked(t, w)
-	_, err := AcknowledgeChange(res.Graph.Node("art_a1a1a1"), fp(t, "fp1:cccccccccccc"), res.Broken(), graph.Ref{})
-	var old *OldAckError
-	if !errors.As(err, &old) {
-		t.Errorf("err = %v", err)
-	}
 }
