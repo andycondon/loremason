@@ -38,11 +38,26 @@ The rest of this section follows one real task through them. loremason keeps a s
 
 ### Planning: working out what will change
 
-The planner is an agent on a strong model. It begins by finding out which *symbols* the task touches. A symbol is a named thing in code, such as a function or a type. For Go code there is a tool, `foreman go-symbols`, that lists the symbols in a project along with where they are used.
+The planner is an agent on a strong model, but it isn't left to find its way around the code by reading. It runs a tool that maps the code first.
 
-Where they are used is the important part. Our example involves two functions. `README` writes the text of a page, and `Plan` calls `README` for the pages that need writing. To show whether an issue is open, `README` has to be told, so it needs a new parameter. In Go, adding a parameter breaks the code that calls the function until that code is updated too. So a change to `README` is also a change to `Plan`, and a change to `Plan` reaches the `mason pages` command that calls it.
+The map is a list of *symbols*. A symbol is a named thing in code, such as a function or a type. For Go, the tool is `foreman go-symbols`. It uses Go's standard packages for parsing and type-checking to work out what a name refers to, so its answers are exact, where a text search would also turn up comments and unrelated functions with the same name. This is one of its entries, slightly shortened:
 
-Following those connections tells the planner how far a change spreads. It uses that to cut the task into *briefs*, which are instructions for one agent to carry out in one sitting. A function and the code its change would break go in the same brief, so the code still builds when the brief is done.
+```json
+{
+  "name": "internal/page.README",
+  "kind": "func",
+  "signature": "func README(o *index.Overview) ([]byte, error)",
+  "callers": ["internal/page.Plan"]
+}
+```
+
+The useful part is `callers`. `README` writes the text of a page, and the entry says that `Plan` calls it. Our task needs the page to show whether an issue is open, so `README` has to be told, and that means a new parameter. In Go, adding a parameter breaks the code that calls the function until that code is updated too. So a change to `README` is also a change to `Plan`. Looking up `Plan` in the same map shows that it's called by the `mason pages` command, which is affected in turn.
+
+The tool can say what is connected to what. It can't say which functions this task ought to change, or how. That is the planner's job: it uses the map to find its way, then reads the code that matters. The map leaves out tests, so it looks for those itself.
+
+The tool is particular to Go. Languages get their tools from a *toolset*, and Go's is the only one so far. In a project without one, the planner has to map the code by reading it.
+
+Following the connections in the map tells the planner how far a change spreads. It uses that to cut the task into *briefs*, which are instructions for one agent to carry out in one sitting. A function and the code its change would break go in the same brief, so the code still builds when the brief is done.
 
 Here the planner made three:
 
