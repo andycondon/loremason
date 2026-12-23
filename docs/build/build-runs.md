@@ -69,7 +69,7 @@ When a brief does fail, a new agent takes over. It can see what the first one di
 
 Passing on their own doesn't mean the pieces work together, so the full test suite runs next. If it fails, an agent gets one chance to repair it.
 
-Then an agent that wrote none of the code reviews it against the task and the plan. In the `mason pages` run, the reviewer noticed that nothing tested how `--dry-run` behaves when an issue has changed since it was last looked up. That went back to the planner, which wrote a brief for the missing test.
+Then an agent that wrote none of the code reviews it against the task and the plan. In the `mason pages` run, the reviewer noticed that nothing tested that `--dry-run` relies on what it already knows about an issue, without asking GitHub again. That went back to the planner, which wrote a brief for the missing test.
 
 There is only one round of this. Reviewers can always find something else, and the rounds get less useful as they go. Whatever is left goes on your list at the end.
 
