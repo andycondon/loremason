@@ -2,127 +2,152 @@
 
 ## What it is
 
-Work is built on things we believe to be true. When one of those turns out to be wrong, or only partly right, the work built on it may need to change. In most projects nobody finds out until something breaks, because nothing records what rested on what.
+A task is written to meet a requirement, and a plan is written to carry out the task. If the requirement changes later, the task and the plan may be wrong, but nothing about them looks different.
 
-loremason records it. When a belief changes, it can tell you which decisions and tasks were built on it, so that someone goes back and looks at them.
+loremason records what was built on what, and which version it was built on. When something changes, it can list the work that was based on the old version, so that somebody can go back and look at it.
 
 ## How to use it
-
-Ask what needs another look:
 
 ```text
 mason stale
 ```
 
-`mason where` includes the same list for a single initiative, next to the rest of its status. Most of the time you won't run either yourself. An agent working in the graph sees the list and works through it with the `loremason:recheck` skill.
+This lists what needs another look. `mason where <initiative>` shows the same thing for a single initiative, along with the rest of its status.
+
+Nothing runs these for you. You find out when you ask, or when an agent does. The one place where loremason steps in by itself is just before building, which is covered below.
+
+To work through the list, ask Claude to re-check it. That uses the `loremason:recheck` skill.
 
 ## How it works
 
-We'll follow an example that ships with loremason's tests. A small program called `validate` crashes on some files. Someone looked at two that failed, one in the Latin-1 encoding and one in UTF-16, and concluded that `validate` can't handle anything that isn't UTF-8. That conclusion is a *belief*, and other records were built on it:
+We'll use the example project that comes with loremason's tests. It has a program called `validate`, which checks a folder of files and used to crash on some of them. The PRD says it should always finish. One of its requirements is that unreadable files are reported clearly, and there is a task to do that and a plan for the task:
 
 ```mermaid
 flowchart RL
-  decision["<b>Decision</b><br/>Reject non-UTF-8 files<br/>with a clear error"]
+  req["<b>Requirement</b><br/>validate reports<br/>unreadable files clearly"]
+  prd["<b>PRD</b><br/>A validate that<br/>never crashes"]
   task["<b>Task</b><br/>Report unreadable<br/>files clearly"]
   plan["<b>Plan</b><br/>for the task"]
-  steps["<b>Steps</b><br/>of the plan"]
-  belief["<b>Belief</b><br/>validate can't handle<br/>non-UTF-8 input"]
-  decision -->|relies on| belief
-  task -->|relies on| belief
+  req -->|part of| prd
+  task -->|implements| req
   plan -->|derived from| task
-  steps -->|part of| plan
 ```
 
-An arrow means "if that changes, look at me again". Only some links work this way. A task relies on a belief, a plan is derived from a task, and a requirement is part of a PRD, so changes travel along those. A plain `mentions` link carries nothing. It's there for the reader.
+An arrow means that a change at its tip is a reason to look again at its tail. These are the links that carry most changes in practice.
 
-### Remembering what you relied on
+Most links between records don't work this way. If a task `mentions` a decision, that's a note for the reader, and revising the decision won't flag the task. Decisions are worth remembering here, because no link carries a change out of one. If a decision changes, you have to work out for yourself what it affects.
 
-You write the link with nothing but an ID:
+### Remembering which version you built on
+
+When you write a link, you only write an ID:
 
 ```yaml
-relies_on: [bel_7k3m9q]
+implements: [req_5txk3a]
 ```
 
-When you run `mason sync`, it fills in the rest:
+The next time `mason sync` runs, it adds the version:
 
 ```yaml
-relies_on:
-  - {to: bel_7k3m9q, rev: 1, fp: "fp1:536221e3130c"}
+implements:
+  - {to: req_5txk3a, rev: 1, fp: "fp1:c104a2d8d99e"}
 ```
 
-This is called *pinning* the link. It now says that the task relies on the belief as it stood at revision 1, along with a *fingerprint* of what the belief said at the time. The fingerprint is a short code worked out from the text. If the text changes, so does the code.
+This is called *pinning* the link. `rev` is the requirement's current revision. `fp` is a *fingerprint*, a short code calculated from the text of the requirement. Different text gives a different code.
 
-That is the whole trick. To find out whether a link is out of date, loremason compares the pin with the belief as it is today. If they match, the task was written against what the belief still says. If they don't, the belief has moved on since anyone checked. Nothing has to run in the background, and there is no list of flags that could itself fall out of step. The answer is worked out from the files whenever you ask.
+To find what's out of date, loremason goes through the links and compares the pin with the target as it is now. If the revision or the fingerprint is different, the link is *stale*. It works this out from the files when you ask, so there's no separate list of flags to keep up to date.
 
-The fingerprint covers only the fields that carry the meaning. For a belief that's the claim, so you can tidy the notes underneath it without disturbing anyone. For a task or a decision it includes the body text. Extra spaces and blank lines don't count there, but moving a line break does.
+A fingerprint covers the parts of a record that carry its meaning. For a requirement that's a single field, its statement. For a task it's the title and the whole body. Blank lines at the end or trailing spaces make no difference, but almost anything else does, including moving a line break. It's a comparison of text, and it can't tell a typo from a change of plan.
 
-### Changing something others rely on
+### Changing a requirement
 
-Later, someone finds that the Latin-1 file had been damaged in a transfer. It would have failed anywhere. So the belief was too broad, and only UTF-16 is known to fail.
+Suppose we decide that `validate` should also repeat the list of unreadable files at the end, where people will see it.
 
-If you just edit the claim, `mason validate` refuses:
+You could open the file and edit the statement. Nothing stops you, but `mason validate` will report an error the next time it runs, because a task is pinned to the old text. Once something is pinned to a revision, that revision is *sealed*. Its text is supposed to stay as it was, so that a pin to revision 1 always means the same thing. Accepting a PRD seals its requirements as well.
+
+The proper way is to open a new revision first:
 
 ```text
-error: the meaning changed, but revision 1 is sealed (dec_6n1xtb and task_9w4hzd):
-undo the change, run `mason revise bel_7k3m9q --breaking` (or `--non-breaking`), then make it again
+mason revise req_5txk3a --breaking --reopen
 ```
 
-A record can be edited freely until something is pinned to it. After that, the revision is *sealed*, because other records now depend on what it says. A decision is also sealed once you accept it. You open a new revision with `mason revise`, make the edit, and run `mason sync`. The old wording is kept, so whoever has to look at the task later can see what changed.
+Then you edit the statement and run `mason sync`. Revision 1 keeps its old wording in the file. For longer records such as tasks and PRDs, it keeps the git commit where the old text can be found.
 
-`revise` asks you to say what kind of change it is. A *breaking* one takes something away or narrows it, as here. A *non-breaking* one only adds or clarifies. For those, `sync` moves the pins forward by itself and nobody is asked to look again. If you aren't sure, call it breaking.
+`--reopen` is there because the PRD was accepted. An accepted PRD is locked along with its requirements, and `revise` refuses without that flag. Using it puts the PRD back to proposed, so you have to accept it again.
 
-### Finding what to look at
+`--breaking` says that work built on the old version needs another look. The alternative is `--non-breaking`, for a change that only adds or clarifies something. In that case `mason sync` moves the pins to the new revision and nobody is asked to look. loremason takes your word for which one it is. If you call a real change non-breaking, it will go unnoticed.
 
-With the claim narrowed to UTF-16, `mason stale` lists what was built on the old version (shortened here):
+### Seeing what it affects
+
+Now `mason stale` has something to say (shortened here):
 
 ```text
-bel_7k3m9q  belief  held  validate doesn't handle UTF-16 input  r2
-  relies_on  dec_6n1xtb  decision  Reject non-UTF-8 files with a clear error  pinned r1  (stale)
-  relies_on  task_9w4hzd  task  Report unreadable files clearly  pinned r1  (stale)
+req_5txk3a  requirement  accepted  Unreadable files are reported clearly  r2
+  implements  task_9w4hzd  task  accepted  Report unreadable files clearly  pinned r1  (stale)
 ```
 
-The plan and its steps aren't there. They depend on the task, and the task hasn't changed. It might not need to, so it's too early to bother anyone about them.
+The task was written for revision 1, and the requirement is at revision 2. The plan isn't listed. It was made from the task, and the task is still the same.
 
 ### Looking again
 
-`mason recheck task_9w4hzd bel_7k3m9q` shows the old claim next to the new one. An agent reads the task against them and decides which of two things is true.
-
-**The task still holds.** Files that can't be read should be reported clearly, whichever encodings those turn out to be. The agent records that, with its reason:
+`mason recheck` shows what changed:
 
 ```text
-mason recheck task_9w4hzd bel_7k3m9q -m "Unreadable files still need a clear report, whichever encodings fail."
+$ mason recheck task_9w4hzd req_5txk3a
+task_9w4hzd implements req_5txk3a: stale, pinned r1, now r2 (breaking)
+  r1 statement: validate reports unreadable files clearly
+  r2 statement: validate reports unreadable files clearly, and lists them again at the end
 ```
 
-The reason is saved as evidence and the pin moves to revision 2. The task's own text hasn't changed, so the plan's pin still matches and the matter ends there. This is what keeps the whole thing bearable. A change spreads only as far as it makes a difference, and here it stopped after one step.
-
-**The task has to change.** Suppose it had said something specific about Latin-1. The agent would revise the task, and then the plan's pin would no longer match. `mason stale` would list the plan, and someone would look at that next. The change moves down one level at a time, with a judgment made at each.
-
-An accepted decision gets more care. If it still holds, the agent records that quietly. If it needs to change, the agent drafts the change and brings it to the person who made the decision.
-
-### Doubt, before anyone has changed a thing
-
-There's a gap in the story so far. Between finding the damaged file and rewriting the belief, the belief looks fine. Its text is the same, so the pins still match.
-
-loremason covers this with evidence. A belief lists the evidence that supports it, and new evidence can say that it *undermines* an older piece. When the damaged file was written up that way, the decision and the task were listed straight away, with a different reason:
+Somebody, usually an agent, now has to read the task and decide whether it's still right. Here it isn't, since the task says nothing about a list at the end. So the agent revises the task, adds that, and then records that it has dealt with the change:
 
 ```text
-(bel_7k3m9q's support is undercut or undermined)
+mason recheck task_9w4hzd req_5txk3a -m "Revised in r2 to list the files at the end."
 ```
 
-It means the belief may still be true, but it has lost some of what held it up.
+This moves the task's pin to revision 2 of the requirement and saves the reason as a piece of evidence. The pin keeps a link to it, so you can find out later why somebody was satisfied.
 
-### Other reasons to look again
+Because the task has a new revision, the plan is now stale in turn, and it gets the same treatment. Suppose the plan already collects the files in a way that makes repeating them easy. Then nothing in it has to change. The agent runs the same command with that as the reason, and the plan's pin moves.
 
-A belief can turn out to be plain wrong. You set its status to `incorrect`, and `mason reopened` lists the work that rested on it. This time "still holds" isn't an option, and `recheck` says so. The link has to be removed or pointed at whatever replaced the belief. The same goes for a link to something that has been withdrawn or superseded.
+The plan itself wasn't revised, so anything built on it is left alone. A change travels one link at a time and stops at the first record that turns out not to need changing.
 
-Some records follow a source outside the graph. A task may live in a GitHub issue, and a part's numbers come from a datasheet. When the source changes, you first confirm that you've seen the new version with `mason rehash`. The records that follow it are then listed for another look.
+### Before anything is built
 
-### What it can't do
+Between revising the task and re-checking the plan, there was a plan for a task that no longer said the same thing. This is the point where loremason steps in:
 
-It only knows about the links people wrote. If a task depends on a belief and doesn't say so, nothing will ever flag it. So it's worth naming the beliefs that would change your mind if they fell, and leaving out the ones that wouldn't. A link to everything would mean looking again at everything.
+```text
+$ mason gate task_9w4hzd
+mason: task_9w4hzd (Report unreadable files clearly)'s code model needs a re-check:
+plan_k2x8wd derived_from task_9w4hzd (stale); run loremason:recheck on that link
+```
 
-It also can't tell whether a change matters. A fingerprint shows that the words are different, and nothing more. Deciding what that means is left to whoever does the re-check, which is why their reason is kept.
+`mason gate` is the check that agents run before they plan or build a task by hand. ("Code model" is an older name for the plan.) It only looks at the link between the task and its plan. If the requirement has changed and nobody has revised the task yet, the gate lets it through. So it's worth looking at `mason stale` yourself before you start building.
+
+### When something is withdrawn
+
+Sometimes a record isn't revised but dropped. A task can be replaced by another, or a PRD rejected. Links to it are listed by `mason stale` too, saying what it rests on and what happened to that.
+
+You can't answer these with "it still holds", and `recheck` refuses if you try. The link has to be removed or pointed at whatever took the record's place.
+
+### When the source is outside the graph
+
+Some records describe something kept elsewhere. A part record takes its numbers from a datasheet, and a task can live in a GitHub issue.
+
+These work in two stages. First you confirm that you've seen the new version, with `mason rehash <artifact> -m "<why>"`. After that, the records that follow it show up in `mason stale`. Until you confirm, a changed datasheet is a warning from `mason validate`, and a changed issue shows in `mason where`.
+
+### Beliefs and evidence
+
+loremason has one more way for work to become doubtful. You can record a *belief*, such as "`validate` can't read files that aren't UTF-8", list the evidence for it, and link a task or decision to it with `relies_on`.
+
+Those links are pinned like the others, but they also react to the evidence. If someone records that one of the test files was damaged, and that this undermines the earlier evidence, the work relying on the belief is listed as doubtful even though the belief's text hasn't changed.
+
+If the belief turns out to be wrong, you set its status to `incorrect` in the file. `mason reopened` then lists the work that relied on it.
+
+### What it can't tell you
+
+It knows only about links that somebody wrote. If a task depends on something and doesn't say so, it will never be flagged.
+
+It also takes people and agents at their word. It checks that a reason was given for "it still holds", and doesn't judge whether the reason is a good one. The skill tells agents to read the record against the change before they answer, and to treat it as needing a change when they aren't sure. Those are instructions, and the tool can't confirm that they were followed.
 
 ## Where to look in the code
 
-`Concerns`, in `internal/graph/graph.go`, decides whether a link needs another look and why. It's short, and the best place to start. The fingerprint is in `internal/fingerprint`, and `internal/pinning` holds what `sync`, `revise` and `recheck` do to the files. Which links carry a change is set in `schema/types.yaml`, where they are marked `propagates: true`. The example's records are in `testdata/worked-example`.
+Start with `Concerns` in `internal/graph/graph.go`. It decides whether a link needs another look, and why. `internal/fingerprint` calculates the code, and `internal/pinning` has what `sync`, `revise` and `recheck` do to the files. `schema/types.yaml` lists the links for the record types, and marks the ones that carry changes with `propagates: true` or, for sources outside the graph, `watches: true`. The example is in `testdata/worked-example`.
