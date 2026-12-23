@@ -121,7 +121,7 @@ That line is how the run knows whose work is whose. It reads it from git, and do
 2. the format check, the build and the static check;
 3. the brief's own test.
 
-One brief's mistake can break the build for the whole wave. So when a check fails, `mason run` looks at which files the output names. A failure that names only files outside the brief's own files and folders isn't held against it, and is left to the full test suite.
+One brief's mistake can break the build for the whole wave. So when a check fails, `mason run` looks at which files the output names. A failure that names only another brief's files, or files in folders this brief doesn't touch, isn't held against it. The full test suite will catch it.
 
 A brief that fails gets one more try, by a new agent that can see the first one's commits and why they failed. If that fails too, the work stays and the task goes on: the full test suite decides whether the code is broken.
 
@@ -143,7 +143,7 @@ A brief that fails gets one more try, by a new agent that can see the first one'
 | A requirement can be read two ways | an agent picks one, records it as a proposed decision, and builds on it. The person confirms it at the end |
 | An agent returns nothing | the step is tried once more, then the task stops |
 | A task stops | its commits stay, the tasks that depend on it wait, and the rest are built |
-| The run is cut off | nothing is lost but work not yet committed |
+| The run is cut off | uncommitted work is thrown away, and the run picks up as described below |
 
 ### Picking up where it left off
 
