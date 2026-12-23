@@ -46,6 +46,30 @@ test('a brief says all an implementer needs', async function () {
   has('read from the run folder', prompt('build: A/B1'), '`briefs` of /runs/R/tasks/A/plan.json, the entry with id B1')
 })
 
+test('a plan is reviewed for its boundaries only', async function () {
+  setup([task('A')])
+  await runScript()
+  var asked = prompt('review plan: A')
+  ;['a scenario of the task that no brief builds', 'two briefs of one wave', 'a contradiction of an accepted decision', "lose the user's data"].forEach(function (f) { has('asks for ' + f, asked, f) })
+  has('nothing else', asked, 'Report only these four faults, and nothing else')
+})
+
+test('the second try of a brief goes to a stronger model', async function () {
+  setup([task('A', { briefs: [{ id: 'B1', wave: 1, model: 'haiku' }, { id: 'B2', wave: 1, model: 'sonnet' }, { id: 'B3', wave: 1, model: 'opus' }], fails: { B1: 1, B2: 1, B3: 1 } })])
+  await runScript()
+  var models = function (b) { return calls('build: A/' + b).map(function (c) { return c.opts.model }) }
+  eq('each try', [models('B1'), models('B2'), models('B3')], [['haiku', 'sonnet'], ['sonnet', 'opus'], ['opus', 'opus']])
+})
+
+test('every agent that thinks is given the two limits', async function () {
+  setup([task('A', { suite: [false, true], findings: [FINDING], fixes: [{ id: 'F1', wave: 1 }] })], { unwritten: true })
+  await runScript()
+  CALLS.filter(function (c) { return c.label.indexOf('mason: ') !== 0 }).forEach(function (c) {
+    has(c.label, c.prompt, 'no mutation testing by hand')
+    has(c.label, c.prompt, 'at most 2 minutes')
+  })
+})
+
 test('a brief fails once and is built again from the same brief', async function () {
   setup([task('A', { fails: { B1: 1 } })])
   await runScript()
@@ -133,6 +157,7 @@ test('the code review sees the plan', async function () {
   await runScript()
   has('plan', prompt('review code: A'), '/runs/R/tasks/A/plan.json')
   has('commits', prompt('review code: A'), "--grep='^Brief: A/' c0..HEAD")
+  has('uncaught mutants', prompt('review code: A'), '`mutation` in /runs/R/tasks/A/state.json')
   has('checklist by path', prompt('review code: A'), '/pl/skills/review-change/SKILL.md')
 })
 

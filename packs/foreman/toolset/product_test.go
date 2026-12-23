@@ -2,6 +2,7 @@ package toolset_test
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -84,6 +85,16 @@ func TestToolsEndsWithTheMeasure(t *testing.T) {
 	require.NotContains(t, names(p.Uses[0]), "measure")
 }
 
+func TestASkippedMutationCommandIsLeftOut(t *testing.T) {
+	alpha, err := toolset.Parse([]byte(strings.ReplaceAll(good, "name: x", "name: alpha") + "mutate: m\n"))
+	require.NoError(t, err)
+	has := func(u toolset.Use) bool {
+		return slices.ContainsFunc(u.Tools(), func(tl toolset.Tool) bool { return tl.Role == toolset.RoleMutate })
+	}
+	require.True(t, has(productOf(t, []workspace.ToolsetUse{{Toolset: "alpha", Paths: []string{"."}}}, alpha).Uses[0]))
+	require.False(t, has(productOf(t, []workspace.ToolsetUse{{Toolset: "alpha", Paths: []string{"."}, Skip: []string{"mutate"}}}, alpha).Uses[0]))
+}
+
 func TestForProductRefusesAnUnknownToolsetAndAnUnknownOverride(t *testing.T) {
 	c := catalogue(t, kit(t, "alpha"))
 	tests := []struct {
@@ -95,6 +106,8 @@ func TestForProductRefusesAnUnknownToolsetAndAnUnknownOverride(t *testing.T) {
 			"toolsets.iot[1]: foreman ships no toolset named zeta; it ships: alpha"},
 		{"unknown override", []workspace.ToolsetUse{{Toolset: "alpha", Commands: map[string]string{"deploy": "x"}}},
 			"toolsets.iot[0].commands.deploy: alpha has no tool named deploy; its tools are format, build, check, api, test, tidy, symbols, lookup"},
+		{"skipping a gate step", []workspace.ToolsetUse{{Toolset: "alpha", Skip: []string{"mutate", "test"}}},
+			"toolsets.iot[0].skip[1]: test can't be skipped; only mutate can"},
 		{"config fixer named like a tool", []workspace.ToolsetUse{{Toolset: "alpha", Fixers: []workspace.FixerUse{{Name: "format", Run: "x"}}}},
 			"toolsets.iot[0].fixers[0]: alpha already has a tool named format; to replace it, give its command under commands"},
 		{"config fixer named measure beside a measure", []workspace.ToolsetUse{{Toolset: "alpha", Measure: "m", Fixers: []workspace.FixerUse{{Name: "measure", Run: "x"}}}},

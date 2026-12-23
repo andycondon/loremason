@@ -71,7 +71,7 @@ A test using `os/exec` or the container library goes in a `*_slow_test.go` file 
 
 - `make test` runs the fast tests, `make test-slow` the whole suite with the `slow` tag, and `make bench` compares benchmarks, on demand.
 - Each run lists its slowest tests against a soft budget of about one second per fast test; none fails on it.
-- Mutation testing runs only as `make mutate`, on demand, never in a build loop.
+- Mutation testing runs only as `make mutate`, on demand, never in a build loop. The one exception is `foreman:build`, which runs its toolset's mutation tool once on what each task changed.
 
 ## Where rules live
 

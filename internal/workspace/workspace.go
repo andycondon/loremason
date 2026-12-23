@@ -64,6 +64,7 @@ type ToolsetUse struct {
 	Paths    []string          `yaml:"paths"`              // the folders or files it covers inside the product's checkout, slash-separated; . is the whole checkout
 	Commands map[string]string `yaml:"commands,omitempty"` // by tool name, the command this product runs instead of the toolset's
 	Fixers   []FixerUse        `yaml:"fixers,omitempty"`   // fixers this product runs besides the toolset's
+	Skip     []string          `yaml:"skip,omitempty"`     // the toolset's tools this product's build doesn't run; only mutate can be skipped
 	Measure  string            `yaml:"measure,omitempty"`  // the product's slow measurement, such as a mutation run, written for the whole checkout with ./...; `mason toolset` lists it, and ./<folder> in place of ./... narrows it to one package
 }
 
@@ -121,8 +122,8 @@ func checkProducts(products map[string]string) error {
 // checkToolsets returns an error for the first fault, by product id and then
 // entry, in the toolsets setting: a product not under products, an entry with
 // no toolset or a padded name, a toolset listed twice for one product, missing paths, a path
-// that isn't a clean relative path inside the checkout, an empty command or a
-// bad fixer, a blank slow measurement, one with no ./..., or a second one for
+// that isn't a clean relative path inside the checkout, an empty command, a
+// blank or padded skip, a bad fixer, a blank slow measurement, one with no ./..., or a second one for
 // the same product. Commands are checked in sorted name order so the same fault is
 // named on every run.
 func checkToolsets(toolsets map[string][]ToolsetUse, products map[string]string) error {
@@ -154,6 +155,11 @@ func checkToolsets(toolsets map[string][]ToolsetUse, products map[string]string)
 				}
 				if strings.TrimSpace(use.Commands[name]) == "" {
 					return fmt.Errorf("toolsets.%s[%d].commands.%s is empty; give the command, or remove the key", id, i, name)
+				}
+			}
+			for j, name := range use.Skip {
+				if err := checkToolsetName(fmt.Sprintf("toolsets.%s[%d].skip[%d]", id, i, j), name, "name a tool of the toolset"); err != nil {
+					return err
 				}
 			}
 			fixers := map[string]bool{}

@@ -277,6 +277,7 @@ The run names no language. A **toolset** gives the tools for one language:
 | default fixers | the gate, before its steps |
 | a symbol producer: every symbol's name, kind, signature, source hash and callers, in one shared format, and a diff of two tables | the planner for bounds, the gate for its symbol diff |
 | a read-only code lookup server | implementers |
+| a mutation testing command, if it has one | a build run, once per task before its code review ([page 3](03-run-model.md#one-task)) |
 
 A product's loremason config lists the toolsets it uses, each with the file paths it covers, and may override any single command. Setup installs each listed toolset and fails naming any that is missing. Code that no listed toolset covers builds with files-only bounds, like prose. The first toolset is `go`; its tools are on [page 2](02-landscape.md#symbol-and-ast-tools).
 

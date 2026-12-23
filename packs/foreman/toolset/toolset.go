@@ -34,6 +34,10 @@ const (
 	RoleSymbols Role = "symbols"
 	// RoleLookup is the code lookup server.
 	RoleLookup Role = "lookup"
+	// RoleMutate is the optional command that mutation-tests what changed
+	// since a commit, which a build run puts in the shell variable base. What
+	// it prints is given to the code review, so it prints little.
+	RoleMutate Role = "mutate"
 	// RoleMeasure is the slow measurement a product's config lists.
 	RoleMeasure Role = "measure"
 )
@@ -72,7 +76,8 @@ type Toolset struct {
 	// Install is rerun on every setup, so it is safe to rerun.
 	Install Command
 	// Tools are the gate commands in GateSteps order, the fixers as listed,
-	// then symbols, then lookup, each FromToolset.
+	// then symbols, then lookup, then mutate when the toolset has one, each
+	// FromToolset.
 	Tools []Tool
 }
 
@@ -97,6 +102,7 @@ type wire struct {
 	} `yaml:"fixers"`
 	Symbols string `yaml:"symbols"`
 	Lookup  string `yaml:"lookup"`
+	Mutate  string `yaml:"mutate"`
 }
 
 func blank(s string) bool { return strings.TrimSpace(s) == "" }
@@ -155,7 +161,7 @@ func Parse(data []byte) (Toolset, error) {
 	if blank(w.Lookup) {
 		return Toolset{}, fmt.Errorf("`lookup` is missing")
 	}
-	seen["symbols"], seen["lookup"] = true, true
+	seen["symbols"], seen["lookup"], seen["mutate"] = true, true, true
 	for i, f := range w.Fixers {
 		if blank(f.Name) {
 			return Toolset{}, fmt.Errorf("fixers[%d]: `name` is missing", i)
@@ -170,6 +176,9 @@ func Parse(data []byte) (Toolset, error) {
 	}
 	add("symbols", RoleSymbols, w.Symbols)
 	add("lookup", RoleLookup, w.Lookup)
+	if !blank(w.Mutate) {
+		add("mutate", RoleMutate, w.Mutate)
+	}
 	return ts, nil
 }
 

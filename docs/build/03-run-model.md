@@ -47,7 +47,9 @@ flowchart TD
 
 Each brief writes its own tests with its code: there is no first wave of failing tests. When the review's findings lead to no fix brief, the task finishes on the check it already had.
 
-A brief that fails its retry doesn't stop the task by itself. Its commits stay, and `check-task` decides: broken code stops the task, and anything less goes on the end-of-run list.
+A brief's one retry goes to a stronger model than its first try. A brief that fails its retry doesn't stop the task by itself. Its commits stay, and `check-task` decides: broken code stops the task, and anything less goes on the end-of-run list.
+
+The mutation test uses the `mutate` command of the toolset that covers the task's files, and is skipped when there is none. It runs before the code review and never again: not after the review's fixes, and not when the run is taken up again. The reviewer reads the mutants no test caught from the task's state and reports only those that matter. The result never fails or stops the task.
 
 ## A task's states
 
@@ -105,6 +107,7 @@ classDiagram
     plan: Plan?
     briefs: BriefResult[]
     suite: SuiteResult?
+    mutation: MutationResult?
     review: CodeReview?
     openItems: OpenItem[]
     stop: Stop?
@@ -170,11 +173,18 @@ classDiagram
     passed: bool
     failure: string
   }
+  class MutationResult {
+    commit: Commit
+    uncaught: string
+    stopped: bool
+    failure: string
+  }
   Run *-- TaskState
   TaskState *-- Plan
   TaskState *-- BriefResult
   TaskState *-- OpenItem
   TaskState *-- SuiteResult
+  TaskState *-- MutationResult
   TaskState *-- CodeReview
   TaskState *-- Stop
   Plan *-- Symbol
@@ -216,7 +226,7 @@ Each reads and writes the state itself, and prints JSON. The session that starts
 | `begin-task` | Starts planning a task. Refuses while a task it is blocked by isn't finished. |
 | `save-plan` | Refuses a plan where a wave has two briefs changing one file, a scenario has no test, or a brief has no test command. Saves it. |
 | `check-wave --wave N --try N` | Finds the commits of each brief of wave N, then runs format, build, static check and its test on a clean checkout. Records what passed. A brief that already has that many tries, or a wave that isn't the current one, isn't checked again: its kept result is shown, so the command can be run twice. |
-| `check-task` | Runs the full test suite, then the slow tests under a time limit. |
+| `check-task` | Runs the full test suite. When it passes, mutation-tests what the task changed, once per task and for at most 2 minutes, then runs the slow tests under a time limit. |
 | `save-review` | Records the code review: how many findings, and the briefs that fix them. |
 | `finish-task` | Refuses until the code review is saved, its fixes are built and the full suite passed on the latest commit. Records the open items, leaving out a slow-test one when the review's has one. |
 | `stop-task` | Records the reason and throws away uncommitted changes. |
