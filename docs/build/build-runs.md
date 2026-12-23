@@ -34,7 +34,7 @@ flowchart LR
   classDef think fill:#ffe9bf,stroke:#b37400,color:#111
 ```
 
-The rest of this section follows one real task through them. loremason writes a web-style page for an initiative, listing its tasks. Some tasks are tracked as GitHub issues, and the page didn't show whether those were open or done. The task was to fix that.
+The rest of this section follows one real task through them. loremason keeps a summary page for a project, written by the `mason pages` command, and the page lists the project's tasks. Some tasks are tracked as GitHub issues, and the page didn't show whether those were open or done. The task was to fix that.
 
 ### Planning: working out what will change
 
