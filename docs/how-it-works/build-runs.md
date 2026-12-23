@@ -42,7 +42,7 @@ The run makes a branch and a separate folder (a git worktree) for the code. Agen
 
 ### From a PRD to tasks
 
-The task writer splits the PRD into tasks that deliver one thing apiece. It's told to give a requirement to exactly one task. Nobody reviews this step and nothing checks it, so if a PRD turns out to be built incompletely, look here first.
+The task writer splits the PRD by outcome, so a task is something that will be true for somebody once it's done, such as "the page lists all the tasks in one place". It doesn't use the symbol map described below, and it's told not to design any code. It's also told to give a requirement to exactly one task. Nobody reviews this step and nothing checks it, so if a PRD turns out to be built incompletely, look here first.
 
 It describes when a task is done as a few concrete situations, called *scenarios*. This is one from a real task:
 
@@ -55,7 +55,7 @@ Scenario: A promoted task whose issue is open
 
 A scenario says what someone would see, and nothing about the code. The planner has to name a test for it, and the reviewers check the plan and the code against it.
 
-The task writer also notes which tasks need another one first. `mason run` puts them in order, and they're built one at a time, so a later task is planned against code that already exists.
+The task writer also notes which tasks need another one first. `mason run` puts them in order, and they're built one at a time. Two tasks often change the same files, and that's fine, because the later one isn't planned until the earlier one is built. Its planner sees the code as it is by then.
 
 ### The steps of a task
 
