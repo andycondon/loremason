@@ -4,7 +4,7 @@
 
 A task is written to meet a requirement, and a plan is written to carry out the task. If the requirement changes later, the task and the plan may be wrong, but nothing about them looks different.
 
-loremason records what was built on what, and which version it was built on. When something changes, it can list the work that was based on the old version, so that somebody can go back and look at it.
+loremason keeps a project's records (its requirements, tasks, plans and so on) as markdown files that link to each other. Work links to what it was built on, and the link records which version that was. loremason compares that version with the current one, so that it can list the work based on an old version.
 
 ## How to use it
 
@@ -12,15 +12,15 @@ loremason records what was built on what, and which version it was built on. Whe
 mason stale
 ```
 
-This lists what needs another look. `mason where <initiative>` shows the same thing for a single initiative, along with the rest of its status.
+This lists the links that need another look, and why. `mason where <initiative>` shows the same thing for one initiative, along with the rest of its status.
 
-Nothing runs these for you. You find out when you ask, or when an agent does. The one place where loremason steps in by itself is just before building, which is covered below.
+You have to ask. Neither `mason sync`, which you run after editing records, nor `mason validate`, which checks them for errors, shows this list.
 
-To work through the list, ask Claude to re-check it. That uses the `loremason:recheck` skill.
+To work through the list, ask Claude to re-check it, using the `loremason:recheck` skill.
 
 ## How it works
 
-We'll use the example project that comes with loremason's tests. It has a program called `validate`, which checks a folder of files and used to crash on some of them. Its PRD (product requirements document) says it should always finish. One of its requirements is that unreadable files are reported clearly, and there is a task to do that and a plan for the task:
+The example project in loremason's tests is about a program called `validate`, which checks the files in a folder and crashes on some of them. The PRD (product requirements document) says that `validate` should always finish. It has one requirement, that unreadable files are reported clearly. There is a task to do that, and a plan for the task:
 
 ```mermaid
 flowchart RL
@@ -33,9 +33,9 @@ flowchart RL
   plan -->|derived from| task
 ```
 
-An arrow means that a change at its tip is a reason to look again at its tail. These are the links that carry most changes in practice.
+Each arrow is a link. When the record it points to changes, the record it starts from needs another look. A few other links work this way too, such as the one from a plan's step to its plan.
 
-Most links between records don't work this way. If a task `mentions` a decision, that's a note for the reader, and revising the decision won't flag the task. Decisions are worth remembering here, because no link carries a change out of one. If a decision changes, you have to work out for yourself what it affects.
+Most kinds of link don't. If a task `mentions` a decision, that's a note for the reader, and revising the decision won't flag the task. No link carries a change out of a decision, so when one changes, you have to work out for yourself what it affects.
 
 ### Remembering which version you built on
 
@@ -52,17 +52,17 @@ implements:
   - {to: req_5txk3a, rev: 1, fp: "fp1:c104a2d8d99e"}
 ```
 
-This is called *pinning* the link. `rev` is the requirement's current revision. `fp` is a *fingerprint*, a short code calculated from the text of the requirement. Different text gives a different code.
+This is called *pinning* the link. `rev` is the requirement's revision when the link was pinned, and `fp` is a *fingerprint*, a short code calculated from its text. Different text gives a different code.
 
-To find what's out of date, loremason goes through the links and compares the pin with the target as it is now. If the revision or the fingerprint is different, the link is *stale*. It works this out from the files when you ask, so there's no separate list of flags to keep up to date.
+To find what's out of date, loremason goes through the links and compares the pin with the target as it is now. If the revision or the fingerprint is different, the link is *stale*. Nothing in the files says so; `mason stale` works it out from the pins. It leaves out work that is no longer in force, such as a rejected task.
 
-A fingerprint covers the parts of a record that carry its meaning. For a requirement that's a single field, its statement. For a task it's the title and the whole body. Blank lines at the end or trailing spaces make no difference, but almost anything else does, including moving a line break. It's a comparison of text, and it can't tell a typo from a change of plan.
+A fingerprint covers the parts of a record that carry its meaning. For a requirement that's one field, its statement. For a task it's the title and the whole body. Trailing spaces and extra blank lines are ignored, but re-wrapping a paragraph counts as a change. The fingerprint can't tell a typo from a change of plan.
 
 ### Changing a requirement
 
 Suppose we decide that `validate` should also repeat the list of unreadable files at the end, where people will see it.
 
-You could open the file and edit the statement. Nothing stops you, but `mason validate` will report an error the next time it runs, because a task is pinned to the old text. Once something is pinned to a revision, that revision is *sealed*. Its text is supposed to stay as it was, so that a pin to revision 1 always means the same thing. Accepting a PRD seals its requirements as well.
+You could open the file and edit the statement. No command stops you, but `mason validate` will report an error next time it runs, because a task is pinned to the old text. Once a link like this one is pinned to a revision, that revision is *sealed*. Its text is supposed to stay as it was, so that a pin to revision 1 always means the same thing. Accepting a PRD seals its requirements as well.
 
 The proper way is to open a new revision first:
 
@@ -70,22 +70,22 @@ The proper way is to open a new revision first:
 mason revise req_5txk3a --breaking --reopen
 ```
 
-Then you edit the statement and run `mason sync`. Revision 1 keeps its old wording in the file. For longer records such as tasks and PRDs, it keeps the git commit where the old text can be found.
+Then you edit the statement and run `mason sync`. Revision 1 keeps its old wording in the requirement's file. For longer records, such as tasks and PRDs, the file keeps only the git commit that holds the old text, so commit before you revise.
 
-`--reopen` is there because the PRD was accepted. An accepted PRD is locked along with its requirements, and `revise` refuses without that flag. Using it puts the PRD back to proposed, so you have to accept it again.
+`--reopen` is needed because the requirement belongs to an accepted PRD, which is locked. It puts the PRD back to proposed, to be accepted again with `mason status accepted prd_4e8gam`. Agents are told to use `--reopen` only when a person asked for the change.
 
-`--breaking` says that work built on the old version needs another look. The alternative is `--non-breaking`, for a change that only adds or clarifies something. In that case `mason sync` moves the pins to the new revision and nobody is asked to look. loremason takes your word for which one it is. If you call a real change non-breaking, it will go unnoticed.
+`--breaking` says that work built on the old version needs another look. The alternative is `--non-breaking`, for a change that only adds or clarifies something. With that, `mason sync` moves the pins to the new revision and nobody is asked to look. loremason doesn't check that you chose the right one. Agents are told to choose breaking when they aren't sure.
 
 ### Seeing what it affects
 
-Now `mason stale` has something to say (shortened here):
+The task is now in the `mason stale` list. Once the PRD is accepted again, its entry reads (shortened):
 
 ```text
 req_5txk3a  requirement  accepted  Unreadable files are reported clearly  r2
   implements  task_9w4hzd  task  accepted  Report unreadable files clearly  pinned r1  (stale)
 ```
 
-The task was written for revision 1, and the requirement is at revision 2. The plan isn't listed. It was made from the task, and the task is still the same.
+The task was written for revision 1, and the requirement is at revision 2. The plan isn't listed, because the task it was made from is still the same. `mason dependents req_5txk3a` lists everything further down.
 
 ### Looking again
 
@@ -98,21 +98,23 @@ task_9w4hzd implements req_5txk3a: stale, pinned r1, now r2 (breaking)
   r2 statement: validate reports unreadable files clearly, and lists them again at the end
 ```
 
-Somebody, usually an agent, now has to read the task and decide whether it's still right. Here it isn't, since the task says nothing about a list at the end. So the agent revises the task, adds that, and then records that it has dealt with the change:
+A person or an agent now has to read the task and decide whether it's still right. Here it isn't, since the task says nothing about a list at the end. So the agent revises the task the same way, with `mason revise task_9w4hzd --breaking`, an edit and `mason sync`. That doesn't move the task's own pin, so the agent then records that the change has been dealt with:
 
 ```text
 mason recheck task_9w4hzd req_5txk3a -m "Revised in r2 to list the files at the end."
 ```
 
-This moves the task's pin to revision 2 of the requirement and saves the reason as a piece of evidence. The pin keeps a link to it, so you can find out later why somebody was satisfied.
+This moves the task's pin to revision 2 of the requirement and saves the reason as an evidence record, which the pin links to. Run `mason sync` again afterwards.
 
-Because the task has a new revision, the plan is now stale in turn, and it gets the same treatment. Suppose the plan already collects the files in a way that makes repeating them easy. Then nothing in it has to change. The agent runs the same command with that as the reason, and the plan's pin moves.
+Because the task has a new breaking revision, the plan is now stale too, and it gets the same treatment. If its steps already cover the new list, nothing in it has to change. The agent uses `mason recheck` to record that it still holds, and why, and the plan's pin moves.
 
-The plan itself wasn't revised, so anything built on it is left alone. A change travels one link at a time and stops at the first record that turns out not to need changing.
+The plan wasn't revised, so anything built on it is left alone. A change travels one link at a time, and stops at the first record that doesn't need revising.
+
+If an accepted decision needs revising, agents are told to draft the change and show it to the person who decided.
 
 ### Before anything is built
 
-Between revising the task and re-checking the plan, there was a plan for a task that no longer said the same thing. This is the point where loremason steps in:
+Until someone re-checks the plan, it may not fit the revised task. `mason gate` refuses a task in that state (the message is one line, wrapped here):
 
 ```text
 $ mason gate task_9w4hzd
@@ -120,34 +122,38 @@ mason: task_9w4hzd (Report unreadable files clearly)'s code model needs a re-che
 plan_k2x8wd derived_from task_9w4hzd (stale); run loremason:recheck on that link
 ```
 
-`mason gate` is the check that agents run before they plan or build a task by hand. ("Code model" is an older name for the plan.) It only looks at the link between the task and its plan. If the requirement has changed and nobody has revised the task yet, the gate lets it through. So it's worth looking at `mason stale` yourself before you start building.
+"Code model" is the gate's name for the task's plan. foreman, the plugin that plans and builds tasks, tells the agent that writes the code to run `mason gate` first, and to stop if it refuses. It tells its `planner` agent the same, but not the one that plans an automatic build run. No program makes them do it.
+
+The gate checks that the task is accepted and, if it has ever had a plan, that an accepted plan is up to date with it. It doesn't look at the task's own links, such as the one to its requirement. If the requirement has changed and nobody has revised the task yet, the gate lets the task through, and only `mason stale` or `mason where` will show it.
 
 ### When something is withdrawn
 
-Sometimes a record isn't revised but dropped. A task can be replaced by another, or a PRD rejected. Links to it are listed by `mason stale` too, saying what it rests on and what happened to that.
+Sometimes a record is dropped instead of revised. A task can be replaced by another, or a PRD rejected along with its requirements. `mason stale` lists links to such a record too, saying for example `rests on req_5txk3a, which is rejected`.
 
-You can't answer these with "it still holds", and `recheck` refuses if you try. The link has to be removed or pointed at whatever took the record's place.
+`mason recheck` refuses "it still holds" for these. Remove the link, or point it at whatever took the record's place.
 
 ### When the source is outside the graph
 
 Some records describe something kept elsewhere. A part record takes its numbers from a datasheet, and a task can live in a GitHub issue.
 
-These work in two stages. First you confirm that you've seen the new version, with `mason rehash <artifact> -m "<why>"`. After that, the records that follow it show up in `mason stale`. Until you confirm, a changed datasheet is a warning from `mason validate`, and a changed issue shows in `mason where`.
+These work in two stages. At first, a changed datasheet is a warning from `mason validate`, and a changed issue shows in `mason where`. You confirm that you've seen the new version with `mason rehash <artifact> -m "<why>"`, where the artifact is the record that points to the file or issue. After that, the records that follow it, such as the part or the task's plan, show up in `mason stale`.
 
 ### Beliefs and evidence
 
-loremason has one more way for work to become doubtful. You can record a *belief*, such as "`validate` can't read files that aren't UTF-8", list the evidence for it, and link a task or decision to it with `relies_on`.
+Evidence can make work doubtful too. You can record a *belief*, such as "validate doesn't handle non-UTF-8 input", list the evidence for it, and link a task or decision to it with `relies_on`.
 
-Those links are pinned like the others, but they also react to the evidence. If someone records that one of the test files was damaged, and that this undermines the earlier evidence, the work relying on the belief is listed as doubtful even though the belief's text hasn't changed.
+Those links are pinned like the others, and they also react to the evidence. In the example, someone recorded that one of the test files was damaged, which undermines the earlier evidence. So `mason stale` lists the task and a decision that rely on the belief, even though the belief's text hasn't changed. You can answer "it still holds" here, and the link is clear until someone records newer evidence against the belief.
 
-If the belief turns out to be wrong, you set its status to `incorrect` in the file. `mason reopened` then lists the work that relied on it.
+If the belief turns out to be wrong, you set its status to `incorrect` in the file. `mason reopened` and `mason stale` then list the work that relied on it. `mason recheck` refuses "it still holds" here too.
 
 ### What it can't tell you
 
-It knows only about links that somebody wrote. If a task depends on something and doesn't say so, it will never be flagged.
+loremason takes people and agents at their word. `mason recheck` insists on a reason for "it still holds", but doesn't judge it. If the reason says the record was revised, nothing checks that it was. Agents are told to read the record against the change before they answer, and to treat it as needing a change when they aren't sure.
 
-It also takes people and agents at their word. It checks that a reason was given for "it still holds", and doesn't judge whether the reason is a good one. The skill tells agents to read the record against the change before they answer, and to treat it as needing a change when they aren't sure. Those are instructions, and the tool can't confirm that they were followed.
+The check can also be skipped. If someone deletes the version from a stale link, the next `mason sync` pins it to the current one and it leaves the list, with no reason recorded. Agents are told never to do this.
+
+loremason knows only about links someone wrote. If a task depends on a requirement and doesn't link to it, a change to that requirement won't flag the task.
 
 ## Where to look in the code
 
-Start with `Concerns` in `internal/graph/graph.go`. It decides whether a link needs another look, and why. `internal/fingerprint` calculates the code, and `internal/pinning` has what `sync`, `revise` and `recheck` do to the files. `schema/types.yaml` lists the links for the record types, and marks the ones that carry changes with `propagates: true` or, for sources outside the graph, `watches: true`. The example is in `testdata/worked-example`.
+Start with `Concerns` in `internal/graph/graph.go`. It decides whether a link needs another look, and why. `internal/fingerprint` calculates fingerprints, and `internal/pinning` has what `sync`, `revise`, `recheck` and `rehash` do to the files. `cmd/mason/gate.go` is the gate. `schema/types.yaml` lists the links for the record types, and marks the ones that carry changes with `propagates: true` or, for a part's datasheets, `watches: true`. The example is in `testdata/worked-example`.
