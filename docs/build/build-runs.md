@@ -18,7 +18,11 @@ When it finishes, read `end-of-run.md` in the run folder, which is under `.lorem
 
 ## How it works
 
-The run splits the PRD into tasks and builds them one at a time. Here is what happens to a task:
+Three things work together in a run. *Agents* do the thinking: they plan, write code and review it. A command called `mason run` does the checking and keeps the records. A small script sits between them and starts whichever comes next.
+
+The split exists because agents are good at judgment and unreliable at bookkeeping. An agent will sometimes say its tests pass when they don't. So the agents here never report on their own success. `mason run` is an ordinary program that runs the tests itself and writes down what happened.
+
+The run first has an agent split the PRD into tasks and note which ones depend on others. Then it builds them one at a time, so that later tasks are planned against code that already exists. A task goes through these steps, with agents doing the yellow ones:
 
 ```mermaid
 flowchart LR
@@ -30,16 +34,24 @@ flowchart LR
   classDef think fill:#ffe9bf,stroke:#b37400,color:#111
 ```
 
-The yellow steps are done by agents. The others are done by `mason run`, an ordinary command-line program. That split is the main idea in the design. Agents are good at judgment and unreliable at bookkeeping, so they never get to decide whether their own work passed. A program runs the tests and writes down the result.
+The rest of this section follows one real task through them. loremason writes a web-style page for an initiative, listing its tasks. Some tasks are tracked as GitHub issues, and the page didn't show whether those were open or done. The task was to fix that.
 
-### Planning
+### Planning: working out what will change
 
-Most of the thinking happens here, before any code is written. A strong model reads the task and the code, decides how to build it, and cuts the work into *briefs*. A brief is a set of instructions for one agent, small enough to finish in one sitting.
+The planner is an agent on a strong model. It begins by finding out which *symbols* the task touches. A symbol is a named thing in code, such as a function or a type. For Go code there is a tool, `foreman go-symbols`, that lists the symbols in a project along with where they are used.
 
-This is part of a real one, shortened, from the run that built the `mason pages` command:
+Where they are used is the important part. Our example involves two functions. `README` writes the text of a page, and `Plan` calls `README` for the pages that need writing. To show whether an issue is open, `README` has to be told, so it needs a new parameter. In Go, adding a parameter breaks the code that calls the function until that code is updated too. So a change to `README` is also a change to `Plan`, and a change to `Plan` reaches the `mason pages` command that calls it.
 
-> **Read the promoted tasks' issues in mason pages**
->
+Following those connections tells the planner how far a change spreads. It uses that to cut the task into *briefs*, which are instructions for one agent to carry out in one sitting. A function and the code its change would break go in the same brief, so the code still builds when the brief is done.
+
+Here the planner made three:
+
+1. Teach `README` to show an issue's state. `Plan` has nothing to give it yet, so it passes an empty value for now.
+2. Look up the real states in the `mason pages` command and pass them down through `Plan`.
+3. Update the docs.
+
+This is part of the second one:
+
 > 1. In `internal/page/plan.go`, give `Plan` a last parameter, `shown`, and pass it to `README` in place of nil.
 > 2. In `cmd/mason/pages.go`, add `pageIssues`. It opens the index with `openGraph`, which prints the warnings…
 >
@@ -47,43 +59,63 @@ This is part of a real one, shortened, from the run that built the `mason pages`
 >
 > Test with `go test ./internal/page ./cmd/mason`.
 
-The agent that gets this doesn't have to work out where the change goes or hunt for a helper that already exists. That's why a cheaper model can do it. It also helps to keep the work small. When we gave agents loosely described steps, more than half ran out of turns before finishing. With briefs like this one, they nearly always finish on the first try.
+It is this specific because the agent that receives it knows nothing else about the plan. The strong model has already found the right place and the helpers to reuse, so a cheaper model can do the typing. Briefs also finish more reliably. When we gave agents loosely described steps, more than half ran out of turns. With briefs like this one, they nearly always finish on the first try.
 
-A second agent reads the plan before anything is built, since a mistake is cheapest to fix at this point.
+The planner also names a test for the scenarios in the task's acceptance criteria, so there is a way to tell when the task is done. A second agent then reads the whole plan and looks for gaps, since a mistake is cheapest to fix before any code exists.
 
-### Building
+### Building: several agents at once
 
-Briefs that don't touch the same files can be built at the same time. The run calls a group of these a *wave*. The brief above had to wait for an earlier one, because it calls a function the earlier one was changing. A third brief only updated the docs, so it ran alongside.
+Some briefs can be built at the same time and some can't. The second brief needs the parameter that the first one adds, so it has to wait. The docs brief shares no files with the second, so those two can run together. The planner sorts briefs into *waves* on that basis: the first brief was wave one, and the other two were wave two.
 
-The agents in a wave share a working folder and commit as they go. They sign their commits with the name of their brief, so the run can tell from git who did what.
+Agents in a wave work in the same folder, on the same git branch. They can do that because no two of them have the same file in their briefs, and they commit only their own files. A commit message ends with a line that says which brief it belongs to:
 
-### Checking
+```text
+Brief: <task>/B2
+```
 
-Once a wave is done, `mason run` makes a fresh copy of the branch and tries the work there: does it build, and do the brief's tests pass? Using a fresh copy catches the classic "works on my machine" problem, where the code relies on a file someone forgot to commit.
+The run relies on that line later. It finds a brief's work by searching the git history for it, which is more dependable than asking the agent what it did.
 
-Agents working side by side can break things for each other. If the build fails, `mason run` looks at which files the error mentions, so an agent isn't blamed for its neighbour's mistake.
+### Checking: did it really work?
 
-When a brief does fail, a new agent takes over. It can see what the first one did and why it didn't work. We start fresh because an agent that has gone down the wrong path [rarely finds its way back](https://arxiv.org/abs/2405.15793), however many turns you give it.
+When the agents in a wave have all finished, `mason run` makes a fresh copy of the branch in a separate folder and checks the briefs there. A fresh copy contains only what was committed. If an agent wrote a file and forgot to commit it, the code works in the agent's folder and fails here, which is what you want to find out.
 
-### Testing and review
+It starts with the quick checks. It tidies the formatting, compiles the code, and runs `go vet`, which looks for common mistakes. Then it runs the test named in the brief.
 
-Passing on their own doesn't mean the pieces work together, so the full test suite runs next. If it fails, an agent gets one chance to repair it.
+There is a catch when agents work side by side. If one of them writes code that doesn't compile, the other one's check can fail too. So `mason run` reads the error message and picks out the file names in it. If they all belong to someone else's work, the failure isn't held against this brief.
 
-Then an agent that wrote none of the code reviews it against the task and the plan. In the `mason pages` run, the reviewer noticed that nothing tested that `--dry-run` relies on what it already knows about an issue, without asking GitHub again. That went back to the planner, which wrote a brief for the missing test.
+When a brief does fail, a new agent gets one more try. It can see the first agent's commits and the error. It's a new agent because one that has gone down a wrong path [rarely finds its way back](https://arxiv.org/abs/2405.15793), however many turns you give it.
 
-There is only one round of this. Reviewers can always find something else, and the rounds get less useful as they go. Whatever is left goes on your list at the end.
+If the second try fails as well, the run keeps the work and moves on. The next step will show whether it matters.
+
+### Testing it all together
+
+The tests so far were quick ones, picked to cover one brief. Now `mason run` runs the product's full test suite, which shows whether the pieces work together and whether something elsewhere broke. If it fails, one agent tries to repair it. If it still fails after that, the task stops.
+
+### Reviewing and fixing
+
+The reviewer is an agent that wrote none of the code. It compares the commits with the task and the plan. In our example it noticed a missing test. `mason pages --dry-run` shows what would change without asking GitHub anything, and nothing proved that it used the last known state of an issue. The planner turned that into a new brief, and it was built and checked like the others.
+
+Because the fix changed the code, the full test suite ran again. `mason run` insists on this: it won't mark a task finished unless the tests passed on the very last commit.
+
+There is only one round of review. A reviewer can always find something else, and later rounds find less that matters. What's left over goes on your list at the end.
 
 ### When a task can't be finished
 
-Sometimes the right thing is to stop. The run does that if a task would contradict a decision you've accepted, go beyond the PRD, or change a public interface the PRD doesn't mention. Those are your calls. It also stops if the tests still fail after the repair, or if an agent twice comes back with nothing.
+A task stops if building it would contradict a decision you've accepted, go beyond the PRD, or change something other people's code relies on that the PRD doesn't mention. Those are your calls to make. It also stops if the tests still fail after the repair, or if an agent comes back with nothing twice.
 
-Other tasks carry on unless they depend on the stopped one.
+Tasks that depend on the stopped one wait, and the others carry on.
 
 Smaller questions don't stop it. If a requirement could be read two ways, the run picks one, builds it, and records the choice as a proposed decision for you to confirm.
 
 ### Picking up again
 
-The run saves its progress to disk as it goes. If your laptop goes to sleep halfway through a task, the plan and the briefs that passed are still there, and the run continues with the rest. A review that was cut off starts over.
+`mason run` saves what it knows after a check, in a small file for the task. This is what it keeps about a brief:
+
+```json
+{ "brief": "B2", "tries": 1, "passed": true, "commits": ["…"] }
+```
+
+When you start the run again, it reads those files to see where it was. If the task was halfway through building, the plan and the briefs that passed are kept, and only the rest are built. If it was in review, the code is kept and the tests and review are done again. If it was still being planned, planning starts over, since there was nothing finished to keep.
 
 ## Where to look in the code
 
