@@ -40,10 +40,14 @@ type Run struct {
 	ProductFolder Path      `json:"productFolder"`
 	// Workspace is the root of the workspace the run was first started in,
 	// which holds its records.
-	Workspace  Path    `json:"workspace"`
-	Worktree   Path    `json:"worktree"`
-	Branch     string  `json:"branch"`
-	BaseCommit Commit  `json:"baseCommit"`
+	Workspace  Path   `json:"workspace"`
+	Worktree   Path   `json:"worktree"`
+	Branch     string `json:"branch"`
+	BaseCommit Commit `json:"baseCommit"`
+	// BaseBranch is the branch the run started from, not the run's own
+	// Branch. It is "" when no branch was checked out, or when the run was
+	// made before this was recorded.
+	BaseBranch string  `json:"baseBranch,omitempty"`
 	Loremason  Version `json:"loremason"`
 	// Suite is the product's full test suite, and SlowTests its slow tests,
 	// "" when it names none. SaveTasks sets them.

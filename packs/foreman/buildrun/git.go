@@ -15,8 +15,17 @@ type Git interface {
 	// CurrentBranch returns the branch checked out in dir, or "" when its
 	// head is detached.
 	CurrentBranch(dir Path) (string, error)
+	// DefaultBranch returns the local name of the branch that the repository
+	// holding repo has recorded as its remote's default, or "" when it has no
+	// remote or none is recorded. The remote is the only one, or origin when
+	// there are several. Nothing asks the remote.
+	DefaultBranch(repo Path) (string, error)
 	// BranchExists reports whether the repository holding repo has branch.
 	BranchExists(repo Path, branch string) (bool, error)
+	// BranchHead returns the latest commit of the local branch of that exact
+	// name in the repository holding repo, or "" when it has none: a tag, a
+	// commit, a remote's branch or a revision expression is no branch.
+	BranchHead(repo Path, branch string) (Commit, error)
 	// Discard throws away the uncommitted changes of the worktree at
 	// worktree, untracked files included and ignored ones kept. It refuses a
 	// folder that isn't the top of a worktree.

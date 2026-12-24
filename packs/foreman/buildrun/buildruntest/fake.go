@@ -25,6 +25,8 @@ type Fake struct {
 	// Prefix returns it.
 	Within buildrun.Path
 
+	defaultBranch string // "" until SetDefaultBranch
+
 	branches  map[string][]commit
 	checkouts map[buildrun.Path]*checkout
 	commits   int
@@ -141,9 +143,27 @@ func (f *Fake) CurrentBranch(dir buildrun.Path) (string, error) {
 	return c.branch, nil
 }
 
+// DefaultBranch returns the branch SetDefaultBranch recorded, or "".
+func (f *Fake) DefaultBranch(buildrun.Path) (string, error) {
+	return f.defaultBranch, nil
+}
+
+// SetDefaultBranch records branch as the remote's default.
+func (f *Fake) SetDefaultBranch(_ buildrun.Path, branch string) {
+	f.defaultBranch = branch
+}
+
 // BranchExists reports whether the repository has branch.
 func (f *Fake) BranchExists(_ buildrun.Path, branch string) (bool, error) {
 	return f.branches[branch] != nil, nil
+}
+
+// BranchHead returns the latest commit of branch, or "".
+func (f *Fake) BranchHead(_ buildrun.Path, branch string) (buildrun.Commit, error) {
+	if f.branches[branch] == nil {
+		return "", nil
+	}
+	return f.head(branch).hash, nil
 }
 
 // Discard puts the worktree's files back as its head has them, keeping the

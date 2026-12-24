@@ -17,6 +17,9 @@ type Repo interface {
 	Read(dir buildrun.Path, name string) (string, bool)
 	Remove(dir buildrun.Path, name string)
 	Commit(dir buildrun.Path, message string) buildrun.Commit
+	// SetDefaultBranch records branch as the default of the remote of the
+	// repository at root, giving it a remote when it has none.
+	SetDefaultBranch(root buildrun.Path, branch string)
 }
 
 // Contract holds a buildrun.Git to the behaviour a run relies on. newRepo
@@ -48,6 +51,33 @@ func Contract(t *testing.T, newRepo func(t *testing.T) (repo Repo, root buildrun
 		exists, err = repo.BranchExists(root, "run-2")
 		require.NoError(t, err)
 		assert.False(t, exists)
+	})
+
+	t.Run("the default branch is the one recorded, or none", func(t *testing.T) {
+		repo, root, worktree := setup(t)
+		got, err := repo.DefaultBranch(root)
+		require.NoError(t, err)
+		assert.Empty(t, got)
+		repo.SetDefaultBranch(root, "team/main")
+		for _, dir := range []buildrun.Path{root, worktree} {
+			got, err = repo.DefaultBranch(dir)
+			require.NoError(t, err)
+			assert.Equal(t, "team/main", got, dir)
+		}
+	})
+
+	t.Run("a branch gives its own latest commit, and only a branch does", func(t *testing.T) {
+		repo, root, worktree := setup(t)
+		repo.Write(worktree, "a", "1")
+		latest := repo.Commit(worktree, "more")
+		got, err := repo.BranchHead(root, "run-1")
+		require.NoError(t, err)
+		assert.Equal(t, latest, got)
+		for _, name := range []string{"run-2", "run-1~1", string(latest)} {
+			got, err = repo.BranchHead(root, name)
+			require.NoError(t, err, name)
+			assert.Empty(t, got, name)
+		}
 	})
 
 	t.Run("a removed worktree is put back on its branch", func(t *testing.T) {

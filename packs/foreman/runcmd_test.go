@@ -17,6 +17,13 @@ import (
 	"github.com/andycondon/loremason/packs/foreman/toolset"
 )
 
+func TestRunStartHelpSaysHowToNameABranch(t *testing.T) {
+	code, out, errOut := runWith(newStub(t, nil).mason(), "run", "start", "--help")
+	require.Equal(t, 0, code, errOut)
+	assert.Contains(t, out+errOut, "--from-branch <branch>")
+	assert.Contains(t, out+errOut, "the branch a new run starts from, at its latest commit")
+}
+
 // Each step of `mason run` reaches the domain with its flags and standard
 // input, and prints JSON. What the domain does is proven in buildrun.
 func TestRunCommandIsWired(t *testing.T) {
@@ -50,7 +57,20 @@ func TestRunCommandIsWired(t *testing.T) {
 		return got
 	}
 
-	started := ok("", "start", "--prd", prd, "--product", "app")
+	root := buildrun.Path(s.ws.Root)
+	git.SetDefaultBranch(root, "main")
+	git.Switch(root, "release")
+	released := git.Commit(root, "on release")
+	_, code, refused := run("", "start", "--prd", prd, "--product", "app")
+	assert.Equal(t, 1, code)
+	assert.Contains(t, refused, "branch release checked out")
+	assert.Contains(t, refused, "default branch is main")
+	assert.Contains(t, refused, "--from-branch")
+	git.Switch(root, "main")
+	started := ok("", "start", "--prd", prd, "--product", "app", "--from-branch", "release")
+	assert.EqualValues(t, released, started["baseCommit"])
+	assert.Equal(t, "release", started["baseBranch"])
+	assert.NotEqual(t, "release", started["branch"], "the run's own branch")
 	folder, _ := started["runFolder"].(string)
 	require.NotEmpty(t, folder)
 	on := []string{"--run", folder, "--task", task}
@@ -116,6 +136,7 @@ func TestRunCommandIsWired(t *testing.T) {
 		"a misspelt field":     {stdin: `{"brief": []}`, args: append([]string{"save-plan"}, on...), code: 1, want: `unknown field "brief"`},
 		"two values":           {stdin: `{} {}`, args: []string{"save-tasks", "--run", folder}, code: 1, want: "holds more than"},
 		"no run there":         {args: []string{"status", "--run", s.ws.Root}, code: 1, want: "holds no run"},
+		"an empty branch":      {args: []string{"start", "--prd", prd, "--product", "app", "--from-branch", ""}, code: 2, want: "--from-branch needs a branch"},
 	} {
 		_, code, errOut := run(c.stdin, c.args...)
 		assert.Equal(t, c.code, code, name)
