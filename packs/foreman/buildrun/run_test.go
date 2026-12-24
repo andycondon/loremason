@@ -42,6 +42,182 @@ func TestStartRefuses(t *testing.T) {
 	assert.ErrorContains(t, err, "lists no product other")
 }
 
+func TestStartRecordsTheBranchCheckedOut(t *testing.T) {
+	f := newFixture(t, nil)
+	head, err := f.git.Head(buildrun.Path(f.ws.Root))
+	require.NoError(t, err)
+	run := f.start()
+	assert.Equal(t, "main", run.BaseBranch)
+	assert.Equal(t, head, run.BaseCommit)
+}
+
+// The second start also stands for a run made before BaseBranch was recorded,
+// whose run.json has no such field either.
+func TestStartWithNoBranchCheckedOut(t *testing.T) {
+	f := newFixture(t, nil)
+	root := buildrun.Path(f.ws.Root)
+	head, err := f.git.Head(root)
+	require.NoError(t, err)
+	require.NoError(t, f.git.Detach(root, head))
+
+	run := f.start()
+	assert.Empty(t, run.BaseBranch)
+	assert.Equal(t, head, run.BaseCommit)
+
+	req := f.request()
+	req.Now = req.Now.Add(time.Hour)
+	again, err := buildrun.Start(req, f.git)
+	require.NoError(t, err)
+	assert.Equal(t, run.ID, again.ID)
+	assert.Empty(t, again.BaseBranch)
+}
+
+// refusesToStart checks a new run that names no branch is refused with the
+// message, and that nothing was made.
+func (f *fixture) refusesToStart(message string) {
+	f.t.Helper()
+	_, err := buildrun.Start(f.request(), f.git)
+	assert.EqualError(f.t, err, message)
+	assert.NoDirExists(f.t, filepath.Join(f.ws.Root, ".loremason", "runs"))
+	assert.NoDirExists(f.t, filepath.Join(f.ws.Root, ".worktrees"))
+	exists, err := f.git.BranchExists(buildrun.Path(f.ws.Root), "prd_aaaaaa-20261122T103000")
+	require.NoError(f.t, err)
+	assert.False(f.t, exists)
+}
+
+func TestStartRefusesAFolderOffTheDefaultBranch(t *testing.T) {
+	t.Run("on another branch", func(t *testing.T) {
+		f := newFixture(t, nil)
+		root := buildrun.Path(f.ws.Root)
+		f.git.SetDefaultBranch(root, "main")
+		f.git.Switch(root, "release")
+		f.refusesToStart("the product's folder has branch release checked out; the default branch is main")
+	})
+	t.Run("with no branch checked out", func(t *testing.T) {
+		f := newFixture(t, nil)
+		root := buildrun.Path(f.ws.Root)
+		f.git.SetDefaultBranch(root, "main")
+		head, err := f.git.Head(root) // the default branch's own commit
+		require.NoError(t, err)
+		require.NoError(t, f.git.Detach(root, head))
+		f.refusesToStart("the product's folder has no branch checked out; the default branch is main")
+	})
+}
+
+func TestStartOnTheDefaultBranch(t *testing.T) {
+	f := newFixture(t, nil)
+	root := buildrun.Path(f.ws.Root)
+	f.git.SetDefaultBranch(root, "main")
+	head, err := f.git.Head(root)
+	require.NoError(t, err)
+	run := f.start()
+	assert.Equal(t, "main", run.BaseBranch)
+	assert.Equal(t, head, run.BaseCommit)
+}
+
+func TestStartWhenGitKnowsNoDefaultBranch(t *testing.T) {
+	f := newFixture(t, nil)
+	latest := f.onTwoBranches()
+	f.git.Switch(buildrun.Path(f.ws.Root), "release")
+	run := f.start()
+	assert.Equal(t, "release", run.BaseBranch)
+	assert.Equal(t, latest, run.BaseCommit)
+}
+
+// onTwoBranches leaves the product's folder on main, with a branch "release"
+// that has a commit main hasn't, and returns that commit.
+func (f *fixture) onTwoBranches() buildrun.Commit {
+	root := buildrun.Path(f.ws.Root)
+	f.git.Switch(root, "release")
+	latest := f.git.Commit(root, "on release")
+	f.git.Switch(root, "main")
+	return latest
+}
+
+func TestStartFromANamedBranch(t *testing.T) {
+	for _, checkedOut := range []string{"main", "release"} {
+		t.Run("with "+checkedOut+" checked out", func(t *testing.T) {
+			f := newFixture(t, nil)
+			root := buildrun.Path(f.ws.Root)
+			latest := f.onTwoBranches()
+			f.git.Switch(root, checkedOut)
+			req := f.request()
+			req.FromBranch = "release"
+			run, err := buildrun.Start(req, f.git)
+			require.NoError(t, err)
+
+			assert.Equal(t, latest, run.BaseCommit)
+			assert.Equal(t, "release", run.BaseBranch)
+			head, err := f.git.Head(run.Worktree)
+			require.NoError(t, err)
+			assert.Equal(t, latest, head)
+			branch, err := f.git.CurrentBranch(run.Worktree)
+			require.NoError(t, err)
+			assert.Equal(t, run.Branch, branch)
+			assert.Equal(t, string(run.ID), run.Branch)
+			branch, err = f.git.CurrentBranch(root)
+			require.NoError(t, err)
+			assert.Equal(t, checkedOut, branch)
+		})
+	}
+}
+
+func TestStartFromANamedBranchOffTheDefault(t *testing.T) {
+	f := newFixture(t, nil)
+	root := buildrun.Path(f.ws.Root)
+	latest := f.onTwoBranches()
+	f.git.SetDefaultBranch(root, "main")
+	f.git.Switch(root, "release")
+	req := f.request()
+	req.FromBranch = "release"
+	run, err := buildrun.Start(req, f.git)
+	require.NoError(t, err)
+	assert.Equal(t, "release", run.BaseBranch)
+	assert.Equal(t, latest, run.BaseCommit)
+}
+
+func TestStartRefusesABranchTheRepositoryDoesntHave(t *testing.T) {
+	f := newFixture(t, nil)
+	req := f.request()
+	req.FromBranch = "nowhere"
+	_, err := buildrun.Start(req, f.git)
+	assert.ErrorContains(t, err, "no branch nowhere")
+	assert.NoDirExists(t, filepath.Join(f.ws.Root, ".loremason", "runs"))
+	assert.NoDirExists(t, filepath.Join(f.ws.Root, ".worktrees"))
+	exists, err := f.git.BranchExists(buildrun.Path(f.ws.Root), "prd_aaaaaa-20261122T103000")
+	require.NoError(t, err)
+	assert.False(t, exists)
+}
+
+func TestARunTakenUpKeepsItsBaseWhenABranchIsNamed(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.start()
+	latest := f.onTwoBranches()
+	require.NotEqual(t, latest, run.BaseCommit)
+	for _, name := range []string{"release", "nowhere"} {
+		req := f.request()
+		req.Now = req.Now.Add(time.Hour)
+		req.FromBranch = name
+		again, err := buildrun.Start(req, f.git)
+		require.NoError(t, err, name)
+		assert.Equal(t, run.ID, again.ID, name)
+		assert.Equal(t, run.BaseCommit, again.BaseCommit, name)
+	}
+}
+
+func TestARunIsTakenUpOffTheDefaultBranch(t *testing.T) {
+	f := newFixture(t, nil)
+	root := buildrun.Path(f.ws.Root)
+	f.git.SetDefaultBranch(root, "main")
+	run := f.start()
+	f.git.Switch(root, "release")
+	req := f.request()
+	req.Now = req.Now.Add(time.Hour)
+	again, err := buildrun.Start(req, f.git)
+	require.NoError(t, err)
+	assert.Equal(t, run.ID, again.ID)
+}
+
 func TestARunStartedAgainKeepsFinishedWork(t *testing.T) {
 	f := newFixture(t, nil)
 	run := f.started(taskA, taskB, taskC)

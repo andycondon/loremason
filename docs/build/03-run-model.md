@@ -93,6 +93,7 @@ classDiagram
     worktree: Path
     branch: string
     baseCommit: Commit
+    baseBranch: string?
     workspace: Path
     loremason: Version
     suite: Command
@@ -221,7 +222,7 @@ Each reads and writes the state itself, and prints JSON. The session that starts
 
 | `mason run …` | Does |
 |---|---|
-| `start` | Makes the run, or finds the unfinished one. Puts the worktree back if it is missing, and clears what a cut-off run left uncommitted. Prints every task's state. |
+| `start` | Makes the run, or finds the unfinished one. A new run starts at the latest commit of the branch `--from-branch` names. With none named, it starts at what the product's folder has checked out, but only when that is the default branch. On another branch, or none, it fails and makes nothing; the message says what is checked out, which is the default and how to name a branch. When git doesn't know the default branch, the run starts from what is checked out. An unfinished run is taken up whatever is checked out. Prints the branch and commit the run started from, the branch left out when there was none. Puts the worktree back if it is missing, and clears what a cut-off run left uncommitted. Prints every task's state. |
 | `save-tasks` | Takes the written tasks, and the product's full-suite and slow-test commands. Refuses one that isn't accepted, or a circle of blockers. Saves each as waiting, in build order. |
 | `begin-task` | Starts planning a task. Refuses while a task it is blocked by isn't finished. |
 | `save-plan` | Refuses a plan where a wave has two briefs changing one file, a scenario has no test, or a brief has no test command. Saves it. |

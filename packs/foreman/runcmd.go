@@ -88,9 +88,16 @@ func runCmd(m Mason) *cli.Command {
 func startStep(m Mason, fs *flag.FlagSet) func(*cli.Env) error {
 	prd := fs.String("prd", "", "the accepted `PRD` to build")
 	product := fs.String("product", "", "the `product` to build it in, by its id in the config")
+	from := fs.String("from-branch", "", "the `branch` a new run starts from, at its latest commit; "+
+		"without it, the commit checked out in the product's folder, which must be on the default branch when git knows it")
 	return func(env *cli.Env) error {
 		if err := needFlags("start", "prd", *prd, "product", *product); err != nil {
 			return err
+		}
+		given := false
+		fs.Visit(func(f *flag.Flag) { given = given || f.Name == "from-branch" })
+		if given && strings.TrimSpace(*from) == "" {
+			return cli.Usagef("run start: --from-branch needs a branch")
 		}
 		w, err := m.Open(env)
 		if err != nil {
@@ -103,12 +110,17 @@ func startStep(m Mason, fs *flag.FlagSet) func(*cli.Env) error {
 		run, err := buildrun.Start(buildrun.StartRequest{
 			PRD:          *prd,
 			Product:      buildrun.ProductID(*product),
+			FromBranch:   *from,
 			Workspace:    w,
 			Types:        m.Types(),
 			MainCheckout: main,
 			Version:      buildrun.Version(version.Loremason),
 			Now:          m.Now(),
 		}, m.Git)
+		var off *buildrun.OffDefaultBranchError
+		if errors.As(err, &off) {
+			return fmt.Errorf("%w; name a branch to start from with --from-branch <branch>", err)
+		}
 		if err != nil {
 			return err
 		}

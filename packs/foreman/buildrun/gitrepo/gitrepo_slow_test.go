@@ -43,6 +43,13 @@ func (r repo) Commit(dir buildrun.Path, message string) buildrun.Commit {
 	return buildrun.Commit(slowtest.Git(r.t, string(dir), "rev-parse", "HEAD"))
 }
 
+func (r repo) SetDefaultBranch(root buildrun.Path, branch string) {
+	if slowtest.Git(r.t, string(root), "remote") == "" {
+		slowtest.Git(r.t, string(root), "remote", "add", "origin", ".")
+	}
+	slowtest.Git(r.t, string(root), "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/"+branch)
+}
+
 func newRepo(t *testing.T) (repo, buildrun.Path) {
 	t.Helper()
 	dir := t.TempDir()
@@ -79,4 +86,34 @@ func TestGitDirInTheEnvironmentIsLeftOut(t *testing.T) {
 	r.Env = append(r.Env, "GIT_DIR="+t.TempDir())
 	_, err := r.Head(root)
 	assert.NoError(t, err)
+}
+
+func TestDefaultBranchReadsTheRemotesRecord(t *testing.T) {
+	t.Parallel()
+	r, root := newRepo(t)
+	git := func(args ...string) { slowtest.Git(t, string(root), args...) }
+	record := func(remote, branch string) {
+		git("symbolic-ref", "refs/remotes/"+remote+"/HEAD", "refs/remotes/"+remote+"/"+branch)
+	}
+	want := func(branch, why string) {
+		t.Helper()
+		got, err := r.DefaultBranch(root)
+		require.NoError(t, err, why)
+		assert.Equal(t, branch, got, why)
+	}
+
+	git("remote", "add", "upstream", ".")
+	want("", "a remote with no default recorded")
+	record("upstream", "trunk")
+	want("trunk", "a single remote not called origin")
+	git("remote", "add", "fork", ".")
+	record("fork", "other")
+	want("", "several remotes and no origin")
+	git("remote", "add", "origin", ".")
+	want("", "origin with no default recorded")
+	record("origin", "main")
+	want("main", "several remotes and an origin")
+
+	_, err := r.DefaultBranch(buildrun.Path(t.TempDir()))
+	assert.Error(t, err, "not a repository")
 }

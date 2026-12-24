@@ -77,6 +77,38 @@ func (r Repo) CurrentBranch(dir buildrun.Path) (string, error) {
 	return r.git(dir, "branch", "--show-current")
 }
 
+// DefaultBranch reads the symbolic ref refs/remotes/<remote>/HEAD.
+func (r Repo) DefaultBranch(repo buildrun.Path) (string, error) {
+	out, err := r.git(repo, "remote")
+	if err != nil {
+		return "", err
+	}
+	remotes := strings.Fields(out)
+	var remote string
+	switch {
+	case len(remotes) == 1:
+		remote = remotes[0]
+	case slices.Contains(remotes, "origin"):
+		remote = "origin"
+	default:
+		return "", nil
+	}
+	prefix := "refs/remotes/" + remote + "/"
+	ref, err := r.git(repo, "symbolic-ref", "--quiet", prefix+"HEAD")
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	name, ok := strings.CutPrefix(ref, prefix)
+	if !ok {
+		return "", nil
+	}
+	return name, nil
+}
+
 // BranchExists reports whether the repository has branch.
 func (r Repo) BranchExists(repo buildrun.Path, branch string) (bool, error) {
 	_, err := r.git(repo, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
@@ -85,6 +117,18 @@ func (r Repo) BranchExists(repo buildrun.Path, branch string) (bool, error) {
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// BranchHead returns the latest commit of branch, or "".
+func (r Repo) BranchHead(repo buildrun.Path, branch string) (buildrun.Commit, error) {
+	// Asked first, as rev-parse reads run-1~1 as a revision even behind
+	// refs/heads/.
+	ok, err := r.BranchExists(repo, branch)
+	if !ok || err != nil {
+		return "", err
+	}
+	out, err := r.git(repo, "rev-parse", "--verify", "refs/heads/"+branch)
+	return buildrun.Commit(out), err
 }
 
 // Discard resets the worktree to its head and removes its untracked files,

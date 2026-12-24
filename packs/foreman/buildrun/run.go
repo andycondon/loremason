@@ -25,6 +25,10 @@ const finishedFile = "finished.json"
 type StartRequest struct {
 	PRD     string
 	Product ProductID
+	// FromBranch is the branch a new run starts from, "" when none is named:
+	// it then starts from what is checked out in the product's folder, which
+	// must be the default branch when git knows one.
+	FromBranch string
 	// Workspace is the workspace the run is started from.
 	Workspace *workspace.Workspace
 	// Types is what its records are read with.
@@ -37,13 +41,37 @@ type StartRequest struct {
 	Now          time.Time
 }
 
+// OffDefaultBranchError says a new run that names no branch was refused: the
+// product's folder isn't on the repository's default branch.
+type OffDefaultBranchError struct {
+	// CheckedOut is the branch checked out, "" when the head is detached.
+	CheckedOut string
+	// Default is the default branch.
+	Default string
+}
+
+// Error says what is checked out and which branch is the default.
+func (e *OffDefaultBranchError) Error() string {
+	on := "branch " + e.CheckedOut + " checked out"
+	if e.CheckedOut == "" {
+		on = "no branch checked out"
+	}
+	return fmt.Sprintf("the product's folder has %s; the default branch is %s", on, e.Default)
+}
+
 // Start takes up the latest unfinished run of the PRD and product, or makes
 // one when there is none. It refuses a PRD that isn't accepted and a product
 // the workspace doesn't list. A run taken up gets its worktree back when the
 // folder is missing, and each task it had begun is resumed
 // (TaskState.Resume). When one of them was cut off, not stopped, the
 // worktree's uncommitted changes are thrown away first. A new run gets a run folder, and a worktree on a new
-// branch at the product folder's head.
+// branch at the latest commit of FromBranch, or at the product folder's head
+// when none is named. It records that commit, and the branch it came from
+// when there is one. It refuses, before making anything, a FromBranch the
+// product's repository has no branch for, and, when none is named, a product
+// folder that isn't on the default branch git knows
+// (*OffDefaultBranchError). A run taken up doesn't look at FromBranch or the
+// default branch.
 func Start(req StartRequest, git Git) (*Run, error) {
 	g, _, err := graph.Load(req.Workspace.Root, req.Types, req.Workspace.Config.Allow)
 	if err != nil {
@@ -118,7 +146,7 @@ func unfinished(runs string, prd RecordID, product ProductID) (*Run, error) {
 
 func newRun(req StartRequest, prd RecordID, productFolder Path, git Git) (*Run, error) {
 	id := RunID(string(prd) + "-" + req.Now.UTC().Format(runTime))
-	base, err := git.Head(productFolder)
+	from, base, err := startingCommit(req.FromBranch, productFolder, git)
 	if err != nil {
 		return nil, err
 	}
@@ -131,6 +159,7 @@ func newRun(req StartRequest, prd RecordID, productFolder Path, git Git) (*Run, 
 		Worktree:      Path(filepath.Join(req.MainCheckout, ".worktrees", string(id))),
 		Branch:        string(id),
 		BaseCommit:    base,
+		BaseBranch:    from,
 		Loremason:     req.Version,
 		Folder:        Path(filepath.Join(req.MainCheckout, ".loremason", "runs", string(id))),
 	}
@@ -138,6 +167,32 @@ func newRun(req StartRequest, prd RecordID, productFolder Path, git Git) (*Run, 
 		return nil, err
 	}
 	return run, run.store().SaveRun(run)
+}
+
+// startingCommit is the branch and commit a new run starts from (see Start).
+// The branch is "" when none is named, the head is detached and git knows no
+// default branch.
+func startingCommit(branch string, productFolder Path, git Git) (string, Commit, error) {
+	if branch == "" {
+		current, err := git.CurrentBranch(productFolder)
+		if err != nil {
+			return "", "", err
+		}
+		def, err := git.DefaultBranch(productFolder)
+		if err != nil {
+			return "", "", err
+		}
+		if def != "" && current != def {
+			return "", "", &OffDefaultBranchError{CheckedOut: current, Default: def}
+		}
+		head, err := git.Head(productFolder)
+		return current, head, err
+	}
+	base, err := git.BranchHead(productFolder, branch)
+	if err == nil && base == "" {
+		err = fmt.Errorf("the product's repository has no branch %s", branch)
+	}
+	return branch, base, err
 }
 
 // takeUp readies a run that was started before: it checks its records and

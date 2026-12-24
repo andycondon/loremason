@@ -179,6 +179,26 @@ test('the skill is short, in sections, and names only steps mason run has', asyn
   eq('steps', SKILL_MD.match(/mason run [a-z-]+/g).filter(function (s) { return steps.indexOf(s.slice(10)) < 0 }), [])
 })
 
+test('the skill starts the run from the branch a person names', async function () {
+  var line = function (start) { return SKILL_MD.split('\n').filter(function (l) { return l.indexOf(start) === 0 })[0] || '' }
+  has('the argument hint offers it', line('argument-hint:'), '[--from-branch <branch>]')
+  has('the start step passes it', line('3. **Start the run.**'), 'adding `--from-branch <branch>` only when one was named')
+  ;['`--from`', '`--to`', '`--task`', 'is not an option', 'and running it again resumes where it stopped', 'stop before running anything'].forEach(function (f) { has('still refused: ' + f, line('1. **Check the arguments.**'), f) })
+})
+
+test('the skill says where a new run started from before any agent starts', async function () {
+  var line = function (start) { return SKILL_MD.split('\n').filter(function (l) { return l.indexOf(start) === 0 })[0] || '' }
+  var start = line('3. **Start the run.**')
+  ;['When `tasks` is empty, tell the person', '`baseBranch`', '`baseCommit`', 'give the commit alone, not the run\'s `branch`'].forEach(function (f) { has('the start step: ' + f, start, f) })
+  eq('before the workflow starts', SKILL_MD.indexOf(start) < SKILL_MD.indexOf('**Start the workflow**'), true)
+})
+
+test('the skill gives the command\'s message and starts no agents when a run is refused', async function () {
+  var start = SKILL_MD.split('\n').filter(function (l) { return l.indexOf('3. **Start the run.**') === 0 })[0] || ''
+  ;['If it refuses', 'default branch', 'give its message as is and stop', 'never pick or switch a branch, or retry'].forEach(function (f) { has('the start step: ' + f, start, f) })
+  eq('before the workflow starts', SKILL_MD.indexOf(start) < SKILL_MD.indexOf('**Start the workflow**'), true)
+})
+
 // ---- what a run starts ----
 
 test('every agent a run of four briefs with findings starts', async function () {
