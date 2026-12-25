@@ -2,6 +2,7 @@ package docscheck_test
 
 import (
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/andycondon/loremason/packs/foreman/docscheck"
@@ -32,6 +33,8 @@ func TestRunbooksReadsTheRecordOfBeingFollowed(t *testing.T) {
 		"a list":                      {"---\nlast_followed: [2026-03-01]\n---\n", []string{unreadable}},
 		"front matter that's a list":  {"---\n- a\n---\n", []string{unreadable, "YAML mapping"}},
 		"front matter that's no YAML": {"---\na: [\n---\n", []string{unreadable, "YAML mapping"}},
+		"infinity":                    {"---\nlast_followed: .inf\n---\n", []string{unreadable, `".inf"`}},
+		"an anchored day":             {"---\nlast_followed: &x 2026-03-01\n---\n", nil},
 		"a day":                       {"---\nlast_followed: 2026-03-01\n---\n", nil},
 		"a quoted day":                {"---\nlast_followed: \"2026-03-01\"\n---\n", nil},
 		"a day long ago":              {"---\nlast_followed: 1999-01-01\n---\n", nil},
@@ -54,12 +57,16 @@ func TestRunbooksReadsTheRecordOfBeingFollowed(t *testing.T) {
 }
 
 func TestRunbooksGivesOneFindingWithALineForEachRunbookAtFault(t *testing.T) {
+	docs := repoprofile.Docs{Areas: append(slices.Clone(runbookDocs.Areas),
+		repoprofile.Area{Kind: "reference", Paths: []string{"reference"}})}
+
 	got := docscheck.Runbooks([]docscheck.Page{
 		{Name: "runbooks/b.md"},
+		{Name: "reference/d.md"},
 		{Name: "other.md"},
 		{Name: "runbooks/c.md", Text: "---\nlast_followed: 2026-03-01\n---\n"},
 		{Name: "runbooks/a.md"},
-	}, runbookDocs)
+	}, docs)
 
 	require.Len(t, got, 1)
 	assert.Regexp(t, "^runbooks/b.md: [^\n]*\nrunbooks/a.md: [^\n]*\n$", got[0].Text)

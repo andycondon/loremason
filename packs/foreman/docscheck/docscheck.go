@@ -7,11 +7,11 @@
 // files, which it is given, or whose code names a command or a flag that the
 // program's --help doesn't show. It warns about a runbook, a page the profile
 // lists as one, that nobody has recorded following. It runs programs through a
-// port, reads no disk
-// and imports no adapter. The markdown toolset's install command, in
-// toolsets/markdown.yaml, installs what the check needs, except git, which the
-// command runs to list the pages and which is taken as already installed, and
-// the programs the profile lists, which are the repo's own to provide.
+// port, reads no disk and imports no adapter. The markdown toolset's install
+// command, in toolsets/markdown.yaml, installs what the check needs, except
+// git, which the command runs to list the pages and which is taken as already
+// installed, and the programs the profile lists, which are the repo's own to
+// provide.
 package docscheck
 
 import (

@@ -63,7 +63,10 @@ func followedFault(page string) string {
 		return unreadable + "its front matter isn't a YAML mapping"
 	}
 	value, ok := fields.Get(lastFollowed)
-	if !ok || value.Plain() == nil {
+	// Only a YAML null is no record: Plain also gives nil for what a record can't
+	// hold, such as .inf or an anchored day, so decode the value instead.
+	var decoded any
+	if !ok || value.Decode(&decoded) == nil && decoded == nil {
 		return none
 	}
 	day, ok := value.Scalar()

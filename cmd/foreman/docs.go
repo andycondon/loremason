@@ -27,11 +27,9 @@ var docsShell docscheck.Shell = func(dir string, output io.Writer) toolset.Runne
 }
 
 // docsPages lists the pages below the folder top, their names relative to it:
-// for the docs check, a repo's top level, the pages whose links are checked,
-// whose diagrams are rendered, whose names of paths, commands and flags are
-// checked, which the style rules are run on and among which the runbooks are;
-// for
-// markdown-symbols, the current folder. A test replaces it.
+// for the docs check, the pages of a repo that every check but the linters
+// reads, from its top level; for markdown-symbols, those below the current
+// folder. A test replaces it.
 var docsPages = func(top string) ([]string, error) {
 	return vcs.Files(top, "*.md")
 }

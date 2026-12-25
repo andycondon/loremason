@@ -348,7 +348,7 @@ func TestDocsCheckWarnsOfARunbookNobodyFollowed(t *testing.T) {
 		{"A page that isn't a runbook", "docs/restore.md", "# Restore\n", false},
 	} {
 		t.Run(row.scenario, func(t *testing.T) {
-			toolRepo(t, "# A page\n", runbookAreas)
+			toolRepo(t, "# A page\n", runbookAreas+"  - kind: reference\n    paths: [docs/restore.md]\n")
 			docsPages = func(string) ([]string, error) { return []string{row.page}, nil }
 			require.NoError(t, os.MkdirAll(filepath.Dir(row.page), 0o755))
 			require.NoError(t, os.WriteFile(row.page, []byte(row.text), 0o644))
