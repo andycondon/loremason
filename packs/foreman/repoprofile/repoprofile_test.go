@@ -95,6 +95,7 @@ func TestParseRefuses(t *testing.T) {
 		"a blank path":                {"docs:\n  areas:\n    - {kind: runbook, paths: [a, ' ']}\n", "docs.areas[0].paths[1] is blank"},
 		"a limit of zero":             {"docs:\n  areas:\n    - {kind: runbook, paths: [a], max_words: 0}\n", "docs.areas[0].max_words"},
 		"a limit below zero":          {"docs:\n  areas:\n    - {kind: readme, paths: [a]}\n    - {kind: runbook, paths: [b], max_words: -5}\n", "docs.areas[1].max_words"},
+		"a limit with a fraction":     {"docs:\n  areas:\n    - {kind: runbook, paths: [a], max_words: 2.5}\n", "docs.areas[0].max_words is 2.5"},
 		"an absolute path":            {"docs:\n  areas:\n    - {kind: runbook, paths: [/a]}\n", "docs.areas[0].paths[0]"},
 		"a path that leads out":       {"docs:\n  areas:\n    - {kind: runbook, paths: [a/../..]}\n", "docs.areas[0].paths[0]"},
 		"a path above the top":        {"docs:\n  areas:\n    - {kind: runbook, paths: [../a]}\n", "docs.areas[0].paths[0]"},
@@ -162,6 +163,13 @@ func TestParseReadsTheWordLimits(t *testing.T) {
 	assert.Nil(t, p.Docs.Areas[1].MaxWords)
 	assert.Equal(t, new(1), p.Docs.Areas[2].MaxWords)
 	assert.Nil(t, p.Docs.Areas[3].MaxWords)
+}
+
+func TestParseReadsAWholeWordLimitWrittenWithAPoint(t *testing.T) {
+	p, err := repoprofile.Parse([]byte("docs:\n  areas:\n    - {kind: using, paths: [a], max_words: 3000.0}\n"))
+	require.NoError(t, err)
+	require.Len(t, p.Docs.Areas, 1)
+	assert.Equal(t, new(3000), p.Docs.Areas[0].MaxWords)
 }
 
 // ---- WordLimit ----

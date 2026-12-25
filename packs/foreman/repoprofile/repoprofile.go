@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -34,7 +35,7 @@ type Docs struct {
 	Linters  []Linter  `yaml:"linters"`   // the repo's own linters, in the order they run
 	Programs []Program `yaml:"programs"`  // the programs whose commands and flags the pages name
 	PassOver []string  `yaml:"pass_over"` // texts the check of paths, commands and flags doesn't report, as it prints them
-	Areas    []Area    `yaml:"areas"`     // what kind of page each folder or page holds
+	Areas    []Area    `yaml:"areas"`     // the kind of each folder's or page's pages and, when set, their word limit
 }
 
 // Kind is what kind of page a page is.
@@ -47,7 +48,8 @@ const Runbook Kind = "runbook"
 // kinds are the kinds of page a profile can list.
 var kinds = []Kind{"readme", "using", "how-it-works", Runbook, "reference"}
 
-// Area says what kind of page some folders and pages hold.
+// Area gives the kind of the pages some folders and pages hold and, when set,
+// their word limit.
 type Area struct {
 	Kind     Kind     `yaml:"kind"`
 	Paths    []string `yaml:"paths"`     // folders or single pages, relative to the repo's top level, with slashes
@@ -161,14 +163,52 @@ func Parse(data []byte) (Profile, error) {
 			return Profile{}, fmt.Errorf("docs.pass_over[%d] is blank", i)
 		}
 	}
-	if err := checkAreas(w.Docs.Areas); err != nil {
+	limits, err := writtenLimits(data)
+	if err != nil {
+		return Profile{}, err
+	}
+	if err := checkAreas(w.Docs.Areas, limits); err != nil {
 		return Profile{}, err
 	}
 	return Profile{Docs: *w.Docs}, nil
 }
 
+// writtenLimits is each area's max_words as data writes it, in the order of the
+// areas. The YAML library cuts a fraction down as it decodes into an int, so
+// only the node still shows it.
+func writtenLimits(data []byte) ([]yaml.Node, error) {
+	var w struct {
+		Docs struct {
+			Areas []struct {
+				MaxWords yaml.Node `yaml:"max_words"`
+			} `yaml:"areas"`
+		} `yaml:"docs"`
+	}
+	if err := yaml.Unmarshal(data, &w); err != nil {
+		return nil, plain(err)
+	}
+	limits := make([]yaml.Node, len(w.Docs.Areas))
+	for i, a := range w.Docs.Areas {
+		limits[i] = a.MaxWords
+	}
+	return limits, nil
+}
+
+// fraction is the text of the number n writes, when it isn't a whole one.
+func fraction(n yaml.Node) (string, bool) {
+	if n.Kind == yaml.AliasNode {
+		n = *n.Alias
+	}
+	var f float64
+	if n.ShortTag() != "!!float" || n.Decode(&f) != nil || f == math.Trunc(f) {
+		return "", false
+	}
+	return n.Value, true
+}
+
 // checkAreas refuses a faulty area, and writes each path in its shortest form.
-func checkAreas(areas []Area) error {
+// limits holds each area's max_words as written.
+func checkAreas(areas []Area, limits []yaml.Node) error {
 	seen := map[string]bool{}
 	for i, a := range areas {
 		if !slices.Contains(kinds, a.Kind) {
@@ -198,6 +238,9 @@ func checkAreas(areas []Area) error {
 			}
 			seen[p] = true
 			a.Paths[j] = p
+		}
+		if written, ok := fraction(limits[i]); ok {
+			return fmt.Errorf("docs.areas[%d].max_words is %s; give a whole number of 1 or more", i, written)
 		}
 		if a.MaxWords != nil && *a.MaxWords < 1 {
 			return fmt.Errorf("docs.areas[%d].max_words is %d; give a number of 1 or more", i, *a.MaxWords)
