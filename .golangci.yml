@@ -40,7 +40,7 @@ linters:
         # Domain code is every non-test file outside cmd/, the adapters
         # (internal/vcs, internal/index, packs/foreman/tracker/github,
         # packs/foreman/toolset/shell, packs/foreman/gosymbols/goload,
-        # packs/foreman/buildrun/gitrepo) and
+        # packs/foreman/jssymbols/tsread, packs/foreman/buildrun/gitrepo) and
         # the test-support packages (internal/testws and below, and every
         # folder whose name ends in "test", with the folders below it).
         domain-no-adapter:
@@ -54,6 +54,7 @@ linters:
             - "!${base-path}/packs/foreman/tracker/github/**"
             - "!${base-path}/packs/foreman/toolset/shell/**"
             - "!${base-path}/packs/foreman/gosymbols/goload/**"
+            - "!${base-path}/packs/foreman/jssymbols/tsread/**"
             - "!${base-path}/packs/foreman/buildrun/gitrepo/**"
             # The test-support folders: keep in step with the other depguard
             # rule and the forbidigo exclusion (linters.exclusions.rules).
@@ -80,6 +81,10 @@ linters:
               desc: &d10 "domain code doesn't load Go packages: take []gosymbols.Package, which cmd/foreman loads through goload"
             - pkg: "github.com/andycondon/loremason/packs/foreman/gosymbols/goload/"
               desc: *d10
+            - pkg: "github.com/andycondon/loremason/packs/foreman/jssymbols/tsread$"
+              desc: &d12 "domain code doesn't run node: take []jssymbols.File, which cmd/foreman reads through tsread"
+            - pkg: "github.com/andycondon/loremason/packs/foreman/jssymbols/tsread/"
+              desc: *d12
             - pkg: "github.com/andycondon/loremason/packs/foreman/buildrun/gitrepo$"
               desc: &d11 "domain code doesn't run git: take a buildrun.Git, which cmd/mason builds over buildrun/gitrepo"
             - pkg: "github.com/andycondon/loremason/packs/foreman/buildrun/gitrepo/"
