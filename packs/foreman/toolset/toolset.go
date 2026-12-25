@@ -1,6 +1,7 @@
 // Package toolset holds what foreman knows of toolsets: the tools a build runs
-// for one language, as data foreman ships. It resolves a product's listed
-// toolsets and installs them through a port. It imports no adapter.
+// for one kind of file, such as Go code or Markdown pages, as data foreman
+// ships. It resolves a product's listed toolsets and installs them through a
+// port. It imports no adapter.
 package toolset
 
 import (
@@ -73,7 +74,8 @@ type Tool struct {
 	WarnOnly bool
 }
 
-// Toolset is the tools a build runs for one language.
+// Toolset is the tools a build runs for one kind of file, such as Go code or
+// Markdown pages.
 type Toolset struct {
 	// Name identifies the toolset.
 	Name string
