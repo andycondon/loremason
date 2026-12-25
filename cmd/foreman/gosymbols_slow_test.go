@@ -3,7 +3,6 @@
 package main
 
 import (
-	"flag"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,8 +11,6 @@ import (
 
 	"github.com/andycondon/loremason/internal/symbols"
 )
-
-var update = flag.Bool("update", false, "rewrite the golden files with what foreman prints")
 
 func TestGoSymbolsWritesATableMasonSymbolsAccepts(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {

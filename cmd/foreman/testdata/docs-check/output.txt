@@ -1,0 +1,4 @@
+links: failed
+page.md:3: broken link
+style: warning
+page.md:9: line too long
