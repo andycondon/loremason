@@ -6,7 +6,9 @@ var WORLD, CALLS, EVENTS, REPLIES, INFLIGHT, MAXINFLIGHT, LOGS
 
 // spec of a task: id, status, blockedBy, briefs [{id, wave, model}], fixes,
 // planFindings, findings, fails {brief: times}, misfit {brief: {flag, reason}},
-// suite [passed, ...], slow [result, ...], stop {at: label part, reason, detail}
+// suite [passed, ...], slow [result, ...], stop {at: label part, reason, detail},
+// refuses (what save-plan prints when it refuses the draft), fixed [briefs the
+// planner saves in place of the draft's]
 function task(id, spec) {
   var t = { task: id, status: 'waiting', blockedBy: [], briefs: [{ id: 'B1', wave: 1, model: 'sonnet' }], fixes: [], planFindings: [], findings: [], fails: {}, misfit: {}, suite: [], slow: [], tries: {}, done: {} }
   for (var k in spec || {}) t[k] = spec[k]
@@ -51,7 +53,7 @@ function fed(prompt, step) {
 
 function stepOf(label, prompt) {
   if (label.indexOf('mason: ') !== 0) return ''
-  var steps = ['stop-task', 'finish-task', 'check-wave', 'check-task']
+  var steps = ['stop-task', 'finish-task', 'check-wave', 'check-task', 'save-plan']
   for (var i = 0; i < steps.length; i++) if (prompt.indexOf('mason run ' + steps[i] + ' ') >= 0) return steps[i]
   return 'unknown'
 }
@@ -66,15 +68,17 @@ async function agent(prompt, opts) {
   CALLS.push(call)
   EVENTS.push('start ' + key)
   // REPLIES[key] are given in order instead of the stub's answer: null,
-  // 'throw', an object, or 'ok' for the stub's own
+  // 'throw', an object, 'ok' for the stub's own, or 'lost' for a step that does
+  // its work and gives no result
   var given = REPLIES[key] && REPLIES[key].length ? REPLIES[key].shift() : 'ok'
   if (given === 'throw') throw new Error('boom ' + key)
-  if (given !== 'ok') return given
+  if (given !== 'ok' && given !== 'lost') return given
   INFLIGHT++; MAXINFLIGHT = Math.max(MAXINFLIGHT, INFLIGHT)
   await null; await null
   INFLIGHT--
   EVENTS.push('end ' + key)
-  return answerOf(label, step, prompt)
+  var result = answerOf(label, step, prompt)
+  return given === 'lost' ? null : result
 }
 
 function answerOf(label, step, prompt) {
@@ -87,11 +91,18 @@ function answerOf(label, step, prompt) {
   if (t.stop && t.stop.at === part) return { ok: false, problem: '', stop: { reason: t.stop.reason, detail: t.stop.detail }, briefs: [] }
   if (part === 'plan') { t.status = 'planning'; return yes }
   if (part === 'review plan') return with_({ findings: t.planFindings })
-  if (part === 'fix plan') { t.status = 'building'; t.done = {}; return with_({ briefs: t.briefs.map(briefOf) }) }
+  if (part === 'fix plan') { t.status = 'building'; t.done = {}; t.briefs = t.fixed || t.briefs; return with_({ briefs: t.briefs.map(briefOf) }) }
   if (part === 'build') return with_({ planMisfit: t.misfit[rest[1]] || NOTHING.planMisfit })
   if (part === 'repair') return yes
   if (part === 'review code') return with_({ findings: t.findings })
   if (part === 'plan fixes') return with_({ briefs: t.fixes.map(briefOf) })
+  if (step === 'save-plan') {
+    var refused = ''
+    if (t.status !== 'planning') refused = 'cannot save a plan: task ' + t.task + ' is ' + t.status
+    else if (t.refuses) refused = t.refuses
+    else { t.status = 'building'; t.done = {} }
+    return with_({ status: t.status, briefs: pending(t).map(briefOf), refused: refused })
+  }
   if (step === 'check-wave') {
     var left = pending(t)
     var wave = Math.min.apply(null, left.map(function (b) { return b.wave }))

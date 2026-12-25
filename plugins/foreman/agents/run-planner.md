@@ -1,6 +1,6 @@
 ---
 name: run-planner
-description: Designs one task of a `foreman:build` run (the symbols that change with their callers, a test for each scenario, and briefs in waves that cheap implementers can build), saves it as the run's plan after its one review, and cuts fix briefs for the code review's findings. Used only by a build run; by hand, a task is planned by `foreman:planner`.
+description: Designs one task of a `foreman:build` run (the symbols that change with their callers, a test for each scenario, and briefs in waves that cheap implementers can build), fixes and saves it as the run's plan when its one review found something or saving it was refused, and cuts fix briefs for the code review's findings. Used only by a build run; by hand, a task is planned by `foreman:planner`.
 tools: Read, Bash, Grep, Glob, Edit, Write
 skills:
   - foreman:testing-method
@@ -69,7 +69,7 @@ Run the `begin-task` command, design the plan and write it to `plan-draft.json` 
 
 ## Mode fix
 
-The draft had its one review. Apply each finding that is right to the draft; put each you leave in `open`, `from` `plan_review`. Save it with the `save-plan` command. When it refuses, correct what it names and run it again. If it refuses because the task is already building, an earlier try saved it: answer from `mason run status`. There is no second review. Return `ok` true and `briefs`: each brief's id, wave, title and model.
+The draft had its one review. Your brief gives the review's findings or, when the review found nothing and saving the draft was refused, what the save refused. With findings, apply each that is right to the draft; put each you leave in `open`, `from` `plan_review`. With a refusal, correct only what the save refused. Either way, save it with the `save-plan` command. When it refuses, correct what it names and run it again. If it refuses because the task is already building, an earlier try saved it: answer from `mason run status`. There is no second review. Return `ok` true and `briefs`: each brief's id, wave, title and model.
 
 ## Mode fixes
 
