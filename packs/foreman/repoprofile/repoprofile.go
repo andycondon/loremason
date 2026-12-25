@@ -1,0 +1,124 @@
+// Package repoprofile reads a repo's own profile, .loremason.yaml at its top
+// level, which says how the repo is checked. It needs no loremason workspace.
+// Departs from the testing method's disk-row adapter rule: it reads the disk
+// directly, without a port, because finding and reading the profile is all the
+// package does.
+package repoprofile
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// fileName is the profile's name at a repo's top level.
+const fileName = ".loremason.yaml"
+
+// Profile is a repo's .loremason.yaml.
+type Profile struct {
+	Docs Docs `yaml:"docs"` // how the repo's docs are checked
+}
+
+// Docs is the profile's docs section.
+type Docs struct {
+	Linters []Linter `yaml:"linters"` // the repo's own linters, in the order they run
+}
+
+// Linter is one of the repo's own linters.
+type Linter struct {
+	Name     string `yaml:"name"`      // what the linter's findings are reported under
+	Run      string `yaml:"run"`       // the shell command line that runs it
+	WarnOnly bool   `yaml:"warn_only"` // what it finds is only a warning
+}
+
+type wire struct {
+	// Docs is a pointer so that a missing or blank section differs from an
+	// empty one.
+	Docs *Docs `yaml:"docs"`
+}
+
+func blank(s string) bool { return strings.TrimSpace(s) == "" }
+
+// Parse reads a profile, refusing what is missing, unknown or repeated.
+func Parse(data []byte) (Profile, error) {
+	var w wire
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&w); err != nil && err != io.EOF {
+		return Profile{}, err
+	}
+	if err := dec.Decode(new(wire)); err != io.EOF {
+		return Profile{}, fmt.Errorf("a profile is one document; remove the second one")
+	}
+	if w.Docs == nil {
+		return Profile{}, fmt.Errorf("`docs` is missing or blank; write `docs: {}` for a section with nothing in it")
+	}
+	seen := map[string]bool{}
+	for i, l := range w.Docs.Linters {
+		if blank(l.Name) {
+			return Profile{}, fmt.Errorf("docs.linters[%d].name is missing", i)
+		}
+		if blank(l.Run) {
+			return Profile{}, fmt.Errorf("docs.linters[%d].run is missing", i)
+		}
+		if seen[l.Name] {
+			return Profile{}, fmt.Errorf("docs.linters[%d].name: two linters are named %s", i, l.Name)
+		}
+		seen[l.Name] = true
+	}
+	return Profile{Docs: *w.Docs}, nil
+}
+
+// Find reads the profile of the repo that holds the folder from. top is the
+// repo's top level, as an absolute path: the first folder, from from upwards,
+// that holds .git. The profile is read there and nowhere else. It fails when no
+// folder holds .git and when the top level has no profile.
+func Find(from string) (top string, p Profile, err error) {
+	top, err = topLevel(from)
+	if err != nil {
+		return "", Profile{}, err
+	}
+	file := filepath.Join(top, fileName)
+	data, err := os.ReadFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", Profile{}, fmt.Errorf("%s doesn't exist; add the repo's profile there: %w", file, err)
+	}
+	if err != nil {
+		return "", Profile{}, err
+	}
+	p, err = Parse(data)
+	if err != nil {
+		return "", Profile{}, fmt.Errorf("%s: %w", file, err)
+	}
+	return top, p, nil
+}
+
+// topLevel returns the first folder, from from upwards, that holds .git, which
+// is a file in a linked worktree.
+func topLevel(from string) (string, error) {
+	start, err := filepath.Abs(from)
+	if err != nil {
+		return "", err
+	}
+	for d := start; ; {
+		_, err := os.Stat(filepath.Join(d, ".git"))
+		if err == nil {
+			return d, nil
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return "", err
+		}
+		parent := filepath.Dir(d)
+		if parent == d {
+			return "", fmt.Errorf("%s is in no git checkout: no folder from there up holds .git", start)
+		}
+		d = parent
+	}
+}
