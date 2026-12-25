@@ -193,6 +193,51 @@ if (x) { const inBlock = 1; }
 	assert.Equal(t, "import x from 'y';\nif (x) { const inBlock = 1; }", files[0].Outside.Text)
 }
 
+func TestReadSaysWhichLinesEachDeclarationTakesUp(t *testing.T) {
+	files := read(t, jssymbols.Source{Name: "a.js", Text: `export function exported(a) {
+  return a;
+}
+
+// Directly above,
+/* both of them. */
+function documented() {}
+
+// Set apart.
+
+function apart() {}
+export class C {
+  method() {}
+}
+// The first of two.
+export const one = 1,
+  two = 2;
+const {
+  p,
+  q,
+} = x;
+const text = ` + "`a\u2028b`" + `;
+function below() {}
+` + "function crlf() {\r\n}\r\n"})
+
+	got := map[string][2]int{}
+	for _, d := range files[0].Decls {
+		got[d.Name] = [2]int{d.First, d.Last}
+	}
+	assert.Equal(t, map[string][2]int{
+		"exported":   {1, 3},
+		"documented": {5, 7},
+		"apart":      {11, 11},
+		"C":          {12, 14},
+		"one":        {15, 16},
+		"two":        {17, 17},
+		"p":          {18, 21},
+		"q":          {18, 21},
+		"text":       {22, 22},
+		"below":      {23, 23},
+		"crlf":       {24, 25},
+	}, got)
+}
+
 func TestReadReadsTopLevelExportAwaitAndReturnAndSyntaxErrors(t *testing.T) {
 	files := read(t,
 		jssymbols.Source{Name: "flow.js", Text: `export const meta = {};

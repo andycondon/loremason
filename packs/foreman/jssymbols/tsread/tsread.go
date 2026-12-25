@@ -36,6 +36,12 @@ const install = "npm install -g typescript@6.0.3"
 // it in an import or export list isn't one. Uses through require or import()
 // aren't followed.
 //
+// Read fills each Decl's First and Last. A function or class takes up its whole
+// statement, and so does a variable declared alone; one of several in a
+// statement takes up its own part, and the names of one destructured
+// declaration share their lines. A comment directly above a statement, with no
+// blank line between, counts to the lines of its first declaration.
+//
 // A syntax error doesn't fail Read: it returns what the compiler could read.
 func Read(ctx context.Context, sources []jssymbols.Source) ([]jssymbols.File, error) {
 	library, err := compiler()

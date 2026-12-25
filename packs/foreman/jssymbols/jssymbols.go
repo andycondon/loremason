@@ -20,8 +20,14 @@ type Ref struct{ File, Name string }
 
 // Decl is one top-level declaration. Kind is function, class, const, let or
 // var. Signature and Text are as written in the file.
+//
+// First and Last are the lines of the file the declaration takes up, counted
+// from 1, both included, a line ending at each line feed. They take in the
+// comments directly above its statement, when it is the statement's first, so
+// they may cover more than Text does.
 type Decl struct {
 	Name, Kind, Signature, Text string
+	First, Last                 int
 	Uses                        []Ref
 }
 

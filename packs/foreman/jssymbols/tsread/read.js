@@ -61,6 +61,7 @@ const program = ts.createProgram([...texts.keys()], options, host);
 const checker = program.getTypeChecker();
 
 const refs = new Map(); // a listed declaration's node -> the Refs to its names
+const lineFeeds = new Map(); // a source file -> the positions of its line feeds
 
 function hasModifier(node, kind) {
   return (node.modifiers || []).some((m) => m.kind === kind);
@@ -92,10 +93,47 @@ function parameters(sf, value) {
   return '(' + value.parameters.map((p) => p.getText(sf)).join(', ') + ')';
 }
 
+// lineAt returns the line of sf that holds the position, counted from 1. Only a
+// line feed ends a line, as in an editor: the compiler's own lines also end at
+// U+2028 and the like.
+function lineAt(sf, position) {
+  let feeds = lineFeeds.get(sf);
+  if (!feeds) {
+    feeds = [];
+    for (let at = sf.text.indexOf('\n'); at >= 0; at = sf.text.indexOf('\n', at + 1)) feeds.push(at);
+    lineFeeds.set(sf, feeds);
+  }
+  // The line feeds before the position, by binary search.
+  let low = 0;
+  let high = feeds.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (feeds[middle] < position) low = middle + 1;
+    else high = middle;
+  }
+  return low + 1;
+}
+
+// commented returns where a statement starts, counting the comments directly
+// above it: those with no blank line below them.
+function commented(sf, statement) {
+  let start = statement.getStart(sf);
+  const comments = ts.getLeadingCommentRanges(sf.text, statement.pos) || [];
+  for (let i = comments.length - 1; i >= 0; i--) {
+    if (lineAt(sf, start) - lineAt(sf, comments[i].end) > 1) break;
+    start = comments[i].pos;
+  }
+  return start;
+}
+
 // declarations returns what a top-level statement declares, each with the
 // nodes whose uses are its own. A statement that declares nothing gives none.
 function declarations(sf, file, statement) {
-  const decl = (name, kind, signature, node) => ({Name: name, Kind: kind, Signature: signature, Text: node.getText(sf), Uses: []});
+  // decl's lines run from start to the end of last.
+  const decl = (name, kind, signature, node, start, last) => ({
+    Name: name, Kind: kind, Signature: signature, Text: node.getText(sf),
+    First: lineAt(sf, start), Last: lineAt(sf, last.end - 1), Uses: [],
+  });
   const listed = (node, name) => {
     if (!refs.has(node)) refs.set(node, []);
     refs.get(node).push({File: file, Name: name});
@@ -111,7 +149,7 @@ function declarations(sf, file, statement) {
       : statement.getChildren(sf).find((c) => c.kind === ts.SyntaxKind.OpenBraceToken);
     const signature = head(sf, statement, body ? body.getStart(sf) : statement.end);
     listed(statement, name);
-    return [{decl: decl(name, isFunction ? 'function' : 'class', signature, statement), node: statement}];
+    return [{decl: decl(name, isFunction ? 'function' : 'class', signature, statement, commented(sf, statement), statement), node: statement}];
   }
 
   if (!ts.isVariableStatement(statement)) return [];
@@ -119,11 +157,15 @@ function declarations(sf, file, statement) {
   let keyword = 'var';
   if (flags & (ts.NodeFlags.Const | ts.NodeFlags.Using)) keyword = 'const';
   else if (flags & ts.NodeFlags.Let) keyword = 'let';
-  return statement.declarationList.declarations.flatMap((node) =>
+  const all = statement.declarationList.declarations;
+  return all.flatMap((node, i) =>
     boundNames(node).filter(([name]) => name).map(([name, binding]) => {
       const params = binding === node ? parameters(sf, node.initializer) : '';
       listed(binding, name);
-      return {decl: decl(name, keyword, keyword + ' ' + name + params, node), node};
+      let start = node.getStart(sf);
+      if (i === 0) start = commented(sf, statement);
+      const last = all.length === 1 ? statement : node;
+      return {decl: decl(name, keyword, keyword + ' ' + name + params, node, start, last), node};
     }));
 }
 
