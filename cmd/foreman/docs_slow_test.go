@@ -111,3 +111,34 @@ func TestDocsCheckFailsOnADiagramThatDoesntRender(t *testing.T) {
 		assert.NotContains(t, stdout, "diagram")
 	})
 }
+
+// Not parallel: it changes the current folder and PATH.
+func TestDocsCheckComparesAPageWithTheRepoAndItsProgram(t *testing.T) {
+	top := repoWithPage(t, "# A page\n\n```sh\n"+
+		"cat docs/guide.md docs/gone.md\n"+
+		"tool build --all\n"+
+		"tool nope\n"+
+		"tool build --nope\n"+
+		"```\n")
+	profile := "docs:\n  programs:\n  - name: tool\n    run: sh tool.sh\n"
+	script := "case \"$*\" in\n" +
+		"--help) printf 'Commands:\\n  build  Build it\\n' ;;\n" +
+		"'build --help') printf 'Flags:\\n  --all  Build all\\n' ;;\n" +
+		"*) exit 1 ;;\n" +
+		"esac\n"
+	require.NoError(t, os.Mkdir(filepath.Join(top, "docs"), 0o755))
+	for name, text := range map[string]string{".loremason.yaml": profile, "tool.sh": script, "docs/guide.md": "# A guide\n"} {
+		require.NoError(t, os.WriteFile(filepath.Join(top, name), []byte(text), 0o644))
+	}
+	t.Chdir(top)
+
+	code, stdout, stderr := foreman("docs", "check")
+
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stderr)
+	assert.Contains(t, stdout, "paths: failed\npage.md:4: `docs/gone.md` doesn't exist\n"+
+		"commands: failed\n"+
+		"page.md:6: `tool nope` isn't a command `tool --help` shows\n"+
+		"page.md:7: `tool build --nope` isn't a flag `tool build --help` shows\n")
+	assert.NotContains(t, stdout, "page.md:5:")
+}

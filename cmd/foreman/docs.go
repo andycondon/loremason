@@ -31,6 +31,12 @@ var docsPages = func(top string) ([]string, error) {
 	return vcs.Files(top, "*.md")
 }
 
+// docsFiles lists every file of the repo whose top level is top, which the
+// paths its pages name are compared with; a test replaces it.
+var docsFiles = func(top string) ([]string, error) {
+	return vcs.Files(top, "*")
+}
+
 var docsCmd = &cli.Command{
 	Name:    "docs",
 	Summary: "check a repo's docs as its .loremason.yaml says",
@@ -38,6 +44,9 @@ var docsCmd = &cli.Command{
 		"level, and exits 1 when one that isn't marked warn_only finds something.\n" +
 		"It also exits 1 when a page's Mermaid diagram doesn't render, which mmdc\n" +
 		"decides.\n" +
+		"It also fails on a file path a page names that doesn't exist, and on a\n" +
+		"command or flag that a program's `--help` doesn't show, for the programs\n" +
+		"the profile lists. The profile can list text to pass over.\n" +
 		"It also warns when a page breaks one of foreman's style rules, which Vale\n" +
 		"checks.",
 	Args: []string{"action"},
@@ -53,7 +62,8 @@ var docsCmd = &cli.Command{
 
 // runDocsCheck checks the docs of the repo that holds the current folder and
 // prints what it found. An interrupt or SIGTERM stops the linter, the diagram
-// check or the style check that is running, with the processes it started.
+// check, the program asked for its help or the style check that is running,
+// with the processes it started.
 func runDocsCheck(env *cli.Env) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -70,6 +80,11 @@ func runDocsCheck(env *cli.Env) error {
 		return err
 	}
 	report.Findings = append(report.Findings, diagrams...)
+	names, err := checkNames(ctx, top, profile.Docs)
+	if err != nil {
+		return err
+	}
+	report.Findings = append(report.Findings, names...)
 	style, err := checkStyle(ctx, top)
 	if err != nil {
 		return err
@@ -101,19 +116,70 @@ func checkDiagrams(ctx context.Context, top string) ([]docscheck.Finding, error)
 		}
 		return docscheck.DiagramsNotChecked(why), nil
 	}
-	names, err := docsPages(top)
+	pages, err := readPages(top)
 	if err != nil {
 		return notChecked(err)
+	}
+	return docscheck.Diagrams(ctx, top, pages, docsShell)
+}
+
+// readPages lists and reads the pages of the repo whose top level is top.
+func readPages(top string) ([]docscheck.Page, error) {
+	names, err := docsPages(top)
+	if err != nil {
+		return nil, err
 	}
 	pages := make([]docscheck.Page, 0, len(names))
 	for _, name := range names {
 		text, err := os.ReadFile(filepath.Join(top, filepath.FromSlash(name)))
 		if err != nil {
-			return notChecked(err)
+			return nil, err
 		}
 		pages = append(pages, docscheck.Page{Name: name, Text: string(text)})
 	}
-	return docscheck.Diagrams(ctx, top, pages, docsShell)
+	return pages, nil
+}
+
+// checkNames checks the file paths, and then the commands and flags, that the
+// pages of the repo whose top level is top name. When the pages or the files
+// can't be read, each check that needed them gives a finding that it wasn't
+// made, and no error; the commands' one only when docs lists a program. When
+// ctx has ended by then, it returns an error wrapping ctx.Err() instead.
+func checkNames(ctx context.Context, top string, docs repoprofile.Docs) ([]docscheck.Finding, error) {
+	// interrupted is checked after a failure to read: an interrupt also reaches
+	// the git being waited for.
+	interrupted := func() error {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("the check of paths and commands was cut short: %w", err)
+		}
+		return nil
+	}
+	pages, err := readPages(top)
+	if err != nil {
+		if cut := interrupted(); cut != nil {
+			return nil, cut
+		}
+		findings := docscheck.PathsNotChecked(err)
+		if len(docs.Programs) > 0 {
+			findings = append(findings, docscheck.CommandsNotChecked(err)...)
+		}
+		return findings, nil
+	}
+	var findings []docscheck.Finding
+	files, err := docsFiles(top)
+	if err != nil {
+		if cut := interrupted(); cut != nil {
+			return nil, cut
+		}
+		findings = docscheck.PathsNotChecked(err)
+	} else {
+		findings = docscheck.Paths(pages, files, docs.PassOver)
+	}
+	commands, err := docscheck.Commands(ctx, top, pages, docs.Programs, docs.PassOver, docsShell)
+	if err != nil {
+		return nil, err
+	}
+	return append(findings, commands...), nil
 }
 
 // checkStyle runs foreman's style rules on the pages of the repo whose top

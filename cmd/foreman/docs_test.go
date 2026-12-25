@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/andycondon/loremason/packs/foreman/repoprofile"
 	"github.com/andycondon/loremason/packs/foreman/toolset"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -35,14 +36,15 @@ func (f fakeLinter) Run(_ context.Context, command toolset.Command) error {
 }
 
 // fakeShell replaces docsShell and returns the folders linters were run in. It
-// also replaces docsPages with one that lists no page: git refuses docsRepo's
-// made-up .git.
+// also replaces docsPages and docsFiles with ones that list nothing: git refuses
+// docsRepo's made-up .git.
 func fakeShell(t *testing.T) *[]string {
 	t.Helper()
 	var dirs []string
-	real, realPages := docsShell, docsPages
-	t.Cleanup(func() { docsShell, docsPages = real, realPages })
+	real, realPages, realFiles := docsShell, docsPages, docsFiles
+	t.Cleanup(func() { docsShell, docsPages, docsFiles = real, realPages, realFiles })
 	docsPages = func(string) ([]string, error) { return nil, nil }
+	docsFiles = func(string) ([]string, error) { return nil, nil }
 	docsShell = func(dir string, output io.Writer) toolset.Runner {
 		dirs = append(dirs, dir)
 		return fakeLinter{output: output}
@@ -171,6 +173,120 @@ func TestAnInterruptedDiagramCheckIsNoFinding(t *testing.T) {
 	cancel()
 
 	f, err := checkDiagrams(ctx, t.TempDir())
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Empty(t, f)
+}
+
+// fakeProgram prints the help of a made-up program, run as run-tool, and fails
+// on any other command.
+type fakeProgram struct {
+	output io.Writer
+}
+
+func (f fakeProgram) Run(_ context.Context, command toolset.Command) error {
+	help, ok := map[toolset.Command]string{
+		"run-tool --help":         "Usage: tool [command]\n\nCommands:\n  build  Build it\n",
+		"run-tool 'build' --help": "Usage: tool build\n\nFlags:\n  --all  Build all\n",
+	}[command]
+	if !ok {
+		return errors.New("exit status 1")
+	}
+	_, err := io.WriteString(f.output, help)
+	return err
+}
+
+const toolProfile = "docs:\n  programs:\n  - name: tool\n    run: run-tool\n"
+
+// toolRepo makes a repo with no linters whose profile lists the made-up program
+// and ends with more, holding page.md and docs/guide.md, and goes into it.
+func toolRepo(t *testing.T, page, more string) {
+	t.Helper()
+	fakeShell(t)
+	docsShell = func(_ string, output io.Writer) toolset.Runner { return fakeProgram{output: output} }
+	docsPages = func(string) ([]string, error) { return []string{"page.md"}, nil }
+	docsFiles = func(string) ([]string, error) { return []string{"docs/guide.md", "page.md"}, nil }
+	top := docsRepo(t, "")
+	require.NoError(t, os.WriteFile(filepath.Join(top, ".loremason.yaml"), []byte(toolProfile+more), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(top, "page.md"), []byte(page), 0o644))
+	t.Chdir(top)
+}
+
+func TestDocsCheckFailsOnANameThatDoesntExist(t *testing.T) {
+	for _, row := range []struct{ thing, code, wrong string }{
+		{"a file path in the repo that doesn't exist", "docs/gone.md", "`docs/gone.md`"},
+		{"a command that the program's --help doesn't show", "tool nope", "`tool nope`"},
+		{"a flag that the --help of the command it is given to doesn't show", "tool build --nope", "`tool build --nope`"},
+	} {
+		t.Run(row.thing, func(t *testing.T) {
+			toolRepo(t, "# A page\n\n`"+row.code+"`\n", "")
+
+			code, stdout, stderr := foreman("docs", "check")
+
+			assert.Equal(t, 1, code)
+			assert.Empty(t, stderr)
+			assert.Contains(t, stdout, "page.md:3: "+row.wrong)
+		})
+	}
+}
+
+func TestDocsCheckPassesWhenEverythingNamedExists(t *testing.T) {
+	toolRepo(t, "# A page\n\n`docs/guide.md` and `tool build --all`\n", "")
+
+	code, stdout, stderr := foreman("docs", "check")
+
+	assert.Equal(t, 0, code)
+	assert.Empty(t, stderr)
+	assert.NotContains(t, stdout, "page.md")
+}
+
+func TestDocsCheckPassesOverTextTheProfileLists(t *testing.T) {
+	page := "# A page\n\n`docs/gone.md`, `tool nope` and `tool build --nope`\n"
+	toolRepo(t, page, "")
+	code, stdout, _ := foreman("docs", "check")
+	assert.Equal(t, 1, code)
+	assert.Contains(t, stdout, "page.md")
+
+	toolRepo(t, page, "  pass_over:\n  - docs/gone.md\n  - tool nope\n  - tool build --nope\n")
+	code, stdout, stderr := foreman("docs", "check")
+
+	assert.Equal(t, 0, code)
+	assert.Empty(t, stderr)
+	assert.NotContains(t, stdout, "page.md")
+}
+
+func TestDocsCheckSaysWhichChecksWerentMade(t *testing.T) {
+	toolRepo(t, "# A page\n\n`tool nope`\n", "")
+	docsFiles = func(string) ([]string, error) { return nil, errors.New("git can't list the files") }
+	code, stdout, stderr := foreman("docs", "check")
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stderr)
+	assert.Contains(t, stdout, "paths: failed\nthe paths weren't checked: git can't list the files\n")
+	assert.Contains(t, stdout, "page.md:3: `tool nope`")
+
+	docsPages = func(string) ([]string, error) { return nil, errors.New("git can't list the pages") }
+	_, stdout, _ = foreman("docs", "check")
+	assert.Contains(t, stdout, "paths: failed\nthe paths weren't checked: git can't list the pages\n")
+	assert.Contains(t, stdout, "commands: failed\nthe commands and flags weren't checked: git can't list the pages\n")
+
+	t.Chdir(docsRepo(t, ""))
+	_, stdout, _ = foreman("docs", "check")
+	assert.Contains(t, stdout, "paths: failed\n")
+	assert.NotContains(t, stdout, "commands:")
+}
+
+func TestAnInterruptedCheckOfNamesIsNoFinding(t *testing.T) {
+	fakeShell(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	interrupted := func(string) ([]string, error) { return nil, errors.New("signal: interrupt") }
+
+	docsFiles = interrupted
+	f, err := checkNames(ctx, t.TempDir(), repoprofile.Docs{})
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Empty(t, f)
+
+	docsPages = interrupted
+	f, err = checkNames(ctx, t.TempDir(), repoprofile.Docs{})
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Empty(t, f)
 }
