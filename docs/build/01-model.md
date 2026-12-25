@@ -11,7 +11,7 @@ This series is a design. Most of what it describes isn't built yet.
 The aim is cheap agents that finish each piece of work on the first try. Three things carry it:
 
 - **Bounds.** Each piece of work names what it may touch, and the workflow checks its diff against that.
-- **Fast feedback.** Each piece proves its change with a test that runs in seconds. Slow tests run once per round, outside every agent.
+- **Fast feedback.** Each piece proves its change with a test that runs in seconds. Slow tests run once per round, outside every agent, except that a builder may run its own package's for up to 2 minutes.
 - **A way out.** Work that can't finish restarts once, then goes back to its planner. A task that can't be settled blocks itself and its dependents, not the run.
 
 ## Terms
@@ -263,7 +263,7 @@ flowchart LR
 
 ## Slow tests and review
 
-**Slow tests** are anything beyond a brief's fast command: container image tests, tests against real tools, mutation runs. They never run inside a brief or a planner. They run as their own step with a wall-clock limit sized to the suite, once per round, after all of a task's waves and before its review. When a planner needs a slow measurement to size the work, the workflow runs it as a step before the planner, and the planner reads the results.
+**Slow tests** are anything beyond a brief's fast command: container image tests, tests against real tools, mutation runs. A planner never runs them, and a builder runs only the slow tests of the package it changes, for up to 2 minutes. They run as their own step with a wall-clock limit sized to the suite, once per round, after all of a task's waves and before its review. When a planner needs a slow measurement to size the work, the workflow runs it as a step before the planner, and the planner reads the results.
 
 **Review findings** go to the planner, which cuts them into fix briefs with bounds, a fast test and waves, the same as the build. No single agent takes them all. A built task gets at most three review and fix rounds; findings still open after round 3 block it. Low-severity findings may wait for the next build, and go on the end-of-run list.
 
