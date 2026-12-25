@@ -82,8 +82,7 @@ var docsCmd = &cli.Command{
 		"saw it in a real run. A proof gives the lines that make the claim true, one\n" +
 		"number or two, or `whole: true` for a claim that something doesn't happen.\n" +
 		"The claims file goes beside the page, named after it with .claims.yaml in\n" +
-		"place of .md. A save without --keep replaces all the\n" +
-		"page's claims.\n" +
+		"place of .md. A save without --keep replaces all the page's claims.\n" +
 		"\n" +
 		"`save --keep <page>` changes some of them and leaves the others as they\n" +
 		"are, with their saved proofs. `claims` then holds only those to put in: each\n" +
@@ -99,7 +98,6 @@ var docsCmd = &cli.Command{
 		"          lines: 40-42\n" +
 		"  drop:\n" +
 		"    - A save with no proof fails.\n" +
-		"\n" +
 		"\n" +
 		"`due` lists the claims, of every claims file in the repo, that may no longer\n" +
 		"hold, each with its page, its sentence and why. A claim is doubtful when its\n" +
