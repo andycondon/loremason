@@ -42,9 +42,10 @@ func TestParseRefuses(t *testing.T) {
 		"an empty file":           {"", "`docs` is missing"},
 		"no docs section":         {"{}\n", "`docs` is missing"},
 		"a blank docs section":    {"docs:\n", "`docs` is missing"},
-		"an unknown top key":      {"docs: {}\ncode: {}\n", "code"},
-		"an unknown docs key":     {"docs:\n  rules: []\n", "rules"},
-		"an unknown linter key":   {"docs:\n  linters:\n    - {name: a, run: b, when: c}\n", "when"},
+		"an unknown top key":      {"docs: {}\ncode: {}\n", "line 2: the profile has no key code"},
+		"an unknown docs key":     {"docs:\n  rules: []\n", "line 2: the profile has no key rules"},
+		"an unknown linter key":   {"docs:\n  linters:\n    - {name: a, run: b, when: c}\n", "line 3: the profile has no key when"},
+		"two unknown keys":        {"docs:\n  rules: []\ncode: {}\n", "line 2: the profile has no key rules\nline 3: the profile has no key code"},
 		"a second document":       {"docs: {}\n---\ndocs: {}\n", "second"},
 		"a linter with no name":   {"docs:\n  linters:\n    - {run: b}\n", "docs.linters[0].name"},
 		"a linter with no run":    {"docs:\n  linters:\n    - {name: a, run: b}\n    - {name: c, run: ' '}\n", "docs.linters[1].run"},
@@ -52,9 +53,18 @@ func TestParseRefuses(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := repoprofile.Parse([]byte(c.in))
-			assert.ErrorContains(t, err, c.want)
+			require.ErrorContains(t, err, c.want)
+			// The people who edit a profile don't know the Go types it is read into.
+			assert.NotContains(t, err.Error(), "repoprofile")
+			assert.NotContains(t, err.Error(), "unmarshal")
 		})
 	}
+}
+
+func TestParseKeepsAFaultThatIsNoUnknownKey(t *testing.T) {
+	_, err := repoprofile.Parse([]byte("docs:\n  linters: yes\ncode: {}\n"))
+	require.ErrorContains(t, err, "line 2: cannot unmarshal")
+	assert.ErrorContains(t, err, "line 3: the profile has no key code")
 }
 
 // ---- Find ----
@@ -67,10 +77,19 @@ func write(t *testing.T, path, content string) {
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
 }
 
+// tempDir is t.TempDir with no symlinks in it, as Find gives a top level. A
+// macOS temp folder is behind one.
+func tempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	return dir
+}
+
 // repo makes a folder with a .git folder and a profile.
 func repo(t *testing.T) string {
 	t.Helper()
-	top := t.TempDir()
+	top := tempDir(t)
 	require.NoError(t, os.Mkdir(filepath.Join(top, ".git"), 0o755))
 	write(t, filepath.Join(top, ".loremason.yaml"), profile)
 	return top
@@ -97,8 +116,33 @@ func TestFindFromAFolderBelow(t *testing.T) {
 	assertFinds(t, below, top)
 }
 
+func TestFindThroughASymlinkFromOutside(t *testing.T) {
+	top := repo(t)
+	below := filepath.Join(top, "a")
+	require.NoError(t, os.Mkdir(below, 0o755))
+	link := filepath.Join(tempDir(t), "link")
+	require.NoError(t, os.Symlink(below, link))
+	assertFinds(t, link, top)
+}
+
+func TestFindThroughASymlinkInAnotherCheckout(t *testing.T) {
+	top := repo(t)
+	below := filepath.Join(top, "a")
+	require.NoError(t, os.Mkdir(below, 0o755))
+	other := repo(t)
+	write(t, filepath.Join(other, ".loremason.yaml"), "docs:\n  linters:\n    - {name: other, run: lint}\n")
+	link := filepath.Join(other, "link")
+	require.NoError(t, os.Symlink(below, link))
+	assertFinds(t, link, top)
+}
+
+func TestFindFailsFromAFolderThatIsNotThere(t *testing.T) {
+	_, _, err := repoprofile.Find(filepath.Join(repo(t), "gone"))
+	assert.ErrorIs(t, err, fs.ErrNotExist)
+}
+
 func TestFindTakesAGitFileAsTheTop(t *testing.T) {
-	top := t.TempDir()
+	top := tempDir(t)
 	write(t, filepath.Join(top, ".git"), "gitdir: elsewhere\n")
 	write(t, filepath.Join(top, ".loremason.yaml"), profile)
 	assertFinds(t, top, top)
@@ -119,7 +163,7 @@ func TestFindFailsOutsideACheckout(t *testing.T) {
 }
 
 func TestFindFailsWithNoProfile(t *testing.T) {
-	top := t.TempDir()
+	top := tempDir(t)
 	require.NoError(t, os.Mkdir(filepath.Join(top, ".git"), 0o755))
 	_, _, err := repoprofile.Find(top)
 	require.ErrorIs(t, err, fs.ErrNotExist)

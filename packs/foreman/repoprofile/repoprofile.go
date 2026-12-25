@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -52,7 +53,7 @@ func Parse(data []byte) (Profile, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&w); err != nil && err != io.EOF {
-		return Profile{}, err
+		return Profile{}, plain(err)
 	}
 	if err := dec.Decode(new(wire)); err != io.EOF {
 		return Profile{}, fmt.Errorf("a profile is one document; remove the second one")
@@ -76,10 +77,28 @@ func Parse(data []byte) (Profile, error) {
 	return Profile{Docs: *w.Docs}, nil
 }
 
+// unknownKey is the YAML library's report of a key no field takes.
+var unknownKey = regexp.MustCompile(`(?s)^(line \d+): field (.*) not found in type \S+$`)
+
+// plain rewords the library's reports of unknown keys, which name Go types,
+// for the people who edit a profile. Its other reports keep their text.
+func plain(err error) error {
+	var te *yaml.TypeError
+	if !errors.As(err, &te) {
+		return err
+	}
+	faults := make([]string, len(te.Errors))
+	for i, f := range te.Errors {
+		faults[i] = unknownKey.ReplaceAllString(f, "$1: the profile has no key $2")
+	}
+	return errors.New(strings.Join(faults, "\n"))
+}
+
 // Find reads the profile of the repo that holds the folder from. top is the
-// repo's top level, as an absolute path: the first folder, from from upwards,
-// that holds .git. The profile is read there and nowhere else. It fails when no
-// folder holds .git and when the top level has no profile.
+// repo's top level, as an absolute path with no symlinks in it: the first
+// folder that holds .git, from the folder that from really is upwards. The
+// profile is read there and nowhere else. It fails when from can't be resolved,
+// when no folder holds .git and when the top level has no profile.
 func Find(from string) (top string, p Profile, err error) {
 	top, err = topLevel(from)
 	if err != nil {
@@ -100,10 +119,14 @@ func Find(from string) (top string, p Profile, err error) {
 	return top, p, nil
 }
 
-// topLevel returns the first folder, from from upwards, that holds .git, which
-// is a file in a linked worktree.
+// topLevel returns the first folder that holds .git, which is a file in a
+// linked worktree, walking up from from with its symlinks resolved.
 func topLevel(from string) (string, error) {
-	start, err := filepath.Abs(from)
+	abs, err := filepath.Abs(from)
+	if err != nil {
+		return "", err
+	}
+	start, err := filepath.EvalSymlinks(abs)
 	if err != nil {
 		return "", err
 	}

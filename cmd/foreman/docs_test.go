@@ -48,10 +48,11 @@ func fakeShell(t *testing.T) *[]string {
 }
 
 // docsRepo makes a checkout in no workspace whose docs section lists linters,
-// and returns its top level.
+// and returns its top level, with no symlinks in it, as the command finds it.
 func docsRepo(t *testing.T, linters string) string {
 	t.Helper()
-	top := t.TempDir()
+	top, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
 	require.NoError(t, os.Mkdir(filepath.Join(top, ".git"), 0o755))
 	profile := "docs:\n  linters:\n" + linters
 	require.NoError(t, os.WriteFile(filepath.Join(top, ".loremason.yaml"), []byte(profile), 0o644))
