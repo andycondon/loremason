@@ -42,7 +42,7 @@ var docsFiles = func(top string) ([]string, error) {
 
 var docsCmd = &cli.Command{
 	Name:    "docs",
-	Summary: "check a repo's docs as its .loremason.yaml says, or save a page's claims",
+	Summary: "check a repo's docs as its .loremason.yaml says, save a page's claims or list the doubtful ones",
 	Detail: "`check` runs each linter the profile's docs section lists, in the repo's top\n" +
 		"level, and exits 1 when one that isn't marked warn_only finds something.\n" +
 		"It also exits 1 when a page's Mermaid diagram doesn't render, which mmdc\n" +
@@ -76,12 +76,24 @@ var docsCmd = &cli.Command{
 		"        - file: agents/builder.md\n" +
 		"          whole: true\n" +
 		"\n" +
+		"`text` is the sentence as the page writes it, Markdown included.\n" +
 		"The basis says how strong the proof is: enforced when code makes the claim\n" +
 		"so, told when an agent's instructions say it, and observed when somebody\n" +
 		"saw it in a real run. A proof gives the lines that make the claim true, one\n" +
 		"number or two, or `whole: true` for a claim that something doesn't happen.\n" +
 		"The claims file goes beside the page, named after it with .claims.yaml in\n" +
-		"place of .md. A save replaces the page's claims.",
+		"place of .md. A save replaces the page's claims.\n" +
+		"\n" +
+		"`due` lists the claims, of every claims file in the repo, that may no longer\n" +
+		"hold, each with its page, its sentence and why. A claim is doubtful when its\n" +
+		"sentence is no longer on the page, or any of its proofs has changed or gone:\n" +
+		"its lines were edited, removed or moved to another file, the function or\n" +
+		"heading around them has another name, or a file that is a whole proof\n" +
+		"changed. Lines that only moved within their file, under the same name,\n" +
+		"don't count. It needs no .loremason.yaml and no workspace, and exits 0\n" +
+		"whether or not it lists a claim. Saving a claim again takes it off the list.\n" +
+		"The claims file of a page that was removed or renamed has to be deleted by\n" +
+		"hand.",
 	Args:     []string{"action", "page"},
 	Optional: true,
 	Setup: func(*flag.FlagSet) cli.Action {
@@ -97,8 +109,13 @@ var docsCmd = &cli.Command{
 					return cli.Usagef("docs save needs the page whose claims it saves")
 				}
 				return runDocsSave(env, args[1])
+			case "due":
+				if len(args) > 1 {
+					return cli.Usagef("docs due takes no page")
+				}
+				return runDocsDue(env)
 			}
-			return cli.Usagef("%s isn't something docs does; give check or save", args[0])
+			return cli.Usagef("%s isn't something docs does; give check, save or due", args[0])
 		}
 	},
 }

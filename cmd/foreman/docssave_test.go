@@ -71,7 +71,7 @@ var saveFiles = map[string]string{
 const oneClaim = "claims:\n  - text: The limits say so.\n    basis: told\n    proofs:\n      - file: limits.toml\n        lines: 2\n"
 
 func TestDocsSaveWritesAClaimsFileForEachPage(t *testing.T) {
-	golden, err := filepath.Abs(filepath.Join("testdata", "docs-save", "guide.claims.yaml"))
+	golden, err := filepath.Abs(filepath.Join("testdata", "docs-save", "want.yaml"))
 	require.NoError(t, err)
 	saveRepo(t, saveFiles)
 
@@ -183,8 +183,9 @@ func TestDocsRefusesMistakenArguments(t *testing.T) {
 		args []string
 		says string
 	}{
-		{[]string{"lint"}, "give check or save"},
-		{[]string{"lint", "page.md"}, "give check or save"},
+		{[]string{"lint"}, "give check, save or due"},
+		{[]string{"lint", "page.md"}, "give check, save or due"},
+		{[]string{"due", "page.md"}, "docs due takes no page"},
 		{[]string{"check", "page.md"}, "docs check takes no page"},
 		{[]string{"save"}, "docs save needs the page"},
 	} {
