@@ -118,3 +118,33 @@ func TestOnlyForemansRulesRun(t *testing.T) {
 	})
 	assert.Equal(t, []string{"page.md:1 foreman.SentenceLength"}, got)
 }
+
+// Both checks share one test so that mmdc is installed once.
+func TestDiagramsWithTheRealMmdc(t *testing.T) {
+	slowtest.Mermaid(t)
+	check := func() string {
+		t.Helper()
+		pages := []docscheck.Page{page("a.md", "graph TD\n  A-->B\n", "graph TD\n  A[oops-->B\n",
+			"sequenceDiagram\n  A->>B: hi\n")}
+		findings, err := docscheck.Diagrams(context.Background(), t.TempDir(), pages,
+			func(dir string, out io.Writer) toolset.Runner {
+				return sh.Runner{Dir: dir, Stdout: out, Stderr: out}
+			})
+		require.NoError(t, err)
+		require.Len(t, findings, 1)
+		assert.False(t, findings[0].Warning)
+		return findings[0].Text
+	}
+
+	text := check()
+	assert.Contains(t, text, "a.md:5: diagram 2 doesn't render\n")
+	assert.Contains(t, text, "Parse error")
+	assert.Equal(t, 1, strings.Count(text, "doesn't render"), text)
+	assert.NotContains(t, text, "    at ")
+	assert.NotContains(t, text, "Parser.parse")
+
+	t.Setenv("PUPPETEER_EXECUTABLE_PATH", filepath.Join(t.TempDir(), "no-browser"))
+	text = check()
+	assert.Contains(t, text, "the diagrams weren't checked: ")
+	assert.NotContains(t, text, "doesn't render")
+}
