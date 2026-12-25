@@ -468,6 +468,10 @@ test('a plan saved with no briefs is no result', async function () {
   REPLIES['fix plan: A'] = [{ ok: true, problem: '', briefs: [] }]
   await runScript()
   eq('again', calls('fix plan: A').length, 2)
+  setup([task('A')])
+  REPLIES['save-plan A'] = [{ ok: true, problem: '', status: 'building', briefs: [], refused: '' }]
+  await runScript()
+  eq('saved again, no planner, brief built', [calls('save-plan A').length, labels('fix plan').length, calls('build: A/B1').length, WORLD.tasks.A.status], [2, 0, 1, 'finished'])
 })
 
 test('a finish or a stop that did not take is no result', async function () {
