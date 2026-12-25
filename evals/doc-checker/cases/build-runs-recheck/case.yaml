@@ -1,0 +1,14 @@
+title: a recheck of the build runs page's doubtful claims
+page: docs/how-it-works/build-runs.md
+versions:
+  - 46c67160bfc342d8bdc84babdb50188b6e83c145
+  - 613a699cce136e54979e7d37eb8ff908a53416fc
+model: sonnet
+prompt: >-
+  The last commit of this repository changed the code, and that change made the
+  claims in `docs/how-it-works/build-runs.claims.yaml` doubtful. Judge each of
+  those claims against the code, and look for anything else on the page
+  `docs/how-it-works/build-runs.md` that the change made wrong or left out.
+  Correct nothing and change no file. End with a numbered list of your reports.
+  For each, give the sentence of the page that is wrong, or what the page is
+  missing, then what is true, and where that is shown.
