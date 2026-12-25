@@ -42,8 +42,15 @@ func (in Installer) Install(ctx context.Context, t toolset.Toolset) error {
 	return nil
 }
 
-// Runner runs a command with sh -c and stops it, with the processes it
-// started, when the context ends.
+// grace is how long a stopped command has, after SIGTERM, to stop what it
+// started before SIGKILL.
+const grace = 3 * time.Second
+
+// Runner runs a command with sh -c and stops it when the context ends: its
+// process group gets SIGTERM, and SIGKILL if any of it is left after a grace
+// period of 3 seconds. A process the command started in another group stops
+// only if its parent stops it. Where there are no process groups, sh alone is
+// killed, without a grace period.
 type Runner struct {
 	Dir    string    // the folder the command runs in; empty means the current one
 	Env    []string  // the command's environment, as os/exec reads it; nil means this process's
@@ -61,9 +68,13 @@ func (r Runner) Run(ctx context.Context, command toolset.Command) error {
 	cmd.Env = r.Env
 	cmd.Stdout = r.Stdout
 	cmd.Stderr = r.Stderr
-	cmd.WaitDelay = 5 * time.Second
-	ownGroup(cmd)
-	if err := cmd.Run(); err != nil {
+	// Longer than grace, so the group has had its SIGKILL before os/exec
+	// gives up on sh and on any output still held open.
+	cmd.WaitDelay = grace + 2*time.Second
+	wait := ownGroup(cmd)
+	err := cmd.Run()
+	wait()
+	if err != nil {
 		if ctx.Err() != nil {
 			return fmt.Errorf("stopped: %w", ctx.Err())
 		}

@@ -3,10 +3,15 @@
 package shell_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -21,6 +26,82 @@ import (
 	"github.com/andycondon/loremason/packs/foreman/toolset/shell"
 	"github.com/andycondon/loremason/packs/foreman/toolset/toolsettest"
 )
+
+// helperEnv makes this test binary act as the helper program it names:
+//   - "parent" starts a process in a group of its own and stops it on SIGTERM;
+//   - "runner" runs commandEnv with a Runner, stops it on SIGTERM and exits.
+const (
+	helperEnv  = "SHELL_TEST_HELPER"
+	commandEnv = "SHELL_TEST_COMMAND"
+)
+
+func TestMain(m *testing.M) {
+	switch os.Getenv(helperEnv) {
+	case "parent":
+		os.Exit(parent())
+	case "runner":
+		os.Exit(runner())
+	}
+	os.Exit(m.Run())
+}
+
+// parent prints its child's process ID once it is ready for SIGTERM.
+func parent() int {
+	term := make(chan os.Signal, 1)
+	signal.Notify(term, syscall.SIGTERM)
+	child := exec.Command("sleep", "30")
+	child.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := child.Start(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	fmt.Println(child.Process.Pid)
+	<-term
+	_ = child.Process.Kill()
+	_ = child.Wait()
+	return 0
+}
+
+// runner exits 0 when Run's error says the context ended. Exiting as soon as
+// Run returns, as foreman does, takes with it anything Run left to do later.
+func runner() int {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
+	defer stop()
+	// An *os.File for output, so os/exec doesn't wait for what holds it.
+	err := shell.Runner{Stdout: os.Stdout}.Run(ctx, toolset.Command(os.Getenv(commandEnv)))
+	if !errors.Is(err, context.Canceled) {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
+}
+
+// startHelper starts the named helper and returns it with the process ID on
+// the first line of its output, which is killed when the test ends.
+func startHelper(ctx context.Context, t *testing.T, name string, command toolset.Command) (*exec.Cmd, int) {
+	t.Helper()
+	exe, err := os.Executable()
+	require.NoError(t, err)
+	cmd := exec.CommandContext(ctx, exe)
+	cmd.Env = append(os.Environ(), helperEnv+"="+name, commandEnv+"="+string(command))
+	cmd.Stderr = os.Stderr
+	out, err := cmd.StdoutPipe()
+	require.NoError(t, err)
+	require.NoError(t, cmd.Start())
+	line, err := bufio.NewReader(out).ReadString('\n')
+	require.NoError(t, err)
+	pid, err := strconv.Atoi(strings.TrimSpace(line))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	return cmd, pid
+}
+
+// requireGone waits for the process to be gone: signalling it then fails. The
+// bound only keeps a failure from hanging the run.
+func requireGone(t *testing.T, pid int) {
+	t.Helper()
+	require.Eventually(t, func() bool { return syscall.Kill(pid, 0) != nil }, 5*time.Second, 10*time.Millisecond)
+}
 
 func TestInstallerMeetsTheInstallerContract(t *testing.T) {
 	t.Parallel()
@@ -68,4 +149,44 @@ func TestRunnerStopsTheProcessGroup(t *testing.T) {
 	// Wait on the event itself: the child is gone once signalling it fails.
 	// The bound only keeps a failure from hanging the run.
 	require.Eventually(t, func() bool { return syscall.Kill(pid, 0) != nil }, 5*time.Second, 10*time.Millisecond)
+}
+
+func TestRunnerLetsTheCommandStopWhatItStarted(t *testing.T) {
+	t.Parallel()
+	exe, err := os.Executable()
+	require.NoError(t, err)
+	out, in, err := os.Pipe()
+	require.NoError(t, err)
+	t.Cleanup(func() { _, _ = out.Close(), in.Close() })
+	// The "true" keeps sh running beside the program, so sh dies at SIGTERM
+	// while the program is still stopping its child.
+	r := shell.Runner{Env: append(os.Environ(), helperEnv+"=parent", "PARENT="+exe), Stdout: in}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- r.Run(ctx, `"$PARENT"; true`) }()
+	// The deadline only keeps a failure from hanging the run.
+	require.NoError(t, out.SetReadDeadline(time.Now().Add(10*time.Second)))
+	line, err := bufio.NewReader(out).ReadString('\n')
+	require.NoError(t, err)
+	child, err := strconv.Atoi(strings.TrimSpace(line))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = syscall.Kill(child, syscall.SIGKILL) })
+	group, err := syscall.Getpgid(child)
+	require.NoError(t, err)
+	require.Equal(t, child, group, "the child leads a group of its own")
+	cancel()
+	require.ErrorIs(t, <-done, context.Canceled)
+	requireGone(t, child)
+}
+
+func TestRunnerKillsWhatIgnoresSIGTERM(t *testing.T) {
+	t.Parallel()
+	// The bound only keeps a failure from hanging the run.
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd, pid := startHelper(ctx, t, "runner", `sh -c 'trap "" TERM; echo $$; exec sleep 30' & wait`)
+	require.NoError(t, cmd.Process.Signal(syscall.SIGTERM))
+	require.NoError(t, cmd.Wait(), "Run's error wraps ctx.Err()")
+	requireGone(t, pid)
 }
