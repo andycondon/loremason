@@ -1,7 +1,8 @@
 // Package docscheck checks a repo's docs as the docs section of its profile
 // says, by running the linters the section lists. It warns when a page breaks
 // one of foreman's own style rules, which it holds and has Vale check, and
-// fails a page with a Mermaid diagram that doesn't render, which Mermaid's
+// fails a page with a link to a page or heading that doesn't exist, which
+// lychee decides, with a Mermaid diagram that doesn't render, which Mermaid's
 // mmdc decides, whose code names a file path that isn't among the repo's
 // files, which it is given, or whose code names a command or a flag that the
 // program's --help doesn't show. It runs programs through a port, reads no disk

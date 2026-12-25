@@ -41,7 +41,9 @@ jobs:
         run: npm install -g @anthropic-ai/claude-code@2.1.352
       - run: make check
 
-  # The slow tests run git, go and npm, so this job needs Node but not Claude Code.
+  # The slow tests run git, go, npm and lychee, so this job needs Node but not
+  # Claude Code. It builds lychee with the runner's cargo, at the version
+  # internal/slowtest/lychee.go pins, so the tests find it on the PATH.
   test-slow:
     runs-on: ubuntu-latest
     steps:
@@ -55,4 +57,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - run: cargo install --locked --debug lychee@0.24.2
       - run: make test-slow

@@ -148,3 +148,68 @@ func TestDiagramsWithTheRealMmdc(t *testing.T) {
 	assert.Contains(t, text, "the diagrams weren't checked: ")
 	assert.NotContains(t, text, "doesn't render")
 }
+
+// checkLinks runs Links, with the real lychee, on a repo that holds the files,
+// its Markdown files the pages, and returns the lines it reports, each cut
+// before what is wrong with the link.
+func checkLinks(t *testing.T, files map[string]string) []string {
+	t.Helper()
+	slowtest.Lychee(t)
+	// A bracket in the top level's name is read as itself too.
+	top := filepath.Join(t.TempDir(), "repo [1]")
+	var pages []string
+	for name, text := range files {
+		path := filepath.Join(top, name)
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
+		if strings.HasSuffix(name, ".md") {
+			pages = append(pages, name)
+		}
+	}
+	findings, err := docscheck.Links(context.Background(), top, pages,
+		func(dir string, out io.Writer) toolset.Runner {
+			return sh.Runner{Dir: dir, Stdout: out, Stderr: out}
+		})
+	require.NoError(t, err)
+	var lines []string
+	for _, f := range findings {
+		assert.False(t, f.Warning)
+		for line := range strings.SplitSeq(strings.TrimSuffix(f.Text, "\n"), "\n") {
+			parts := strings.SplitN(line, ": ", 3)
+			require.Len(t, parts, 3, line)
+			lines = append(lines, parts[0]+" "+parts[1])
+		}
+	}
+	return lines
+}
+
+func TestLinkOnAPageWithAGlobInItsNameIsReported(t *testing.T) {
+	got := checkLinks(t, map[string]string{
+		"a page's [1].md": "# Title\n\n[x](gone.md) [y](#title)\n",
+	})
+	assert.Equal(t, []string{"a page's [1].md:3 gone.md"}, got)
+}
+
+func TestLinkIsFoundWhateverTheRepoTellsLycheeToPassOver(t *testing.T) {
+	got := checkLinks(t, map[string]string{
+		"page.md":       "[x](gone.md)\n",
+		"lychee.toml":   "exclude_path = [\"page.md\"]\nexclude = [\"gone\"]\n",
+		".lycheeignore": "gone\n",
+	})
+	assert.Equal(t, []string{"page.md:1 gone.md"}, got)
+}
+
+func TestLinkFromTheTopLevelIsFollowedFromThere(t *testing.T) {
+	got := checkLinks(t, map[string]string{
+		"docs/x.md":   "# Here\n",
+		"sub/page.md": "[x](/docs/x.md#here)\n[y](/docs/x.md#no%20where)\n[z](/x.md)\n",
+	})
+	assert.Equal(t, []string{"sub/page.md:2 docs/x.md#no where", "sub/page.md:3 x.md"}, got)
+}
+
+func TestLinkInACodeBlockIsNotRead(t *testing.T) {
+	got := checkLinks(t, map[string]string{
+		"page.md": "```\n[x](gone.md)\n```\n\nAnd `[y](gone.md)`.\n",
+	})
+	assert.Empty(t, got)
+}
