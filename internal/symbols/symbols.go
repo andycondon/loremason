@@ -6,6 +6,9 @@
 // The package holds no language's code, so a table written for any language
 // is checked the same way. `mason symbols --help` states the format for the
 // programs that produce tables.
+//
+// A table has no line numbers. Span gives the lines a named place of one file
+// takes up, and Around the name of the place round some lines.
 package symbols
 
 import (

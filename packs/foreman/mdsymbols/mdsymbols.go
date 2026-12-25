@@ -75,6 +75,61 @@ func Build(pages []docscheck.Page) *symbols.Table {
 // headings returns a symbol for each heading of a page's body, the text after
 // its front matter.
 func headings(page string, body []byte) []symbols.Symbol {
+	found := findHeadings(body)
+	var out []symbols.Symbol
+	used := map[string]bool{}
+	for i, h := range found {
+		end := len(body)
+		if i+1 < len(found) {
+			end = lineStart(body, found[i+1])
+		}
+		base := anchor(body, h)
+		free := base
+		for n := 1; used[free]; n++ {
+			free = base + "-" + strconv.Itoa(n)
+		}
+		used[free] = true
+
+		out = append(out, symbols.Symbol{
+			Name:       page + "#" + free,
+			Kind:       "heading",
+			Signature:  headingSignature(body, h),
+			SourceHash: hash(body[lineStart(body, h):end]),
+		})
+	}
+	return out
+}
+
+// Spans returns the sections of a page, in page order: for each heading, as
+// Build finds them, the lines from its first line to the line before the next
+// heading of the same or a higher level, or to the page's end. So a section
+// holds its subsections, unlike what Build hashes for a heading. A span's name
+// is the heading's signature in Build's table. Lines count from the top of the
+// page, its front matter included.
+func Spans(text string) []symbols.Span {
+	_, body, bodyLine, _ := record.Split([]byte(text))
+	found := findHeadings(body)
+	var out []symbols.Span
+	for i, h := range found {
+		end := len(body)
+		for _, next := range found[i+1:] {
+			if next.Level <= h.Level {
+				end = lineStart(body, next)
+				break
+			}
+		}
+		section := bytes.TrimSuffix(body[:end], []byte("\n"))
+		out = append(out, symbols.Span{
+			Name:  headingSignature(body, h),
+			First: bodyLine + bytes.Count(body[:lineStart(body, h)], []byte("\n")),
+			Last:  bodyLine + bytes.Count(section, []byte("\n")),
+		})
+	}
+	return out
+}
+
+// findHeadings returns the headings of a page's body, in page order.
+func findHeadings(body []byte) []*ast.Heading {
 	var found []*ast.Heading
 	doc := goldmark.DefaultParser().Parse(text.NewReader(body))
 	// Walk fails only when the function it calls does, and this one doesn't.
@@ -84,39 +139,27 @@ func headings(page string, body []byte) []symbols.Symbol {
 		}
 		return ast.WalkContinue, nil
 	})
+	return found
+}
 
-	lineStart := func(h *ast.Heading) int { return bytes.LastIndexByte(body[:h.Pos()], '\n') + 1 }
-	var out []symbols.Symbol
-	used := map[string]bool{}
-	for i, h := range found {
-		end := len(body)
-		if i+1 < len(found) {
-			end = lineStart(found[i+1])
-		}
-		base := anchor(body, h)
-		free := base
-		for n := 1; used[free]; n++ {
-			free = base + "-" + strconv.Itoa(n)
-		}
-		used[free] = true
+// lineStart returns where the first line of a heading of body starts.
+func lineStart(body []byte, h *ast.Heading) int {
+	return bytes.LastIndexByte(body[:h.Pos()], '\n') + 1
+}
 
-		signature := strings.Repeat("#", h.Level)
-		var written []string
-		for j := range h.Lines().Len() {
-			line := h.Lines().At(j)
-			written = append(written, string(line.Value(body)))
-		}
-		if s := symbols.OneLine(strings.Join(written, "\n")); s != "" {
-			signature += " " + s
-		}
-		out = append(out, symbols.Symbol{
-			Name:       page + "#" + free,
-			Kind:       "heading",
-			Signature:  signature,
-			SourceHash: hash(body[lineStart(h):end]),
-		})
+// headingSignature returns a heading's level as #s, a space and its text as
+// written, on one line, or only the #s when it has no text.
+func headingSignature(body []byte, h *ast.Heading) string {
+	signature := strings.Repeat("#", h.Level)
+	var written []string
+	for j := range h.Lines().Len() {
+		line := h.Lines().At(j)
+		written = append(written, string(line.Value(body)))
 	}
-	return out
+	if s := symbols.OneLine(strings.Join(written, "\n")); s != "" {
+		signature += " " + s
+	}
+	return signature
 }
 
 var tag = regexp.MustCompile(`<[^>]*>`)

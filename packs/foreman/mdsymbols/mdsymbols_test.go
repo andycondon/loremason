@@ -162,3 +162,42 @@ func TestTheTableParses(t *testing.T) {
 	assert.Equal(t, "markdown", got.Language)
 	assert.Len(t, got.Symbols, len(table.Symbols))
 }
+
+func TestSpansGiveEachHeadingItsSectionWithItsSubsections(t *testing.T) {
+	spans := mdsymbols.Spans(page("a.md",
+		"before",        // 1
+		"# Top",         // 2
+		"## The *plan*", // 3
+		"text",          // 4
+		"### Step",      // 5
+		"more",          // 6
+		"## Next",       // 7
+		"# Last",        // 8
+		"end",           // 9
+	).Text)
+	assert.Equal(t, []symbols.Span{
+		{Name: "# Top", First: 2, Last: 7},
+		{Name: "## The *plan*", First: 3, Last: 6},
+		{Name: "### Step", First: 5, Last: 6},
+		{Name: "## Next", First: 7, Last: 7},
+		{Name: "# Last", First: 8, Last: 9},
+	}, spans)
+	assert.Equal(t, "## The *plan*", symbols.Around(spans, 4, 4))
+}
+
+func TestSpansCountLinesFromTheTopOfThePage(t *testing.T) {
+	for _, c := range []struct {
+		what string
+		page docscheck.Page
+		want []symbols.Span
+	}{
+		{"front matter", page("a.md", "---", "title: x", "---", "intro", "# Real", "text"),
+			[]symbols.Span{{Name: "# Real", First: 5, Last: 6}}},
+		{"an underlined heading", page("a.md", "intro", "", "The", "plan", "===", "text"),
+			[]symbols.Span{{Name: "# The plan", First: 3, Last: 6}}},
+		{"a # line in a code fence", page("a.md", "# Real", "```sh", "# a comment", "```"),
+			[]symbols.Span{{Name: "# Real", First: 1, Last: 4}}},
+	} {
+		t.Run(c.what, func(t *testing.T) { assert.Equal(t, c.want, mdsymbols.Spans(c.page.Text)) })
+	}
+}
