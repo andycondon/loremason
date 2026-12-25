@@ -223,6 +223,7 @@ func TestDocsRefusesMistakenArguments(t *testing.T) {
 	}{
 		{[]string{"lint"}, "give check, save, due or rechecked"},
 		{[]string{"lint", "page.md"}, "give check, save, due or rechecked"},
+		{[]string{"lint", "--keep"}, "lint isn't something docs does"},
 		{[]string{"due", "page.md"}, "docs due takes no page"},
 		{[]string{"check", "page.md"}, "docs check takes no page"},
 		{[]string{"save"}, "docs save needs the page"},

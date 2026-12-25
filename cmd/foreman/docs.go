@@ -128,52 +128,65 @@ var docsCmd = &cli.Command{
 		listed := fs.Int("listed", 0, "with rechecked, how many claims due had listed")
 		changed := fs.Int("changed", 0, "with rechecked, how many of the listed claims needed a change")
 		tokens := fs.Int("tokens", 0, "with rechecked, the tokens the recheck used")
+		// only names the one action that takes each flag.
+		only := map[string]string{"keep": "save", "listed": "rechecked", "changed": "rechecked", "tokens": "rechecked"}
 		return func(env *cli.Env, args []string) error {
-			if *keep && (args[0] == "check" || args[0] == "due" || args[0] == "rechecked") {
-				return cli.Usagef("docs %s takes no --keep; only save does", args[0])
-			}
 			// given holds the flags on the command line: a count of 0 is one too.
 			given := map[string]bool{}
-			fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
-			counts := []string{"listed", "changed", "tokens"}
-			if args[0] == "check" || args[0] == "save" || args[0] == "due" {
-				for _, name := range counts {
-					if given[name] {
-						return cli.Usagef("docs %s takes no --%s; only rechecked does", args[0], name)
-					}
+			misplaced := ""
+			fs.Visit(func(f *flag.Flag) {
+				given[f.Name] = true
+				if action, ok := only[f.Name]; ok && action != args[0] && misplaced == "" {
+					misplaced = f.Name
 				}
-			}
+			})
+			// The action is picked here and run below, so that an unknown one is
+			// refused before any flag.
+			var run func() error
 			switch args[0] {
 			case "check":
-				if len(args) > 1 {
-					return cli.Usagef("docs check takes no page")
-				}
-				return runDocsCheck(env)
-			case "save":
-				if len(args) < 2 {
-					return cli.Usagef("docs save needs the page whose claims it saves")
-				}
-				return runDocsSave(env, args[1], *keep)
-			case "due":
-				if len(args) > 1 {
-					return cli.Usagef("docs due takes no page")
-				}
-				return runDocsDue(env)
-			case "rechecked":
-				if len(args) < 2 {
-					return cli.Usagef("docs rechecked needs the page that was rechecked")
-				}
-				for _, name := range counts {
-					if !given[name] {
-						return cli.Usagef("docs rechecked needs --%s", name)
+				run = func() error {
+					if len(args) > 1 {
+						return cli.Usagef("docs check takes no page")
 					}
+					return runDocsCheck(env)
 				}
-				return runDocsRechecked(env, claims.Recheck{
-					Date: time.Now().Format(time.DateOnly), Page: args[1],
-					Listed: *listed, Changed: *changed, Tokens: *tokens,
-				})
+			case "save":
+				run = func() error {
+					if len(args) < 2 {
+						return cli.Usagef("docs save needs the page whose claims it saves")
+					}
+					return runDocsSave(env, args[1], *keep)
+				}
+			case "due":
+				run = func() error {
+					if len(args) > 1 {
+						return cli.Usagef("docs due takes no page")
+					}
+					return runDocsDue(env)
+				}
+			case "rechecked":
+				run = func() error {
+					if len(args) < 2 {
+						return cli.Usagef("docs rechecked needs the page that was rechecked")
+					}
+					for _, name := range []string{"listed", "changed", "tokens"} {
+						if !given[name] {
+							return cli.Usagef("docs rechecked needs --%s", name)
+						}
+					}
+					return runDocsRechecked(env, claims.Recheck{
+						Date: time.Now().Format(time.DateOnly), Page: args[1],
+						Listed: *listed, Changed: *changed, Tokens: *tokens,
+					})
+				}
+			default:
+				return cli.Usagef("%s isn't something docs does; give check, save, due or rechecked", args[0])
 			}
-			return cli.Usagef("%s isn't something docs does; give check, save, due or rechecked", args[0])
+			if misplaced != "" {
+				return cli.Usagef("docs %s takes no --%s; only %s does", args[0], misplaced, only[misplaced])
+			}
+			return run()
 		}
 	},
 }
