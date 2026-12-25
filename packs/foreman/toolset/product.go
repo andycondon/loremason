@@ -11,6 +11,10 @@ import (
 	"github.com/andycondon/loremason/internal/workspace"
 )
 
+// markdownToolset is the name of the toolset for pages, which gives way to
+// any other toolset that covers a file.
+const markdownToolset = "markdown"
+
 // Use is one toolset a product lists, resolved against the catalogue.
 type Use struct {
 	// Toolset is the toolset as foreman ships it.
@@ -95,7 +99,7 @@ func (e *UnknownError) Error() string {
 }
 
 // OverlapError says more than one of a product's toolsets cover the files
-// given.
+// given. The markdown toolset isn't counted beside another toolset.
 type OverlapError struct {
 	// Product is the product's id.
 	Product string
@@ -206,7 +210,9 @@ func ForProduct(id string, listed []workspace.ToolsetUse, c Catalogue) (Product,
 
 // Pick returns the one toolset that covers the files of a brief or change
 // contract. It reports false, with no error, when none covers any file, and
-// an *OverlapError when more than one does. Files no toolset covers may sit
+// an *OverlapError when more than one does. The markdown toolset is picked
+// only when no other toolset covers any of the files: beside another, the
+// result is as if the product didn't list it. Files no toolset covers may sit
 // beside covered ones. A file must be a clean path inside the checkout.
 func (p Product) Pick(files []string) (Use, bool, error) {
 	for _, f := range files {
@@ -227,6 +233,10 @@ func (p Product) Pick(files []string) (Use, bool, error) {
 			hit = append(hit, u)
 			covering[u.Toolset.Name] = append(covering[u.Toolset.Name], covered...)
 		}
+	}
+	if _, pages := covering[markdownToolset]; pages && len(covering) > 1 {
+		delete(covering, markdownToolset)
+		hit = slices.DeleteFunc(hit, func(u Use) bool { return u.Toolset.Name == markdownToolset })
 	}
 	switch len(hit) {
 	case 0:

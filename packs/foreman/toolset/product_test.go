@@ -299,3 +299,61 @@ func TestPickRefusesTwoCoveringToolsetsAndAPathOutsideTheCheckout(t *testing.T) 
 		require.EqualError(t, err, want)
 	}
 }
+
+// goAndMarkdown is a product that lists the shipped toolsets named, each for
+// its whole checkout, in the order given.
+func goAndMarkdown(t *testing.T, names ...string) toolset.Product {
+	t.Helper()
+	shipped, err := toolset.Shipped()
+	require.NoError(t, err)
+	var listed []workspace.ToolsetUse
+	var all []toolset.Toolset
+	for _, n := range names {
+		ts, ok := shipped.Lookup(n)
+		require.True(t, ok)
+		all = append(all, ts)
+		listed = append(listed, workspace.ToolsetUse{Toolset: n, Paths: []string{"."}})
+	}
+	return productOf(t, listed, all...)
+}
+
+func TestPickTakesTheMarkdownToolsetOnlyWhenNoOtherCoversAFile(t *testing.T) {
+	p := goAndMarkdown(t, "go", "markdown")
+	for _, row := range []struct {
+		name  string
+		files []string
+		want  string
+	}{
+		{"a Go file and a Markdown file", []string{"a.go", "notes.md"}, "go"},
+		{"a Markdown file and then a Go file", []string{"notes.md", "a.go"}, "go"},
+		{"a Go file", []string{"a.go"}, "go"},
+		{"a Markdown file", []string{"notes.md"}, "markdown"},
+		{"a Markdown file and a file neither covers", []string{"notes.md", "a.txt"}, "markdown"},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			use, ok, err := p.Pick(row.files)
+			require.NoError(t, err)
+			require.True(t, ok)
+			require.Equal(t, row.want, use.Toolset.Name)
+		})
+	}
+}
+
+func TestPickLetsMarkdownGiveWayWhateverTheConfigsOrder(t *testing.T) {
+	use, ok, err := goAndMarkdown(t, "markdown", "go").Pick([]string{"a.go", "notes.md"})
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, "go", use.Toolset.Name)
+}
+
+func TestPickRefusesTwoCodeToolsetsBesideMarkdown(t *testing.T) {
+	p := productOf(t, []workspace.ToolsetUse{
+		{Toolset: "markdown", Paths: []string{"."}},
+		{Toolset: "alpha", Paths: []string{"."}},
+		{Toolset: "beta", Paths: []string{"."}},
+	}, kit(t, "markdown", "*.md"), kit(t, "alpha", "*.al"), kit(t, "beta", "*.be"))
+	_, _, err := p.Pick([]string{"notes.md", "x.al", "y.be"})
+	var o *toolset.OverlapError
+	require.True(t, errors.As(err, &o))
+	require.Equal(t, map[string][]string{"alpha": {"x.al"}, "beta": {"y.be"}}, o.Covering)
+}

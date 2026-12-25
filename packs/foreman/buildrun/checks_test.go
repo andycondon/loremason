@@ -378,6 +378,34 @@ func TestTheMarkdownToolsetsDocsCheckOnlyWarnsABrief(t *testing.T) {
 	assert.Contains(t, b.shell.ran, toolset.Command("test a"))
 }
 
+func TestABriefWithPagesAndCodeRunsOnlyTheCodesToolset(t *testing.T) {
+	c, err := toolset.Shipped()
+	require.NoError(t, err)
+	tools, err := toolset.ForProduct("app", []workspace.ToolsetUse{
+		{Toolset: "go", Paths: []string{"."}},
+		{Toolset: "markdown", Paths: []string{"."}},
+	}, c)
+	require.NoError(t, err)
+	code, ok := c.Lookup("go")
+	require.True(t, ok)
+	var want []toolset.Command
+	for _, name := range []string{"gofmt", "tidy", "format", "build", "check"} {
+		tool, ok := code.Tool(name)
+		require.True(t, ok, name)
+		want = append(want, tool.Command)
+	}
+	b := newBuilding(t, func(p *buildrun.Plan) {
+		p.Briefs = p.Briefs[:1]
+		p.Briefs[0].Files = []buildrun.Path{"a.go", "notes.md"}
+	})
+	b.commit("b1", map[string]string{"a.go": "1", "notes.md": "1"})
+
+	_, got := b.check(tools)
+
+	assert.True(t, got["b1"].Passed, got["b1"].Failure)
+	assert.Equal(t, append(want, "test a"), b.shell.ran)
+}
+
 func TestABriefSpanningTwoToolsetsFails(t *testing.T) {
 	b := newBuilding(t, func(p *buildrun.Plan) {
 		p.Briefs = p.Briefs[:1]
@@ -385,7 +413,8 @@ func TestABriefSpanningTwoToolsetsFails(t *testing.T) {
 	})
 	b.commit("b1", map[string]string{"a.k": "1"})
 	_, got := b.check(kitTools(t, "kit", "other"))
-	assert.Contains(t, got["b1"].Failure, "2 toolsets cover these files")
+	assert.False(t, got["b1"].Passed)
+	assert.Contains(t, got["b1"].Failure, "2 toolsets cover these files: kit covers a.k; other covers a.o")
 }
 
 func TestAWaveIsTheLowestLeftAndKeepsTheEndOfAFailure(t *testing.T) {
