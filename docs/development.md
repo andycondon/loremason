@@ -158,7 +158,7 @@ A run from an accepted PRD (`foreman:build`) doesn't take these steps: it has it
 
 ## Developing the plugin
 
-The repo is a Claude Code marketplace of three plugins. `.claude-plugin/marketplace.json` lists them, and each has a folder under `plugins/` with its own `.claude-plugin/plugin.json`, `skills/` and `agents/`:
+The repo is a Claude Code marketplace of three plugins. `.claude-plugin/marketplace.json` lists them, and each has a folder under `plugins/` with its own `plugins/<plugin>/.claude-plugin/plugin.json`, `skills/` and `agents/`:
 
 - `plugins/core`, the plugin named `loremason`: the record skills, part intake and its two agents (`loremason:part-intake` and `loremason:part-spot-check`), the generic `loremason:reviewer` agent and its `review-prd` lens, the `draft-prd` skill and its drafter (`loremason:prd-drafter`), and `hooks/`, which holds the session-start hook. It works with no pack installed.
 - `plugins/foreman`, named `foreman`: the agents `foreman:task-drafter`, `foreman:task-reviewer`, `foreman:change-contract-drafter`, `foreman:planner`, `foreman:implementer`, `foreman:task-writer` and `foreman:run-planner`, their skills, the `build` skill, the `review-change-contract` and `review-change` lenses, and the `testing-method` skill.
@@ -168,7 +168,7 @@ A skill or agent names another skill or agent in a code span with its plugin's p
 
 A lens on the reviewer runs in the session, not as a fork: a pack's lens so it can say the core is missing instead of running a general agent, and the core's `review-prd` so it can refuse a round before any agent starts.
 
-To try your checkout in one session, run `claude --plugin-dir <checkout>/plugins/core --plugin-dir <checkout>/plugins/foreman --plugin-dir <checkout>/plugins/sparky`, leaving out the packs you don't want; nothing is installed. The hook's tests are in `cmd/mason/hook_test.go`.
+To try your checkout in one session, run `claude --plugin-dir <checkout>/plugins/core --plugin-dir <checkout>/plugins/foreman --plugin-dir <checkout>/plugins/sparky`, leaving out the packs you don't want; nothing is installed. The hook's tests are in `cmd/mason/hook_slow_test.go`.
 
 ## The name
 

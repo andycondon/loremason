@@ -1,0 +1,12 @@
+# How this repo is checked: `foreman docs check` goes by it.
+docs:
+  # The programs whose commands and flags the pages name, built from this
+  # checkout so that the pages are compared with what it builds.
+  programs:
+    - {name: mason, run: go run ./cmd/mason}
+    - {name: sparky, run: go run ./cmd/sparky}
+    - {name: foreman, run: go run ./cmd/foreman}
+  # README.md, docs/conventions.md and docs/context-graph/03-implementation.md
+  # name this flag on purpose, to say it is refused.
+  pass_over:
+    - mason new --tracked-in
