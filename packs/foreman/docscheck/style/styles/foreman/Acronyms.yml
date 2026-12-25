@@ -1,0 +1,33 @@
+extends: conditional
+message: "'%s' is never spelled out."
+level: warning
+# By sentence, so that a definition counts from its own sentence on.
+scope: sentence
+first: '\b([A-Z]{3,5})(?=s?\b)'
+# Either order: "product requirements document (PRD)", or
+# "PRD (product requirements document)".
+second: '(?:[\w-]+\s+[\w-]+\s+\(([A-Z]{3,5})s?\)|\b([A-Z]{3,5})s?\s+\((?:[\w''-]+,?\s+)+[\w''-]+\))'
+# The ones any reader of a repo's docs knows.
+exceptions:
+  - API
+  - ASCII
+  - CLI
+  - CPU
+  - CSS
+  - CSV
+  - DNS
+  - FAQ
+  - HTML
+  - HTTP
+  - HTTPS
+  - JSON
+  - PDF
+  - RAM
+  - SQL
+  - SSH
+  - URL
+  - USB
+  - UTF
+  - UUID
+  - XML
+  - YAML
