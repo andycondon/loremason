@@ -2,11 +2,13 @@
 // says, by running the linters the section lists. It warns when a page breaks
 // one of foreman's own style rules, which it holds and has Vale check, and
 // fails a page with a Mermaid diagram that doesn't render, which Mermaid's
-// mmdc decides, or whose code names a file path that isn't among the repo's
-// files, which it is given. It runs programs through a port, reads no disk and
-// imports no adapter. The markdown toolset's install command, in
+// mmdc decides, whose code names a file path that isn't among the repo's
+// files, which it is given, or whose code names a command or a flag that the
+// program's --help doesn't show. It runs programs through a port, reads no disk
+// and imports no adapter. The markdown toolset's install command, in
 // toolsets/markdown.yaml, installs what the check needs, except git, which the
-// command runs to list the pages and which is taken as already installed.
+// command runs to list the pages and which is taken as already installed, and
+// the programs the profile lists, which are the repo's own to provide.
 package docscheck
 
 import (
