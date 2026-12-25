@@ -3,6 +3,7 @@ package docscheck_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/andycondon/loremason/packs/foreman/docscheck"
@@ -111,11 +112,23 @@ func TestTheStackTraceIsLeftOut(t *testing.T) {
 	said := "\nError: Parse error on line 2:\n...A[oops\n---^\nExpecting 'SQE', got '1'\n" +
 		"Parser.parseError (https://mermaid-cli-intercept.invalid/x/chunk.mjs:1721:21)\n" +
 		"    at #evaluate (file:///x/ExecutionContext.js:416:19)\n" +
-		"    at $eval ($eval at renderMermaid (file:///x/index.js:690:33), <anonymous>:43:47)\n\n"
+		"    at $eval ($eval at renderMermaid (file:///x/index.js:690:33), <anonymous>:43:47)\n" +
+		"https://mermaid-cli-intercept.invalid/tmp/x/sequenceDiagram-QGIOQJWG.mjs:1604:14\n\n"
 	s := &shell{results: map[toolset.Command]result{renderCommand("bad\n"): {said, errExit}}}
 	assert.Equal(t, failing("a.md:1: diagram 1 doesn't render\n"+
 		"Error: Parse error on line 2:\n...A[oops\n---^\nExpecting 'SQE', got '1'\n"),
 		diagrams(t, s, page("a.md", "bad\n")))
+}
+
+func TestADiagramOverMermaidsTextLimitIsReportedAndNotRun(t *testing.T) {
+	atLimit := strings.Repeat("a", 49_999) + "\n"
+	// Two bytes a character, so well over the limit in bytes.
+	otherScript := strings.Repeat("\u00e9", 49_999) + "\n"
+	s := &shell{}
+	got := diagrams(t, s, page("a.md", atLimit, "a"+atLimit, otherScript))
+	assert.Equal(t, failing("a.md:4: diagram 2 doesn't render\n"+
+		"it is over Mermaid's limit of 50000 characters\n"), got)
+	assert.Equal(t, []toolset.Command{renderCommand(atLimit), renderCommand(otherScript)}, rendered(s))
 }
 
 func TestAMissingMmdcIsOneFindingAndIsNotRun(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf16"
 
 	"github.com/andycondon/loremason/packs/foreman/toolset"
 	"github.com/yuin/goldmark"
@@ -23,6 +24,10 @@ type Page struct {
 // goodDiagram renders wherever mmdc works, so its failing says mmdc can't.
 const goodDiagram = "graph TD\n  A-->B\n"
 
+// maxTextSize is Mermaid's default limit on a diagram's source, counted as a
+// JavaScript string's length.
+const maxTextSize = 50_000
+
 // Diagrams fails a page whose Mermaid diagram doesn't render, which Mermaid's
 // mmdc decides, run in the folder top once for each diagram. When no page has a
 // diagram, nothing is run.
@@ -33,6 +38,10 @@ const goodDiagram = "graph TD\n  A-->B\n"
 // isn't installed, or can't render a diagram known to be good, the finding says
 // the diagrams weren't checked. When ctx ends, Diagrams returns an error
 // wrapping ctx.Err().
+//
+// One case is decided here, not by mmdc: a diagram over Mermaid's text limit of
+// 50,000 characters doesn't render, and mmdc isn't run on it. mmdc would exit 0,
+// having drawn a picture that only says the limit was exceeded.
 func Diagrams(ctx context.Context, top string, pages []Page, shell Shell) ([]Finding, error) {
 	var all []diagram
 	for _, p := range pages {
@@ -50,7 +59,14 @@ func Diagrams(ctx context.Context, top string, pages []Page, shell Shell) ([]Fin
 	}
 	var report strings.Builder
 	works := false // mmdc has rendered goodDiagram
+	add := func(d diagram, fault string) {
+		fmt.Fprintf(&report, "%s:%d: diagram %d doesn't render\n%s\n", d.page, d.line, d.number, fault)
+	}
 	for _, d := range all {
+		if len(utf16.Encode([]rune(d.source))) > maxTextSize {
+			add(d, fmt.Sprintf("it is over Mermaid's limit of %d characters", maxTextSize))
+			continue
+		}
 		fault, err := render(ctx, top, d.source, shell)
 		if err != nil {
 			return nil, err
@@ -68,7 +84,7 @@ func Diagrams(ctx context.Context, top string, pages []Page, shell Shell) ([]Fin
 			}
 			works = true
 		}
-		fmt.Fprintf(&report, "%s:%d: diagram %d doesn't render\n%s\n", d.page, d.line, d.number, fault)
+		add(d, fault)
 	}
 	if report.Len() == 0 {
 		return nil, nil
@@ -125,7 +141,7 @@ func diagramsOn(p Page) []diagram {
 
 // stackLine is a line of a JavaScript stack trace, as Node or the browser
 // writes it.
-var stackLine = regexp.MustCompile(`(?m)^(\s+at .*|\S+ \([a-z]+://.*:\d+:\d+\))(\n|$)`)
+var stackLine = regexp.MustCompile(`(?m)^(\s+at .*|\S+ \([a-z]+://.*:\d+:\d+\)|[a-z]+://\S+:\d+:\d+)(\n|$)`)
 
 // render has mmdc draw the diagram, and throws the picture away. fault is empty
 // when it could, and otherwise what mmdc said, without its stack trace. It

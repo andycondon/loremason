@@ -119,6 +119,19 @@ func TestDocsCheckFailsWhenMmdcIsntInstalled(t *testing.T) {
 	assert.Contains(t, stdout, "mmdc")
 }
 
+func TestDocsCheckFailsWhenAListedPageCantBeRead(t *testing.T) {
+	fakeShell(t)
+	docsPages = func(string) ([]string, error) { return []string{"gone.md"}, nil }
+	t.Chdir(docsRepo(t, warnLinter))
+
+	code, stdout, stderr := foreman("docs", "check")
+
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stderr)
+	assert.Contains(t, stdout, "diagrams: failed\n")
+	assert.Contains(t, stdout, "gone.md")
+}
+
 func TestDocsCheckWarnsWhenTheStyleRulesCantBeChecked(t *testing.T) {
 	fakeShell(t)
 	docsPages = func(string) ([]string, error) { return nil, errors.New("git can't list the pages") }
