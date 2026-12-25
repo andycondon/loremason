@@ -6,9 +6,10 @@ import (
 	"testing"
 
 	"github.com/andycondon/loremason/packs/foreman/docscheck"
+	"github.com/stretchr/testify/assert"
 )
 
-var repoFiles = []string{"README.md", "cmd/app/main.go", "docs/a.md", "docs/img/x.png", "packs/one/cmd/run.sh"}
+var repoFiles = []string{"README.md", "cmd/app/main.go", "docs/a.md", "docs/img/x.png", "docs/my file.md", "packs/one/cmd/run.sh"}
 
 // pathsOn is what the check of paths finds on the page docs/a.md.
 func pathsOn(page string, passOver ...string) []docscheck.Finding {
@@ -28,11 +29,12 @@ func TestPathsPassesAPathThatExists(t *testing.T) {
 		"a range of lines":             "cmd/app/main.go:12-20.",
 		"a line and a column":          "cmd/app/main.go:12:5:",
 		"quotes, a number and a comma": `'cmd/app/main.go:12',`,
+		"an anchor":                    "docs/a.md#ids",
+		"an anchor of a line":          "cmd/app/main.go#L12",
+		"a number, then an anchor":     `"cmd/app/main.go:12#top".`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := pathsOn("See `" + word + "`.\n"); got != nil {
-				t.Errorf("Paths on `%s` = %+v, want nothing", word, got)
-			}
+			assert.Empty(t, pathsOn("See `"+word+"`.\n"))
 		})
 	}
 }
@@ -40,9 +42,7 @@ func TestPathsPassesAPathThatExists(t *testing.T) {
 func TestPathsLooksFromThePagesFolder(t *testing.T) {
 	files := []string{"cmd/main.go", "packs/one/cmd/run.sh"}
 	pages := []docscheck.Page{{Name: "packs/one/README.md", Text: "`cmd/run.sh`\n"}}
-	if got := docscheck.Paths(pages, files, nil); got != nil {
-		t.Errorf("Paths = %+v, want nothing", got)
-	}
+	assert.Empty(t, docscheck.Paths(pages, files, nil))
 }
 
 func TestPathsDoesntReadAWordThatMayBeElsewhere(t *testing.T) {
@@ -52,9 +52,7 @@ func TestPathsDoesntReadAWordThatMayBeElsewhere(t *testing.T) {
 		"docs/<name>.md", "docs/*.md", "docs/{a,b}", "docs/$NAME", "cmd/...", "docs/…",
 		"docs/[slug]", "docs/?.md", "name>docs/gone",
 	} {
-		if got := pathsOn("Run `x " + word + "`.\n"); got != nil {
-			t.Errorf("Paths on `%s` = %+v, want nothing", word, got)
-		}
+		assert.Empty(t, pathsOn("Run `x "+word+"`.\n"), "Paths on `%s`", word)
 	}
 }
 
@@ -73,25 +71,54 @@ func TestPathsReportsEachMissingPath(t *testing.T) {
 		"README.md:7: `docs/gone.md` doesn't exist\n" +
 		"docs/b.md:1: `docs/gone.md` doesn't exist\n" +
 		"docs/b.md:1: `cmd/app/gone.go` doesn't exist\n"}}
-	if got := docscheck.Paths(pages, files, nil); !slices.Equal(got, want) {
-		t.Errorf("Paths = %+v, want %+v", got, want)
-	}
+	assert.Equal(t, want, docscheck.Paths(pages, files, nil))
 }
 
 func TestPathsPassesOverAWholeText(t *testing.T) {
 	page := "`docs/gone.md:3`, `docs/gone` and `./docs/gone.md`\n"
-	got := pathsOn(page, "docs/gone.md")
 	want := []docscheck.Finding{{From: "paths", Text: "docs/a.md:1: `docs/gone` doesn't exist\n" +
 		"docs/a.md:1: `./docs/gone.md` doesn't exist\n"}}
-	if !slices.Equal(got, want) {
-		t.Errorf("Paths = %+v, want %+v", got, want)
+	assert.Equal(t, want, pathsOn(page, "docs/gone.md"))
+}
+
+func TestPathsReadsAPathWithASpace(t *testing.T) {
+	for name, code := range map[string]string{
+		"double quotes":          `cat "docs/my file.md"`,
+		"single quotes":          `cat 'docs/my file.md'`,
+		"escaped":                `cat docs/my\ file.md`,
+		"round the quotes":       `(cat "docs/my file.md:3#top").`,
+		"from the page's folder": `cat "./my file.md"`,
+		"quotes in quotes":       `sh -c 'cat "docs/my file.md"'`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Empty(t, pathsOn("`"+code+"`\n"))
+		})
 	}
 }
 
-func TestPathsNotChecked(t *testing.T) {
-	got := docscheck.PathsNotChecked(errors.New("git failed"))
-	want := []docscheck.Finding{{From: "paths", Text: "the paths weren't checked: git failed"}}
-	if !slices.Equal(got, want) {
-		t.Errorf("PathsNotChecked = %+v, want %+v", got, want)
+func TestPathsReportsAMissingPathByASpace(t *testing.T) {
+	for name, c := range map[string]struct{ code, missing string }{
+		"escaped":                     {`cat docs/no\ file.md:2`, `docs/no\ file.md`},
+		"a quoted sentence":           {`echo "docs/gone.md is missing"`, "docs/gone.md"},
+		"a sentence after an anchor":  {`echo "docs/a.md#ids or docs/gone.md"`, "docs/gone.md"},
+		"a sentence that is a remark": {`echo "# see docs/gone.md"`, "docs/gone.md"},
+		"a quote never closed":        {`cat "docs/gone.md`, "docs/gone.md"},
+		"after a quoted path":         {`cp "docs/my file.md" docs/gone.md`, "docs/gone.md"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			want := []docscheck.Finding{{From: "paths", Text: "docs/a.md:1: `" + c.missing + "` doesn't exist\n"}}
+			assert.Equal(t, want, pathsOn("`"+c.code+"`\n"))
+		})
 	}
+}
+
+func TestPathsReportsAMissingPathWithoutItsAnchor(t *testing.T) {
+	want := []docscheck.Finding{{From: "paths", Text: "docs/a.md:1: `docs/gone.md` doesn't exist\n"}}
+	assert.Equal(t, want, pathsOn("`docs/gone.md#ids`\n"))
+	assert.Empty(t, pathsOn("`docs/gone.md#ids`\n", "docs/gone.md"))
+}
+
+func TestPathsNotChecked(t *testing.T) {
+	want := []docscheck.Finding{{From: "paths", Text: "the paths weren't checked: git failed"}}
+	assert.Equal(t, want, docscheck.PathsNotChecked(errors.New("git failed")))
 }
