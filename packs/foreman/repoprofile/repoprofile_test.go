@@ -37,19 +37,56 @@ func TestParseTakesASectionWithNoLinters(t *testing.T) {
 	}
 }
 
+func TestParseReadsTheProgramsAndTheTextToPassOver(t *testing.T) {
+	p, err := repoprofile.Parse([]byte(`docs:
+  programs:
+    - name: mason
+      run: go run ./cmd/mason
+    - name: tool
+      run: ./tool.sh
+  pass_over:
+    - mason new --colour
+    - docs/*.md
+`))
+	require.NoError(t, err)
+	assert.Equal(t, repoprofile.Profile{Docs: repoprofile.Docs{
+		Programs: []repoprofile.Program{
+			{Name: "mason", Run: "go run ./cmd/mason"},
+			{Name: "tool", Run: "./tool.sh"},
+		},
+		PassOver: []string{"mason new --colour", "docs/*.md"},
+	}}, p)
+}
+
+func TestParseTakesASectionWithNoProgramsOrTextToPassOver(t *testing.T) {
+	for _, in := range []string{"docs: {}\n", "docs:\n  programs: []\n  pass_over: []\n"} {
+		p, err := repoprofile.Parse([]byte(in))
+		require.NoError(t, err, in)
+		assert.Empty(t, p.Docs.Programs, in)
+		assert.Empty(t, p.Docs.PassOver, in)
+	}
+}
+
 func TestParseRefuses(t *testing.T) {
 	for name, c := range map[string]struct{ in, want string }{
-		"an empty file":           {"", "`docs` is missing"},
-		"no docs section":         {"{}\n", "`docs` is missing"},
-		"a blank docs section":    {"docs:\n", "`docs` is missing"},
-		"an unknown top key":      {"docs: {}\ncode: {}\n", "line 2: the profile has no key code"},
-		"an unknown docs key":     {"docs:\n  rules: []\n", "line 2: the profile has no key rules"},
-		"an unknown linter key":   {"docs:\n  linters:\n    - {name: a, run: b, when: c}\n", "line 3: the profile has no key when"},
-		"two unknown keys":        {"docs:\n  rules: []\ncode: {}\n", "line 2: the profile has no key rules\nline 3: the profile has no key code"},
-		"a second document":       {"docs: {}\n---\ndocs: {}\n", "second"},
-		"a linter with no name":   {"docs:\n  linters:\n    - {run: b}\n", "docs.linters[0].name"},
-		"a linter with no run":    {"docs:\n  linters:\n    - {name: a, run: b}\n    - {name: c, run: ' '}\n", "docs.linters[1].run"},
-		"two linters of one name": {"docs:\n  linters:\n    - {name: a, run: b}\n    - {name: a, run: c}\n", "docs.linters[1].name"},
+		"an empty file":               {"", "`docs` is missing"},
+		"no docs section":             {"{}\n", "`docs` is missing"},
+		"a blank docs section":        {"docs:\n", "`docs` is missing"},
+		"an unknown top key":          {"docs: {}\ncode: {}\n", "line 2: the profile has no key code"},
+		"an unknown docs key":         {"docs:\n  rules: []\n", "line 2: the profile has no key rules"},
+		"an unknown linter key":       {"docs:\n  linters:\n    - {name: a, run: b, when: c}\n", "line 3: the profile has no key when"},
+		"two unknown keys":            {"docs:\n  rules: []\ncode: {}\n", "line 2: the profile has no key rules\nline 3: the profile has no key code"},
+		"a second document":           {"docs: {}\n---\ndocs: {}\n", "second"},
+		"a linter with no name":       {"docs:\n  linters:\n    - {run: b}\n", "docs.linters[0].name"},
+		"a linter with no run":        {"docs:\n  linters:\n    - {name: a, run: b}\n    - {name: c, run: ' '}\n", "docs.linters[1].run"},
+		"two linters of one name":     {"docs:\n  linters:\n    - {name: a, run: b}\n    - {name: a, run: c}\n", "docs.linters[1].name"},
+		"an unknown program key":      {"docs:\n  programs:\n    - {name: a, run: b, when: c}\n", "line 3: the profile has no key when"},
+		"a program with no name":      {"docs:\n  programs:\n    - {run: b}\n", "docs.programs[0].name is missing"},
+		"a program with a blank name": {"docs:\n  programs:\n    - {name: ' ', run: b}\n", "docs.programs[0].name is missing"},
+		"a program with no run":       {"docs:\n  programs:\n    - {name: a, run: b}\n    - {name: c}\n", "docs.programs[1].run is missing"},
+		"a program with a blank run":  {"docs:\n  programs:\n    - {name: a, run: ' '}\n", "docs.programs[0].run is missing"},
+		"two programs of one name":    {"docs:\n  programs:\n    - {name: a, run: b}\n    - {name: a, run: c}\n", "docs.programs[1].name: two programs are named a"},
+		"a blank text to pass over":   {"docs:\n  pass_over: [a, ' ']\n", "docs.pass_over[1] is blank"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := repoprofile.Parse([]byte(c.in))

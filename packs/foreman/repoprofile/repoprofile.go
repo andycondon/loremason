@@ -29,7 +29,9 @@ type Profile struct {
 
 // Docs is the profile's docs section.
 type Docs struct {
-	Linters []Linter `yaml:"linters"` // the repo's own linters, in the order they run
+	Linters  []Linter  `yaml:"linters"`   // the repo's own linters, in the order they run
+	Programs []Program `yaml:"programs"`  // the programs whose commands and flags the pages name
+	PassOver []string  `yaml:"pass_over"` // texts the check of paths, commands and flags doesn't report, as it prints them
 }
 
 // Linter is one of the repo's own linters.
@@ -37,6 +39,12 @@ type Linter struct {
 	Name     string `yaml:"name"`      // what the linter's findings are reported under
 	Run      string `yaml:"run"`       // the shell command line that runs it
 	WarnOnly bool   `yaml:"warn_only"` // what it finds is only a warning
+}
+
+// Program is one of the programs the repo's pages name.
+type Program struct {
+	Name string `yaml:"name"` // the word a page types to run the program
+	Run  string `yaml:"run"`  // the shell command line that runs it from the repo's top level
 }
 
 type wire struct {
@@ -73,6 +81,24 @@ func Parse(data []byte) (Profile, error) {
 			return Profile{}, fmt.Errorf("docs.linters[%d].name: two linters are named %s", i, l.Name)
 		}
 		seen[l.Name] = true
+	}
+	seen = map[string]bool{}
+	for i, p := range w.Docs.Programs {
+		if blank(p.Name) {
+			return Profile{}, fmt.Errorf("docs.programs[%d].name is missing", i)
+		}
+		if blank(p.Run) {
+			return Profile{}, fmt.Errorf("docs.programs[%d].run is missing", i)
+		}
+		if seen[p.Name] {
+			return Profile{}, fmt.Errorf("docs.programs[%d].name: two programs are named %s", i, p.Name)
+		}
+		seen[p.Name] = true
+	}
+	for i, text := range w.Docs.PassOver {
+		if blank(text) {
+			return Profile{}, fmt.Errorf("docs.pass_over[%d] is blank", i)
+		}
 	}
 	return Profile{Docs: *w.Docs}, nil
 }
