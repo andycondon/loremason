@@ -1,0 +1,54 @@
+name: Docs
+
+# `foreman docs check`, built from the tree it checks, on every pull request and
+# on pushes to main. It is a workflow of its own because ci.yml's path filters
+# hold for that whole workflow and skip changes to docs. This one has no filter:
+# a change to code alone can also break a page, by removing a command it names.
+#
+# The markdown toolset's install command and internal/slowtest pin the same
+# versions of lychee, Vale and Mermaid's command, and ci.yml of lychee: change
+# them together, and lychee's SHA-256 with its version.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          # This file is listed so that this job's cache has a name of its own:
+          # under ci.yml's, it could be saved without that job's test results.
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
+            .github/workflows/docs.yml
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # From its release: building it with cargo takes minutes.
+      - name: Install lychee
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLO https://github.com/lycheeverse/lychee/releases/download/lychee-v0.24.2/lychee-x86_64-unknown-linux-gnu.tar.gz
+          echo "1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a  lychee-x86_64-unknown-linux-gnu.tar.gz" | sha256sum --check
+          tar -xzf lychee-x86_64-unknown-linux-gnu.tar.gz
+          echo "$RUNNER_TEMP/lychee-x86_64-unknown-linux-gnu" >> "$GITHUB_PATH"
+      - name: Install Vale
+        run: go install github.com/vale-cli/vale/v3/cmd/vale@v3.33.1
+      # Chrome's sandbox doesn't start on GitHub's Ubuntu runners, so the mmdc
+      # first on the PATH runs the real one, by its full path, without it.
+      - name: Install Mermaid's command
+        run: |
+          npm install -g @mermaid-js/mermaid-cli@12.2.0
+          mkdir "$RUNNER_TEMP/mmdc"
+          echo '{"args": ["--no-sandbox"]}' > "$RUNNER_TEMP/mmdc/puppeteer.json"
+          printf '#!/bin/sh\nexec "%s" -p "%s" "$@"\n' "$(npm prefix -g)/bin/mmdc" "$RUNNER_TEMP/mmdc/puppeteer.json" > "$RUNNER_TEMP/mmdc/mmdc"
+          chmod +x "$RUNNER_TEMP/mmdc/mmdc"
+          echo "$RUNNER_TEMP/mmdc" >> "$GITHUB_PATH"
+      - name: Check the docs
+        run: go run ./cmd/foreman docs check

@@ -10,8 +10,9 @@ import (
 
 // Vale puts Vale v3.33.1 first on the PATH for the rest of the test, installed
 // with go install into a folder of the test's own. The first install on a
-// machine downloads and builds it, so it needs the network. The markdown
-// toolset's install command pins the same version: change both together.
+// machine downloads and builds it, so it needs the network. docs.yml and the
+// markdown toolset's install command pin the same version: change all three
+// together.
 func Vale(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()

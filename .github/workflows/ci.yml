@@ -5,7 +5,8 @@ name: CI
 # restore. A change that touches only a Markdown file at the root or under
 # docs/ skips the Go jobs. A Markdown file anywhere else (a plugin's skill, a
 # test fixture or golden file) still runs them. Later patterns override
-# earlier ones.
+# earlier ones. docs.yml checks the docs on every pull request, those that skip
+# the Go jobs included.
 #
 # setup-go keeps Go's build and test cache between runs, so the fast suite
 # reruns only what changed; it never runs with -count=1. The slow suite runs

@@ -14,8 +14,8 @@ import (
 // puppeteer, which downloads a browser unless PUPPETEER_EXECUTABLE_PATH names
 // one, so it needs the network. Chrome's sandbox doesn't start as root or on
 // GitHub's Ubuntu runners, so the mmdc on the PATH runs the browser without it.
-// The markdown toolset's install command pins the same version: change both
-// together.
+// docs.yml and the markdown toolset's install command pin the same version:
+// change all three together.
 func Mermaid(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
