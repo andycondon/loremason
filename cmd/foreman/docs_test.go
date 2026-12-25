@@ -390,6 +390,51 @@ func TestAnInterruptedCheckOfRunbooksIsNoFinding(t *testing.T) {
 	assert.Empty(t, f)
 }
 
+func TestDocsCheckWarnsOfAPageOverItsWordLimit(t *testing.T) {
+	const areas = "  areas:\n  - kind: reference\n    paths: [page.md]\n    max_words: 5\n"
+	for _, row := range []struct {
+		scenario, text, want string // want is none when nothing is warned about
+	}{
+		{"A page over its limit", "# A page\n\none two three\n", "length: warning\npage.md: 6 words, over its limit of 5\n"},
+		{"A page at its limit", "# A page\n\none two\n", ""},
+	} {
+		t.Run(row.scenario, func(t *testing.T) {
+			toolRepo(t, row.text, areas)
+
+			code, stdout, stderr := foreman("docs", "check")
+
+			assert.Equal(t, 0, code)
+			assert.Empty(t, stderr)
+			if row.want != "" {
+				assert.Contains(t, stdout, row.want)
+			} else {
+				assert.NotContains(t, stdout, "length:")
+			}
+		})
+	}
+}
+
+func TestDocsCheckSaysWhenTheLengthsWerentChecked(t *testing.T) {
+	fakeShell(t)
+	docsPages = func(string) ([]string, error) { return nil, errors.New("git can't list the pages") }
+	t.Chdir(docsRepo(t, ""))
+
+	_, stdout, _ := foreman("docs", "check")
+
+	assert.Contains(t, stdout, "length: warning\nthe pages' lengths weren't checked: git can't list the pages\n")
+}
+
+func TestAnInterruptedCheckOfLengthsIsNoFinding(t *testing.T) {
+	fakeShell(t)
+	docsPages = func(string) ([]string, error) { return nil, errors.New("signal: interrupt") }
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	f, err := checkLength(ctx, t.TempDir(), repoprofile.Docs{})
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Empty(t, f)
+}
+
 func TestDocsRefusesAnythingButCheck(t *testing.T) {
 	code, _, stderr := foreman("docs", "lint")
 	assert.Equal(t, 2, code)

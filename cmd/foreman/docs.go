@@ -55,7 +55,9 @@ var docsCmd = &cli.Command{
 		"It also warns when a page breaks one of foreman's style rules, which Vale\n" +
 		"checks.\n" +
 		"It also warns about a runbook, as the profile lists them, that nobody has\n" +
-		"recorded following.",
+		"recorded following.\n" +
+		"It also warns about a page over its word limit: 2500 words, or the\n" +
+		"max_words of its area in the profile's docs.areas.",
 	Args: []string{"action"},
 	Setup: func(*flag.FlagSet) cli.Action {
 		return func(env *cli.Env, args []string) error {
@@ -70,8 +72,9 @@ var docsCmd = &cli.Command{
 // runDocsCheck checks the docs of the repo that holds the current folder and
 // prints what it found. An interrupt or SIGTERM stops the linter, the link
 // check, the diagram check, the program asked for its help or the style check
-// that is running, with the processes it started. The check of the runbooks,
-// which runs last, starts only the git that lists the pages.
+// that is running, with the processes it started. The checks of the runbooks
+// and of the pages' lengths, which run last, start only the git that lists the
+// pages.
 func runDocsCheck(env *cli.Env) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -108,6 +111,11 @@ func runDocsCheck(env *cli.Env) error {
 		return err
 	}
 	report.Findings = append(report.Findings, runbooks...)
+	length, err := checkLength(ctx, top, profile.Docs)
+	if err != nil {
+		return err
+	}
+	report.Findings = append(report.Findings, length...)
 	for _, f := range report.Findings {
 		kind := "failed"
 		if f.Warning {
@@ -266,4 +274,21 @@ func checkRunbooks(ctx context.Context, top string, docs repoprofile.Docs) ([]do
 		return docscheck.RunbooksNotChecked(err), nil
 	}
 	return docscheck.Runbooks(pages, docs), nil
+}
+
+// checkLength warns about the pages of the repo whose top level is top that are
+// over their word limit. When the pages can't be read, it gives a warning that
+// their lengths weren't checked, and no error. When ctx has ended by then, it
+// returns an error wrapping ctx.Err() instead.
+func checkLength(ctx context.Context, top string, docs repoprofile.Docs) ([]docscheck.Finding, error) {
+	pages, err := readPages(top)
+	if err != nil {
+		// An interrupt also reaches the git being waited for, so an ended ctx
+		// stays an error.
+		if cut := ctx.Err(); cut != nil {
+			return nil, fmt.Errorf("the check of the pages' lengths was cut short: %w", cut)
+		}
+		return docscheck.LengthNotChecked(err), nil
+	}
+	return docscheck.Length(pages, docs), nil
 }

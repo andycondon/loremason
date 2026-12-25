@@ -49,15 +49,35 @@ var kinds = []Kind{"readme", "using", "how-it-works", Runbook, "reference"}
 
 // Area says what kind of page some folders and pages hold.
 type Area struct {
-	Kind  Kind     `yaml:"kind"`
-	Paths []string `yaml:"paths"` // folders or single pages, relative to the repo's top level, with slashes
+	Kind     Kind     `yaml:"kind"`
+	Paths    []string `yaml:"paths"`     // folders or single pages, relative to the repo's top level, with slashes
+	MaxWords *int     `yaml:"max_words"` // the word limit of each page it holds; nil when none is given
 }
+
+// defaultWordLimit is the word limit of a page whose area sets none.
+const defaultWordLimit = 2500
 
 // KindOf is the kind of page, a path relative to the top level: that of the
 // area whose path is the page or a folder above it, the longest such path
 // deciding. It is "" when no area holds the page.
 func (d Docs) KindOf(page string) Kind {
-	var kind Kind
+	return d.areaOf(page).Kind
+}
+
+// WordLimit is the most words page, a path relative to the top level, may
+// have: the limit of the area that decides its kind, or 2500 when that area
+// sets none or no area holds the page. A wider area's limit isn't taken.
+func (d Docs) WordLimit(page string) int {
+	if limit := d.areaOf(page).MaxWords; limit != nil {
+		return *limit
+	}
+	return defaultWordLimit
+}
+
+// areaOf is the area whose path is page or a folder above it, the longest such
+// path deciding, or the zero Area when no area holds the page.
+func (d Docs) areaOf(page string) Area {
+	var area Area
 	longest := -1
 	for _, a := range d.Areas {
 		for _, p := range a.Paths {
@@ -68,11 +88,11 @@ func (d Docs) KindOf(page string) Kind {
 				continue
 			}
 			if length > longest {
-				kind, longest = a.Kind, length
+				area, longest = a, length
 			}
 		}
 	}
-	return kind
+	return area
 }
 
 // Linter is one of the repo's own linters.
@@ -178,6 +198,9 @@ func checkAreas(areas []Area) error {
 			}
 			seen[p] = true
 			a.Paths[j] = p
+		}
+		if a.MaxWords != nil && *a.MaxWords < 1 {
+			return fmt.Errorf("docs.areas[%d].max_words is %d; give a number of 1 or more", i, *a.MaxWords)
 		}
 	}
 	return nil

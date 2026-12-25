@@ -93,6 +93,8 @@ func TestParseRefuses(t *testing.T) {
 		"an area with no paths":       {"docs:\n  areas:\n    - {kind: runbook}\n", "docs.areas[0].paths is missing"},
 		"an area with empty paths":    {"docs:\n  areas:\n    - {kind: runbook, paths: []}\n", "docs.areas[0].paths is missing"},
 		"a blank path":                {"docs:\n  areas:\n    - {kind: runbook, paths: [a, ' ']}\n", "docs.areas[0].paths[1] is blank"},
+		"a limit of zero":             {"docs:\n  areas:\n    - {kind: runbook, paths: [a], max_words: 0}\n", "docs.areas[0].max_words"},
+		"a limit below zero":          {"docs:\n  areas:\n    - {kind: readme, paths: [a]}\n    - {kind: runbook, paths: [b], max_words: -5}\n", "docs.areas[1].max_words"},
 		"an absolute path":            {"docs:\n  areas:\n    - {kind: runbook, paths: [/a]}\n", "docs.areas[0].paths[0]"},
 		"a path that leads out":       {"docs:\n  areas:\n    - {kind: runbook, paths: [a/../..]}\n", "docs.areas[0].paths[0]"},
 		"a path above the top":        {"docs:\n  areas:\n    - {kind: runbook, paths: [../a]}\n", "docs.areas[0].paths[0]"},
@@ -137,6 +139,52 @@ func TestParseReadsTheAreas(t *testing.T) {
 		{Kind: "how-it-works", Paths: []string{"docs/how"}},
 		{Kind: "reference", Paths: []string{"docs/reference"}},
 	}, p.Docs.Areas)
+}
+
+func TestParseReadsTheWordLimits(t *testing.T) {
+	p, err := repoprofile.Parse([]byte(`docs:
+  areas:
+    - kind: how-it-works
+      paths: [docs/design]
+      max_words: 3000
+    - kind: readme
+      paths: [a]
+      max_words:
+    - kind: using
+      paths: [b]
+      max_words: 1
+    - kind: reference
+      paths: [c]
+`))
+	require.NoError(t, err)
+	require.Len(t, p.Docs.Areas, 4)
+	assert.Equal(t, new(3000), p.Docs.Areas[0].MaxWords)
+	assert.Nil(t, p.Docs.Areas[1].MaxWords)
+	assert.Equal(t, new(1), p.Docs.Areas[2].MaxWords)
+	assert.Nil(t, p.Docs.Areas[3].MaxWords)
+}
+
+// ---- WordLimit ----
+
+func TestWordLimit(t *testing.T) {
+	wide := repoprofile.Area{Kind: "reference", Paths: []string{"."}, MaxWords: new(100)}
+	docs := repoprofile.Area{Kind: "using", Paths: []string{"docs"}, MaxWords: new(200)}
+	unset := repoprofile.Area{Kind: "readme", Paths: []string{"docs/unset"}}
+	page := repoprofile.Area{Kind: "readme", Paths: []string{"docs/long.md"}, MaxWords: new(9000)}
+	for _, areas := range [][]repoprofile.Area{{wide, docs, unset, page}, {page, unset, docs, wide}} {
+		d := repoprofile.Docs{Areas: areas}
+		for name, want := range map[string]int{
+			"other.md":         100,
+			"docs/a.md":        200,
+			"docs/unset/a.md":  2500,
+			"docs/long.md":     9000,
+			"docs-old/long.md": 100,
+		} {
+			assert.Equal(t, want, d.WordLimit(name), name)
+		}
+	}
+	assert.Equal(t, 2500, repoprofile.Docs{Areas: []repoprofile.Area{docs}}.WordLimit("other.md"))
+	assert.Equal(t, 2500, repoprofile.Docs{}.WordLimit("a.md"))
 }
 
 // ---- KindOf ----
