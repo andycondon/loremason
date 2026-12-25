@@ -1,0 +1,8 @@
+name: javascript
+files: ["*.js", "*.mjs"]
+symbols: foreman javascript-symbols
+# TypeScript is pinned below 7: the symbols command loads lib/typescript.js,
+# which TypeScript 7 doesn't have. packs/foreman/jssymbols/tsread's message and
+# internal/slowtest/typescript.go pin the same version: change all three
+# together.
+install: go install github.com/andycondon/loremason/cmd/foreman@latest && npm install -g typescript@6.0.3

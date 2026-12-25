@@ -1,0 +1,13 @@
+{
+  "format": "loremason-symbols/1",
+  "language": "javascript",
+  "symbols": [
+    {"name": "app.js", "kind": "module", "signature": "module app.js", "source_hash": "13a8d0beb4f6662b", "callers": []},
+    {"name": "app.js#start", "kind": "function", "signature": "function start()", "source_hash": "01f2e9d7e8ca4671", "callers": ["app.js"]},
+    {"name": "app.js#Server", "kind": "class", "signature": "class Server", "source_hash": "717984fdfee025f2", "callers": ["app.js#start"]},
+    {"name": "app.js#port", "kind": "const", "signature": "const port", "source_hash": "50c553f28ae2ae09", "callers": ["app.js#start"]},
+    {"name": "lib/util.mjs#format", "kind": "function", "signature": "function format(v)", "source_hash": "3e541955c5e329d4", "callers": ["lib/util.mjs#Formatter"]},
+    {"name": "lib/util.mjs#Formatter", "kind": "class", "signature": "class Formatter", "source_hash": "ab9f0dd65dfe5375", "callers": []},
+    {"name": "lib/util.mjs#pad", "kind": "const", "signature": "const pad", "source_hash": "f1fd3d55e73a5ae2", "callers": ["lib/util.mjs#format"]}
+  ]
+}
