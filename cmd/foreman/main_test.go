@@ -20,7 +20,7 @@ const help = "foreman holds the go toolset's symbol producer and code lookup fil
 	"  markdown-symbols     write the symbol table of the Markdown pages below the current folder to stdout, as JSON\n" +
 	"  javascript-symbols   write the symbol table of the JavaScript files below the current folder to stdout, as JSON\n" +
 	"  lookup               run an MCP server on stdio, offering only the tools --allow names\n" +
-	"  docs                 check a repo's docs as its .loremason.yaml says, save a page's claims or list the doubtful ones\n" +
+	"  docs                 check a repo's docs as its .loremason.yaml says, save a page's claims, list the doubtful ones or record a recheck\n" +
 	"\n" +
 	"Run `foreman <command> --help` for a command's arguments and flags.\n" +
 	"\n" +

@@ -11,9 +11,11 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/vcs"
+	"github.com/andycondon/loremason/packs/foreman/claims"
 	"github.com/andycondon/loremason/packs/foreman/docscheck"
 	"github.com/andycondon/loremason/packs/foreman/repoprofile"
 	"github.com/andycondon/loremason/packs/foreman/toolset"
@@ -42,7 +44,7 @@ var docsFiles = func(top string) ([]string, error) {
 
 var docsCmd = &cli.Command{
 	Name:    "docs",
-	Summary: "check a repo's docs as its .loremason.yaml says, save a page's claims or list the doubtful ones",
+	Summary: "check a repo's docs as its .loremason.yaml says, save a page's claims, list the doubtful ones or record a recheck",
 	Detail: "`check` runs each linter the profile's docs section lists, in the repo's top\n" +
 		"level, and exits 1 when one that isn't marked warn_only finds something.\n" +
 		"It also exits 1 when a page's Mermaid diagram doesn't render, which mmdc\n" +
@@ -110,14 +112,36 @@ var docsCmd = &cli.Command{
 		"It needs no .loremason.yaml and no workspace, and exits 0\n" +
 		"whether or not it lists a claim. Saving a claim again takes it off the list.\n" +
 		"The claims file of a page that was removed or renamed has to be deleted by\n" +
-		"hand.",
+		"hand.\n" +
+		"\n" +
+		"`rechecked <page> --listed <n> --changed <n> --tokens <n>` records that a\n" +
+		"page's doubtful claims were rechecked: how many `due` had listed, how many\n" +
+		"of those needed a change, and the tokens the recheck used. `--changed`\n" +
+		"counts the listed claims whose sentence was wrong or misleading. It adds a\n" +
+		"line of JSON, with today's date, to .loremason-rechecks.jsonl in the repo's\n" +
+		"top level, which holds the rechecks of all its pages and is meant to be\n" +
+		"committed with them. It needs no .loremason.yaml and no workspace.",
 	Args:     []string{"action", "page"},
 	Optional: true,
 	Setup: func(fs *flag.FlagSet) cli.Action {
 		keep := fs.Bool("keep", false, "with save, change only the claims given or dropped")
+		listed := fs.Int("listed", 0, "with rechecked, how many claims due had listed")
+		changed := fs.Int("changed", 0, "with rechecked, how many of the listed claims needed a change")
+		tokens := fs.Int("tokens", 0, "with rechecked, the tokens the recheck used")
 		return func(env *cli.Env, args []string) error {
-			if *keep && (args[0] == "check" || args[0] == "due") {
+			if *keep && (args[0] == "check" || args[0] == "due" || args[0] == "rechecked") {
 				return cli.Usagef("docs %s takes no --keep; only save does", args[0])
+			}
+			// given holds the flags on the command line: a count of 0 is one too.
+			given := map[string]bool{}
+			fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+			counts := []string{"listed", "changed", "tokens"}
+			if args[0] == "check" || args[0] == "save" || args[0] == "due" {
+				for _, name := range counts {
+					if given[name] {
+						return cli.Usagef("docs %s takes no --%s; only rechecked does", args[0], name)
+					}
+				}
 			}
 			switch args[0] {
 			case "check":
@@ -135,8 +159,21 @@ var docsCmd = &cli.Command{
 					return cli.Usagef("docs due takes no page")
 				}
 				return runDocsDue(env)
+			case "rechecked":
+				if len(args) < 2 {
+					return cli.Usagef("docs rechecked needs the page that was rechecked")
+				}
+				for _, name := range counts {
+					if !given[name] {
+						return cli.Usagef("docs rechecked needs --%s", name)
+					}
+				}
+				return runDocsRechecked(env, claims.Recheck{
+					Date: time.Now().Format(time.DateOnly), Page: args[1],
+					Listed: *listed, Changed: *changed, Tokens: *tokens,
+				})
 			}
-			return cli.Usagef("%s isn't something docs does; give check, save or due", args[0])
+			return cli.Usagef("%s isn't something docs does; give check, save, due or rechecked", args[0])
 		}
 	},
 }

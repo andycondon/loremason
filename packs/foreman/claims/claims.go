@@ -1,9 +1,10 @@
 // Package claims holds the claims of a docs page and the lines that prove them,
-// for foreman docs save, and finds the claims that may no longer hold, for
-// foreman docs due. It needs no loremason workspace. Departs from the
-// testing method's disk-row adapter rule: Write writes the disk directly,
-// without a port, because writing the claims file is all the package does to
-// the disk.
+// for foreman docs save, finds the claims that may no longer hold, for foreman
+// docs due, and records each recheck of them, for foreman docs rechecked. It
+// needs no loremason workspace. Departs from the testing method's disk-row
+// adapter rule: Write and AddRecheck write the disk directly, without a port,
+// because writing a claims file and the record of rechecks is all the package
+// does to the disk.
 package claims
 
 // Saved is what a claims file holds: one page's claims.
