@@ -5,7 +5,6 @@ package main
 import (
 	"context"
 	"errors"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,9 +28,7 @@ func repoTop(t *testing.T) string {
 
 func realCases(t *testing.T) []evalCase {
 	t.Helper()
-	files, err := fs.Sub(embedded, "cases")
-	require.NoError(t, err)
-	cases, err := readCases(files)
+	cases, err := casesToRun("")
 	require.NoError(t, err)
 	require.NotEmpty(t, cases)
 	return cases
@@ -43,10 +40,6 @@ func prepared(t *testing.T, repo string, c evalCase) string {
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, os.RemoveAll(folder)) })
 	return folder
-}
-
-func claimsPath(c evalCase) string {
-	return strings.TrimSuffix(c.Page, ".md") + ".claims.yaml"
 }
 
 // tree is the files of a commit: each path's mode and object, which is the
@@ -108,40 +101,44 @@ func TestWhatTheCheckerCanSeeInACase(t *testing.T) {
 
 func TestWhatTheRecheckIsGiven(t *testing.T) {
 	repo := repoTop(t)
-	rechecks := 0
+	var rechecks []evalCase
 	for _, c := range realCases(t) {
-		if len(c.Versions) != 2 {
-			continue
+		if len(c.Versions) == 2 {
+			rechecks = append(rechecks, c)
 		}
-		rechecks++
-		folder := prepared(t, repo, c)
-
-		data, err := os.ReadFile(filepath.Join(folder, filepath.FromSlash(claimsPath(c))))
-		require.NoError(t, err)
-		var claims struct {
-			Claims []struct {
-				Proofs []any `yaml:"proofs"`
-			} `yaml:"claims"`
-		}
-		require.NoError(t, yaml.Unmarshal(data, &claims))
-		assert.Len(t, claims.Claims, 50)
-		for i, claim := range claims.Claims {
-			assert.NotEmpty(t, claim.Proofs, "claim %d", i+1)
-		}
-
-		// The page and the claims are the same in both commits, whatever the
-		// versions themselves held there.
-		diff := func(dir, from, to string) string {
-			return slowtest.Git(t, dir, "diff", "--full-index", "--no-renames", from, to, "--",
-				".", ":(exclude)"+c.Page, ":(exclude)"+claimsPath(c))
-		}
-		want := diff(repo, c.Versions[0], c.Versions[1])
-		require.NotEmpty(t, want)
-		assert.Equal(t, want, diff(folder, "HEAD~1", "HEAD"))
-		assert.NotContains(t, slowtest.Git(t, folder, "diff", "--name-only", "HEAD~1", "HEAD"), c.Page)
-		assert.NotContains(t, slowtest.Git(t, folder, "diff", "--name-only", "HEAD~1", "HEAD"), claimsPath(c))
 	}
-	assert.Equal(t, 1, rechecks)
+	assert.Len(t, rechecks, 1)
+	for _, c := range rechecks {
+		t.Run(c.Name, func(t *testing.T) {
+			t.Parallel()
+			folder := prepared(t, repo, c)
+
+			data, err := os.ReadFile(filepath.Join(folder, filepath.FromSlash(claimsPath(c))))
+			require.NoError(t, err)
+			var claims struct {
+				Claims []struct {
+					Proofs []any `yaml:"proofs"`
+				} `yaml:"claims"`
+			}
+			require.NoError(t, yaml.Unmarshal(data, &claims))
+			assert.Len(t, claims.Claims, 50)
+			for i, claim := range claims.Claims {
+				assert.NotEmpty(t, claim.Proofs, "claim %d", i+1)
+			}
+
+			// The page and the claims are the same in both commits, whatever the
+			// versions themselves held there.
+			diff := func(dir, from, to string) string {
+				return slowtest.Git(t, dir, "diff", "--full-index", "--no-renames", from, to, "--",
+					".", ":(exclude)"+c.Page, ":(exclude)"+claimsPath(c))
+			}
+			want := diff(repo, c.Versions[0], c.Versions[1])
+			require.NotEmpty(t, want)
+			assert.Equal(t, want, diff(folder, "HEAD~1", "HEAD"))
+			assert.NotContains(t, slowtest.Git(t, folder, "diff", "--name-only", "HEAD~1", "HEAD"), c.Page)
+			assert.NotContains(t, slowtest.Git(t, folder, "diff", "--name-only", "HEAD~1", "HEAD"), claimsPath(c))
+		})
+	}
 }
 
 func TestACommitThatIsNotThere(t *testing.T) {

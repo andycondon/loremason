@@ -13,7 +13,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"text/tabwriter"
 
@@ -38,11 +37,7 @@ var listCmd = &cli.Command{
 	Summary: "list the eval's cases",
 	Setup: func(*flag.FlagSet) cli.Action {
 		return func(env *cli.Env, _ []string) error {
-			files, err := fs.Sub(embedded, "cases")
-			if err != nil {
-				return err
-			}
-			cases, err := readCases(files)
+			cases, err := casesToRun("")
 			if err != nil {
 				return err
 			}

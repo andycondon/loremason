@@ -15,6 +15,11 @@ import (
 	"time"
 )
 
+// claimsPath is the place of the claims file of the case c's page, beside it.
+func claimsPath(c evalCase) string {
+	return strings.TrimSuffix(c.Page, ".md") + ".claims.yaml"
+}
+
 // prepare makes the folder a checker works in for the case c: a new git
 // repository in a new temporary folder, which the caller removes. repo is a
 // checkout of loremason. With one version the folder's one commit holds that
@@ -53,7 +58,7 @@ func prepare(ctx context.Context, repo string, c evalCase) (folder string, err e
 	}
 	added := map[string]string{c.Page: c.PageText}
 	if len(c.Versions) == 2 {
-		added[strings.TrimSuffix(c.Page, ".md")+".claims.yaml"] = c.Claims
+		added[claimsPath(c)] = c.Claims
 	}
 	for i, version := range c.Versions {
 		if err := clearFiles(folder); err != nil {
