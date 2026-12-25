@@ -24,6 +24,7 @@ file_var() {
   file_var SKILL_MD plugins/foreman/skills/build/SKILL.md
   file_var RUN_PLANNER_MD plugins/foreman/agents/run-planner.md
   file_var TASK_WRITER_MD plugins/foreman/agents/task-writer.md
+  file_var COMMAND_RUNNER_MD plugins/foreman/agents/command-runner.md
   # WORKFLOWTEST_ONLY, when set, is a JavaScript regular expression: only the tests whose names match it run
   printf 'var ONLY = "%s"\n' "$(printf '%s' "${WORKFLOWTEST_ONLY:-}" | sed 's/[\\"]/\\&/g')"
   cat tools/workflowtest/fake.js tools/workflowtest/tests.js

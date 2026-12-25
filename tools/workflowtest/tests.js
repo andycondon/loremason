@@ -209,10 +209,10 @@ test('every agent a run of four briefs with findings starts', async function () 
   eq('labels', labels().filter(function (l) { return !/^(write tasks|[a-z ]+: [^\/]+(\/[^\/]+)?)$/.test(l) || parts.indexOf(l.split(': ')[0]) < 0 }), [])
   eq('a wave at once', MAXINFLIGHT, 2)
   var types = {}
-  CALLS.forEach(function (c) { types[c.opts.agentType || 'run step'] = true })
-  eq('nothing drafts a contract, reviews a task or measures', Object.keys(types).sort(), ['foreman:implementer', 'foreman:run-planner', 'foreman:task-writer', 'loremason:reviewer', 'run step'])
+  CALLS.forEach(function (c) { types[c.opts.agentType] = true })
+  eq('nothing drafts a contract, reviews a task or measures', Object.keys(types).sort(), ['foreman:command-runner', 'foreman:implementer', 'foreman:run-planner', 'foreman:task-writer', 'loremason:reviewer'])
   eq('no contract, task review or measure asked for', CALLS.filter(function (c) { return /change.contract|task-review|measur/i.test(c.prompt) }).map(function (c) { return c.label }), [])
-  eq('steps are cheap', CALLS.filter(function (c) { return c.label.indexOf('mason: ') === 0 && (c.opts.model !== 'sonnet' || c.opts.effort !== 'low') }), [])
+  eq('steps are cheap', CALLS.filter(function (c) { return c.label.indexOf('mason: ') === 0 && (c.opts.model !== 'haiku' || c.opts.effort !== 'low') }), [])
   eq('briefs are built with their models', [calls('build: A/B1')[0].opts.model, calls('build: A/B2')[0].opts.model], ['haiku', 'sonnet'])
 })
 
@@ -319,6 +319,54 @@ test('a task in review is checked and reviewed', async function () {
   setup([task('A', { status: 'in_review' })])
   await runScript()
   eq('from the check', keys(), ['check-task A', 'review code: A', 'finish-task A'])
+})
+
+// ---- the command agent ----
+
+var COMMAND_AGENT = 'foreman:command-runner'
+var COMMAND_STEPS = ['check-wave', 'check-task', 'finish-task', 'stop-task']
+function agentOf(c) { return [c.opts.agentType, c.opts.model] }
+
+test('Every command step runs on Haiku', async function () {
+  setup([task('A'), task('B', { suite: [false, false] })])
+  await runScript()
+  eq('one finishes, one stops', [WORLD.tasks.A.status, WORLD.tasks.B.status], ['finished', 'stopped'])
+  var steps = CALLS.filter(function (c) { return c.label.indexOf('mason: ') === 0 })
+  COMMAND_STEPS.forEach(function (s) {
+    eq('ran ' + s, steps.some(function (c) { return c.key.indexOf(s + ' ') === 0 }), true)
+  })
+  steps.forEach(function (c) { eq(c.key, agentOf(c), [COMMAND_AGENT, 'haiku']) })
+})
+
+test('A command step tried again is still on Haiku', async function () {
+  for (var i = 0; i < COMMAND_STEPS.length; i++) {
+    var key = COMMAND_STEPS[i] + ' A'
+    // only a task that stops has a stop-task step
+    setup([task('A', { suite: COMMAND_STEPS[i] === 'stop-task' ? [false, false] : [] })])
+    REPLIES[key] = [null]
+    await runScript()
+    eq('both tries of ' + key, calls(key).slice(0, 2).map(agentOf), [[COMMAND_AGENT, 'haiku'], [COMMAND_AGENT, 'haiku']])
+    has('the second is a retry of ' + key, prompt(key, 1), 'An earlier try')
+  }
+})
+
+test('Agents that think are not moved to it', async function () {
+  var t = fourBriefs()
+  t.suite = [false, true]
+  setup([t], { unwritten: true })
+  await runScript()
+  var thought = ['write tasks', 'plan: A', 'review plan: A', 'fix plan: A', 'build: A/B1', 'repair: A', 'review code: A', 'plan fixes: A', 'build: A/F1']
+  thought.forEach(function (key) {
+    eq('happened: ' + key, calls(key).length, 1)
+    eq(key, calls(key).filter(function (c) { return c.opts.agentType === COMMAND_AGENT }).length, 0)
+  })
+})
+
+test('The command agent has only Bash', async function () {
+  // no tools setting would allow every tool, so it has to be there
+  var settings = (COMMAND_RUNNER_MD.match(/^---\n([\s\S]*?)\n---\n/) || ['', ''])[1]
+  var tools = (settings.match(/^tools:(.*)$/m) || ['', ''])[1]
+  eq('tools allowed', tools.split(',').map(function (s) { return s.trim() }), ['Bash'])
 })
 
 // ---- a call with no result ----
