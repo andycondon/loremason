@@ -4,6 +4,7 @@ package tsread_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -80,6 +81,76 @@ helper();
 	assert.Equal(t, map[string][]string{"": {"lib/b.mjs#helper"}}, used(files[1]))
 	assert.Equal(t, map[string][]string{"own": {"c.js#helper"}}, used(files[2]))
 	assert.Equal(t, map[string][]string{"mine": {"d.js#helper"}}, used(files[3]))
+}
+
+func TestReadFindsAUseAtTheEndOfALongChain(t *testing.T) {
+	chain := strings.Repeat("'a' + ", 2999) + "last()"
+	files := read(t,
+		jssymbols.Source{Name: "long.js", Text: "function last() {}\nfunction chain() { return " + chain + "; }\n"},
+		jssymbols.Source{Name: "small.js", Text: "function one() {}\n"},
+	)
+
+	assert.Equal(t, map[string][]string{"chain": {"long.js#last"}}, used(files[0]))
+	require.Len(t, files[1].Decls, 1)
+}
+
+func TestReadSaysWhatADestructuredNameUses(t *testing.T) {
+	files := read(t,
+		jssymbols.Source{Name: "a.js", Text: `import * as ns from './b.js';
+function taken() { const {other, renamed: r} = ns; return r; }
+function nested() { const {deep: {inner}} = ns; }
+function reexported() { const {again} = ns; }
+function left() { const {...rest} = ns; const [other] = ns; }
+function unknown() { const {stray} = missing; return stray; }
+const {own} = ns;
+`},
+		jssymbols.Source{Name: "b.js", Text: `export function other() {}
+export function renamed() {}
+export function rest() {}
+export function own() {}
+function inner() {}
+export const deep = {inner};
+export {far as again} from './c.js';
+`},
+		jssymbols.Source{Name: "c.js", Text: "export function far() {}\n"},
+	)
+
+	assert.Equal(t, map[string][]string{
+		"taken":      {"b.js#other", "b.js#renamed"},
+		"nested":     {"b.js#deep"},
+		"reexported": {"c.js#far"},
+		"own":        {"b.js#own"},
+	}, used(files[0]))
+}
+
+func TestReadFollowsImportsToTheDeclaration(t *testing.T) {
+	files := read(t,
+		jssymbols.Source{Name: "a.js", Text: `import {plain} from './plain';
+import {module} from './module';
+import {folder} from './folder';
+import {modules} from './modules';
+import {x} from './again.js';
+function bare() { plain(); }
+function mjs() { module(); }
+function indexJS() { folder(); }
+function indexMJS() { modules(); }
+function reexported() { x(); }
+`},
+		jssymbols.Source{Name: "plain.js", Text: "export function plain() {}\n"},
+		jssymbols.Source{Name: "module.mjs", Text: "export function module() {}\n"},
+		jssymbols.Source{Name: "folder/index.js", Text: "export function folder() {}\n"},
+		jssymbols.Source{Name: "modules/index.mjs", Text: "export function modules() {}\n"},
+		jssymbols.Source{Name: "again.js", Text: "export {far as x} from './far.js';\n"},
+		jssymbols.Source{Name: "far.js", Text: "export function far() {}\n"},
+	)
+
+	assert.Equal(t, map[string][]string{
+		"bare":       {"plain.js#plain"},
+		"mjs":        {"module.mjs#module"},
+		"indexJS":    {"folder/index.js#folder"},
+		"indexMJS":   {"modules/index.mjs#modules"},
+		"reexported": {"far.js#far"},
+	}, used(files[0]))
 }
 
 func TestReadLeavesOutTextThatOnlyLooksLikeCode(t *testing.T) {

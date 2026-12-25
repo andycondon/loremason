@@ -130,12 +130,21 @@ function declarations(sf, file, statement) {
 // referred returns the Refs that an identifier is a use of.
 function referred(id) {
   const parent = id.parent;
-  // A declaration's own name isn't a use of it.
-  if (parent.name === id && (ts.isFunctionDeclaration(parent) || ts.isClassDeclaration(parent) ||
-      ts.isVariableDeclaration(parent) || ts.isBindingElement(parent))) return [];
-  let symbol = ts.isShorthandPropertyAssignment(parent) && parent.name === id
-    ? checker.getShorthandAssignmentValueSymbol(parent)
-    : checker.getSymbolAtLocation(id);
+  let symbol;
+  // In {other} = value, other also names the property it takes from value.
+  if (ts.isBindingElement(parent) && parent.name === id && ts.isObjectBindingPattern(parent.parent) &&
+      !parent.propertyName && !parent.dotDotDotToken) {
+    symbol = checker.getTypeAtLocation(parent.parent).getProperty(id.text);
+    // A value of unknown type takes its properties from the pattern itself.
+    if (symbol && (symbol.declarations || []).includes(parent)) return [];
+  } else if (parent.name === id && (ts.isFunctionDeclaration(parent) || ts.isClassDeclaration(parent) ||
+      ts.isVariableDeclaration(parent) || ts.isBindingElement(parent))) {
+    return []; // A declaration's own name isn't a use of it.
+  } else if (ts.isShorthandPropertyAssignment(parent) && parent.name === id) {
+    symbol = checker.getShorthandAssignmentValueSymbol(parent);
+  } else {
+    symbol = checker.getSymbolAtLocation(id);
+  }
   const own = (s) => ((s && s.declarations) || []).flatMap((d) => refs.get(d) || []);
   const found = own(symbol);
   if (found.length === 0 && symbol && symbol.flags & ts.SymbolFlags.Alias) {
@@ -144,12 +153,22 @@ function referred(id) {
   return found;
 }
 
-// uses adds to into the Refs of every reference in node.
+// uses adds to into the Refs of every reference in node, in source order. It
+// keeps its own stack: a long expression makes a tree too deep to recurse over.
 function uses(node, into) {
-  if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return;
-  if (ts.isExportAssignment(node) && ts.isIdentifier(node.expression)) return;
-  if (ts.isIdentifier(node)) into.push(...referred(node));
-  ts.forEachChild(node, (child) => uses(child, into));
+  const todo = [node];
+  while (todo.length > 0) {
+    const next = todo.pop();
+    if (ts.isImportDeclaration(next) || ts.isExportDeclaration(next)) continue;
+    if (ts.isExportAssignment(next) && ts.isIdentifier(next.expression)) continue;
+    if (ts.isIdentifier(next)) into.push(...referred(next));
+    const children = [];
+    ts.forEachChild(next, (child) => {
+      children.push(child);
+    });
+    // The last one pushed is looked at first.
+    for (let i = children.length - 1; i >= 0; i--) todo.push(children[i]);
+  }
 }
 
 // Every declaration is listed before any use is looked for.
