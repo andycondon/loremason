@@ -30,7 +30,7 @@ var app = &cli.App{
 	Name:     "doc-checker",
 	Version:  version.Loremason,
 	Summary:  "doc-checker holds the doc checker's eval, which scores the checker on cases with known answers.",
-	Commands: []*cli.Command{listCmd},
+	Commands: []*cli.Command{listCmd, runCmd},
 }
 
 var listCmd = &cli.Command{

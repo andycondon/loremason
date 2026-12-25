@@ -1,0 +1,10 @@
+build-runs
+  run 1: 1 of 11 found, 1 untrue, 1000 tokens
+  run 2: failed: ask the checker: claude said no: it is busy
+build-runs-recheck
+  run 1: 1 of 11 found, 1 untrue, 3000 tokens
+  run 2: 1 of 11 found, 1 untrue, 4000 tokens
+staying-current
+  run 1: 1 of 13 found, 1 untrue, 5000 tokens
+  run 2: 1 of 13 found, 1 untrue, 6000 tokens
+results: <results file>
