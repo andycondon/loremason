@@ -159,6 +159,25 @@ func TestDocsSaveLeavesTheClaimsFileWhenAClaimIsRefused(t *testing.T) {
 	}
 }
 
+func TestDocsSaveRefusesAFileThatLeadsOutOfTheRepo(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "secret.toml")
+	require.NoError(t, os.WriteFile(outside, []byte("key = 1\n"), 0o644))
+	saveRepo(t, saveFiles)
+	require.NoError(t, os.Symlink(outside, "link.toml"))
+	code, _, stderr := save(t, "docs/guide.md", oneClaim)
+	require.Equal(t, 0, code, stderr)
+	before := readText(t, "docs/guide.claims.yaml")
+
+	code, stdout, stderr := save(t, "docs/guide.md",
+		"claims:\n  - text: It holds.\n    basis: told\n    proofs:\n      - file: link.toml\n        lines: 1\n")
+
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stdout)
+	assert.Contains(t, stderr, `claim 1 ("It holds.")`)
+	assert.Contains(t, stderr, "link.toml")
+	assert.Equal(t, before, readText(t, "docs/guide.claims.yaml"))
+}
+
 func TestDocsRefusesMistakenArguments(t *testing.T) {
 	for _, row := range []struct {
 		args []string

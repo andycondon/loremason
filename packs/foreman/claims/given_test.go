@@ -44,11 +44,38 @@ func TestParseGivenAllowsNoClaims(t *testing.T) {
 	}
 }
 
+func TestParseGivenKeepsABlankItemInItsPlace(t *testing.T) {
+	proof := claims.Place{File: "a.go", First: 1, Last: 1}
+	want := []claims.Given{
+		{},
+		{Text: "It builds.", Basis: "told", Proofs: []claims.Place{{}, proof}},
+	}
+	for name, input := range map[string]string{
+		"YAML": `claims:
+  -
+  - text: It builds.
+    basis: told
+    proofs:
+      - ~
+      - {file: a.go, lines: 1}
+`,
+		"JSON": `{"claims":[null,{"text":"It builds.","basis":"told","proofs":[null,{"file":"a.go","lines":1}]}]}`,
+	} {
+		got, err := claims.ParseGiven([]byte(input))
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: got %+v, %v; want %+v", name, got, err, want)
+		}
+	}
+}
+
 func TestParseGivenRefuses(t *testing.T) {
 	proof := func(keys string) string {
 		return "claims:\n- {text: First., proofs: []}\n- text: |\n    Second\n    claim.\n  proofs:\n  - {file: a.go" + keys + "}\n"
 	}
 	named := []string{`claim 2 ("Second claim.")`, "a.go"}
+	shape := func(line string) []string {
+		return []string{line + ": a value of the wrong shape", "`claims` is a list", "`proofs` a list", "`whole` is true or false"}
+	}
 	for name, c := range map[string]struct {
 		input string
 		says  []string
@@ -66,11 +93,23 @@ func TestParseGivenRefuses(t *testing.T) {
 		"both lines and whole":     {proof(", lines: 3, whole: true"), append([]string{"not both"}, named...)},
 		"neither lines nor whole":  {proof(""), append([]string{"neither"}, named...)},
 		"a blank lines":            {proof(", lines: "), append([]string{"neither"}, named...)},
+		"after a blank claim": {
+			"claims:\n-\n- {text: Second., proofs: [{file: a.go}]}\n",
+			[]string{`claim 2 ("Second.")`, "a.go", "neither"},
+		},
+		"claims that are a map":           {"claims: {text: a}\n", shape("line 1")},
+		"claims starting with a break":    {`claims: "\nabc"`, shape("line 1")},
+		"proofs with an early line break": {"claims:\n- {text: a, proofs: \"ab\\ncdefghijkl\"}\n", shape("line 2")},
+		"a text that is a list":           {"claims:\n- {text: [a]}\n", shape("line 2")},
+		"an unknown key with a break":     {`{"claims":[],"a\nb":1}`, []string{"unknown key a\nb"}},
 	} {
 		_, err := claims.ParseGiven([]byte(c.input))
 		if err == nil {
 			t.Errorf("%s: no error", name)
 			continue
+		}
+		if strings.Contains(err.Error(), "claims.given") {
+			t.Errorf("%s: %q names a Go type", name, err)
 		}
 		for _, say := range c.says {
 			if !strings.Contains(err.Error(), say) {

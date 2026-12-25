@@ -30,5 +30,5 @@ func TestDocsSaveNamesTheFunctionInAJavaScriptFile(t *testing.T) {
 	require.Len(t, saved.Claims[0].Proofs, 1)
 	proof := saved.Claims[0].Proofs[0]
 	assert.Equal(t, "  return new Server(port);", proof.Lines)
-	assert.Contains(t, proof.Name, "start")
+	assert.Equal(t, "start", proof.Name)
 }

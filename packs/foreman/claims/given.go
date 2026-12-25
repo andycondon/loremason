@@ -30,13 +30,13 @@ type Place struct {
 type given struct {
 	// Claims is a pointer so that a missing or blank key differs from an
 	// empty list.
-	Claims *[]givenClaim `yaml:"claims"`
+	Claims *[]*givenClaim `yaml:"claims"`
 }
 
 type givenClaim struct {
-	Text   string       `yaml:"text"`
-	Basis  string       `yaml:"basis"`
-	Proofs []givenPlace `yaml:"proofs"`
+	Text   string        `yaml:"text"`
+	Basis  string        `yaml:"basis"`
+	Proofs []*givenPlace `yaml:"proofs"`
 }
 
 type givenPlace struct {
@@ -47,7 +47,8 @@ type givenPlace struct {
 
 // ParseGiven reads the claims a caller gives, as YAML or JSON. A claim with no
 // text, proof or basis, or an unknown basis, and lines that a file doesn't have
-// are not refused here.
+// are not refused here. Nor is a blank claim or proof: it keeps its place in its
+// list, as an empty Given or Place.
 func ParseGiven(data []byte) ([]Given, error) {
 	var g given
 	dec := yaml.NewDecoder(bytes.NewReader(data))
@@ -63,8 +64,15 @@ func ParseGiven(data []byte) ([]Given, error) {
 	}
 	out := make([]Given, len(*g.Claims))
 	for i, c := range *g.Claims {
+		if c == nil {
+			continue
+		}
 		out[i] = Given{Text: c.Text, Basis: c.Basis}
 		for _, p := range c.Proofs {
+			if p == nil {
+				out[i].Proofs = append(out[i].Proofs, Place{})
+				continue
+			}
 			place, err := p.place()
 			if err != nil {
 				return nil, fmt.Errorf("claim %d (%q), %s: %w", i+1, symbols.OneLine(c.Text), p.File, err)
@@ -109,9 +117,19 @@ func (p givenPlace) place() (Place, error) {
 	return Place{File: p.File, First: first, Last: last}, nil
 }
 
-var unknownKey = regexp.MustCompile(`^(line \d+): field (.*) not found in type \S+$`)
+// The library's messages can hold a line break, from a key or from the start of
+// a value, so both patterns let . match one.
+var (
+	unknownKey = regexp.MustCompile(`(?s)^(line \d+): field (.*) not found in type \S+$`)
+	wrongShape = regexp.MustCompile(`(?s)^(line \d+): cannot unmarshal .* into \S+$`)
+)
 
-// plain says what the YAML library found wrong without naming Go types.
+const whatKeysTake = "`claims` is a list of claims and `proofs` a list of proofs, each written as keys and values; " +
+	"`text`, `basis` and `file` are text; `whole` is true or false"
+
+// plain rewords the YAML library's messages about an unknown key and a value of
+// the wrong shape, which name Go types, keeping their line numbers. Other errors
+// come back as they are.
 func plain(err error) error {
 	var te *yaml.TypeError
 	if !errors.As(err, &te) {
@@ -119,7 +137,8 @@ func plain(err error) error {
 	}
 	faults := make([]string, len(te.Errors))
 	for i, f := range te.Errors {
-		faults[i] = unknownKey.ReplaceAllString(f, "$1: unknown key $2")
+		f = unknownKey.ReplaceAllString(f, "$1: unknown key $2")
+		faults[i] = wrongShape.ReplaceAllString(f, "$1: a value of the wrong shape: "+whatKeysTake)
 	}
 	return errors.New(strings.Join(faults, "\n"))
 }

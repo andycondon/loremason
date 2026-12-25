@@ -16,8 +16,8 @@ import (
 )
 
 // runDocsSave saves the claims given on stdin as the claims of page, a path
-// from the top level of the repo that holds the current folder. It writes
-// nothing when it fails. An interrupt or SIGTERM stops the reading of
+// from the top level of the repo that holds the current folder. It reads no file
+// through a symlink that leads out of the repo. It writes nothing when it fails. An interrupt or SIGTERM stops the reading of
 // JavaScript files.
 func runDocsSave(env *cli.Env, page string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -39,7 +39,12 @@ func runDocsSave(env *cli.Env, page string) error {
 	if err != nil {
 		return err
 	}
-	saved, err := claims.Prove(ctx, page, given, os.DirFS(top), toolsets, tsread.Read)
+	root, err := os.OpenRoot(top)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	saved, err := claims.Prove(ctx, page, given, root.FS(), toolsets, tsread.Read)
 	if err != nil {
 		return err
 	}
