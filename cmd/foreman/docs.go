@@ -42,7 +42,7 @@ var docsFiles = func(top string) ([]string, error) {
 
 var docsCmd = &cli.Command{
 	Name:    "docs",
-	Summary: "check a repo's docs as its .loremason.yaml says",
+	Summary: "check a repo's docs as its .loremason.yaml says, or save a page's claims",
 	Detail: "`check` runs each linter the profile's docs section lists, in the repo's top\n" +
 		"level, and exits 1 when one that isn't marked warn_only finds something.\n" +
 		"It also exits 1 when a page's Mermaid diagram doesn't render, which mmdc\n" +
@@ -57,14 +57,48 @@ var docsCmd = &cli.Command{
 		"It also warns about a runbook, as the profile lists them, that nobody has\n" +
 		"recorded following.\n" +
 		"It also warns about a page over its word limit: 2500 words, or the\n" +
-		"max_words of its area in the profile's docs.areas.",
-	Args: []string{"action"},
+		"max_words of its area in the profile's docs.areas.\n" +
+		"\n" +
+		"`save <page>` reads a page's claims on standard input, as YAML or JSON,\n" +
+		"copies the lines that prove them and writes them to the page's claims file.\n" +
+		"It needs no .loremason.yaml and no workspace. The page and each proof's\n" +
+		"file are paths from the repo's top level:\n" +
+		"\n" +
+		"  claims:\n" +
+		"    - text: A save with no proof is refused.\n" +
+		"      basis: enforced\n" +
+		"      proofs:\n" +
+		"        - file: prove.go\n" +
+		"          lines: 40-42\n" +
+		"    - text: Nothing is pushed.\n" +
+		"      basis: told\n" +
+		"      proofs:\n" +
+		"        - file: agents/builder.md\n" +
+		"          whole: true\n" +
+		"\n" +
+		"The basis says how strong the proof is: enforced when code makes the claim\n" +
+		"so, told when an agent's instructions say it, and observed when somebody\n" +
+		"saw it in a real run. A proof gives the lines that make the claim true, one\n" +
+		"number or two, or `whole: true` for a claim that something doesn't happen.\n" +
+		"The claims file goes beside the page, named after it with .claims.yaml in\n" +
+		"place of .md. A save replaces the page's claims.",
+	Args:     []string{"action", "page"},
+	Optional: true,
 	Setup: func(*flag.FlagSet) cli.Action {
 		return func(env *cli.Env, args []string) error {
-			if args[0] != "check" {
-				return cli.Usagef("%s isn't something docs does; give check", args[0])
+			switch args[0] {
+			case "check":
+				if len(args) > 1 {
+					return cli.Usagef("docs check takes no page")
+				}
+				return runDocsCheck(env)
+			case "save":
+				if len(args) < 2 {
+					return cli.Usagef("docs save needs the page whose claims it saves")
+				}
+				return runDocsSave(env, args[1])
 			}
-			return runDocsCheck(env)
+			return cli.Usagef("%s isn't something docs does; give check or save", args[0])
 		}
 	},
 }
