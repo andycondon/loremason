@@ -12,8 +12,10 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -32,6 +34,45 @@ type Docs struct {
 	Linters  []Linter  `yaml:"linters"`   // the repo's own linters, in the order they run
 	Programs []Program `yaml:"programs"`  // the programs whose commands and flags the pages name
 	PassOver []string  `yaml:"pass_over"` // texts the check of paths, commands and flags doesn't report, as it prints them
+	Areas    []Area    `yaml:"areas"`     // what kind of page each folder or page holds
+}
+
+// Kind is what kind of page a page is.
+type Kind string
+
+// Runbook is the kind of a page that someone follows to do something on a real
+// system.
+const Runbook Kind = "runbook"
+
+// kinds are the kinds of page a profile can list.
+var kinds = []Kind{"readme", "using", "how-it-works", Runbook, "reference"}
+
+// Area says what kind of page some folders and pages hold.
+type Area struct {
+	Kind  Kind     `yaml:"kind"`
+	Paths []string `yaml:"paths"` // folders or single pages, relative to the repo's top level, with slashes
+}
+
+// KindOf is the kind of page, a path relative to the top level: that of the
+// area whose path is the page or a folder above it, the longest such path
+// deciding. It is "" when no area holds the page.
+func (d Docs) KindOf(page string) Kind {
+	var kind Kind
+	longest := -1
+	for _, a := range d.Areas {
+		for _, p := range a.Paths {
+			length := len(p)
+			if p == "." {
+				length = 0 // the whole repo, which any other path is inside
+			} else if page != p && !strings.HasPrefix(page, p+"/") {
+				continue
+			}
+			if length > longest {
+				kind, longest = a.Kind, length
+			}
+		}
+	}
+	return kind
 }
 
 // Linter is one of the repo's own linters.
@@ -100,7 +141,46 @@ func Parse(data []byte) (Profile, error) {
 			return Profile{}, fmt.Errorf("docs.pass_over[%d] is blank", i)
 		}
 	}
+	if err := checkAreas(w.Docs.Areas); err != nil {
+		return Profile{}, err
+	}
 	return Profile{Docs: *w.Docs}, nil
+}
+
+// checkAreas refuses a faulty area, and writes each path in its shortest form.
+func checkAreas(areas []Area) error {
+	seen := map[string]bool{}
+	for i, a := range areas {
+		if !slices.Contains(kinds, a.Kind) {
+			names := make([]string, len(kinds))
+			for k, kind := range kinds {
+				names[k] = string(kind)
+			}
+			fault := "is missing"
+			if !blank(string(a.Kind)) {
+				fault = fmt.Sprintf("is %q", a.Kind)
+			}
+			return fmt.Errorf("docs.areas[%d].kind %s; give one of %s", i, fault, strings.Join(names, ", "))
+		}
+		if len(a.Paths) == 0 {
+			return fmt.Errorf("docs.areas[%d].paths is missing", i)
+		}
+		for j, written := range a.Paths {
+			if blank(written) {
+				return fmt.Errorf("docs.areas[%d].paths[%d] is blank", i, j)
+			}
+			p := path.Clean(written)
+			if path.IsAbs(p) || p == ".." || strings.HasPrefix(p, "../") {
+				return fmt.Errorf("docs.areas[%d].paths[%d]: %s isn't below the repo's top level", i, j, written)
+			}
+			if seen[p] {
+				return fmt.Errorf("docs.areas[%d].paths[%d]: %s is listed twice", i, j, p)
+			}
+			seen[p] = true
+			a.Paths[j] = p
+		}
+	}
+	return nil
 }
 
 // unknownKey is the YAML library's report of a key no field takes.

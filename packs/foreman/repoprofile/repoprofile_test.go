@@ -87,6 +87,17 @@ func TestParseRefuses(t *testing.T) {
 		"a program with a blank run":  {"docs:\n  programs:\n    - {name: a, run: ' '}\n", "docs.programs[0].run is missing"},
 		"two programs of one name":    {"docs:\n  programs:\n    - {name: a, run: b}\n    - {name: a, run: c}\n", "docs.programs[1].name: two programs are named a"},
 		"a blank text to pass over":   {"docs:\n  pass_over: [a, ' ']\n", "docs.pass_over[1] is blank"},
+		"an unknown area key":         {"docs:\n  areas:\n    - {kind: runbook, paths: [a], when: c}\n", "line 3: the profile has no key when"},
+		"an area with no kind":        {"docs:\n  areas:\n    - {paths: [a]}\n", "docs.areas[0].kind is missing; give one of readme, using, how-it-works, runbook, reference"},
+		"an area of another kind":     {"docs:\n  areas:\n    - {kind: runbok, paths: [a]}\n", `docs.areas[0].kind is "runbok"; give one of readme, using, how-it-works, runbook, reference`},
+		"an area with no paths":       {"docs:\n  areas:\n    - {kind: runbook}\n", "docs.areas[0].paths is missing"},
+		"an area with empty paths":    {"docs:\n  areas:\n    - {kind: runbook, paths: []}\n", "docs.areas[0].paths is missing"},
+		"a blank path":                {"docs:\n  areas:\n    - {kind: runbook, paths: [a, ' ']}\n", "docs.areas[0].paths[1] is blank"},
+		"an absolute path":            {"docs:\n  areas:\n    - {kind: runbook, paths: [/a]}\n", "docs.areas[0].paths[0]"},
+		"a path that leads out":       {"docs:\n  areas:\n    - {kind: runbook, paths: [a/../..]}\n", "docs.areas[0].paths[0]"},
+		"a path above the top":        {"docs:\n  areas:\n    - {kind: runbook, paths: [../a]}\n", "docs.areas[0].paths[0]"},
+		"a path twice in one area":    {"docs:\n  areas:\n    - {kind: runbook, paths: [a/b, ./a/b]}\n", "docs.areas[0].paths[1]: a/b is listed twice"},
+		"a path in two areas":         {"docs:\n  areas:\n    - {kind: runbook, paths: [a]}\n    - {kind: readme, paths: [a/]}\n", "docs.areas[1].paths[0]: a is listed twice"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := repoprofile.Parse([]byte(c.in))
@@ -102,6 +113,55 @@ func TestParseKeepsAFaultThatIsNoUnknownKey(t *testing.T) {
 	_, err := repoprofile.Parse([]byte("docs:\n  linters: yes\ncode: {}\n"))
 	require.ErrorContains(t, err, "line 2: cannot unmarshal")
 	assert.ErrorContains(t, err, "line 3: the profile has no key code")
+}
+
+func TestParseReadsTheAreas(t *testing.T) {
+	p, err := repoprofile.Parse([]byte(`docs:
+  areas:
+    - kind: runbook
+      paths: [docs/runbooks/, ./ops.md]
+    - kind: readme
+      paths: [.]
+    - kind: using
+      paths: [docs/using]
+    - kind: how-it-works
+      paths: [docs/how]
+    - kind: reference
+      paths: [docs/reference]
+`))
+	require.NoError(t, err)
+	assert.Equal(t, []repoprofile.Area{
+		{Kind: repoprofile.Runbook, Paths: []string{"docs/runbooks", "ops.md"}},
+		{Kind: "readme", Paths: []string{"."}},
+		{Kind: "using", Paths: []string{"docs/using"}},
+		{Kind: "how-it-works", Paths: []string{"docs/how"}},
+		{Kind: "reference", Paths: []string{"docs/reference"}},
+	}, p.Docs.Areas)
+}
+
+// ---- KindOf ----
+
+func TestKindOf(t *testing.T) {
+	runbooks := repoprofile.Area{Kind: repoprofile.Runbook, Paths: []string{"docs/runbooks", "ops.md"}}
+	readmes := repoprofile.Area{Kind: "readme", Paths: []string{"docs/runbooks/README.md"}}
+	rest := repoprofile.Area{Kind: "reference", Paths: []string{"."}}
+	short := repoprofile.Area{Kind: "using", Paths: []string{"a"}}
+	for _, areas := range [][]repoprofile.Area{{runbooks, readmes, rest, short}, {short, rest, readmes, runbooks}} {
+		d := repoprofile.Docs{Areas: areas}
+		for page, want := range map[string]repoprofile.Kind{
+			"docs/runbooks/a.md":      repoprofile.Runbook,
+			"docs/runbooks/b/c/d.md":  repoprofile.Runbook,
+			"ops.md":                  repoprofile.Runbook,
+			"docs/runbooks/README.md": "readme",
+			"docs/runbooks-old/a.md":  "reference",
+			"a/b.md":                  "using",
+		} {
+			assert.Equal(t, want, d.KindOf(page), page)
+		}
+	}
+	d := repoprofile.Docs{Areas: []repoprofile.Area{runbooks}}
+	assert.Empty(t, d.KindOf("docs/runbooks-old/a.md"))
+	assert.Empty(t, repoprofile.Docs{}.KindOf("a.md"))
 }
 
 // ---- Find ----

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -27,7 +28,9 @@ var docsShell docscheck.Shell = func(dir string, output io.Writer) toolset.Runne
 
 // docsPages lists the pages below the folder top, their names relative to it:
 // for the docs check, a repo's top level, the pages whose links are checked,
-// whose diagrams are rendered and which the style rules are run on; for
+// whose diagrams are rendered, whose names of paths, commands and flags are
+// checked, which the style rules are run on and among which the runbooks are;
+// for
 // markdown-symbols, the current folder. A test replaces it.
 var docsPages = func(top string) ([]string, error) {
 	return vcs.Files(top, "*.md")
@@ -52,7 +55,9 @@ var docsCmd = &cli.Command{
 		"command or flag that a program's `--help` doesn't show, for the programs\n" +
 		"the profile lists. The profile can list text to pass over.\n" +
 		"It also warns when a page breaks one of foreman's style rules, which Vale\n" +
-		"checks.",
+		"checks.\n" +
+		"It also warns about a runbook, as the profile lists them, that nobody has\n" +
+		"recorded following.",
 	Args: []string{"action"},
 	Setup: func(*flag.FlagSet) cli.Action {
 		return func(env *cli.Env, args []string) error {
@@ -67,7 +72,8 @@ var docsCmd = &cli.Command{
 // runDocsCheck checks the docs of the repo that holds the current folder and
 // prints what it found. An interrupt or SIGTERM stops the linter, the link
 // check, the diagram check, the program asked for its help or the style check
-// that is running, with the processes it started.
+// that is running, with the processes it started. The check of the runbooks,
+// which runs last, starts only the git that lists the pages.
 func runDocsCheck(env *cli.Env) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -99,6 +105,11 @@ func runDocsCheck(env *cli.Env) error {
 		return err
 	}
 	report.Findings = append(report.Findings, style...)
+	runbooks, err := checkRunbooks(ctx, top, profile.Docs)
+	if err != nil {
+		return err
+	}
+	report.Findings = append(report.Findings, runbooks...)
 	for _, f := range report.Findings {
 		kind := "failed"
 		if f.Warning {
@@ -235,4 +246,26 @@ func checkStyle(ctx context.Context, top string) ([]docscheck.Finding, error) {
 		return notChecked(err)
 	}
 	return docscheck.Style(ctx, top, pages, rules, docsShell)
+}
+
+// checkRunbooks warns about the runbooks, among the pages of the repo whose top
+// level is top, that nobody has recorded following. When the pages can't be
+// read, it gives a warning that the runbooks weren't checked, and no error;
+// nothing when docs lists no runbooks. When ctx has ended by then, it returns
+// an error wrapping ctx.Err() instead.
+func checkRunbooks(ctx context.Context, top string, docs repoprofile.Docs) ([]docscheck.Finding, error) {
+	pages, err := readPages(top)
+	if err != nil {
+		// An interrupt also reaches the git being waited for, so an ended ctx
+		// stays an error.
+		if cut := ctx.Err(); cut != nil {
+			return nil, fmt.Errorf("the check of the runbooks was cut short: %w", cut)
+		}
+		isRunbooks := func(a repoprofile.Area) bool { return a.Kind == repoprofile.Runbook }
+		if !slices.ContainsFunc(docs.Areas, isRunbooks) {
+			return nil, nil
+		}
+		return docscheck.RunbooksNotChecked(err), nil
+	}
+	return docscheck.Runbooks(pages, docs), nil
 }

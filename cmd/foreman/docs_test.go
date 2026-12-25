@@ -336,6 +336,60 @@ func TestAnInterruptedCheckOfNamesIsNoFinding(t *testing.T) {
 	assert.Empty(t, f)
 }
 
+const runbookAreas = "  areas:\n  - kind: runbook\n    paths: [docs/runbooks]\n"
+
+func TestDocsCheckWarnsOfARunbookNobodyFollowed(t *testing.T) {
+	for _, row := range []struct {
+		scenario, page, text string
+		warns                bool
+	}{
+		{"A runbook that was never followed", "docs/runbooks/restore.md", "# Restore\n", true},
+		{"A runbook that was followed", "docs/runbooks/restore.md", "---\nlast_followed: 2026-03-01\n---\n\n# Restore\n", false},
+		{"A page that isn't a runbook", "docs/restore.md", "# Restore\n", false},
+	} {
+		t.Run(row.scenario, func(t *testing.T) {
+			toolRepo(t, "# A page\n", runbookAreas)
+			docsPages = func(string) ([]string, error) { return []string{row.page}, nil }
+			require.NoError(t, os.MkdirAll(filepath.Dir(row.page), 0o755))
+			require.NoError(t, os.WriteFile(row.page, []byte(row.text), 0o644))
+
+			code, stdout, stderr := foreman("docs", "check")
+
+			assert.Equal(t, 0, code)
+			assert.Empty(t, stderr)
+			if row.warns {
+				assert.Contains(t, stdout, "runbooks: warning\n"+row.page+": ")
+			} else {
+				assert.NotContains(t, stdout, "runbooks:")
+			}
+		})
+	}
+}
+
+func TestDocsCheckSaysWhenTheRunbooksWerentChecked(t *testing.T) {
+	toolRepo(t, "# A page\n", runbookAreas)
+	docsPages = func(string) ([]string, error) { return nil, errors.New("git can't list the pages") }
+	_, stdout, _ := foreman("docs", "check")
+	assert.Contains(t, stdout, "runbooks: warning\n")
+	assert.Contains(t, stdout, "git can't list the pages")
+
+	t.Chdir(docsRepo(t, ""))
+	_, stdout, _ = foreman("docs", "check")
+	assert.NotContains(t, stdout, "runbooks:")
+}
+
+func TestAnInterruptedCheckOfRunbooksIsNoFinding(t *testing.T) {
+	fakeShell(t)
+	docsPages = func(string) ([]string, error) { return nil, errors.New("signal: interrupt") }
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	docs := repoprofile.Docs{Areas: []repoprofile.Area{{Kind: repoprofile.Runbook, Paths: []string{"docs"}}}}
+
+	f, err := checkRunbooks(ctx, t.TempDir(), docs)
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Empty(t, f)
+}
+
 func TestDocsRefusesAnythingButCheck(t *testing.T) {
 	code, _, stderr := foreman("docs", "lint")
 	assert.Equal(t, 2, code)
