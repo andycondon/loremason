@@ -50,8 +50,14 @@ import (
 // lines becomes one line. A skill that declares nothing and has no folder has
 // the signature skill. Its source hash is that of the whole page.
 //
-// Front matter that isn't a YAML mapping is read line by line: each unindented
-// "field: value" line, its value as plain text.
+// Front matter that isn't a YAML mapping is read line by line, its values as
+// plain text. Each unindented "field: value" line starts a field, and the lines
+// below it, up to the next one, belong to it. Under a field whose own line gives
+// a value, each indented line continues it, with a space. Under one whose line
+// gives none, "- item" lines, indented or not, are a list, and an indented line
+// that isn't an item continues the text or item before it. A block scalar's mark
+// is left out and the indented lines below it are joined with spaces. Otherwise
+// one matching pair of quotes round a whole value or item is taken off.
 func Build(pages []docscheck.Page) *symbols.Table {
 	t := &symbols.Table{Language: "markdown"}
 	for _, p := range pages {
@@ -182,13 +188,7 @@ func frontMatter(header []byte) map[string]string {
 	// Errors with fields are YAML a record can't hold; without any, the header
 	// isn't a YAML mapping.
 	if len(errs) > 0 && len(m.Fields()) == 0 {
-		for line := range strings.SplitSeq(string(header), "\n") {
-			field, value, ok := strings.Cut(strings.TrimRight(line, "\r"), ":")
-			if ok && (value == "" || value[0] == ' ' || value[0] == '\t') {
-				out[field] = oneLine(value)
-			}
-		}
-		return out
+		return byLine(header)
 	}
 	for _, f := range signatureFields {
 		v, ok := m.Get(f)
@@ -206,14 +206,110 @@ func frontMatter(header []byte) map[string]string {
 	return out
 }
 
+// byLine reads front matter that isn't a YAML mapping, as Build describes.
+func byLine(header []byte) map[string]string {
+	out := map[string]string{}
+	var field, own string
+	var below []string
+	end := func() {
+		if field != "" {
+			out[field] = fieldValue(own, below)
+		}
+	}
+	for line := range strings.SplitSeq(string(header), "\n") {
+		line = strings.TrimRight(line, "\r")
+		name, value, cut := strings.Cut(line, ":")
+		_, item := listItem(line)
+		switch {
+		case indented(line) || item:
+			below = append(below, line)
+		case strings.HasPrefix(line, "#"):
+		case cut && (value == "" || value[0] == ' ' || value[0] == '\t'):
+			end()
+			field, own, below = name, oneLine(value), nil
+		}
+	}
+	end()
+	return out
+}
+
+var blockMark = regexp.MustCompile(`^[|>][-+0-9]*$`)
+
+// fieldValue returns a field's value on one line, from what its own line gives
+// and the lines below it that are indented or list items.
+func fieldValue(own string, below []string) string {
+	if own != "" {
+		block := blockMark.MatchString(own)
+		var lines []string
+		if !block {
+			lines = append(lines, own)
+		}
+		for _, line := range below {
+			if indented(line) {
+				lines = append(lines, line)
+			}
+		}
+		joined := oneLine(strings.Join(lines, "\n"))
+		if block {
+			return joined
+		}
+		return unquote(joined)
+	}
+	var items []string
+	for _, line := range below {
+		if item, is := listItem(line); is {
+			items = append(items, item)
+		} else if len(items) == 0 {
+			items = append(items, line)
+		} else {
+			items[len(items)-1] += "\n" + line
+		}
+	}
+	var kept []string
+	for _, item := range items {
+		if v := unquote(oneLine(item)); v != "" {
+			kept = append(kept, v)
+		}
+	}
+	return strings.Join(kept, ", ")
+}
+
+func indented(line string) bool {
+	return strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t")
+}
+
+// listItem returns what follows the dash of a "- item" line, and whether the
+// line is one.
+func listItem(line string) (string, bool) {
+	rest, ok := strings.CutPrefix(strings.TrimLeft(line, " \t"), "-")
+	return rest, ok && (rest == "" || indented(rest))
+}
+
+// unquote takes one pair of quotes off s when they are round the whole of it: a
+// quote of the same kind between them has to be escaped, as YAML escapes it.
+func unquote(s string) string {
+	if len(s) < 2 || s[0] != s[len(s)-1] || s[0] != '"' && s[0] != '\'' {
+		return s
+	}
+	inner := s[1 : len(s)-1]
+	rest := strings.ReplaceAll(inner, "''", "")
+	if s[0] == '"' {
+		rest = strings.ReplaceAll(strings.ReplaceAll(inner, `\\`, ""), `\"`, "")
+	}
+	if strings.IndexByte(rest, s[0]) >= 0 {
+		return s
+	}
+	return strings.TrimSpace(inner)
+}
+
 // oneLine joins the lines of s with spaces, trimming each and dropping the
-// empty ones. A control character becomes a space, since a table's reader
-// refuses some of them.
+// empty ones. A control character, U+FFFE or U+FFFF becomes a space, since a
+// table's reader refuses them or some of them.
 func oneLine(s string) string {
 	var lines []string
 	for line := range strings.SplitSeq(s, "\n") {
 		line = strings.Map(func(r rune) rune {
-			if unicode.IsControl(r) {
+			if unicode.IsControl(r) || r == '\uFFFE' || r == '\uFFFF' {
 				return ' '
 			}
 			return r
