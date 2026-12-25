@@ -13,9 +13,10 @@ import (
 // codeLine is one text of a page's code: an inline code span, or a line of a
 // code block.
 type codeLine struct {
-	page string
-	line int // where the text starts on the page
-	text string
+	page   string
+	line   int // where the text starts on the page
+	text   string
+	output bool // it is what a command printed, not what is typed
 }
 
 // shellLanguages are the languages of the fenced code blocks that are read. A
@@ -25,16 +26,24 @@ var shellLanguages = []string{"", "sh", "bash", "zsh", "shell", "console"}
 // codeOn lists, in page order, the inline code spans of the page and the lines
 // of its code blocks that are indented, or fenced with no language or a
 // shell's. A span broken over lines is one text, as is a line of a block that
-// ends in a backslash with the line after it.
+// ends in a backslash with the line after it. In a block with a line that
+// starts with a "$ " prompt, every text that doesn't start with one is output.
 func codeOn(p Page) []codeLine {
 	src := []byte(p.Text)
 	var found []codeLine
-	add := func(start int, s string) {
-		found = append(found, codeLine{page: p.Name, line: 1 + bytes.Count(src[:start], []byte("\n")), text: s})
+	add := func(start int, s string, output bool) {
+		found = append(found, codeLine{
+			page: p.Name, line: 1 + bytes.Count(src[:start], []byte("\n")), text: s, output: output,
+		})
 	}
 	addBlock := func(lines *text.Segments) {
 		var joined strings.Builder
 		start := -1 // of the text being joined
+		session := false
+		for i := range lines.Len() {
+			segment := lines.At(i)
+			session = session || prompted(string(segment.Value(src)))
+		}
 		for i := range lines.Len() {
 			segment := lines.At(i)
 			if start < 0 {
@@ -44,9 +53,13 @@ func codeOn(p Page) []codeLine {
 			line, continued := strings.CutSuffix(line, `\`)
 			joined.WriteString(line)
 			if continued && i < lines.Len()-1 {
-				continue
+				// Output never takes in the prompted line after it.
+				next := lines.At(i + 1)
+				if !session || prompted(joined.String()) || !prompted(string(next.Value(src))) {
+					continue
+				}
 			}
-			add(start, joined.String())
+			add(start, joined.String(), session && !prompted(joined.String()))
 			joined.Reset()
 			start = -1
 		}
@@ -80,10 +93,15 @@ func codeOn(p Page) []codeLine {
 			}
 			if start >= 0 {
 				s := strings.NewReplacer("\r\n", " ", "\n", " ", `\|`, "|").Replace(span.String())
-				add(start, strings.TrimSpace(s))
+				add(start, strings.TrimSpace(s), false)
 			}
 		}
 		return ast.WalkContinue, nil
 	})
 	return found
+}
+
+// prompted reports whether a line of a block starts with a "$ " prompt.
+func prompted(line string) bool {
+	return strings.HasPrefix(strings.TrimLeft(line, " "), "$ ")
 }

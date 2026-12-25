@@ -120,6 +120,45 @@ func TestACommandRunsAfterEachSeparator(t *testing.T) {
 	}
 }
 
+func TestACommandIsReadPastWhatStandsBeforeIt(t *testing.T) {
+	for _, before := range []string{"$ ", "sudo ", "A=1 ", "B=<a folder> "} {
+		assert.Equal(t, faults("docs/a.md:2: `tool bogus` isn't a command `tool --help` shows\n"),
+			commands(t, helps(), code(before+"tool bogus")), before)
+	}
+}
+
+func TestOnlyThePromptedLinesOfABlockAreRead(t *testing.T) {
+	assert.Empty(t, commands(t, helps(), code("$ tool where\ntool started on port 1")))
+	assert.Equal(t, faults("docs/a.md:4: `tool bogus` isn't a command `tool --help` shows\n"),
+		commands(t, helps(), code("$ tool where\ntool started on port 1\n  $ tool \\\nbogus")))
+}
+
+func TestALoneAmpersandEndsACommand(t *testing.T) {
+	assert.Equal(t, faults("docs/a.md:2: `tool bogus` isn't a command `tool --help` shows\n"),
+		commands(t, helps(), code("tool where & tool bogus")))
+	for _, line := range []string{"tool where &", "(tool where &)", "tool new a -> b"} {
+		assert.Empty(t, commands(t, helps(), code(line)), line)
+	}
+}
+
+func TestARedirectionEndsTheWordBeforeIt(t *testing.T) {
+	assert.Equal(t, faults("docs/a.md:2: `tool where --nope` isn't a flag `tool where --help` shows\n"),
+		commands(t, helps(), code("tool where>out --nope")))
+}
+
+func TestAFlagThatNeitherHelpShowsNamesBoth(t *testing.T) {
+	assert.Equal(t,
+		faults("docs/a.md:2: `tool new --nope` isn't a flag `tool new --help` or `tool new --help task` shows\n"),
+		commands(t, helps(), code("tool new task --nope")))
+}
+
+func TestAFlagWhoseSecondHelpFailsNamesTheFirst(t *testing.T) {
+	s := helps()
+	s.results["go run ./cmd/tool 'new' --help 'task'"] = result{err: errExit}
+	assert.Equal(t, faults("docs/a.md:2: `tool new --nope` isn't a flag `tool new --help` shows\n"),
+		commands(t, s, code("tool new task --nope")))
+}
+
 func TestAnApostropheOpensNoQuote(t *testing.T) {
 	assert.Equal(t, faults("docs/a.md:1: `tool can't` isn't a command `tool --help` shows\n"),
 		commands(t, helps(), "`tool can't reach it`"))
@@ -136,6 +175,8 @@ func TestAFlagThatHelpDoesntShowIsReportedInPageOrder(t *testing.T) {
 		"docs/a.md:3: `tool --colour` isn't a flag `tool --help` shows\n"+
 		"docs/a.md:4: `kube get -x` isn't a flag `kube get --help` shows\n"+
 		"docs/a.md:5: `tool new --part` isn't a flag `tool new --help` shows\n"), found)
+	assert.Equal(t, faults("docs/a.md:2: `tool new --bogus` isn't a flag `tool new --help` shows\n"),
+		commands(t, helps(), code("tool new [--title | --bogus]")))
 }
 
 func TestAFlagShownOnceTheCommandHasAnArgumentPasses(t *testing.T) {
@@ -158,13 +199,6 @@ func TestAProgramNoPageNamesIsntRun(t *testing.T) {
 	s := helps()
 	assert.Empty(t, commands(t, s, "`other thing`"))
 	assert.Empty(t, s.ran)
-}
-
-func TestAWordFromAPageReachesTheShellQuoted(t *testing.T) {
-	s := helps()
-	s.results["go run ./cmd/tool 'new' --help"] = result{output: newHelp}
-	commands(t, s, "`tool new task --bogus`")
-	assert.Contains(t, ran(s), toolset.Command("go run ./cmd/tool 'new' --help 'task'"))
 }
 
 func TestAHelpThatFailsLeavesItsNamesUnchecked(t *testing.T) {

@@ -17,8 +17,12 @@ import (
 // looked for in what the program prints.
 //
 // A command of a page's code is read when its first word, after a "$ " prompt,
-// sudo and NAME=value settings, is the name of one of the programs; &&, ||, ;
-// and | start another, and # starts a comment. A program is asked for help by
+// sudo and NAME=value settings, is the name of one of the programs; &&, ||, ;,
+// | and an & that stands as its own word start another, and # starts a
+// comment. A > ends the word before it, unless it is part of a redirection such
+// as 2>, a <placeholder> or an arrow. In a code block with a "$ " prompt, only
+// the prompted lines are read, with the lines a backslash joins to them: the
+// others are what was printed. A program is asked for help by
 // running its run, the command's words and --help with shell in the folder
 // top, once each. Only a command that the help above it lists is ever run.
 //
@@ -28,6 +32,10 @@ import (
 // a whole word in the help of the command it is given to, or, for a command
 // that lists none, in the help asked with its first argument after --help.
 // --help is always shown.
+//
+// A one-dash word is looked for whole, so joined short flags (-av) and a short
+// flag with its value attached (-ojson) are reported unless the help shows them
+// so or passOver holds them.
 //
 // It gives at most one finding, never a warning: a line for each fault, in page
 // order, naming the page, the line and the text that is wrong, and a line for
@@ -43,6 +51,9 @@ func Commands(ctx context.Context, top string, pages []Page, programs []repoprof
 	}
 	for _, p := range pages {
 		for _, code := range codeOn(p) {
+			if code.output {
+				continue
+			}
 			if err := c.line(code, programs); err != nil {
 				return nil, err
 			}
@@ -89,11 +100,16 @@ func (c *commandCheck) add(line string) {
 }
 
 // fault reports that the help of the command named doesn't show the word given
-// to it, which is a kind of name: a command or a flag.
-func (c *commandCheck) fault(code codeLine, command, word, kind string) {
+// to it, which is a kind of name: a command or a flag. argument, when there is
+// one, is what a second help, asked with it after --help, didn't show it for.
+func (c *commandCheck) fault(code codeLine, command, word, kind, argument string) {
 	written := command + " " + word
 	if !slices.Contains(c.passOver, written) {
-		c.add(fmt.Sprintf("%s:%d: `%s` isn't a %s `%s --help` shows\n", code.page, code.line, written, kind, command))
+		asked := "`" + command + " --help`"
+		if argument != "" {
+			asked += " or `" + command + " --help " + argument + "`"
+		}
+		c.add(fmt.Sprintf("%s:%d: `%s` isn't a %s %s shows\n", code.page, code.line, written, kind, asked))
 	}
 }
 
@@ -191,7 +207,7 @@ func (c *commandCheck) command(code codeLine, p repoprofile.Program, words []str
 		if flags, isFlag := flagsIn(word); isFlag {
 			for _, f := range flags {
 				if !shows(h.text, f) {
-					c.fault(code, name, f, "flag")
+					c.fault(code, name, f, "flag", "")
 					// Whether the next word is its value can't be told.
 					return false, nil
 				}
@@ -203,7 +219,7 @@ func (c *commandCheck) command(code codeLine, p repoprofile.Program, words []str
 			return true, nil
 		}
 		if !slices.Contains(listed, word) {
-			c.fault(code, name, word, "command")
+			c.fault(code, name, word, "command", "")
 			return false, nil
 		}
 		path = append(path, word)
@@ -229,17 +245,21 @@ func (c *commandCheck) flags(code codeLine, p repoprofile.Program, path []string
 		if shows(h.text, f) {
 			continue
 		}
+		also := "" // the argument of a second help that lacks the flag too
 		if plainWord.MatchString(argument) {
 			// --help comes first, so the program doesn't act on the word.
 			more, err := c.ask(p, path, argument)
 			if err != nil {
 				return err
 			}
-			if more.ok && shows(more.text, f) {
-				continue
+			if more.ok {
+				if shows(more.text, f) {
+					continue
+				}
+				also = argument
 			}
 		}
-		c.fault(code, name, f, "flag")
+		c.fault(code, name, f, "flag", also)
 	}
 	return nil
 }
@@ -251,6 +271,8 @@ var (
 	redirect  = regexp.MustCompile(`^((\d*|&)>|<<|<$|<[^>]+$)`)
 	bare      = regexp.MustCompile(`^(\d*|&)(>>?|<<?)$`) // its target is the next word
 	columnEnd = regexp.MustCompile(`\s{2,}|\t`)
+	// what a > carries on: nothing, the start of a redirection or of an arrow
+	beforeRedirect = regexp.MustCompile(`^(\d*|&)$|[>=-]$`)
 )
 
 // commandsIn splits a line of code into its commands, each a list of words. A
@@ -284,6 +306,10 @@ func commandsIn(line string) [][]string {
 		case b == ';':
 			endCommand()
 			continue
+		// An & on its own runs the command before it in the background.
+		case b == '&' && word.Len() == 0 && (rest == "" || strings.ContainsRune(" \t;)", rune(rest[0]))):
+			endCommand()
+			continue
 		case (b == '&' || b == '|') && rest != "" && rest[0] == b:
 			endCommand()
 			i++
@@ -308,6 +334,8 @@ func commandsIn(line string) [][]string {
 				i += end + 1
 				continue
 			}
+		case b == '>' && !beforeRedirect.MatchString(word.String()):
+			endWord()
 		case b == '[' || b == '(':
 			depth++
 		case (b == ']' || b == ')') && depth > 0:
@@ -323,8 +351,8 @@ func opensQuote(word string) bool {
 	return word == "" || strings.ContainsRune("=[(", rune(word[len(word)-1]))
 }
 
-// arguments leaves out the words that are the shell's: redirections, a lone &
-// or |, and the ) that closes a subshell.
+// arguments leaves out the words that are the shell's: redirections, a lone |,
+// and the ) that closes a subshell.
 func arguments(words []string) []string {
 	var kept []string
 	for i := 0; i < len(words); i++ {
@@ -335,7 +363,7 @@ func arguments(words []string) []string {
 		switch {
 		case bare.MatchString(w):
 			i++
-		case w == "" || w == "&" || w == "|" || redirect.MatchString(w):
+		case w == "" || w == "|" || redirect.MatchString(w):
 		default:
 			kept = append(kept, w)
 		}
