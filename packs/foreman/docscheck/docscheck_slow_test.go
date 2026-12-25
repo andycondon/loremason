@@ -74,6 +74,38 @@ func TestAnAcronymNeverSpelledOutIsReported(t *testing.T) {
 	assert.ElementsMatch(t, []string{"bare.md:3 foreman.Acronyms", "late.md:1 foreman.Acronyms"}, got)
 }
 
+func TestAWordInCapitalsIsNoAcronym(t *testing.T) {
+	got := checkStyle(t, map[string]string{
+		"note.md":     "# Title\n\n> [!NOTE]\n> Read this first.\n",
+		"tip.md":      "# Title\n\n> [!TIP]\n> Read this first.\n",
+		"emphasis.md": "You MUST NOT skip it.\n",
+		"marker.md":   "TODO: write this.\n",
+	})
+	assert.Empty(t, got)
+}
+
+func TestAnAmpersandIsPartOfASpelledOutName(t *testing.T) {
+	got := checkStyle(t, map[string]string{
+		"after.md":  "NASA (National Aeronautics & Space Administration) runs it. Ask NASA.\n",
+		"before.md": "The Research & Development Group (RDG) runs it. Ask the RDG.\n",
+		"pair.md":   "Research & Development (RAD) runs it. Ask RAD.\n",
+	})
+	assert.Empty(t, got)
+}
+
+func TestABracketThatPointsElsewhereDoesNotSpellAnAcronymOut(t *testing.T) {
+	got := checkStyle(t, map[string]string{
+		"see.md":     "Read the PRD (see the link below) first.\n",
+		"capital.md": "Read the PRD (See the link below) first.\n",
+		"eg.md":      "Read the PRD (e.g. the one here) first.\n",
+		"ie.md":      "Read the PRD (i.e. the one here) first.\n",
+	})
+	assert.ElementsMatch(t, []string{
+		"see.md:1 foreman.Acronyms", "capital.md:1 foreman.Acronyms",
+		"eg.md:1 foreman.Acronyms", "ie.md:1 foreman.Acronyms",
+	}, got)
+}
+
 func TestAPageNameWithASpaceAndAQuoteIsChecked(t *testing.T) {
 	got := checkStyle(t, map[string]string{"it's a page.md": sentence(36)})
 	assert.Equal(t, []string{"it's a page.md:1 foreman.SentenceLength"}, got)
