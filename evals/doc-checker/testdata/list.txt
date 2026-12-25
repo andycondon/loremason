@@ -1,0 +1,3 @@
+build-runs          a full check of the build runs page
+build-runs-recheck  a recheck of the build runs page's doubtful claims
+staying-current     a full check of the staying-current page
