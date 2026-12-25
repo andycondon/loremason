@@ -192,7 +192,7 @@ func TestShippedGoGivesEachGateStepAndItsFixers(t *testing.T) {
 	}
 }
 
-func TestShippedMarkdownHasTheDocsCheckAndSymbols(t *testing.T) {
+func TestShippedMarkdownHasTheDocsCheckItsFixerAndSymbols(t *testing.T) {
 	c, err := toolset.Shipped()
 	require.NoError(t, err)
 	p, err := toolset.ForProduct("iot", []workspace.ToolsetUse{{Toolset: "markdown", Paths: []string{"."}}}, c)
@@ -208,6 +208,9 @@ func TestShippedMarkdownHasTheDocsCheckAndSymbols(t *testing.T) {
 	}
 	assert.Equal(t, toolset.Tool{Name: "check", Role: toolset.RoleGate, Command: "foreman docs check", From: toolset.FromToolset, WarnOnly: true}, tools["check"])
 	assert.Equal(t, toolset.Tool{Name: "symbols", Role: toolset.RoleSymbols, Command: "foreman markdown-symbols", From: toolset.FromToolset}, tools["symbols"])
+	require.Contains(t, tools, "rumdl")
+	assert.Equal(t, toolset.RoleFixer, tools["rumdl"].Role)
+	assert.Equal(t, toolset.FromToolset, tools["rumdl"].From)
 	for _, name := range []string{"format", "build", "api", "test", "lookup", "mutate"} {
 		assert.NotContains(t, tools, name)
 	}
