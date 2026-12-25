@@ -7,6 +7,9 @@ docs:
     - {name: sparky, run: go run ./cmd/sparky}
     - {name: foreman, run: go run ./cmd/foreman}
   # README.md, docs/conventions.md and docs/context-graph/03-implementation.md
-  # name this flag on purpose, to say it is refused.
+  # name this flag on purpose, to say it is refused. Write each entry as the
+  # check prints it, not as the page writes it: the pages write
+  # `mason new task --tracked-in`, which the check prints as
+  # `mason new --tracked-in`, and only that entry takes effect.
   pass_over:
     - mason new --tracked-in

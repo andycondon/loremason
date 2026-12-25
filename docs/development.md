@@ -127,7 +127,7 @@ Run `make check` before committing; CI runs the same target, and the [Makefile](
 
 `go run ./cmd/foreman docs check` checks the docs from your clone. It goes by [`.loremason.yaml`](../.loremason.yaml) and needs no workspace. It needs `git`, lychee, Vale and Mermaid's `mmdc` on your `PATH`: the `install` line of [`markdown.yaml`](../packs/foreman/toolset/toolsets/markdown.yaml) gets the last three. `make check` doesn't run it. In CI, [`docs.yml`](../.github/workflows/docs.yml) runs it on every pull request, while the Go jobs of [`ci.yml`](../.github/workflows/ci.yml) run only when something besides the root's Markdown and `docs/` changed.
 
-A dead link or heading, a missing file path, an unknown command or flag and a diagram that doesn't render fail the check; style, word limits and runbooks nobody has recorded following only warn. It checks every `.md` file, test fixtures included. The profile's `pass_over` is for text a page names on purpose, such as a flag it says is refused.
+A dead link or heading, a missing file path, an unknown command or flag and a diagram that doesn't render fail the check; style, word limits and runbooks nobody has recorded following only warn. It checks every `.md` file, test fixtures included. The profile's `pass_over` is for text a page names on purpose, such as a flag it says is refused. Write the text as the check prints it, not as the page does: a page's `mason new task --tracked-in` is printed as `mason new --tracked-in`, and only that entry works.
 
 ## Doc comments
 
