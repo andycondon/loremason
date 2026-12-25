@@ -25,8 +25,10 @@ var docsShell docscheck.Shell = func(dir string, output io.Writer) toolset.Runne
 	return shell.Runner{Dir: dir, Stdout: output, Stderr: output}
 }
 
-// docsPages lists the pages of the repo whose top level is top, whose diagrams
-// are rendered and which the style rules are run on; a test replaces it.
+// docsPages lists the pages below the folder top, their names relative to it:
+// for the docs check, a repo's top level, the pages whose diagrams are rendered
+// and which the style rules are run on; for markdown-symbols, the current
+// folder. A test replaces it.
 var docsPages = func(top string) ([]string, error) {
 	return vcs.Files(top, "*.md")
 }
@@ -123,7 +125,7 @@ func checkDiagrams(ctx context.Context, top string) ([]docscheck.Finding, error)
 	return docscheck.Diagrams(ctx, top, pages, docsShell)
 }
 
-// readPages lists and reads the pages of the repo whose top level is top.
+// readPages lists and reads the pages below the folder top.
 func readPages(top string) ([]docscheck.Page, error) {
 	names, err := docsPages(top)
 	if err != nil {

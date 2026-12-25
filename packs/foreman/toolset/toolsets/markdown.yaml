@@ -1,5 +1,6 @@
 name: markdown
 files: ["*.md"]
+symbols: foreman markdown-symbols
 # install has to put on the machine every program foreman's docs check runs
 # itself, but not a repo's own linters, nor git, which is taken as already
 # installed.
