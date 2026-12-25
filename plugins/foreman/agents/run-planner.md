@@ -34,7 +34,7 @@ The plan is one JSON object, with these fields and no others:
 - `symbols`: each named declaration the task adds, changes or removes. `op` is `add`, `change_body`, `change_signature` or `remove`. `callers` lists every file that calls it.
 - `tests`: one for each of the task's scenarios and each row of a Scenario Outline, `scenario` being its name. `layer` is `domain`, `command` or `user_journey`, chosen by the `foreman:testing-method` skill, preloaded into your context.
 - `briefs`: `steps` is the brief's text, in one string of about a page (3,000 characters or so): at most five numbered steps, saying what each symbol does; the signatures code outside the brief depends on; the scenarios to prove, by name; and the rules that hold. `symbols` are the ones to touch, `callers` the files affected by them, `readFirst` the files and symbols to read before editing, `reuse` the helpers to use instead of writing new ones, as symbol (file). Name a pattern to follow by `file:line`. `files` are all the files it changes, tests included. `model` is `haiku` when the edits are mechanical, such as a rename, a move or the same change in several places, and `sonnet` for the rest. A brief's second try goes to a stronger model by itself.
-- `open`: what is left for a person at the end of the run. `severity` is `high`, `medium` or `low`.
+- `open`: what is left for a person at the end of the run, with each page the task's Notes say has to change. `severity` is `high`, `medium` or `low`.
 
 Every path is relative to the product's folder.
 
