@@ -137,7 +137,8 @@ func (p prover) find(proof Proof) (runs []run, why string) {
 }
 
 // onPage reports whether the page's source has the words of text in order, with
-// any white space between them, standing on their own at least once.
+// any white space between them, at least once in a place where they stand on
+// their own (see alone).
 func onPage(page, text string) bool {
 	words := strings.Fields(text)
 	if len(words) == 0 {
@@ -169,16 +170,33 @@ func follow(page string, at int, words []string) (end int, ok bool) {
 	return at, true
 }
 
-// alone reports whether page[start:end] stands on its own on its lines, and
-// isn't part of a longer sentence.
+// closingMarks are the marks that may close around words without adding to them:
+// those of code, emphasis, brackets and quotes.
+const closingMarks = "`*_~)]\"'”’"
+
+// alone reports whether page[start:end] stands on its own and isn't part of a
+// longer sentence. No comma, letter or digit may come before it on its line.
+// After it anything may follow when it ends a sentence itself, with . ! ? or :
+// before any closing marks. Otherwise, past any spaces and closing marks, only
+// the end of the line, a |, a <br tag or the end of a sentence may follow.
 func alone(page string, start, end int) bool {
 	inLine := func(r rune) bool { return r != '\n' && unicode.IsSpace(r) }
-	goesOn := func(r rune) bool { return r == ',' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+	wordly := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
 	before, _ := utf8.DecodeLastRuneInString(strings.TrimRightFunc(page[:start], inLine))
-	if goesOn(before) {
+	if before == ',' || wordly(before) {
 		return false
 	}
-	last, _ := utf8.DecodeLastRuneInString(page[:end])
-	after, _ := utf8.DecodeRuneInString(strings.TrimLeftFunc(page[end:], inLine))
-	return !goesOn(last) || !goesOn(after)
+	last, _ := utf8.DecodeLastRuneInString(strings.TrimRight(page[start:end], closingMarks))
+	if strings.ContainsRune(".!?:", last) {
+		return true
+	}
+	rest := strings.TrimLeftFunc(page[end:], func(r rune) bool { return inLine(r) || strings.ContainsRune(closingMarks, r) })
+	switch {
+	case rest == "", rest[0] == '\n', rest[0] == '|', strings.HasPrefix(rest, "<br"):
+		return true
+	case strings.IndexByte(".!?", rest[0]) >= 0:
+		next, _ := utf8.DecodeRuneInString(rest[1:])
+		return !wordly(next)
+	}
+	return false
 }

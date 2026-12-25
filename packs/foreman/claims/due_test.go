@@ -144,23 +144,43 @@ func TestDueListsAClaimWhoseSentenceIsNoLongerOnThePage(t *testing.T) {
 }
 
 func TestDueFindsASentenceOnlyWhereItStandsOnItsOwn(t *testing.T) {
+	const (
+		runs   = "mason sync runs"
+		hook   = "The hook runs `mason sync`"
+		pushed = "Nothing is **pushed**"
+		exits0 = "It exits 0"
+		code   = "exits `0`"
+	)
 	for name, tc := range map[string]struct {
-		page   string
-		listed bool
+		text, page string
+		listed     bool
 	}{
-		"words before it":            {"In a hook, mason sync runs\n", true},
-		"words after it":             {"mason sync runs twice\n", true},
-		"a comma after it":           {"mason sync runs, then stops.\n", true},
-		"part of a word":             {"mason sync runsx\n", true},
-		"one place is enough":        {"mason sync runs twice.\n\nmason sync runs.\n", false},
-		"a table row":                {"| mason sync runs | x |\n", false},
-		"a list item":                {"- mason sync runs\n", false},
-		"wrapped anew":               {"mason\nsync\r\nruns\n", false},
-		"words on the lines around":  {"a hook\nmason sync runs\ntwice\n", false},
-		"a sentence before it ends.": {"Done. mason sync runs.\n", false},
+		"words before it":             {runs, "In a hook, mason sync runs\n", true},
+		"words after it":              {runs, "mason sync runs twice\n", true},
+		"a comma after it":            {runs, "mason sync runs, then stops.\n", true},
+		"part of a word":              {runs, "mason sync runsx\n", true},
+		"words after code":            {hook, "- The hook runs `mason sync` only on main.\n", true},
+		"more after words after code": {hook, "- The hook runs `mason sync` only on main, then stops.\n", true},
+		"words after bold":            {pushed, "- Nothing is **pushed** unless forced\n", true},
+		"a bracket after it":          {exits0, "- It exits 0 (1 when a claim is listed)\n", true},
+		"words after code in a cell":  {code, "| `due` | exits `0` or `1` |\n", true},
+		"a decimal after it":          {"It takes 1", "It takes 1.5 seconds.\n", true},
+		"one place is enough":         {runs, "mason sync runs twice.\n\nmason sync runs.\n", false},
+		"a table row":                 {runs, "| mason sync runs | x |\n", false},
+		"a list item":                 {runs, "- mason sync runs\n", false},
+		"wrapped anew":                {runs, "mason\nsync\r\nruns\n", false},
+		"words on the lines around":   {runs, "a hook\nmason sync runs\ntwice\n", false},
+		"a sentence before it ends.":  {runs, "Done. mason sync runs.\n", false},
+		"ends in code":                {hook, "- The hook runs `mason sync`\n", false},
+		"ends in bold":                {pushed, "- Nothing is **pushed**\n", false},
+		"ends in a digit":             {exits0, "| It exits 0 | x |\n", false},
+		"ends in code in a cell":      {code, "| `due` | exits `0` |\n", false},
+		"bold marks not saved":        {runs, "- **mason sync runs**\n", false},
+		"a line break tag after it":   {runs, "| mason sync runs<br>twice |\n", false},
+		"a full stop inside bold":     {"**It works.**", "**It works.** It is fast.\n", false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			saved := claims.Saved{Page: "p.md", Claims: []claims.Claim{{Text: "mason sync runs"}}}
+			saved := claims.Saved{Page: "p.md", Claims: []claims.Claim{{Text: tc.text}}}
 			got := due(t, map[string]string{"p.md": tc.page}, saved)
 			assert.Equal(t, tc.listed, len(got) == 1, "%v", got)
 		})
