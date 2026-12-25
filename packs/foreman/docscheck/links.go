@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"path/filepath"
@@ -15,9 +16,9 @@ import (
 	"github.com/andycondon/loremason/packs/foreman/toolset"
 )
 
-// lycheeBatch is how many pages one run of lychee is given: sh takes the
+// pagesPerRun is how many pages one run of a program is given: sh takes the
 // command as one argument, which Linux limits to 128 KB.
-const lycheeBatch = 200
+const pagesPerRun = 200
 
 // literal makes lychee, which reads an input as a glob, take a name as it is.
 var literal = strings.NewReplacer("[", "[[]", "*", "[*]", "?", "[?]")
@@ -29,6 +30,10 @@ var literal = strings.NewReplacer("[", "[[]", "*", "[*]", "?", "[?]")
 //
 // lychee runs in the root folder, with no config of its own, so neither a
 // .lycheeignore nor a config file in the repo changes what it finds.
+//
+// A link to a line of a Markdown page, such as docs/other.md?plain=1#L3, is
+// reported as a missing heading though it works on GitHub: lychee takes L3 for
+// a heading.
 //
 // It gives at most one finding, never a warning: for each broken link, a line
 // naming the page, the line of the link, then the link and what is wrong with
@@ -48,7 +53,7 @@ func Links(ctx context.Context, top string, pages []string, shell Shell) ([]Find
 		return linksFinding("lychee isn't installed, so the links weren't checked"), nil
 	}
 	var broken []brokenLink
-	for batch := range slices.Chunk(pages, lycheeBatch) {
+	for batch := range slices.Chunk(pages, pagesPerRun) {
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("the link check was cut short: %w", err)
 		}
@@ -76,7 +81,7 @@ func Links(ctx context.Context, top string, pages []string, shell Shell) ([]Find
 			if said == "" {
 				said = "lychee printed no report"
 			}
-			return linksFinding("the links weren't checked: " + said), nil
+			return LinksNotChecked(errors.New(said)), nil
 		}
 		for file, faults := range report.ErrorMap {
 			name, ok := page[file]

@@ -16,7 +16,8 @@ const lycheeVersion = "0.24.2"
 // the one on the PATH when that is this version. Otherwise it installs it with
 // cargo install into a folder in the user's cache folder, which is kept between
 // runs and shared by packages: the build takes over a minute, and needs cargo
-// and the network. ci.yml installs the same version: change both together.
+// and the network. ci.yml and the markdown toolset's install command pin the
+// same version: change all three together.
 func Lychee(t *testing.T) {
 	t.Helper()
 	out, err := exec.Command("lychee", "--version").Output()

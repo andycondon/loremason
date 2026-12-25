@@ -140,8 +140,10 @@ func TestACancelledLinkCheckIsAnErrorAndNoFinding(t *testing.T) {
 func TestALinkCheckCutShortIsAnErrorAndNoFinding(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	s := &shell{cancel: cancel}
+	command := toolset.Command(lychee + " '/repo/a.md'")
+	s := &shell{cancel: cancel, cancelOn: command}
 	got, err := docscheck.Links(ctx, "/repo", []string{"a.md"}, s.make)
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Empty(t, got)
+	assert.Equal(t, []run{{"/repo", findLychee}, {"/", command}}, s.ran)
 }

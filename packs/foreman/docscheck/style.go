@@ -28,10 +28,6 @@ func StyleRules() fs.FS {
 	return rules
 }
 
-// valeBatch is how many pages one run of Vale is given: sh takes the command as
-// one argument, which Linux limits to 128 KB.
-const valeBatch = 200
-
 // Style warns when a page breaks one of foreman's style rules, which it has
 // Vale check. pages are paths relative to the folder top, and rules is a
 // folder that holds a copy of StyleRules; Vale reads no other config.
@@ -53,7 +49,7 @@ func Style(ctx context.Context, top string, pages []string, rules string, shell 
 	}
 	config := quote(filepath.Join(rules, "vale.ini"))
 	var text strings.Builder
-	for batch := range slices.Chunk(pages, valeBatch) {
+	for batch := range slices.Chunk(pages, pagesPerRun) {
 		if err := ctx.Err(); err != nil {
 			return nil, fmt.Errorf("the style check was cut short: %w", err)
 		}

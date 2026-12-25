@@ -28,7 +28,9 @@ type run struct {
 type shell struct {
 	results map[toolset.Command]result
 	cancel  context.CancelFunc // called during every run, when set
-	ran     []run
+	// cancelOn, when set, limits cancel to the runs of this command.
+	cancelOn toolset.Command
+	ran      []run
 }
 
 type shellRun struct {
@@ -41,7 +43,7 @@ func (s *shell) make(dir string, out io.Writer) toolset.Runner { return shellRun
 
 func (r shellRun) Run(_ context.Context, c toolset.Command) error {
 	r.s.ran = append(r.s.ran, run{r.dir, c})
-	if r.s.cancel != nil {
+	if r.s.cancel != nil && (r.s.cancelOn == "" || r.s.cancelOn == c) {
 		r.s.cancel()
 	}
 	res := r.s.results[c]
