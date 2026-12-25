@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/andycondon/loremason/internal/workspace"
 	"github.com/andycondon/loremason/packs/foreman/toolset"
 )
 
@@ -189,4 +190,28 @@ func TestShippedGoGivesEachGateStepAndItsFixers(t *testing.T) {
 		assert.Equal(t, toolset.RoleFixer, tl.Role, name)
 		assert.Equal(t, toolset.Command(cmd), tl.Command, name)
 	}
+}
+
+func TestShippedMarkdownHasOnlyTheDocsCheck(t *testing.T) {
+	c, err := toolset.Shipped()
+	require.NoError(t, err)
+	p, err := toolset.ForProduct("iot", []workspace.ToolsetUse{{Toolset: "markdown", Paths: []string{"."}}}, c)
+	require.NoError(t, err)
+	use, covered, err := p.Pick([]string{"docs/guide.md"})
+	require.NoError(t, err)
+	require.True(t, covered)
+	assert.Equal(t, "markdown", use.Toolset.Name)
+
+	tools := map[string]toolset.Tool{}
+	for _, tl := range use.Tools() {
+		tools[tl.Name] = tl
+	}
+	assert.Equal(t, toolset.Tool{Name: "check", Role: toolset.RoleGate, Command: "foreman docs check", From: toolset.FromToolset, WarnOnly: true}, tools["check"])
+	for _, name := range []string{"format", "build", "api", "test", "lookup", "mutate"} {
+		assert.NotContains(t, tools, name)
+	}
+
+	_, covered, err = p.Pick([]string{"main.go"})
+	require.NoError(t, err)
+	assert.False(t, covered)
 }

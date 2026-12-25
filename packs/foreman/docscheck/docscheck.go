@@ -1,6 +1,7 @@
 // Package docscheck checks a repo's docs as the docs section of its profile
 // says, by running the linters the section lists. It runs them through a port
-// and imports no adapter.
+// and imports no adapter. A program the check itself comes to need is installed
+// by the markdown toolset's install command, in toolsets/markdown.yaml.
 package docscheck
 
 import (

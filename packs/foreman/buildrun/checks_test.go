@@ -358,6 +358,26 @@ func TestOnlyABriefsOwnTestRunsWhereNoToolsetCoversItsFiles(t *testing.T) {
 	assert.Equal(t, []toolset.Command{"test a"}, b.shell.ran)
 }
 
+func TestTheMarkdownToolsetsDocsCheckOnlyWarnsABrief(t *testing.T) {
+	c, err := toolset.Shipped()
+	require.NoError(t, err)
+	tools, err := toolset.ForProduct("app", []workspace.ToolsetUse{{Toolset: "markdown", Paths: []string{"."}}}, c)
+	require.NoError(t, err)
+	b := newBuilding(t, func(p *buildrun.Plan) {
+		p.Briefs = p.Briefs[:1]
+		p.Briefs[0].Files = []buildrun.Path{"notes.md"}
+	})
+	b.commit("b1", map[string]string{"notes.md": "1"})
+	b.shell.cmds["foreman docs check"] = fails("notes.md:1: broken link")
+
+	_, got := b.check(tools)
+
+	assert.True(t, got["b1"].Passed, got["b1"].Failure)
+	assert.Empty(t, got["b1"].Failure)
+	assert.Equal(t, "check failed:\nnotes.md:1: broken link", got["b1"].Warning)
+	assert.Contains(t, b.shell.ran, toolset.Command("test a"))
+}
+
 func TestABriefSpanningTwoToolsetsFails(t *testing.T) {
 	b := newBuilding(t, func(p *buildrun.Plan) {
 		p.Briefs = p.Briefs[:1]
