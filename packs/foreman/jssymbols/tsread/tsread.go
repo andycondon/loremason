@@ -21,8 +21,8 @@ import (
 var script string
 
 // install puts the compiler this package reads with on the machine. The
-// javascript toolset's install command and internal/slowtest/typescript.go pin
-// the same version: change all three together.
+// javascript toolset's install command, internal/slowtest/typescript.go and
+// .github/workflows/docs.yml pin the same version: change all four together.
 const install = "npm install -g typescript@6.0.3"
 
 // Read returns one File per source, in the order given. The texts are the

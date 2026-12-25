@@ -14,8 +14,8 @@ const typeScriptVersion = "6.0.3"
 // TypeScript puts TypeScript 6.0.3's tsc first on the PATH for the rest of the
 // test. It uses the one on the PATH when that is this version. Otherwise it
 // installs it with npm into a folder of the test's own, so it needs the
-// network. The javascript toolset's javascript.yaml and tsread.Read's message
-// pin the same version: change all three together.
+// network. The javascript toolset's javascript.yaml, tsread.Read's message and
+// .github/workflows/docs.yml pin the same version: change all four together.
 func TypeScript(t *testing.T) {
 	t.Helper()
 	out, err := exec.Command("tsc", "--version").Output()

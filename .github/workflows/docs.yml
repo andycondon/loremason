@@ -5,9 +5,14 @@ name: Docs
 # hold for that whole workflow and skip changes to docs. This one has no filter:
 # a change to code alone can also break a page, by removing a command it names.
 #
+# It also shows the saved claims that may no longer hold, as tools/docsdue.sh
+# lists them, in a warning that never fails it.
+#
 # The markdown toolset's install command and internal/slowtest pin the same
 # versions of lychee, Vale and Mermaid's command, and ci.yml of lychee: change
-# them together, and lychee's SHA-256 with its version.
+# them together, and lychee's SHA-256 with its version. The javascript toolset's
+# install command, tsread.Read's message and internal/slowtest pin the version
+# of TypeScript installed here: change those together too.
 on:
   push:
     branches: [main]
@@ -30,6 +35,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # Before the later installs and the docs check, so that the list shows
+      # when one of them fails. foreman needs the compiler only for claims that
+      # JavaScript proves.
+      - name: Install the TypeScript compiler
+        continue-on-error: true
+        run: npm install -g typescript@6.0.3
+      - name: Show the doubtful claims
+        continue-on-error: true
+        run: tools/docsdue.sh
       # From its release: building it with cargo takes minutes.
       - name: Install lychee
         run: |
