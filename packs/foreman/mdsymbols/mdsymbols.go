@@ -106,7 +106,7 @@ func headings(page string, body []byte) []symbols.Symbol {
 			line := h.Lines().At(j)
 			written = append(written, string(line.Value(body)))
 		}
-		if s := oneLine(strings.Join(written, "\n")); s != "" {
+		if s := symbols.OneLine(strings.Join(written, "\n")); s != "" {
 			signature += " " + s
 		}
 		out = append(out, symbols.Symbol{
@@ -161,7 +161,7 @@ func declared(p docscheck.Page, header []byte) (symbols.Symbol, bool) {
 	case skill:
 		kind = "skill"
 		if dir := path.Dir(p.Name); fields["name"] == "" && dir != "." {
-			fields["name"] = oneLine(path.Base(dir))
+			fields["name"] = symbols.OneLine(path.Base(dir))
 		}
 	case fields["name"] == "":
 		return symbols.Symbol{}, false
@@ -197,8 +197,8 @@ func frontMatter(header []byte) map[string]string {
 		}
 		var items []string
 		for _, item := range v.Items() {
-			if s, ok := item.Scalar(); ok && oneLine(s) != "" {
-				items = append(items, oneLine(s))
+			if s, ok := item.Scalar(); ok && symbols.OneLine(s) != "" {
+				items = append(items, symbols.OneLine(s))
 			}
 		}
 		out[f] = strings.Join(items, ", ")
@@ -226,7 +226,7 @@ func byLine(header []byte) map[string]string {
 		case strings.HasPrefix(line, "#"):
 		case cut && (value == "" || value[0] == ' ' || value[0] == '\t'):
 			end()
-			field, own, below = name, oneLine(value), nil
+			field, own, below = name, symbols.OneLine(value), nil
 		}
 	}
 	end()
@@ -249,7 +249,7 @@ func fieldValue(own string, below []string) string {
 				lines = append(lines, line)
 			}
 		}
-		joined := oneLine(strings.Join(lines, "\n"))
+		joined := symbols.OneLine(strings.Join(lines, "\n"))
 		if block {
 			return joined
 		}
@@ -267,7 +267,7 @@ func fieldValue(own string, below []string) string {
 	}
 	var kept []string
 	for _, item := range items {
-		if v := unquote(oneLine(item)); v != "" {
+		if v := unquote(symbols.OneLine(item)); v != "" {
 			kept = append(kept, v)
 		}
 	}
@@ -300,25 +300,6 @@ func unquote(s string) string {
 		return s
 	}
 	return strings.TrimSpace(inner)
-}
-
-// oneLine joins the lines of s with spaces, trimming each and dropping the
-// empty ones. A control character, U+FFFE or U+FFFF becomes a space, since a
-// table's reader refuses them or some of them.
-func oneLine(s string) string {
-	var lines []string
-	for line := range strings.SplitSeq(s, "\n") {
-		line = strings.Map(func(r rune) rune {
-			if unicode.IsControl(r) || r == '\uFFFE' || r == '\uFFFF' {
-				return ' '
-			}
-			return r
-		}, line)
-		if line = strings.TrimSpace(line); line != "" {
-			lines = append(lines, line)
-		}
-	}
-	return strings.Join(lines, " ")
 }
 
 // hash returns the first 16 hex digits of the SHA-256 of b.

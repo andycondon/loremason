@@ -233,3 +233,7 @@ func TestWriteGivesATableParseReads(t *testing.T) {
 		assert.Equal(t, "go", got.Language)
 	})
 }
+
+func TestOneLineJoinsLinesAndReplacesWhatAReaderRefuses(t *testing.T) {
+	assert.Equal(t, "a b c d e", OneLine("  a\r\n\n\tb \nc\u007fd\ufffee\uffff\n"))
+}
