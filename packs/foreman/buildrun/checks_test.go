@@ -253,6 +253,37 @@ func TestAGateFailureNamingOnlyAnotherBriefsFileIsLeftToTheSuite(t *testing.T) {
 	assert.Equal(t, "build failed:\nb.k:1: broken", got["b2"].Failure)
 }
 
+// checkOnly is the kit toolset with a check and no other step.
+func checkOnly(t *testing.T) toolset.Product {
+	t.Helper()
+	ts, err := toolset.Parse([]byte("name: kit\nfiles: ['*.k']\ninstall: kit-install\ngate: {check: kit-check}\n"))
+	require.NoError(t, err)
+	c, err := toolset.NewCatalogue(ts)
+	require.NoError(t, err)
+	p, err := toolset.ForProduct("app", []workspace.ToolsetUse{{Toolset: "kit", Paths: []string{"."}}}, c)
+	require.NoError(t, err)
+	return p
+}
+
+func oneBrief(p *buildrun.Plan) { p.Briefs = p.Briefs[:1] }
+
+func TestAToolsetWithOnlyACheckRunsItAndTheBriefsTest(t *testing.T) {
+	b := newBuilding(t, oneBrief)
+	b.commit("b1", map[string]string{"a.k": "1"})
+	_, got := b.check(checkOnly(t))
+	assert.True(t, got["b1"].Passed, got["b1"].Failure)
+	assert.Equal(t, []toolset.Command{"kit-check", "test a"}, b.shell.ran)
+}
+
+func TestAToolsetWithOnlyACheckStillFailsABrief(t *testing.T) {
+	b := newBuilding(t, oneBrief)
+	b.commit("b1", map[string]string{"a.k": "1"})
+	b.shell.cmds["kit-check"] = fails("a.k:1: odd")
+	_, got := b.check(checkOnly(t))
+	assert.False(t, got["b1"].Passed)
+	assert.Equal(t, "check failed:\na.k:1: odd", got["b1"].Failure)
+}
+
 // warningKit is the kit toolset with its check marked as one that only warns.
 func warningKit(t *testing.T) toolset.Product {
 	t.Helper()

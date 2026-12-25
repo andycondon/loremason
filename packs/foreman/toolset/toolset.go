@@ -34,7 +34,7 @@ const (
 	RoleSymbols Role = "symbols"
 	// RoleLookup is the code lookup server.
 	RoleLookup Role = "lookup"
-	// RoleMutate is the optional command that mutation-tests what changed
+	// RoleMutate is the command that mutation-tests what changed
 	// since a commit, which a build run puts in the shell variable base. What
 	// it prints is given to the code review, so it prints little.
 	RoleMutate Role = "mutate"
@@ -52,8 +52,8 @@ const (
 	FromConfig Source = "config"
 )
 
-// GateSteps are the gate's steps. A toolset gives one command for each, and
-// Tools lists them in this order.
+// GateSteps are the gate's steps. A toolset gives a command for each step it
+// has a tool for, and Tools lists them in this order.
 var GateSteps = []string{"format", "build", "check", "api", "test"}
 
 // Tool is one command a build runs. A gate command is named by its step, the
@@ -79,8 +79,8 @@ type Toolset struct {
 	// Install is rerun on every setup, so it is safe to rerun.
 	Install Command
 	// Tools are the gate commands in GateSteps order, the fixers as listed,
-	// then symbols, then lookup, then mutate when the toolset has one, each
-	// FromToolset.
+	// then symbols, lookup and mutate, each FromToolset. A step the toolset
+	// leaves out has no tool.
 	Tools []Tool
 }
 
@@ -149,25 +149,20 @@ func Parse(data []byte) (Toolset, error) {
 		}
 	}
 	ts := Toolset{Name: w.Name, Files: w.Files, Install: Command(w.Install)}
-	seen := map[string]bool{}
+	// A fixer can't take a step's name, also of a step the file leaves out.
+	seen := map[string]bool{"symbols": true, "lookup": true, "mutate": true}
+	for _, step := range GateSteps {
+		seen[step] = true
+	}
 	add := func(name string, role Role, cmd string) {
-		seen[name] = true
 		warnOnly := w.CheckWarnOnly && role == RoleGate && name == "check"
 		ts.Tools = append(ts.Tools, Tool{Name: name, Role: role, Command: Command(cmd), From: FromToolset, WarnOnly: warnOnly})
 	}
 	for _, step := range GateSteps {
-		if blank(w.Gate[step]) {
-			return Toolset{}, fmt.Errorf("gate.%s is missing", step)
+		if !blank(w.Gate[step]) {
+			add(step, RoleGate, w.Gate[step])
 		}
-		add(step, RoleGate, w.Gate[step])
 	}
-	if blank(w.Symbols) {
-		return Toolset{}, fmt.Errorf("`symbols` is missing")
-	}
-	if blank(w.Lookup) {
-		return Toolset{}, fmt.Errorf("`lookup` is missing")
-	}
-	seen["symbols"], seen["lookup"], seen["mutate"] = true, true, true
 	for i, f := range w.Fixers {
 		if blank(f.Name) {
 			return Toolset{}, fmt.Errorf("fixers[%d]: `name` is missing", i)
@@ -178,10 +173,15 @@ func Parse(data []byte) (Toolset, error) {
 		if seen[f.Name] {
 			return Toolset{}, fmt.Errorf("fixers[%d]: %s already has a tool named %s", i, w.Name, f.Name)
 		}
+		seen[f.Name] = true
 		add(f.Name, RoleFixer, f.Run)
 	}
-	add("symbols", RoleSymbols, w.Symbols)
-	add("lookup", RoleLookup, w.Lookup)
+	if !blank(w.Symbols) {
+		add("symbols", RoleSymbols, w.Symbols)
+	}
+	if !blank(w.Lookup) {
+		add("lookup", RoleLookup, w.Lookup)
+	}
 	if !blank(w.Mutate) {
 		add("mutate", RoleMutate, w.Mutate)
 	}

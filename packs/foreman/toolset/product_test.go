@@ -65,6 +65,53 @@ func TestUseToolsAddsTheConfigsOwnFixers(t *testing.T) {
 	require.Equal(t, toolset.Command("make lint-fix"), added.Command)
 }
 
+// toolsOf is the names of what `mason toolset` prints for a file of the
+// toolset x that the source gives.
+func toolsOf(t *testing.T, src string, use workspace.ToolsetUse) []string {
+	t.Helper()
+	ts, err := toolset.Parse([]byte(src))
+	require.NoError(t, err)
+	use.Toolset, use.Paths = "x", []string{"."}
+	got, covered, err := productOf(t, []workspace.ToolsetUse{use}, ts).Pick([]string{"a.x"})
+	require.NoError(t, err)
+	require.True(t, covered)
+	var names []string
+	for _, tl := range got.Tools() {
+		names = append(names, tl.Name)
+	}
+	return names
+}
+
+func TestAToolsetMayLeaveOutAnyStep(t *testing.T) {
+	full := good + "mutate: m\n"
+	all := []string{"format", "build", "check", "api", "test", "tidy", "symbols", "lookup", "mutate"}
+	for _, row := range []struct{ name, line, tool string }{
+		{"format", "format: f, ", "format"},
+		{"build", "build: b, ", "build"},
+		{"check", "check: c, ", "check"},
+		{"api", "api: a, ", "api"},
+		{"test", ", test: t", "test"},
+		{"fixers", "fixers:\n  - {name: tidy, run: r}\n", "tidy"},
+		{"symbols", "symbols: s\n", "symbols"},
+		{"lookup", "lookup: l\n", "lookup"},
+		{"mutate", "mutate: m\n", "mutate"},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			require.Contains(t, full, row.line)
+			want := slices.DeleteFunc(slices.Clone(all), func(n string) bool { return n == row.tool })
+			require.Equal(t, want, toolsOf(t, strings.Replace(full, row.line, "", 1), workspace.ToolsetUse{}))
+		})
+	}
+}
+
+func TestAConfigsOwnFixerStaysWhateverTheToolsetLeavesOut(t *testing.T) {
+	use := workspace.ToolsetUse{Fixers: []workspace.FixerUse{{Name: "lint-fix", Run: "make lint-fix"}}}
+	noSymbols := strings.Replace(good, "symbols: s\n", "", 1) + "mutate: m\n"
+	require.Equal(t, []string{"format", "build", "check", "api", "test", "tidy", "lint-fix", "lookup", "mutate"}, toolsOf(t, noSymbols, use))
+	onlyCheck := "name: x\nfiles: ['*.x']\ninstall: i\ngate: {check: c}\n"
+	require.Equal(t, []string{"check", "lint-fix"}, toolsOf(t, onlyCheck, use))
+}
+
 func TestAnOverriddenCheckKeepsItsWarnOnlyMark(t *testing.T) {
 	alpha, err := toolset.Parse([]byte(strings.ReplaceAll(good, "name: x", "name: alpha") + "check_warn_only: true\n"))
 	require.NoError(t, err)

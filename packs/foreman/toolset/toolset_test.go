@@ -73,6 +73,31 @@ symbols: s
 lookup: l
 `
 
+func TestABlankStepCountsAsLeftOut(t *testing.T) {
+	src := strings.NewReplacer("api: a", "api: ' '", "symbols: s", "symbols: ''", "lookup: l", "lookup: ' '").Replace(good) + "mutate: ''\n"
+	ts, err := toolset.Parse([]byte(src))
+	require.NoError(t, err)
+	var names []string
+	for _, tl := range ts.Tools {
+		names = append(names, tl.Name)
+	}
+	assert.Equal(t, []string{"format", "build", "check", "test", "tidy"}, names)
+}
+
+func TestAToolsetWithNoStepsParses(t *testing.T) {
+	ts, err := toolset.Parse([]byte("name: x\nfiles: ['*.x']\ninstall: i\ncheck_warn_only: true\n"))
+	require.NoError(t, err)
+	assert.Empty(t, ts.Tools)
+}
+
+func TestAFixerCantTakeTheNameOfAStepTheFileLeavesOut(t *testing.T) {
+	for _, step := range []string{"format", "build", "check", "api", "test", "symbols", "lookup", "mutate"} {
+		src := "name: x\nfiles: ['*.x']\ninstall: i\nfixers: [{name: " + step + ", run: r}]\n"
+		_, err := toolset.Parse([]byte(src))
+		assert.ErrorContains(t, err, "already has a tool named "+step)
+	}
+}
+
 func TestParseRefuses(t *testing.T) {
 	cases := []struct{ name, from, to, want string }{
 		{"unknown key", "install: i", "install: i\nbogus: 1", "bogus"},
@@ -85,10 +110,6 @@ func TestParseRefuses(t *testing.T) {
 		{"empty install", "install: i", "install: ''", "install"},
 		{"unknown gate step", "test: t}", "test: t, lint: z}", "gate.lint"},
 		{"first unknown gate step by name", "test: t}", "test: t, zz: z, lint: z, vet: v}", "gate.lint"},
-		{"missing gate step", ", api: a", "", "gate.api is missing"},
-		{"empty gate step", "api: a", "api: ''", "gate.api is missing"},
-		{"empty symbols", "symbols: s", "symbols: ''", "symbols"},
-		{"empty lookup", "lookup: l", "lookup: ''", "lookup"},
 		{"fixer without name", "name: tidy", "name: ''", "fixers[0]"},
 		{"fixer without run", "run: r", "run: ''", "fixers[0]"},
 		{"fixer named like a step", "name: tidy", "name: format", "already has a tool named format"},
