@@ -44,11 +44,15 @@ jobs:
 
   # The slow tests run git, go, npm and lychee, so this job needs Node but not
   # Claude Code. It builds lychee with the runner's cargo, at the version
-  # internal/slowtest/lychee.go pins, so the tests find it on the PATH.
+  # internal/slowtest/lychee.go pins, so the tests find it on the PATH. It
+  # checks out the whole history, since the tests of evals/doc-checker read two
+  # old commits.
   test-slow:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
