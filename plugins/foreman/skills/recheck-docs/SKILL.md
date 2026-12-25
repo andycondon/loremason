@@ -50,10 +50,10 @@ If it still reports something, do one more round. After two rounds, what is left
 
 ## 4. Finish the page and record the recheck
 
-Run `foreman docs due`. The page is finished when it lists none of the page's claims.
+Run `foreman docs due`. The page is finished only when it lists none of the page's claims and nothing that a checker reported on the page is left uncorrected or disputed, so the last checker's reply reports nothing. That includes a problem in a sentence that was never listed, and something missing that the writer didn't add.
 
-- When it still lists one whose sentence nobody disputes, start the checker of step 2 once more, on Sonnet, for the claims now listed, and correct what it reports within the two rounds. Do this once.
-- A sentence still disputed after two rounds stays listed. Say that the page isn't finished.
+- When it still lists one whose sentence nobody disputes, start the checker of step 2 once more, on Sonnet, for the claims now listed, and correct what it reports within the two rounds. Do this once. A listed old sentence whose new wording a checker still reports is disputed, so it is no reason to do this.
+- After two rounds, a disputed sentence that had a listed claim stays listed, under its old text when it was reworded. A disputed problem elsewhere on the page isn't in the list. In both cases the page isn't finished: say so.
 
 Then record the recheck, once for each page, finished or not:
 

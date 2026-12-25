@@ -102,7 +102,7 @@ Judge only those sentences, by the full check's rules and strengths. You may rea
 
 Then save claims for the page as it now is, under the rules in "Save the claims".
 
-When your caller says that this read follows a recheck, there is no claims list. Make one `foreman docs save --keep <page>`: put in the sentences you read that hold, with their proofs, and under `drop` the sentences that `foreman docs due` lists for this page as no longer on it. With nothing to put in or drop, make no save. `foreman docs due` should then list only claims of sentences you report.
+When your caller says that this read follows a recheck, there is no claims list. Make one `foreman docs save --keep <page>`: put in the sentences you read that hold, with their proofs. For each sentence that `foreman docs due` lists for this page as no longer on it, find how the page says it now. When the new wording holds, put the old sentence under `drop`: the new one is among those you put in. When the sentence is gone from the page, put it under `drop` too. When you report the new wording, don't drop the old sentence: leave it saved as it is, so that it stays listed until the page is right. With nothing to put in or drop, make no save. `foreman docs due` should then list only claims of sentences you report, under their present or their old wording.
 
 Otherwise the read follows a full check:
 
