@@ -3,7 +3,7 @@ export const meta = {
   description: 'Build a product from an accepted PRD: write its tasks, then plan, review, build, check and review each in turn',
   phases: [
     { title: 'Write tasks', detail: 'one agent writes and accepts every task and saves them' },
-    { title: 'Build', detail: 'per task: plan and its review, briefs in waves, the full suite, code review and one round of fixes' },
+    { title: 'Build', detail: 'per task: plan and its review, briefs in waves, the full suite, code review and one round of fixes, none when every finding is wording or taste' },
   ],
 }
 
@@ -35,11 +35,15 @@ const answer = (props, optional) => ({ type: 'object', properties: { ok: BOOL, p
 
 const STOP = { stop: shape({ reason: STR, detail: STR }) }
 const BRIEFS = list(shape({ id: STR, wave: { type: 'number' }, title: STR, model: STR }))
-const FINDINGS = list(shape({ severity: { type: 'string', enum: ['high', 'medium', 'low'] }, text: STR, file: STR }))
+const FINDING = { severity: { type: 'string', enum: ['high', 'medium', 'low'] }, text: STR, file: STR }
+const FINDINGS = list(shape(FINDING))
+// The code review also says what kind each finding is.
+const CODE_FINDINGS = list(shape({ ...FINDING, kind: { type: 'string', enum: ['fault', 'test_gap', 'wording'] } }))
 const SCHEMA = {
   written: answer({ next: STR }),
   planned: answer({}, STOP),
   review: answer({ findings: FINDINGS }),
+  codeReview: answer({ findings: CODE_FINDINGS }),
   briefs: answer({ briefs: BRIEFS }, STOP),
   built: answer({ planMisfit: shape({ flag: BOOL, reason: STR }) }),
   repaired: answer({}),
@@ -234,7 +238,8 @@ function finish(task, open, review) {
     SCHEMA.moved, (r) => r.status === 'finished')
 }
 
-// reviewAndFix gives a built task its one code review and round of fixes.
+// reviewAndFix gives a built task its one code review and round of fixes. There
+// is no round of fixes when every finding is wording or taste.
 async function reviewAndFix(task, checked) {
   const F = folderOf(task)
   const review = await call('the code review', `review code: ${task}`, `${HEAD}
@@ -245,10 +250,17 @@ Review the code of task ${task}, once. Change nothing.
 - The approved plan: ${F}/plan.json. Compare the change with it.
 - Mutation test: \`mutation\` in ${F}/state.json, when it is there. A tool made small changes to the task's lines, and \`uncaught\` is what it printed: the changes no fast test noticed. Report one only when it matters, because wrong behaviour could go in unnoticed; most don't. Its "Not covered" count takes in code that only slow tests reach. When \`stopped\` is true the list is partial, and with a \`failure\` there may be none: go on without it, and don't run the tool yourself.
 - Checklist: the one under step 2 of ${skillFile('review-change')}; the testing method it names is ${skillFile('testing-method')}.
-Return findings, each with severity, text (the problem and its fix) and file; none when there are none. ${REVIEW_OK}`, reviewer)
+Return findings, each with severity, text (the problem and its fix), file and kind; none when there are none. ${REVIEW_OK}
+The kind is \`fault\`, \`test_gap\` (a gap in the tests) or \`wording\` (wording or taste). Judge it by what the finding is about, never by its severity. A comment or message that says something untrue is a \`fault\`. \`wording\` is only a point about how something is put, or a preference.`,
+    { ...reviewer, schema: SCHEMA.codeReview })
 
+  // A failed or stopped slow test is never wording. With nothing but wording,
+  // or nothing at all, every finding is left open and there are no fixes.
+  if (!checked.slow && review.findings.every((f) => f.kind === 'wording')) {
+    const open = review.findings.map((f) => ({ from: 'code_review', severity: f.severity, text: `${f.text} (${f.file})` }))
+    return finish(task, [], { findings: open.length, fixes: [], open })
+  }
   const findings = checked.slow ? [...review.findings, checked.slow] : review.findings
-  if (!findings.length) return finish(task, [], { findings: 0, fixes: [], open: [] })
 
   const fixes = await call('the fix briefs', `plan fixes: ${task}`, `${HEAD}
 

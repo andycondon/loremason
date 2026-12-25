@@ -14,7 +14,7 @@ function prompt(key, n) { var c = calls(key)[n || 0]; return c ? c.prompt : '' }
 function at(event) { var i = EVENTS.indexOf(event); if (i < 0) eq('happened', EVENTS, event); return i }
 
 var TWO_WAVES = [{ id: 'B1', wave: 1, model: 'haiku' }, { id: 'B2', wave: 1 }, { id: 'B3', wave: 2 }, { id: 'B4', wave: 2 }]
-var FINDING = { severity: 'high', text: 'it leaks', file: 'a' }
+var FINDING = { severity: 'high', text: 'it leaks', file: 'a', kind: 'fault' }
 function fourBriefs() { return task('A', { briefs: TWO_WAVES, fixes: [{ id: 'F1', wave: 1 }], findings: [FINDING], planFindings: [{ severity: 'low', text: 'name the helper', file: 'plan' }] }) }
 
 // ---- the criteria of the task that asks for this workflow ----
@@ -240,6 +240,52 @@ test('slow tests that fail are a finding, and still failing an open item', async
   has('where the output is', prompt('plan fixes: A'), '/runs/R/tasks/A/check.json')
   eq('open item', WORLD.tasks.A.open.map(function (o) { return [o.from, o.severity, /stopped at their time limit/.test(o.text)] }), [['slow_tests', 'high', true]])
   eq('finished', WORLD.tasks.A.status, 'finished')
+})
+
+// ---- the criteria of the task that skips fixes for wording ----
+
+var WORDING = [{ severity: 'medium', text: 'say it shorter', file: 'a.go', kind: 'wording' }, { severity: 'low', text: 'prefer another name', file: 'b.go', kind: 'wording' }]
+
+test('The code review says what kind each finding is', async function () {
+  setup([task('A')])
+  await runScript()
+  var items = function (key) { return calls(key)[0].opts.schema.properties.findings.items }
+  var code = items('review code: A')
+  eq('required', code.required.indexOf('kind') >= 0, true)
+  eq('three kinds', code.properties.kind.enum, ['fault', 'test_gap', 'wording'])
+  eq('none for the plan', [items('review plan: A').properties.kind, items('review plan: A').required.indexOf('kind')], [undefined, -1])
+})
+
+test('Only wording or taste', async function () {
+  setup([task('A', { findings: WORDING, fixes: [{ id: 'F1', wave: 1 }] })])
+  await runScript()
+  eq('no fixes planned or built', keys().slice(keys().indexOf('check-task A')), ['check-task A', 'review code: A', 'finish-task A'])
+  eq('one check', calls('check-task A').length, 1)
+  eq('finished', WORLD.tasks.A.status, 'finished')
+  eq('saved', WORLD.tasks.A.review, { findings: 2, fixes: [], open: [
+    { from: 'code_review', severity: 'medium', text: 'say it shorter (a.go)' },
+    { from: 'code_review', severity: 'low', text: 'prefer another name (b.go)' }] })
+})
+
+test('One finding that isn\'t wording or taste', async function () {
+  var others = [{ severity: 'low', text: 'it drops a row', file: 'c.go', kind: 'fault' }, { severity: 'low', text: 'no test for an empty list', file: 'c_test.go', kind: 'test_gap' }]
+  for (var i = 0; i < others.length; i++) {
+    setup([task('A', { findings: WORDING.concat(others[i]), fixes: [{ id: 'F1', wave: 1 }] })])
+    await runScript()
+    var asked = prompt('plan fixes: A')
+    ;['say it shorter', 'prefer another name', others[i].text].forEach(function (t) { has('given ' + t, asked, t) })
+  }
+})
+
+test('A slow test failed and the rest is wording', async function () {
+  var ends = [['failed', 'the slow tests failed'], ['stopped', 'stopped at their time limit']]
+  for (var i = 0; i < ends.length; i++) {
+    setup([task('A', { findings: WORDING, fixes: [{ id: 'F1', wave: 1 }], slow: [ends[i][0]] })])
+    await runScript()
+    var asked = prompt('plan fixes: A')
+    ;['say it shorter', 'prefer another name', ends[i][1]].forEach(function (t) { has('given ' + t, asked, t) })
+    eq('a round of fixes', calls('build: A/F1').length, 1)
+  }
 })
 
 test('a full suite broken by the fixes gets its own repair, then stops', async function () {

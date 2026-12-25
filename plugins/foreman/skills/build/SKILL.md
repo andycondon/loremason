@@ -38,8 +38,8 @@ What the workflow does:
 
 - When the run has no tasks, one agent writes them with their blockers, accepts them as `run:<run id>` and saves them.
 - One agent plans each task, in briefs without code. One review checks for a missed scenario, overlap, contradiction or lost data. Briefs are built in parallel waves, each retried once, on a stronger model.
-- The full test suite runs on the built task, with one repair, then a mutation tool on its changes. The code gets one review and one round of fixes.
-- A task stops only when it contradicts something accepted, goes past the PRD's scope, changes a public interface the PRD doesn't call for, has code still broken after the repair, or has a step that fails twice. Its commits stay, the tasks blocked by it wait, and the others are built.
+- The full test suite runs on the built task, with one repair, then mutation testing of its changes. The code gets one review and one round of fixes, none if every finding is wording or taste.
+- A task stops only when it contradicts something accepted, goes past the PRD's scope, changes a public interface the PRD doesn't call for, has code broken after the repair, or has a step that fails twice. Its commits stay, the tasks blocked by it wait, and the others are built.
 
 **Status updates.** Asked how the run is going, run `mason run status --run <run folder>` and report each task by its `state`, in those words. Never call a task done or finished unless its state is `finished`.
 
