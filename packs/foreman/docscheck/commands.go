@@ -229,15 +229,20 @@ func (c *commandCheck) command(code codeLine, p repoprofile.Program, words []str
 // flags checks the flags given to a command whose help, h, lists no commands.
 func (c *commandCheck) flags(code codeLine, p repoprofile.Program, path []string, h help, words []string) error {
 	var given []string
-	argument := "" // the first word that is neither a flag nor a flag's value
+	var arguments []string // the words that are neither a flag nor a flag's value
 	for len(words) > 0 && words[0] != "--" {
 		word := words[0]
 		words = words[1:]
 		if flags, isFlag := flagsIn(word); isFlag {
 			given = append(given, flags...)
 			words = afterValue(h.text, word, flags, words)
-		} else if argument == "" {
-			argument = word
+			// A placeholder after a flag this help lacks is taken for its value.
+			if len(words) > 0 && placeholder(words[0]) && !strings.Contains(word, "=") &&
+				slices.ContainsFunc(flags, func(f string) bool { return !shows(h.text, f) }) {
+				words = words[1:]
+			}
+		} else {
+			arguments = append(arguments, word)
 		}
 	}
 	name := strings.Join(append([]string{p.Name}, path...), " ")
@@ -245,23 +250,47 @@ func (c *commandCheck) flags(code codeLine, p repoprofile.Program, path []string
 		if shows(h.text, f) {
 			continue
 		}
-		also := "" // the argument of a second help that lacks the flag too
-		if plainWord.MatchString(argument) {
-			// --help comes first, so the program doesn't act on the word.
-			more, err := c.ask(p, path, argument)
-			if err != nil {
-				return err
-			}
-			if more.ok {
-				if shows(more.text, f) {
-					continue
-				}
-				also = argument
-			}
+		// The flag may be one that the argument brings, and a placeholder
+		// doesn't say which argument that is.
+		if slices.ContainsFunc(arguments, placeholder) {
+			continue
 		}
-		c.fault(code, name, f, "flag", also)
+		shown, also, err := c.shownWith(p, path, arguments, f)
+		if err != nil {
+			return err
+		}
+		if !shown {
+			c.fault(code, name, f, "flag", also)
+		}
 	}
 	return nil
+}
+
+// shownWith reports whether the command's help with one of the arguments shows
+// the flag. Each is tried, since the first may be the value of a flag that the
+// command's own help lacks. also is the first argument whose help was read and
+// lacks the flag.
+func (c *commandCheck) shownWith(p repoprofile.Program, path, arguments []string, flag string) (shown bool, also string, err error) {
+	for _, argument := range arguments {
+		if !plainWord.MatchString(argument) {
+			continue
+		}
+		// --help comes first, so the program doesn't act on the word.
+		h, err := c.ask(p, path, argument)
+		if err != nil {
+			return false, "", err
+		}
+		if !h.ok {
+			continue
+		}
+		if shows(h.text, flag) {
+			return true, "", nil
+		}
+		if also == "" {
+			also = argument
+		}
+	}
+	return false, also, nil
 }
 
 var (

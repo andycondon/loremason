@@ -62,6 +62,16 @@ func TestASentenceOfMoreThan35WordsIsReported(t *testing.T) {
 	assert.Equal(t, []string{"long.md:3 foreman.SentenceLength"}, got)
 }
 
+func TestAWordWithACommaAnAccentOrAnAmpersandCountsOnce(t *testing.T) {
+	for _, word := range []string{"2,000 ", "naïve ", "R&D "} {
+		got := checkStyle(t, map[string]string{
+			"short.md": "# Title\n\n" + strings.Repeat(word, 34) + "end.\n",
+			"long.md":  "# Title\n\n" + strings.Repeat(word, 35) + "end.\n",
+		})
+		assert.Equal(t, []string{"long.md:3 foreman.SentenceLength"}, got, word)
+	}
+}
+
 func TestAnAcronymNeverSpelledOutIsReported(t *testing.T) {
 	got := checkStyle(t, map[string]string{
 		"bare.md":   "# Title\n\nRead the PRD first.\n",
