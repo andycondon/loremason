@@ -90,7 +90,9 @@ var docsCmd = &cli.Command{
 		"its lines were edited, removed or moved to another file, the function or\n" +
 		"heading around them has another name, or a file that is a whole proof\n" +
 		"changed. Lines that only moved within their file, under the same name,\n" +
-		"don't count. It needs no .loremason.yaml and no workspace, and exits 0\n" +
+		"don't count. When the same lines stand in several places under one name, a\n" +
+		"change to any of them lists the claim.\n" +
+		"It needs no .loremason.yaml and no workspace, and exits 0\n" +
 		"whether or not it lists a claim. Saving a claim again takes it off the list.\n" +
 		"The claims file of a page that was removed or renamed has to be deleted by\n" +
 		"hand.",

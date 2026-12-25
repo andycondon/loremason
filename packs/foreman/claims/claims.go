@@ -36,5 +36,8 @@ type Proof struct {
 	File  string `yaml:"file"`
 	Name  string `yaml:"name,omitempty"`  // the function, type or heading around the lines
 	Lines string `yaml:"lines,omitempty"` // the exact lines; empty means the whole file
-	Hash  string `yaml:"hash,omitempty"`  // the file's hash, when the proof is the whole file
+	// Copies is how many places in the file have these lines under this name,
+	// when there is more than one.
+	Copies int    `yaml:"copies,omitempty"`
+	Hash   string `yaml:"hash,omitempty"` // the file's hash, when the proof is the whole file
 }

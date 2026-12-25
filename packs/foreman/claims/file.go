@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/andycondon/loremason/internal/symbols"
@@ -47,7 +48,7 @@ type onDiskClaim struct {
 }
 
 const whatSavedKeysTake = "`claims` is a list of claims and `proofs` a list of proofs, each written as keys and values; " +
-	"the other keys take text"
+	"`copies` is a number and the other keys take text"
 
 // Read reads the claims file named file, a path from the top of repo, with
 // slashes. It refuses a file that could lose a claim or a proof unseen. Each
@@ -70,8 +71,7 @@ func read(repo fs.FS, name string) (Saved, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(f.data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&d); err != nil && err != io.EOF {
-		// plain speaks of the keys of claims on standard input.
-		return Saved{}, errors.New(strings.ReplaceAll(plain(err).Error(), whatKeysTake, whatSavedKeysTake))
+		return Saved{}, plain(err, whatSavedKeysTake)
 	}
 	if err := dec.Decode(new(onDisk)); err != io.EOF {
 		return Saved{}, errors.New("a claims file is one document; remove the second one")
@@ -119,11 +119,18 @@ func document(s Saved) *yaml.Node {
 		proofs := &yaml.Node{Kind: yaml.SequenceNode}
 		for _, p := range c.Proofs {
 			proof := mapping("file", text(p.File))
-			for _, f := range []struct{ key, value string }{{"name", p.Name}, {"lines", p.Lines}, {"hash", p.Hash}} {
-				if f.value != "" {
-					proof.Content = append(proof.Content, text(f.key), text(f.value))
+			add := func(key, value string) {
+				if value != "" {
+					proof.Content = append(proof.Content, text(key), text(value))
 				}
 			}
+			add("name", p.Name)
+			add("lines", p.Lines)
+			if p.Copies != 0 {
+				number := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.Itoa(p.Copies)}
+				proof.Content = append(proof.Content, text("copies"), number)
+			}
+			add("hash", p.Hash)
 			proofs.Content = append(proofs.Content, proof)
 		}
 		claim := mapping("text", text(c.Text))

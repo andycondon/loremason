@@ -77,6 +77,14 @@ func TestProveHoldsTheLinesAndTheNameAroundThem(t *testing.T) {
 	}
 }
 
+func TestProveCountsThePlacesOfTheLinesUnderTheirName(t *testing.T) {
+	files := map[string]string{"a.go": "package a\n\nfunc Run() {\n\tone()\n\tone()\n\ttwo()\n}\n\nfunc Stop() {\n\ttwo()\n}\n"}
+	assert.Equal(t, []claims.Proof{
+		{File: "a.go", Name: "Run", Lines: "\tone()", Copies: 2},
+		{File: "a.go", Name: "Run", Lines: "\ttwo()"},
+	}, proofs(t, files, lines("a.go", 5, 5), lines("a.go", 6, 6)))
+}
+
 func TestProveKeepsEachProofOfAClaim(t *testing.T) {
 	got := proofs(t, map[string]string{"a.go": proveGo, "b.md": proveMd}, lines("b.md", 10, 10), lines("a.go", 8, 8))
 	assert.Equal(t, []claims.Proof{

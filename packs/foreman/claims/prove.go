@@ -27,7 +27,8 @@ type ReadJavaScript func(ctx context.Context, sources []jssymbols.Source) ([]jss
 //
 // A proof by lines holds them byte for byte, without the last one's line break,
 // and the name of the function or heading around them, when a toolset's symbols
-// find one. A proof by a whole file holds the file's hash. readJS is called
+// find one, and in Copies how many places have those lines under that name,
+// when more than one. A proof by a whole file holds the file's hash. readJS is called
 // once, with the JavaScript files that need a name, or not at all.
 //
 // The faults of all the claims come back in one error, each naming its claim.
@@ -42,6 +43,7 @@ func Prove(ctx context.Context, page string, given []Given, repo fs.FS, toolsets
 
 	saved := Saved{Page: page, Claims: make([]Claim, len(given))}
 	var toName []unnamed
+	var runs []run // of toName, in its order
 	var faults []error
 	for i, g := range given {
 		claim := Claim{Text: g.Text, Basis: Basis(g.Basis)}
@@ -68,7 +70,9 @@ func Prove(ctx context.Context, page string, given []Given, repo fs.FS, toolsets
 			case err != nil:
 				fault(", %s: %w", place.File, err)
 			case !place.Whole:
-				toName = append(toName, unnamed{claim: i, proof: len(claim.Proofs), file: place.File, first: first, last: last})
+				r := run{file: place.File, first: first, last: last}
+				toName = append(toName, unnamed{claim: i, proof: len(claim.Proofs), run: r})
+				runs = append(runs, r)
 			}
 			claim.Proofs = append(claim.Proofs, proof)
 		}
@@ -78,22 +82,34 @@ func Prove(ctx context.Context, page string, given []Given, repo fs.FS, toolsets
 		return Saved{}, errors.Join(faults...)
 	}
 
-	spans, err := p.spans(ctx, toName, toolsets, readJS)
+	spans, err := p.spans(ctx, runs, toolsets, readJS)
 	if err != nil {
 		return Saved{}, err
 	}
 	for _, u := range toName {
-		saved.Claims[u.claim].Proofs[u.proof].Name = symbols.Around(spans[u.file], u.first, u.last)
+		proof := &saved.Claims[u.claim].Proofs[u.proof]
+		proof.Name = symbols.Around(spans[u.file], u.first, u.last)
+		// The lines were just copied from the file, so they are there.
+		same, _ := p.find(*proof)
+		if n := (found{proof: *proof, runs: same}).places(spans[u.file]); n > 1 {
+			proof.Copies = n
+		}
 	}
 	return saved, nil
 }
 
 // unnamed is a proof by lines that has yet to be named: where it is in the
-// claims, and the lines to look around, blank ones at either end left off.
+// claims, and its lines.
 type unnamed struct {
 	claim, proof int
-	file         string
-	first, last  int
+	run
+}
+
+// run is a run of lines of a file, to look around for a name, blank ones at
+// either end left off.
+type run struct {
+	file        string
+	first, last int
 }
 
 // file is what was read of a file of the repo.
@@ -178,13 +194,13 @@ func (p prover) prove(place Place) (proof Proof, first, last int, err error) {
 	return proof, first, last, nil
 }
 
-// spans returns the named places of each file of the proofs that a toolset
+// spans returns the named places of each file of the runs that a toolset
 // covers, reading all the JavaScript ones in one call.
-func (p prover) spans(ctx context.Context, proofs []unnamed, toolsets toolset.Catalogue, readJS ReadJavaScript) (map[string][]symbols.Span, error) {
+func (p prover) spans(ctx context.Context, runs []run, toolsets toolset.Catalogue, readJS ReadJavaScript) (map[string][]symbols.Span, error) {
 	spans := map[string][]symbols.Span{}
 	seen := map[string]bool{}
 	var sources []jssymbols.Source
-	for _, u := range proofs {
+	for _, u := range runs {
 		if seen[u.file] {
 			continue
 		}

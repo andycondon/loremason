@@ -54,7 +54,7 @@ func ParseGiven(data []byte) ([]Given, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&g); err != nil && err != io.EOF {
-		return nil, plain(err)
+		return nil, plain(err, whatKeysTake)
 	}
 	if err := dec.Decode(new(given)); err != io.EOF {
 		return nil, errors.New("the claims are one document; remove the second one")
@@ -128,9 +128,10 @@ const whatKeysTake = "`claims` is a list of claims and `proofs` a list of proofs
 	"`text`, `basis` and `file` are text; `whole` is true or false"
 
 // plain rewords the YAML library's messages about an unknown key and a value of
-// the wrong shape, which name Go types, keeping their line numbers. Other errors
-// come back as they are.
-func plain(err error) error {
+// the wrong shape, which name Go types, keeping their line numbers. The latter
+// says whatKeysTake, what the keys of the document read take. Other errors come
+// back as they are.
+func plain(err error, whatKeysTake string) error {
 	var te *yaml.TypeError
 	if !errors.As(err, &te) {
 		return err

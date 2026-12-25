@@ -146,7 +146,17 @@ func assertReadsBack(t *testing.T, name, top string, want claims.Saved) {
 		t.Fatalf("%s: %v", name, err)
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("%s: got %q, want %q", name, got, want)
+		t.Errorf("%s: got %+v, want %+v", name, got, want)
+	}
+}
+
+func TestReadGivesBackHowManyPlacesHaveTheLines(t *testing.T) {
+	top := folder(t)
+	want := saved("It builds.", claims.Proof{File: "a.go", Name: "Build", Lines: "go()", Copies: 2})
+	assertReadsBack(t, "copies", top, want)
+	_, data := readBack(t, top, "docs/guide.claims.yaml")
+	if part := "          lines: go()\n          copies: 2\n"; !strings.Contains(data, part) {
+		t.Errorf("got\n%s\nwant it to hold\n%s", data, part)
 	}
 }
 
@@ -157,6 +167,7 @@ func TestReadRefusesAFileThatCouldLoseAClaim(t *testing.T) {
 		"not YAML":            {"page: [", "yaml:"},
 		"an unknown key":      {page + "claims: []\nmore: 1\n", "line 3: unknown key more"},
 		"a wrong shape":       {page + "claims: 1\n", "a value of the wrong shape: `claims` is a list"},
+		"copies not a number": {claim("[{file: a, lines: x, copies: two}]"), "`copies` is a number"},
 		"a second document":   {page + "claims: []\n---\nx: 1\n", "one document"},
 		"empty":               {"", "`page` is missing or blank"},
 		"no page":             {"claims: []\n", "`page` is missing or blank"},

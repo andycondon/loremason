@@ -24,14 +24,15 @@ type Doubtful struct {
 // on its page, or when any of its proofs no longer holds.
 //
 // A proof by lines holds when its file has a run of lines that Prove would copy
-// as the same text under the same name, wherever in the file that is. A proof
+// as the same text under the same name, wherever in the file that is, and no
+// fewer such runs than its Copies. A proof
 // by a whole file holds when the file's hash is the same. A page or file that
 // can't be read makes its claims doubtful and is no error. readJS is called
 // once, with the JavaScript files that hold a proof's lines, or not at all.
 func Due(ctx context.Context, saved []Saved, repo fs.FS, toolsets toolset.Catalogue, readJS ReadJavaScript) ([]Doubtful, error) {
 	p := prover{repo: repo, files: map[string]file{}}
 	var all []checked
-	var toName []unnamed
+	var toName []run
 	for _, s := range saved {
 		page, pageErr := p.read(s.Page)
 		for _, claim := range s.Claims {
@@ -61,8 +62,13 @@ func Due(ctx context.Context, saved []Saved, repo fs.FS, toolsets toolset.Catalo
 			switch {
 			case f.why != "":
 				c.Why = append(c.Why, f.proof.File+": "+f.why)
-			case f.proof.Lines != "" && !f.named(spans[f.proof.File]):
-				c.Why = append(c.Why, f.proof.File+": the name around the lines has changed")
+			case f.proof.Lines != "":
+				switch n := f.places(spans[f.proof.File]); {
+				case n == 0:
+					c.Why = append(c.Why, f.proof.File+": the name around the lines has changed")
+				case n < f.proof.Copies:
+					c.Why = append(c.Why, f.proof.File+": these lines stood in several places under that name and there are fewer now")
+				}
 			}
 		}
 		if len(c.Why) > 0 {
@@ -83,24 +89,25 @@ type checked struct {
 // by lines the runs of lines with its text.
 type found struct {
 	proof Proof
-	runs  []unnamed
+	runs  []run
 	why   string
 }
 
-// named reports whether any of the runs has the name the proof was saved with.
-func (f found) named(spans []symbols.Span) bool {
+// places counts the runs that have the name the proof was saved with.
+func (f found) places(spans []symbols.Span) int {
+	n := 0
 	for _, r := range f.runs {
 		if symbols.Around(spans, r.first, r.last) == f.proof.Name {
-			return true
+			n++
 		}
 	}
-	return false
+	return n
 }
 
 // find looks for proof in its file. It returns why the proof no longer holds,
 // or for a proof by lines the runs that Prove would copy as the same text,
 // whose names are still to be compared.
-func (p prover) find(proof Proof) (runs []unnamed, why string) {
+func (p prover) find(proof Proof) (runs []run, why string) {
 	f, err := p.read(proof.File)
 	if err != nil {
 		return nil, symbols.OneLine(err.Error())
@@ -120,7 +127,7 @@ func (p prover) find(proof Proof) (runs []unnamed, why string) {
 		// The error is that the lines are all blank, which no proof's are.
 		now, first, last, err := p.prove(Place{File: proof.File, First: start, Last: start + n - 1})
 		if err == nil && now.Lines == proof.Lines {
-			runs = append(runs, unnamed{file: proof.File, first: first, last: last})
+			runs = append(runs, run{file: proof.File, first: first, last: last})
 		}
 	}
 	if len(runs) == 0 {

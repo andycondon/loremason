@@ -182,6 +182,46 @@ func TestDueDoesNotListLinesThatOnlyMoved(t *testing.T) {
 	}
 }
 
+func TestDueListsAClaimWhenOneOfSeveralIdenticalPlacesHasChanged(t *testing.T) {
+	const fewer = "these lines stood in several places under that name and there are fewer now"
+	for name, tc := range map[string]struct {
+		file, before, after string
+		line                int
+	}{
+		"a line of a YAML file": {"c.yaml", "a:\n  on: true\nb:\n  on: true\n", "a:\n  on: false\nb:\n  on: true\n", 2},
+		"a line of a Go function": {
+			"a.go",
+			"package a\n\nfunc Run() {\n\tone()\n\tone()\n}\n",
+			"package a\n\nfunc Run() {\n\tone()\n\ttwo()\n}\n",
+			5,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := dueRepo(map[string]string{tc.file: tc.before})
+			saved := saveClaims(t, files, lines(tc.file, tc.line, tc.line))
+			files[tc.file] = tc.after
+			assert.Equal(t, []string{tc.file + ": " + fewer}, why(t, due(t, files, saved)))
+		})
+	}
+}
+
+func TestDueDoesNotListIdenticalPlacesThatAreAllStillThere(t *testing.T) {
+	const before = "package a\n\nfunc Run() {\n\tone()\n\tone()\n}\n\nfunc Stop() {\n\tone()\n}\n"
+	for name, now := range map[string]string{
+		"nothing changed":     before,
+		"both moved down":     "package a\n\nfunc Run() {\n\tzero()\n\tone()\n\tone()\n}\n\nfunc Stop() {\n\tone()\n}\n",
+		"a third one added":   "package a\n\nfunc Run() {\n\tone()\n\tone()\n\tone()\n}\n\nfunc Stop() {\n\tone()\n}\n",
+		"another name edited": "package a\n\nfunc Run() {\n\tone()\n\tone()\n}\n\nfunc Stop() {\n\ttwo()\n}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := dueRepo(map[string]string{"a.go": before})
+			saved := saveClaims(t, files, lines("a.go", 4, 4))
+			files["a.go"] = now
+			assert.Empty(t, due(t, files, saved))
+		})
+	}
+}
+
 func TestDueReadsJavaScriptOnce(t *testing.T) {
 	var calls [][]jssymbols.Source
 	readJS := func(_ context.Context, sources []jssymbols.Source) ([]jssymbols.File, error) {
