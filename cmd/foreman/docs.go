@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/andycondon/loremason/internal/cli"
+	"github.com/andycondon/loremason/internal/vcs"
 	"github.com/andycondon/loremason/packs/foreman/docscheck"
 	"github.com/andycondon/loremason/packs/foreman/repoprofile"
 	"github.com/andycondon/loremason/packs/foreman/toolset"
@@ -23,11 +24,19 @@ var docsShell docscheck.Shell = func(dir string, output io.Writer) toolset.Runne
 	return shell.Runner{Dir: dir, Stdout: output, Stderr: output}
 }
 
+// docsPages lists the pages of the repo whose top level is top, which the style
+// rules are run on; a test replaces it.
+var docsPages = func(top string) ([]string, error) {
+	return vcs.Files(top, "*.md")
+}
+
 var docsCmd = &cli.Command{
 	Name:    "docs",
 	Summary: "check a repo's docs as its .loremason.yaml says",
 	Detail: "`check` runs each linter the profile's docs section lists, in the repo's top\n" +
-		"level, and exits 1 when one that isn't marked warn_only finds something.",
+		"level, and exits 1 when one that isn't marked warn_only finds something.\n" +
+		"It also warns when a page breaks one of foreman's style rules, which Vale\n" +
+		"checks.",
 	Args: []string{"action"},
 	Setup: func(*flag.FlagSet) cli.Action {
 		return func(env *cli.Env, args []string) error {
@@ -53,6 +62,11 @@ func runDocsCheck(env *cli.Env) error {
 	if err != nil {
 		return err
 	}
+	style, err := checkStyle(ctx, top)
+	if err != nil {
+		return err
+	}
+	report.Findings = append(report.Findings, style...)
 	for _, f := range report.Findings {
 		kind := "failed"
 		if f.Warning {
@@ -64,4 +78,22 @@ func runDocsCheck(env *cli.Env) error {
 		return cli.ErrFailed
 	}
 	return nil
+}
+
+// checkStyle runs foreman's style rules on the pages of the repo whose top
+// level is top, from a copy of the rules that is removed when it returns.
+func checkStyle(ctx context.Context, top string) ([]docscheck.Finding, error) {
+	pages, err := docsPages(top)
+	if err != nil {
+		return nil, err
+	}
+	rules, err := os.MkdirTemp("", "foreman-style-*")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(rules) }()
+	if err := os.CopyFS(rules, docscheck.StyleRules()); err != nil {
+		return nil, err
+	}
+	return docscheck.Style(ctx, top, pages, rules, docsShell)
 }

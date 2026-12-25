@@ -2,10 +2,43 @@
 package vcs
 
 import (
+	"errors"
+	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 )
+
+// Files returns the files under root that match one of the patterns, git
+// pathspecs in which * also matches a slash, and that git tracks, or that are
+// new and not ignored. The paths are relative to root, with slashes, sorted,
+// each once. A path that is no longer on disk as a regular file is left out.
+// No pattern matches no file.
+func Files(root string, patterns ...string) ([]string, error) {
+	if len(patterns) == 0 {
+		return nil, nil // git would list every file
+	}
+	args := []string{"-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"}
+	out, err := exec.Command("git", append(args, patterns...)...).Output()
+	if err != nil {
+		var said []byte
+		if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
+			said = exit.Stderr
+		}
+		return nil, fmt.Errorf("git ls-files in %s: %w: %s", root, err, strings.TrimSpace(string(said)))
+	}
+	names := strings.FieldsFunc(string(out), func(r rune) bool { return r == 0 })
+	slices.Sort(names)
+	var files []string
+	for _, name := range slices.Compact(names) { // a conflicted file is listed once per side
+		if info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(name))); err == nil && info.Mode().IsRegular() {
+			files = append(files, name)
+		}
+	}
+	return files, nil
+}
 
 // Commit returns the commit that holds a file exactly as it is now, or ""
 // when there isn't one: git isn't there, the file isn't tracked, or it has

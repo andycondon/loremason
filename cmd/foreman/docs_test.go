@@ -34,12 +34,15 @@ func (f fakeLinter) Run(_ context.Context, command toolset.Command) error {
 	return errors.New("exit status 1")
 }
 
-// fakeShell replaces docsShell and returns the folders linters were run in.
+// fakeShell replaces docsShell and returns the folders linters were run in. It
+// also replaces docsPages with one that lists no page: git refuses docsRepo's
+// made-up .git.
 func fakeShell(t *testing.T) *[]string {
 	t.Helper()
 	var dirs []string
-	real := docsShell
-	t.Cleanup(func() { docsShell = real })
+	real, realPages := docsShell, docsPages
+	t.Cleanup(func() { docsShell, docsPages = real, realPages })
+	docsPages = func(string) ([]string, error) { return nil, nil }
 	docsShell = func(dir string, output io.Writer) toolset.Runner {
 		dirs = append(dirs, dir)
 		return fakeLinter{output: output}

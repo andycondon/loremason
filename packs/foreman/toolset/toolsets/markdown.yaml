@@ -2,7 +2,7 @@ name: markdown
 files: ["*.md"]
 # install has to put on the machine every program foreman's docs check runs
 # itself, but not a repo's own linters.
-install: go install github.com/andycondon/loremason/cmd/foreman@latest
+install: go install github.com/andycondon/loremason/cmd/foreman@latest && go install github.com/vale-cli/vale/v3/cmd/vale@v3.33.1
 gate:
   check: foreman docs check
 check_warn_only: true
