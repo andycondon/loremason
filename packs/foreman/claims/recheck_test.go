@@ -77,3 +77,18 @@ func TestAddRecheckRefuses(t *testing.T) {
 		})
 	}
 }
+
+func TestAddRecheckRefusesARecordThatLeadsOutOfTheRepo(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "secret.txt")
+	require.NoError(t, os.WriteFile(outside, []byte("key = 1\n"), 0o644))
+	top := pages(t)
+	require.NoError(t, os.Symlink(outside, filepath.Join(top, rechecks)))
+
+	_, err := claims.AddRecheck(top, claims.Recheck{Date: "2026-01-02", Page: "docs/guide.md", Listed: 1, Tokens: 5})
+
+	require.ErrorContains(t, err, rechecks)
+	require.ErrorContains(t, err, "path escapes")
+	data, err := os.ReadFile(outside)
+	require.NoError(t, err)
+	assert.Equal(t, "key = 1\n", string(data))
+}
