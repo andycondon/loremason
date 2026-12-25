@@ -1,5 +1,6 @@
 // Package claims holds the claims of a docs page and the lines that prove them,
-// for foreman docs save. It needs no loremason workspace. Departs from the
+// for foreman docs save, and finds the claims that may no longer hold, for
+// foreman docs due. It needs no loremason workspace. Departs from the
 // testing method's disk-row adapter rule: Write writes the disk directly,
 // without a port, because writing the claims file is all the package does to
 // the disk.
@@ -13,7 +14,7 @@ type Saved struct {
 
 // Claim is one thing a page says, with what proves it.
 type Claim struct {
-	Text   string  `yaml:"text"` // the sentence
+	Text   string  `yaml:"text"` // the sentence as the page writes it, Markdown included
 	Basis  Basis   `yaml:"basis"`
 	Proofs []Proof `yaml:"proofs"`
 }

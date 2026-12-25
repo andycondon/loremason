@@ -1,10 +1,16 @@
 package claims
 
 import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/andycondon/loremason/internal/symbols"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -25,6 +31,84 @@ func Write(top string, s Saved) (file string, err error) {
 		return "", err
 	}
 	return file, nil
+}
+
+// onDisk is a claims file as it is read. Its pointers tell a missing or blank
+// key, claim or proof from an empty one.
+type onDisk struct {
+	Page   string          `yaml:"page"`
+	Claims *[]*onDiskClaim `yaml:"claims"`
+}
+
+type onDiskClaim struct {
+	Text   string   `yaml:"text"`
+	Basis  Basis    `yaml:"basis"`
+	Proofs []*Proof `yaml:"proofs"`
+}
+
+const whatSavedKeysTake = "`claims` is a list of claims and `proofs` a list of proofs, each written as keys and values; " +
+	"the other keys take text"
+
+// Read reads the claims file named file, a path from the top of repo, with
+// slashes. It refuses a file that could lose a claim or a proof unseen. Each
+// error starts with the file's name.
+func Read(repo fs.FS, file string) (Saved, error) {
+	s, err := read(repo, file)
+	if err != nil {
+		return Saved{}, fmt.Errorf("%s: %w", file, err)
+	}
+	return s, nil
+}
+
+// read is Read, with errors that don't name the file.
+func read(repo fs.FS, name string) (Saved, error) {
+	f, err := prover{repo: repo, files: map[string]file{}}.read(name)
+	if err != nil {
+		return Saved{}, err
+	}
+	var d onDisk
+	dec := yaml.NewDecoder(bytes.NewReader(f.data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&d); err != nil && err != io.EOF {
+		// plain speaks of the keys of claims on standard input.
+		return Saved{}, errors.New(strings.ReplaceAll(plain(err).Error(), whatKeysTake, whatSavedKeysTake))
+	}
+	if err := dec.Decode(new(onDisk)); err != io.EOF {
+		return Saved{}, errors.New("a claims file is one document; remove the second one")
+	}
+	if strings.TrimSpace(d.Page) == "" {
+		return Saved{}, errors.New("`page` is missing or blank")
+	}
+	if d.Claims == nil {
+		return Saved{}, errors.New("`claims` is missing or blank")
+	}
+	s := Saved{Page: d.Page, Claims: make([]Claim, len(*d.Claims))}
+	for i, c := range *d.Claims {
+		if c == nil {
+			return Saved{}, fmt.Errorf("claim %d is blank", i+1)
+		}
+		fault := func(what string) (Saved, error) {
+			return Saved{}, fmt.Errorf("claim %d (%q): %s", i+1, symbols.OneLine(c.Text), what)
+		}
+		if strings.TrimSpace(c.Text) == "" {
+			return fault("the claim has no text")
+		}
+		if len(c.Proofs) == 0 {
+			return fault("the claim has no proof")
+		}
+		claim := Claim{Text: c.Text, Basis: c.Basis}
+		for _, p := range c.Proofs {
+			switch {
+			case p == nil || p.File == "":
+				return fault("a proof names no file")
+			case (p.Lines == "") == (p.Hash == ""):
+				return fault("a proof has either `lines` or `hash`")
+			}
+			claim.Proofs = append(claim.Proofs, *p)
+		}
+		s.Claims[i] = claim
+	}
+	return s, nil
 }
 
 // document is s as YAML nodes, with the keys that the types' tags name. Built

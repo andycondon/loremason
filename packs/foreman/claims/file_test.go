@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/andycondon/loremason/packs/foreman/claims"
 	"go.yaml.in/yaml/v3"
@@ -89,21 +90,24 @@ func TestWriteReplacesTheWholeFile(t *testing.T) {
 	}
 }
 
+// exactLines are texts that YAML could change.
+var exactLines = map[string]string{
+	"tabs":                        "func f() {\n\treturn\n}\n",
+	"a leading tab":               "\treturn nil\n\t}\n",
+	"leading spaces":              "    a\n  b\n",
+	"trailing spaces":             "a  \nb \n",
+	"CRLF":                        "a\r\nb\r\n",
+	"a leading blank line":        "\nfoo\n",
+	"a blank line, then a tab":    "\n\tfoo\n",
+	"a --- line":                  "a\n---\nb\n",
+	"starting with a --- line":    "---\ntitle: x\n---\n",
+	"Unicode's line breaks":       "a\u2028b\u2029c\u0085d\n",
+	"bytes that aren't UTF-8":     "a\xff\xfe\nb\n",
+	"a word YAML reads otherwise": "null",
+}
+
 func TestWriteKeepsTheLinesExactly(t *testing.T) {
-	for name, lines := range map[string]string{
-		"tabs":                        "func f() {\n\treturn\n}\n",
-		"a leading tab":               "\treturn nil\n\t}\n",
-		"leading spaces":              "    a\n  b\n",
-		"trailing spaces":             "a  \nb \n",
-		"CRLF":                        "a\r\nb\r\n",
-		"a leading blank line":        "\nfoo\n",
-		"a blank line, then a tab":    "\n\tfoo\n",
-		"a --- line":                  "a\n---\nb\n",
-		"starting with a --- line":    "---\ntitle: x\n---\n",
-		"Unicode's line breaks":       "a\u2028b\u2029c\u0085d\n",
-		"bytes that aren't UTF-8":     "a\xff\xfe\nb\n",
-		"a word YAML reads otherwise": "null",
-	} {
+	for name, lines := range exactLines {
 		top := folder(t)
 		want := saved(lines, claims.Proof{File: "a.go", Name: lines, Lines: lines})
 		file, err := claims.Write(top, want)
@@ -113,5 +117,70 @@ func TestWriteKeepsTheLinesExactly(t *testing.T) {
 		if got, data := readBack(t, top, file); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: got %q, want %q, from\n%s", name, got.Claims[0].Proofs[0].Lines, lines, data)
 		}
+	}
+}
+
+func TestReadGivesBackWhatWriteWrote(t *testing.T) {
+	for name, want := range map[string]claims.Saved{
+		"no claims": {Page: "docs/guide.md", Claims: []claims.Claim{}},
+		"each kind of proof": saved("It builds.",
+			claims.Proof{File: "a.go", Name: "Build", Lines: "func Build() {\n}"}, claims.Proof{File: "b.go", Hash: "abc"}),
+	} {
+		top := folder(t)
+		assertReadsBack(t, name, top, want)
+	}
+	for name, lines := range exactLines {
+		top := folder(t)
+		assertReadsBack(t, name, top, saved(lines, claims.Proof{File: "a.go", Name: lines, Lines: lines}))
+	}
+}
+
+func assertReadsBack(t *testing.T, name, top string, want claims.Saved) {
+	t.Helper()
+	file, err := claims.Write(top, want)
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	got, err := claims.Read(os.DirFS(top), file)
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("%s: got %q, want %q", name, got, want)
+	}
+}
+
+func TestReadRefusesAFileThatCouldLoseAClaim(t *testing.T) {
+	const page = "page: docs/a.md\n"
+	claim := func(proofs string) string { return page + "claims:\n- text: It works.\n  proofs: " + proofs + "\n" }
+	for name, tc := range map[string]struct{ text, want string }{
+		"not YAML":            {"page: [", "yaml:"},
+		"an unknown key":      {page + "claims: []\nmore: 1\n", "line 3: unknown key more"},
+		"a wrong shape":       {page + "claims: 1\n", "a value of the wrong shape: `claims` is a list"},
+		"a second document":   {page + "claims: []\n---\nx: 1\n", "one document"},
+		"empty":               {"", "`page` is missing or blank"},
+		"no page":             {"claims: []\n", "`page` is missing or blank"},
+		"no claims":           {page, "`claims` is missing or blank"},
+		"blank claims":        {page + "claims:\n", "`claims` is missing or blank"},
+		"a blank claim":       {page + "claims:\n-\n", "claim 1 is blank"},
+		"no text":             {page + "claims:\n- proofs: [{file: a, hash: b}]\n", "the claim has no text"},
+		"no proof":            {claim("[]"), `claim 1 ("It works."): the claim has no proof`},
+		"a blank proof":       {claim("[~]"), "a proof names no file"},
+		"no file":             {claim("[{hash: b}]"), "a proof names no file"},
+		"no lines or hash":    {claim("[{file: a}]"), "either `lines` or `hash`"},
+		"both lines and hash": {claim("[{file: a, lines: x, hash: b}]"), "either `lines` or `hash`"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := claims.Read(fstest.MapFS{"docs/a.claims.yaml": {Data: []byte(tc.text)}}, "docs/a.claims.yaml")
+			if err == nil || !strings.HasPrefix(err.Error(), "docs/a.claims.yaml: ") || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("got %v, want %q", err, tc.want)
+			}
+			if err != nil && strings.Contains(err.Error(), "claims.onDisk") {
+				t.Errorf("a Go type is named: %v", err)
+			}
+		})
+	}
+	if _, err := claims.Read(fstest.MapFS{}, "no.claims.yaml"); err == nil || err.Error() != "no.claims.yaml: the file isn't there" {
+		t.Errorf("got %v", err)
 	}
 }
