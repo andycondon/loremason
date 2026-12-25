@@ -3,7 +3,6 @@ package toolset
 import (
 	"fmt"
 	"maps"
-	"path"
 	"slices"
 	"strings"
 
@@ -42,16 +41,7 @@ func (u Use) Covers(file string) bool {
 			break
 		}
 	}
-	if !under {
-		return false
-	}
-	base := path.Base(file)
-	for _, pat := range u.Toolset.Files {
-		if ok, _ := path.Match(pat, base); ok {
-			return true
-		}
-	}
-	return false
+	return under && u.Toolset.matches(file)
 }
 
 // Tools returns every tool the build runs for this use: the toolset's tools

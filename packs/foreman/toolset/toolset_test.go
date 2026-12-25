@@ -238,3 +238,20 @@ func TestShippedJavaScriptHasOnlySymbols(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, covered)
 }
+
+func TestForFilePicksTheToolsetByTheFilesName(t *testing.T) {
+	c, err := toolset.NewCatalogue(
+		toolset.Toolset{Name: "beta", Files: []string{"*.x", "*.b"}},
+		toolset.Toolset{Name: "alpha", Files: []string{"*.x"}},
+	)
+	require.NoError(t, err)
+	for file, want := range map[string]string{
+		"dir/a.x": "alpha", // both match: the first by name
+		"a.b":     "beta",
+		"x.b/a.c": "", // no toolset covers it, whatever the folder is named
+	} {
+		got, ok := c.ForFile(file)
+		assert.Equal(t, want, got.Name, file)
+		assert.Equal(t, want != "", ok, file)
+	}
+}
