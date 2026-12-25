@@ -19,10 +19,10 @@ import (
 	"github.com/andycondon/loremason/internal/slowtest"
 )
 
-// checkout is the top of this checkout, the repository the real cases' commits
+// repoTop is the top of this checkout, the repository the real cases' commits
 // are in. It calls slowtest.Git, so a test calls it before t.Parallel's
 // subtests start.
-func checkout(t *testing.T) string {
+func repoTop(t *testing.T) string {
 	t.Helper()
 	return slowtest.Git(t, ".", "rev-parse", "--show-toplevel")
 }
@@ -71,7 +71,7 @@ func entry(t *testing.T, text string) string {
 }
 
 func TestWhatTheCheckerCanSeeInACase(t *testing.T) {
-	repo := checkout(t)
+	repo := repoTop(t)
 	for _, c := range realCases(t) {
 		t.Run(c.Name, func(t *testing.T) {
 			t.Parallel()
@@ -107,7 +107,7 @@ func TestWhatTheCheckerCanSeeInACase(t *testing.T) {
 }
 
 func TestWhatTheRecheckIsGiven(t *testing.T) {
-	repo := checkout(t)
+	repo := repoTop(t)
 	rechecks := 0
 	for _, c := range realCases(t) {
 		if len(c.Versions) != 2 {
