@@ -43,9 +43,17 @@ func repoWithPage(t *testing.T, page string) string {
 	return top
 }
 
+// noBrokenLinks puts a lychee that finds no broken link first on the PATH, for a
+// test of another check, which is then spared building the real one.
+func noBrokenLinks(t *testing.T) {
+	t.Helper()
+	slowtest.FakeProgram(t, "lychee", `echo '{"error_map":{}}'`)
+}
+
 // Not parallel: it changes the current folder and PATH.
 func TestDocsCheckWarnsWhenAPageBreaksAStyleRule(t *testing.T) {
 	slowtest.Vale(t)
+	noBrokenLinks(t)
 	long := "This sentence goes on " + strings.Repeat("and on ", 20) + "until it ends.\n"
 	t.Chdir(repoWithPage(t, "# A page\n\n"+long))
 
@@ -61,6 +69,7 @@ func TestDocsCheckWarnsWhenAPageBreaksAStyleRule(t *testing.T) {
 // Not parallel: it changes the current folder and PATH.
 func TestDocsCheckPrintsNoStyleWarningWhenAPageKeepsEveryRule(t *testing.T) {
 	slowtest.Vale(t)
+	noBrokenLinks(t)
 	t.Chdir(repoWithPage(t, "# A page\n\nThis sentence is short.\n"))
 
 	code, stdout, stderr := foreman("docs", "check")
@@ -79,6 +88,7 @@ func diagram(source string) string {
 // folder and PATH.
 func TestDocsCheckFailsOnADiagramThatDoesntRender(t *testing.T) {
 	slowtest.Mermaid(t)
+	noBrokenLinks(t)
 	good := diagram("graph TD\n  A-->B")
 	bad := diagram("graph TD\n  A-->")
 	check := func(t *testing.T, page string) (int, string) {
@@ -114,6 +124,7 @@ func TestDocsCheckFailsOnADiagramThatDoesntRender(t *testing.T) {
 
 // Not parallel: it changes the current folder and PATH.
 func TestDocsCheckComparesAPageWithTheRepoAndItsProgram(t *testing.T) {
+	noBrokenLinks(t)
 	top := repoWithPage(t, "# A page\n\n```sh\n"+
 		"cat docs/guide.md docs/gone.md\n"+
 		"tool build --all\n"+
@@ -141,4 +152,60 @@ func TestDocsCheckComparesAPageWithTheRepoAndItsProgram(t *testing.T) {
 		"page.md:6: `tool nope` isn't a command `tool --help` shows\n"+
 		"page.md:7: `tool build --nope` isn't a flag `tool build --help` shows\n")
 	assert.NotContains(t, stdout, "page.md:5:")
+}
+
+// repoWithLinks makes a repository that holds page.md, with the given links,
+// and docs/other.md, and goes into it.
+func repoWithLinks(t *testing.T, links string) {
+	t.Helper()
+	top := repoWithPage(t, "# A page\n\n"+links+"\n")
+	require.NoError(t, os.Mkdir(filepath.Join(top, "docs"), 0o755))
+	other := "# Another page\n\n## Set up\n"
+	require.NoError(t, os.WriteFile(filepath.Join(top, "docs", "other.md"), []byte(other), 0o644))
+	t.Chdir(top)
+}
+
+// Not parallel: it changes the current folder and PATH.
+func TestDocsCheckFailsOnALinkThatLeadsNowhere(t *testing.T) {
+	slowtest.Lychee(t)
+	for _, row := range []struct{ target, link, wrong string }{
+		{"a page that doesn't exist", "[gone](docs/gone.md)", "docs/gone.md"},
+		{"a heading that another page doesn't have", "[gone](docs/other.md#gone)", "docs/other.md#gone"},
+		{"a heading that the page itself doesn't have", "[gone](#gone)", "page.md#gone"},
+	} {
+		t.Run(row.target, func(t *testing.T) {
+			repoWithLinks(t, row.link)
+
+			code, stdout, stderr := foreman("docs", "check")
+
+			assert.Equal(t, 1, code)
+			assert.Empty(t, stderr)
+			assert.Contains(t, stdout, "links: failed\npage.md:3: "+row.wrong+": ")
+		})
+	}
+}
+
+// Not parallel: it changes the current folder and PATH.
+func TestDocsCheckPassesLinksThatWork(t *testing.T) {
+	slowtest.Lychee(t)
+	repoWithLinks(t, "[a page](docs/other.md), [a heading there](docs/other.md#set-up)"+
+		" and [a heading here](#a-page).")
+
+	code, stdout, stderr := foreman("docs", "check")
+
+	assert.Equal(t, 0, code)
+	assert.Empty(t, stderr)
+	assert.NotContains(t, stdout, "links:")
+}
+
+// Not parallel: it changes the current folder and PATH.
+func TestDocsCheckLeavesALinkToTheWebAlone(t *testing.T) {
+	slowtest.Lychee(t)
+	repoWithLinks(t, "[the web](https://nowhere.invalid/)")
+
+	code, stdout, stderr := foreman("docs", "check")
+
+	assert.Equal(t, 0, code)
+	assert.Empty(t, stderr)
+	assert.NotContains(t, stdout, "links:")
 }

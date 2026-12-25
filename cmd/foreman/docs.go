@@ -26,9 +26,9 @@ var docsShell docscheck.Shell = func(dir string, output io.Writer) toolset.Runne
 }
 
 // docsPages lists the pages below the folder top, their names relative to it:
-// for the docs check, a repo's top level, the pages whose diagrams are rendered
-// and which the style rules are run on; for markdown-symbols, the current
-// folder. A test replaces it.
+// for the docs check, a repo's top level, the pages whose links are checked,
+// whose diagrams are rendered and which the style rules are run on; for
+// markdown-symbols, the current folder. A test replaces it.
 var docsPages = func(top string) ([]string, error) {
 	return vcs.Files(top, "*.md")
 }
@@ -46,6 +46,8 @@ var docsCmd = &cli.Command{
 		"level, and exits 1 when one that isn't marked warn_only finds something.\n" +
 		"It also exits 1 when a page's Mermaid diagram doesn't render, which mmdc\n" +
 		"decides.\n" +
+		"It also fails on a link to a page or a heading that doesn't exist, which\n" +
+		"lychee decides. Links to the web aren't followed.\n" +
 		"It also fails on a file path a page names that doesn't exist, and on a\n" +
 		"command or flag that a program's `--help` doesn't show, for the programs\n" +
 		"the profile lists. The profile can list text to pass over.\n" +
@@ -63,9 +65,9 @@ var docsCmd = &cli.Command{
 }
 
 // runDocsCheck checks the docs of the repo that holds the current folder and
-// prints what it found. An interrupt or SIGTERM stops the linter, the diagram
-// check, the program asked for its help or the style check that is running,
-// with the processes it started.
+// prints what it found. An interrupt or SIGTERM stops the linter, the link
+// check, the diagram check, the program asked for its help or the style check
+// that is running, with the processes it started.
 func runDocsCheck(env *cli.Env) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -77,6 +79,11 @@ func runDocsCheck(env *cli.Env) error {
 	if err != nil {
 		return err
 	}
+	links, err := checkLinks(ctx, top)
+	if err != nil {
+		return err
+	}
+	report.Findings = append(report.Findings, links...)
 	diagrams, err := checkDiagrams(ctx, top)
 	if err != nil {
 		return err
@@ -103,6 +110,23 @@ func runDocsCheck(env *cli.Env) error {
 		return cli.ErrFailed
 	}
 	return nil
+}
+
+// checkLinks checks the links on the pages of the repo whose top level is top.
+// When the pages can't be listed, it gives a finding that the links weren't
+// checked, and no error. When ctx has ended by then, it returns an error
+// wrapping ctx.Err() instead.
+func checkLinks(ctx context.Context, top string) ([]docscheck.Finding, error) {
+	pages, err := docsPages(top)
+	if err != nil {
+		// An interrupt also reaches the git being waited for, so an ended ctx
+		// stays an error.
+		if cut := ctx.Err(); cut != nil {
+			return nil, fmt.Errorf("the link check was cut short: %w", cut)
+		}
+		return docscheck.LinksNotChecked(err), nil
+	}
+	return docscheck.Links(ctx, top, pages, docsShell)
 }
 
 // checkDiagrams renders the Mermaid diagrams on the pages of the repo whose top

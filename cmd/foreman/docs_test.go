@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/andycondon/loremason/packs/foreman/repoprofile"
@@ -121,6 +122,32 @@ func TestDocsCheckFailsWhenMmdcIsntInstalled(t *testing.T) {
 	assert.Contains(t, stdout, "mmdc")
 }
 
+func TestDocsCheckFailsWhenLycheeIsntInstalled(t *testing.T) {
+	fakeShell(t) // its shell finds no program
+	docsPages = func(string) ([]string, error) { return []string{"page.md"}, nil }
+	top := docsRepo(t, warnLinter)
+	require.NoError(t, os.WriteFile(filepath.Join(top, "page.md"), []byte("# A page\n"), 0o644))
+	t.Chdir(top)
+
+	code, stdout, stderr := foreman("docs", "check")
+
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stderr)
+	assert.Contains(t, stdout, "links: failed\nlychee isn't installed")
+}
+
+func TestDocsCheckSaysWhenTheLinksWerentChecked(t *testing.T) {
+	fakeShell(t)
+	docsPages = func(string) ([]string, error) { return nil, errors.New("git can't list the pages") }
+	t.Chdir(docsRepo(t, ""))
+
+	code, stdout, stderr := foreman("docs", "check")
+
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stderr)
+	assert.Contains(t, stdout, "links: failed\nthe links weren't checked: git can't list the pages\n")
+}
+
 func TestDocsCheckFailsWhenAListedPageCantBeRead(t *testing.T) {
 	fakeShell(t)
 	docsPages = func(string) ([]string, error) { return []string{"gone.md"}, nil }
@@ -177,13 +204,31 @@ func TestAnInterruptedDiagramCheckIsNoFinding(t *testing.T) {
 	assert.Empty(t, f)
 }
 
-// fakeProgram prints the help of a made-up program, run as run-tool, and fails
-// on any other command.
+func TestAnInterruptedLinkCheckIsNoFinding(t *testing.T) {
+	fakeShell(t)
+	docsPages = func(string) ([]string, error) { return nil, errors.New("signal: interrupt") }
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	f, err := checkLinks(ctx, t.TempDir())
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Empty(t, f)
+}
+
+// fakeProgram prints the help of a made-up program, run as run-tool, answers
+// for a lychee that finds no broken link, and fails on any other command.
 type fakeProgram struct {
 	output io.Writer
 }
 
 func (f fakeProgram) Run(_ context.Context, command toolset.Command) error {
+	if command == "command -v 'lychee'" {
+		return nil
+	}
+	if strings.HasPrefix(string(command), "lychee ") {
+		_, err := io.WriteString(f.output, `{"error_map":{}}`)
+		return err
+	}
 	help, ok := map[toolset.Command]string{
 		"run-tool --help":         "Usage: tool [command]\n\nCommands:\n  build  Build it\n",
 		"run-tool 'build' --help": "Usage: tool build\n\nFlags:\n  --all  Build all\n",
