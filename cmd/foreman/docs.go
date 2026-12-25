@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -24,8 +25,8 @@ var docsShell docscheck.Shell = func(dir string, output io.Writer) toolset.Runne
 	return shell.Runner{Dir: dir, Stdout: output, Stderr: output}
 }
 
-// docsPages lists the pages of the repo whose top level is top, which the style
-// rules are run on; a test replaces it.
+// docsPages lists the pages of the repo whose top level is top, whose diagrams
+// are rendered and which the style rules are run on; a test replaces it.
 var docsPages = func(top string) ([]string, error) {
 	return vcs.Files(top, "*.md")
 }
@@ -35,6 +36,8 @@ var docsCmd = &cli.Command{
 	Summary: "check a repo's docs as its .loremason.yaml says",
 	Detail: "`check` runs each linter the profile's docs section lists, in the repo's top\n" +
 		"level, and exits 1 when one that isn't marked warn_only finds something.\n" +
+		"It also exits 1 when a page's Mermaid diagram doesn't render, which mmdc\n" +
+		"decides.\n" +
 		"It also warns when a page breaks one of foreman's style rules, which Vale\n" +
 		"checks.",
 	Args: []string{"action"},
@@ -49,8 +52,8 @@ var docsCmd = &cli.Command{
 }
 
 // runDocsCheck checks the docs of the repo that holds the current folder and
-// prints what it found. An interrupt or SIGTERM stops the linter or the style
-// check that is running, with the processes it started.
+// prints what it found. An interrupt or SIGTERM stops the linter, the diagram
+// check or the style check that is running, with the processes it started.
 func runDocsCheck(env *cli.Env) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -62,6 +65,11 @@ func runDocsCheck(env *cli.Env) error {
 	if err != nil {
 		return err
 	}
+	diagrams, err := checkDiagrams(ctx, top)
+	if err != nil {
+		return err
+	}
+	report.Findings = append(report.Findings, diagrams...)
 	style, err := checkStyle(ctx, top)
 	if err != nil {
 		return err
@@ -78,6 +86,34 @@ func runDocsCheck(env *cli.Env) error {
 		return cli.ErrFailed
 	}
 	return nil
+}
+
+// checkDiagrams renders the Mermaid diagrams on the pages of the repo whose top
+// level is top. When the pages can't be listed or one can't be read, it gives a
+// finding that the diagrams weren't checked, and no error. When ctx has ended by
+// then, it returns an error wrapping ctx.Err() instead.
+func checkDiagrams(ctx context.Context, top string) ([]docscheck.Finding, error) {
+	// notChecked turns a failure to read into a finding. An interrupt also
+	// reaches the git being waited for, so an ended ctx stays an error.
+	notChecked := func(why error) ([]docscheck.Finding, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("the diagram check was cut short: %w", err)
+		}
+		return docscheck.DiagramsNotChecked(why), nil
+	}
+	names, err := docsPages(top)
+	if err != nil {
+		return notChecked(err)
+	}
+	pages := make([]docscheck.Page, 0, len(names))
+	for _, name := range names {
+		text, err := os.ReadFile(filepath.Join(top, filepath.FromSlash(name)))
+		if err != nil {
+			return notChecked(err)
+		}
+		pages = append(pages, docscheck.Page{Name: name, Text: string(text)})
+	}
+	return docscheck.Diagrams(ctx, top, pages, docsShell)
 }
 
 // checkStyle runs foreman's style rules on the pages of the repo whose top

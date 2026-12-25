@@ -103,14 +103,31 @@ func TestDocsCheckPrintsWhatTheLintersFind(t *testing.T) {
 	assert.Empty(t, stderr)
 }
 
+func TestDocsCheckFailsWhenMmdcIsntInstalled(t *testing.T) {
+	fakeShell(t) // its shell finds no program
+	docsPages = func(string) ([]string, error) { return []string{"page.md"}, nil }
+	top := docsRepo(t, warnLinter)
+	page := "# A page\n\n```mermaid\ngraph TD\n  A-->B\n```\n"
+	require.NoError(t, os.WriteFile(filepath.Join(top, "page.md"), []byte(page), 0o644))
+	t.Chdir(top)
+
+	code, stdout, stderr := foreman("docs", "check")
+
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stderr)
+	assert.Contains(t, stdout, "diagrams: failed\n")
+	assert.Contains(t, stdout, "mmdc")
+}
+
 func TestDocsCheckWarnsWhenTheStyleRulesCantBeChecked(t *testing.T) {
 	fakeShell(t)
 	docsPages = func(string) ([]string, error) { return nil, errors.New("git can't list the pages") }
 
 	t.Chdir(docsRepo(t, warnLinter))
 	code, stdout, stderr := foreman("docs", "check")
-	assert.Equal(t, 0, code)
+	assert.Equal(t, 1, code) // the diagrams couldn't be checked either
 	assert.Empty(t, stderr)
+	assert.Contains(t, stdout, "diagrams: failed\n")
 	assert.Contains(t, stdout, "page.md:9: line too long\n")
 	assert.Contains(t, stdout, "style: warning\n")
 	assert.Contains(t, stdout, "git can't list the pages")
@@ -130,6 +147,17 @@ func TestAnInterruptedStyleCheckIsNoWarning(t *testing.T) {
 	cancel()
 
 	f, err := checkStyle(ctx, t.TempDir())
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Empty(t, f)
+}
+
+func TestAnInterruptedDiagramCheckIsNoFinding(t *testing.T) {
+	fakeShell(t)
+	docsPages = func(string) ([]string, error) { return nil, errors.New("signal: interrupt") }
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	f, err := checkDiagrams(ctx, t.TempDir())
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Empty(t, f)
 }

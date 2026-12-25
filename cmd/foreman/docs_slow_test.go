@@ -69,3 +69,45 @@ func TestDocsCheckPrintsNoStyleWarningWhenAPageKeepsEveryRule(t *testing.T) {
 	assert.Empty(t, stderr)
 	assert.Empty(t, stdout)
 }
+
+// diagram is a Mermaid block holding source.
+func diagram(source string) string {
+	return "```mermaid\n" + source + "\n```\n\n"
+}
+
+// One function, so mmdc is installed once. Not parallel: it changes the current
+// folder and PATH.
+func TestDocsCheckFailsOnADiagramThatDoesntRender(t *testing.T) {
+	slowtest.Mermaid(t)
+	good := diagram("graph TD\n  A-->B")
+	bad := diagram("graph TD\n  A-->")
+	check := func(t *testing.T, page string) (int, string) {
+		t.Helper()
+		t.Chdir(repoWithPage(t, "# A page\n\n"+page))
+		code, stdout, stderr := foreman("docs", "check")
+		assert.Empty(t, stderr)
+		return code, stdout
+	}
+
+	t.Run("A diagram that doesn't render", func(t *testing.T) {
+		code, stdout := check(t, bad)
+		assert.Equal(t, 1, code)
+		assert.Contains(t, stdout, "diagrams: failed\n")
+		assert.Contains(t, stdout, "page.md:3: diagram 1 doesn't render\n")
+	})
+
+	t.Run("One bad diagram among good ones", func(t *testing.T) {
+		code, stdout := check(t, good+bad+good)
+		assert.Equal(t, 1, code)
+		// Each block takes five lines, so the second opens on line 8.
+		assert.Contains(t, stdout, "page.md:8: diagram 2 doesn't render\n")
+		assert.NotContains(t, stdout, "diagram 1 ")
+		assert.NotContains(t, stdout, "diagram 3 ")
+	})
+
+	t.Run("Diagrams that render", func(t *testing.T) {
+		code, stdout := check(t, good+diagram("sequenceDiagram\n  A->>B: hello"))
+		assert.Equal(t, 0, code)
+		assert.NotContains(t, stdout, "diagram")
+	})
+}
