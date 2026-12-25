@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 )
@@ -165,8 +166,11 @@ func execClaude(ctx context.Context, dir, stdin string, args []string) ([]byte, 
 	cmd := exec.CommandContext(ctx, "claude", args...)
 	cmd.Dir = dir
 	// A GIT_ variable could lead the checker's git to a repository that has the
-	// answers.
-	cmd.Env = gitEnv()
+	// answers, and PWD and OLDPWD, as inherited, name the checkout that has them.
+	env := slices.DeleteFunc(gitEnv(), func(v string) bool {
+		return strings.HasPrefix(v, "PWD=") || strings.HasPrefix(v, "OLDPWD=")
+	})
+	cmd.Env = append(env, "PWD="+dir)
 	cmd.Stdin = strings.NewReader(stdin)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

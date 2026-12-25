@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -34,6 +35,30 @@ func TestClaudeGivesTheReplyAndTheTokensOfEveryModel(t *testing.T) {
 	reports, err := c.judge(context.Background(), "", evalCase{}, "1. A mistake.")
 	require.NoError(t, err)
 	assert.Equal(t, []report{{Says: "A mistake.", Verdict: verdictFound, Answers: []string{"A1"}}}, reports)
+}
+
+func TestTheCheckerIsStartedWithTheCasesModelAndThePlugin(t *testing.T) {
+	var args []string
+	c := claude{plugin: "a-plugin", start: func(_ context.Context, _, _ string, a []string) ([]byte, error) {
+		args = a
+		return []byte(twoModels), nil
+	}}
+	// after is the argument that follows flag.
+	after := func(flag string) string {
+		i := slices.Index(args, flag)
+		require.GreaterOrEqual(t, i, 0, "no %s in %q", flag, args)
+		require.Less(t, i+1, len(args), "nothing follows %s", flag)
+		return args[i+1]
+	}
+
+	_, err := c.check(context.Background(), question{Model: "sonnet"})
+	require.NoError(t, err)
+	assert.Equal(t, "sonnet", after("--model"))
+	assert.Equal(t, "a-plugin", after("--plugin-dir"))
+
+	_, err = c.check(context.Background(), question{})
+	require.NoError(t, err)
+	assert.NotContains(t, args, "--model")
 }
 
 func TestClaudeSaysWhatWentWrong(t *testing.T) {
@@ -108,13 +133,11 @@ func TestTheCheckerIsKeptFromTheAnswers(t *testing.T) {
 	assert.Contains(t, args, "--disallowedTools WebFetch,WebSearch")
 	assert.Contains(t, args, "--agent foreman:doc-checker")
 	assert.Contains(t, strings.Join(judged.args, " "), "--disallowedTools WebFetch,WebSearch")
-	for i, a := range checked.args {
-		if a == "--plugin-dir" {
-			rel, err := filepath.Rel(top, checked.args[i+1])
-			require.NoError(t, err)
-			assert.True(t, strings.HasPrefix(rel, ".."), "the plugin is in the checkout: %s", rel)
-		}
-	}
+	i := slices.Index(checked.args, "--plugin-dir")
+	require.GreaterOrEqual(t, i, 0, args)
+	rel, err := filepath.Rel(top, checked.args[i+1])
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(rel, ".."), "the plugin is in the checkout: %s", rel)
 	assert.Equal(t, []string{"agents/doc-checker.md"}, checked.plugin)
 	assert.Equal(t, cases[0].Prompt, checked.stdin)
 	for _, a := range cases[0].Answers {
