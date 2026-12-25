@@ -2,7 +2,7 @@ package toolset
 
 import "context"
 
-// Runner is the port mason time-limit runs a command through. Run returns
+// Runner is the port domain code runs a command through. Run returns
 // ctx.Err(), wrapped, when the context ends first, and an error naming the
 // exit when the command fails.
 type Runner interface {
