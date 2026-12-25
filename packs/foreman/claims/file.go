@@ -27,11 +27,17 @@ func Write(top string, s Saved) (file string, err error) {
 	if err != nil {
 		return "", err
 	}
-	file = strings.TrimSuffix(s.Page, ".md") + ".claims.yaml"
+	file = FileOf(s.Page)
 	if err := writeFile(filepath.Join(top, filepath.FromSlash(file)), append([]byte(header), data...)); err != nil {
 		return "", err
 	}
 	return file, nil
+}
+
+// FileOf is the claims file of page: beside it, named after it with
+// .claims.yaml in place of .md.
+func FileOf(page string) string {
+	return strings.TrimSuffix(page, ".md") + ".claims.yaml"
 }
 
 // onDisk is a claims file as it is read. Its pointers tell a missing or blank

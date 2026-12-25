@@ -82,7 +82,24 @@ var docsCmd = &cli.Command{
 		"saw it in a real run. A proof gives the lines that make the claim true, one\n" +
 		"number or two, or `whole: true` for a claim that something doesn't happen.\n" +
 		"The claims file goes beside the page, named after it with .claims.yaml in\n" +
-		"place of .md. A save replaces the page's claims.\n" +
+		"place of .md. A save without --keep replaces all the\n" +
+		"page's claims.\n" +
+		"\n" +
+		"`save --keep <page>` changes some of them and leaves the others as they\n" +
+		"are, with their saved proofs. `claims` then holds only those to put in: each\n" +
+		"takes the place of the claim with its sentence, or is added. `drop` lists\n" +
+		"the sentences whose claims to take out, and is done first. A corrected\n" +
+		"sentence is given as a claim and its old text dropped:\n" +
+		"\n" +
+		"  claims:\n" +
+		"    - text: A save with no proof is refused.\n" +
+		"      basis: enforced\n" +
+		"      proofs:\n" +
+		"        - file: prove.go\n" +
+		"          lines: 40-42\n" +
+		"  drop:\n" +
+		"    - A save with no proof fails.\n" +
+		"\n" +
 		"\n" +
 		"`due` lists the claims, of every claims file in the repo, that may no longer\n" +
 		"hold, each with its page, its sentence and why. A claim is doubtful when its\n" +
@@ -98,8 +115,12 @@ var docsCmd = &cli.Command{
 		"hand.",
 	Args:     []string{"action", "page"},
 	Optional: true,
-	Setup: func(*flag.FlagSet) cli.Action {
+	Setup: func(fs *flag.FlagSet) cli.Action {
+		keep := fs.Bool("keep", false, "with save, change only the claims given or dropped")
 		return func(env *cli.Env, args []string) error {
+			if *keep && (args[0] == "check" || args[0] == "due") {
+				return cli.Usagef("docs %s takes no --keep; only save does", args[0])
+			}
 			switch args[0] {
 			case "check":
 				if len(args) > 1 {
@@ -110,7 +131,7 @@ var docsCmd = &cli.Command{
 				if len(args) < 2 {
 					return cli.Usagef("docs save needs the page whose claims it saves")
 				}
-				return runDocsSave(env, args[1])
+				return runDocsSave(env, args[1], *keep)
 			case "due":
 				if len(args) > 1 {
 					return cli.Usagef("docs due takes no page")

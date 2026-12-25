@@ -51,19 +51,59 @@ type givenPlace struct {
 // list, as an empty Given or Place.
 func ParseGiven(data []byte) ([]Given, error) {
 	var g given
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	if err := dec.Decode(&g); err != nil && err != io.EOF {
-		return nil, plain(err, whatKeysTake)
-	}
-	if err := dec.Decode(new(given)); err != io.EOF {
-		return nil, errors.New("the claims are one document; remove the second one")
+	if err := decodeGiven(data, &g, whatKeysTake); err != nil {
+		return nil, err
 	}
 	if g.Claims == nil {
 		return nil, errors.New("`claims` is missing or blank; write `claims: []` for no claims")
 	}
-	out := make([]Given, len(*g.Claims))
-	for i, c := range *g.Claims {
+	return givenClaims(*g.Claims)
+}
+
+// ParseUpdate reads the change a caller gives to a page's saved claims, as YAML
+// or JSON: claims to put in, read as ParseGiven reads them, and drop, the
+// sentences whose claims to take out. Either key may be left out, but one of
+// them has to hold something.
+func ParseUpdate(data []byte) (given []Given, drop []string, err error) {
+	var u update
+	if err := decodeGiven(data, &u, whatUpdateKeysTake); err != nil {
+		return nil, nil, err
+	}
+	if u.Claims != nil {
+		if given, err = givenClaims(*u.Claims); err != nil {
+			return nil, nil, err
+		}
+	}
+	if len(given) == 0 && len(u.Drop) == 0 {
+		return nil, nil, errors.New("there is nothing to change; give `claims` to put in or `drop` to take out")
+	}
+	return given, u.Drop, nil
+}
+
+// update is what ParseUpdate reads.
+type update struct {
+	Claims *[]*givenClaim `yaml:"claims"`
+	Drop   []string       `yaml:"drop"`
+}
+
+// decodeGiven reads the one document a caller gives into the value into points
+// to, refusing a key it doesn't have. keysTake says what its keys take.
+func decodeGiven(data []byte, into any, keysTake string) error {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(into); err != nil && err != io.EOF {
+		return plain(err, keysTake)
+	}
+	if err := dec.Decode(new(yaml.Node)); err != io.EOF {
+		return errors.New("the claims are one document; remove the second one")
+	}
+	return nil
+}
+
+// givenClaims is the claims of a caller's list.
+func givenClaims(list []*givenClaim) ([]Given, error) {
+	out := make([]Given, len(list))
+	for i, c := range list {
 		if c == nil {
 			continue
 		}
@@ -126,6 +166,8 @@ var (
 
 const whatKeysTake = "`claims` is a list of claims and `proofs` a list of proofs, each written as keys and values; " +
 	"`text`, `basis` and `file` are text; `whole` is true or false"
+
+const whatUpdateKeysTake = whatKeysTake + "; `drop` is a list of sentences"
 
 // plain rewords the YAML library's messages about an unknown key and a value of
 // the wrong shape, which name Go types, keeping their line numbers. The latter

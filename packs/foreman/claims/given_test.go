@@ -139,3 +139,39 @@ func TestParseGivenLetsThroughWhatIsRefusedLater(t *testing.T) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
+
+func TestParseUpdate(t *testing.T) {
+	one := []claims.Given{{Text: "It builds.", Basis: "told"}}
+	for name, c := range map[string]struct {
+		input string
+		given []claims.Given
+		drop  []string
+	}{
+		"both":   {"claims:\n- {text: It builds., basis: told}\ndrop: [It runs.]\n", one, []string{"It runs."}},
+		"claims": {`{"claims":[{"text":"It builds.","basis":"told"}]}`, one, nil},
+		"drop":   {"drop:\n- It runs.\n- It stops.\n", nil, []string{"It runs.", "It stops."}},
+	} {
+		given, drop, err := claims.ParseUpdate([]byte(c.input))
+		if err != nil || !reflect.DeepEqual(given, c.given) || !reflect.DeepEqual(drop, c.drop) {
+			t.Errorf("%s: got %+v, %q, %v; want %+v, %q", name, given, drop, err, c.given, c.drop)
+		}
+	}
+}
+
+func TestParseUpdateRefuses(t *testing.T) {
+	for name, c := range map[string]struct{ input, says string }{
+		"empty input":             {"", "nothing to change"},
+		"two empty lists":         {"claims: []\ndrop: []\n", "nothing to change"},
+		"an unknown key":          {"drop: [a]\nextra: 1\n", "unknown key extra"},
+		"a second document":       {"drop: [a]\n---\ndrop: [b]\n", "one document"},
+		"a drop that is a string": {"drop: It runs.\n", "`drop` is a list of sentences"},
+		"a proof with no lines":   {"claims:\n- {text: a, proofs: [{file: a.go}]}\n", "neither"},
+	} {
+		if _, _, err := claims.ParseUpdate([]byte(c.input)); err == nil || !strings.Contains(err.Error(), c.says) {
+			t.Errorf("%s: got %v, want it to say %q", name, err, c.says)
+		}
+	}
+	if _, err := claims.ParseGiven([]byte("claims: []\ndrop: [a]\n")); err == nil || !strings.Contains(err.Error(), "unknown key drop") {
+		t.Errorf("ParseGiven took drop: %v", err)
+	}
+}

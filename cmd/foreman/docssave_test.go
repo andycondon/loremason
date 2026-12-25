@@ -178,6 +178,44 @@ func TestDocsSaveRefusesAFileThatLeadsOutOfTheRepo(t *testing.T) {
 	assert.Equal(t, before, readText(t, "docs/guide.claims.yaml"))
 }
 
+// saveKeep runs docs save --keep for page with given on its standard input.
+func saveKeep(t *testing.T, page, given string) (code int, stdout, stderr string) {
+	t.Helper()
+	real := stdin
+	t.Cleanup(func() { stdin = real })
+	stdin = strings.NewReader(given)
+	return foreman("docs", "save", "--keep", page)
+}
+
+func TestDocsSaveKeepChangesSomeOfAPagesClaims(t *testing.T) {
+	saveRepo(t, saveFiles)
+	code, _, stderr := save(t, "docs/guide.md", guideClaims)
+	require.Equal(t, 0, code, stderr)
+
+	code, stdout, stderr := saveKeep(t, "docs/guide.md", oneClaim+"drop:\n  - Nothing is pushed.\n")
+
+	require.Equal(t, 0, code, stderr)
+	assert.Equal(t, "docs/guide.claims.yaml: 3 claims\n", stdout)
+	got := readText(t, "docs/guide.claims.yaml")
+	assert.Contains(t, got, "The limits say so.")
+	assert.Contains(t, got, "An agent opens no gate.")
+	assert.NotContains(t, got, "Nothing is pushed.")
+
+	code, stdout, stderr = saveKeep(t, "docs/guide.md", "drop: [It hums.]\n")
+
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stdout)
+	assert.Contains(t, stderr, `"It hums."`)
+	assert.Equal(t, got, readText(t, "docs/guide.claims.yaml"))
+
+	code, stdout, stderr = saveKeep(t, "docs/other.md", oneClaim)
+
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stdout)
+	assert.Contains(t, stderr, "save without `--keep`")
+	assert.NoFileExists(t, "docs/other.claims.yaml")
+}
+
 func TestDocsRefusesMistakenArguments(t *testing.T) {
 	for _, row := range []struct {
 		args []string
@@ -188,6 +226,8 @@ func TestDocsRefusesMistakenArguments(t *testing.T) {
 		{[]string{"due", "page.md"}, "docs due takes no page"},
 		{[]string{"check", "page.md"}, "docs check takes no page"},
 		{[]string{"save"}, "docs save needs the page"},
+		{[]string{"due", "--keep"}, "docs due takes no --keep"},
+		{[]string{"check", "--keep"}, "docs check takes no --keep"},
 	} {
 		code, _, stderr := foreman(append([]string{"docs"}, row.args...)...)
 		assert.Equal(t, 2, code, row.args)
