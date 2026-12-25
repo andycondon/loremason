@@ -112,6 +112,17 @@ func TestAConfigsOwnFixerStaysWhateverTheToolsetLeavesOut(t *testing.T) {
 	require.Equal(t, []string{"check", "lint-fix"}, toolsOf(t, onlyCheck, use))
 }
 
+func TestAConfigsFixerCantTakeTheNameOfAStepTheToolsetLeavesOut(t *testing.T) {
+	ts, err := toolset.Parse([]byte("name: x\nfiles: ['*.x']\ninstall: i\n"))
+	require.NoError(t, err)
+	c := catalogue(t, ts)
+	for _, step := range []string{"format", "build", "check", "api", "test", "symbols", "lookup", "mutate"} {
+		use := workspace.ToolsetUse{Toolset: "x", Fixers: []workspace.FixerUse{{Name: "lint-fix", Run: "l"}, {Name: step, Run: "r"}}}
+		_, err := toolset.ForProduct("iot", []workspace.ToolsetUse{use}, c)
+		require.EqualError(t, err, "toolsets.iot[0].fixers[1]: "+step+" is the name of a step; give the fixer another name")
+	}
+}
+
 func TestAnOverriddenCheckKeepsItsWarnOnlyMark(t *testing.T) {
 	alpha, err := toolset.Parse([]byte(strings.ReplaceAll(good, "name: x", "name: alpha") + "check_warn_only: true\n"))
 	require.NoError(t, err)

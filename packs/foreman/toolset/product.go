@@ -131,8 +131,9 @@ type Product struct {
 // returns every fault, in the order listed: an unknown toolset (an error
 // wrapping an *UnknownError), an override of a tool the toolset lacks, a skip
 // of any tool but mutate, the only one of a toolset's tools a config can
-// skip, and a config fixer named like one of the toolset's tools or, when the
-// entry lists a measure, named measure. One entry's fault never
+// skip, and a config fixer named like one of the toolset's tools, like a step
+// the toolset leaves out or, when the entry lists a measure, named measure.
+// One entry's fault never
 // hides another's, so the faults don't depend on the order of the entries. An
 // entry with a fault is left out of Uses.
 func Resolve(id string, listed []workspace.ToolsetUse, c Catalogue) (Product, []error) {
@@ -178,6 +179,10 @@ func Resolve(id string, listed []workspace.ToolsetUse, c Catalogue) (Product, []
 			if _, ok := ts.Tool(f.Name); ok {
 				faults = append(faults, fmt.Errorf("toolsets.%s[%d].fixers[%d]: %s already has a tool named %s; to replace it, give its command under commands",
 					id, i, j, ts.Name, f.Name))
+				continue
+			}
+			if slices.Contains(stepNames, f.Name) {
+				faults = append(faults, fmt.Errorf("toolsets.%s[%d].%w", id, i, stepNameError(j, f.Name)))
 				continue
 			}
 			u.Fixers = append(u.Fixers, Tool{Name: f.Name, Role: RoleFixer, Command: Command(f.Run), From: FromConfig})

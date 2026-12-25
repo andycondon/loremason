@@ -120,12 +120,12 @@ type WaveTry struct {
 // its remaining briefs: a building task's plan briefs, or a reviewed task's
 // fixes. It returns the result of every brief of the wave that has one, those
 // kept from before included, so running it again changes nothing, also when
-// an earlier run was cut off between two briefs. A brief passes when it has a commit and, on a
-// checkout of the branch's head outside the run's worktree, its toolset's
-// fixers, then format, build and static check, then its own test pass; a
-// static check that only warns passes whatever it finds, which the result
-// keeps as its warning. With no toolset for its files, only its own test is
-// run. What a fixer changes in
+// an earlier run was cut off between two briefs. A brief passes when it has a
+// commit and, on a checkout of the branch's head outside the run's worktree,
+// its toolset's fixers, then format, build and static check (only those the
+// toolset has are run), then its own test pass; a static check that only
+// warns passes whatever it finds, which the result keeps as its warning. With
+// no toolset for its files, only its own test is run. What a fixer changes in
 // the brief's own files is committed for the brief. Each result is recorded
 // and saved as soon as it is known. reports are the implementers' who said
 // the plan doesn't fit.

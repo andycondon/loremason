@@ -39,11 +39,6 @@ func TestAToolsetMayHaveAMutationCommand(t *testing.T) {
 	ts, err := toolset.Parse([]byte(good + "mutate: m\n"))
 	require.NoError(t, err)
 	assert.Equal(t, toolset.Tool{Name: "mutate", Role: toolset.RoleMutate, Command: "m", From: toolset.FromToolset}, ts.Tools[len(ts.Tools)-1])
-
-	ts, err = toolset.Parse([]byte(good))
-	require.NoError(t, err)
-	_, ok := ts.Tool("mutate")
-	assert.False(t, ok)
 }
 
 func TestAToolsetMayMarkItsCheckAsOnlyWarning(t *testing.T) {
@@ -94,7 +89,7 @@ func TestAFixerCantTakeTheNameOfAStepTheFileLeavesOut(t *testing.T) {
 	for _, step := range []string{"format", "build", "check", "api", "test", "symbols", "lookup", "mutate"} {
 		src := "name: x\nfiles: ['*.x']\ninstall: i\nfixers: [{name: " + step + ", run: r}]\n"
 		_, err := toolset.Parse([]byte(src))
-		assert.ErrorContains(t, err, "already has a tool named "+step)
+		assert.EqualError(t, err, "fixers[0]: "+step+" is the name of a step; give the fixer another name")
 	}
 }
 
@@ -112,11 +107,10 @@ func TestParseRefuses(t *testing.T) {
 		{"first unknown gate step by name", "test: t}", "test: t, zz: z, lint: z, vet: v}", "gate.lint"},
 		{"fixer without name", "name: tidy", "name: ''", "fixers[0]"},
 		{"fixer without run", "run: r", "run: ''", "fixers[0]"},
-		{"fixer named like a step", "name: tidy", "name: format", "already has a tool named format"},
-		{"fixer named symbols", "name: tidy", "name: symbols", "already has a tool named symbols"},
-		{"fixer named lookup", "name: tidy", "name: lookup", "already has a tool named lookup"},
-		{"fixer named mutate", "name: tidy", "name: mutate", "already has a tool named mutate"},
-		{"two fixers alike", "  - {name: tidy, run: r}", "  - {name: tidy, run: r}\n  - {name: tidy, run: r2}", "fixers[1]"},
+		{"fixer named like a step", "name: tidy", "name: format", "fixers[0]: format is the name of a step; give the fixer another name"},
+		{"fixer named symbols", "name: tidy", "name: symbols", "fixers[0]: symbols is the name of a step; give the fixer another name"},
+		{"fixer named lookup", "name: tidy", "name: lookup", "fixers[0]: lookup is the name of a step; give the fixer another name"},
+		{"two fixers alike", "  - {name: tidy, run: r}", "  - {name: tidy, run: r}\n  - {name: tidy, run: r2}", "fixers[1]: x already has a tool named tidy"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

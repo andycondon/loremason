@@ -56,6 +56,10 @@ const (
 // has a tool for, and Tools lists them in this order.
 var GateSteps = []string{"format", "build", "check", "api", "test"}
 
+// stepNames are the names of every step a toolset may have a tool for. No
+// fixer can take one, whether or not the toolset has the step.
+var stepNames = append(slices.Clone(GateSteps), string(RoleSymbols), string(RoleLookup), string(RoleMutate))
+
 // Tool is one command a build runs. A gate command is named by its step, the
 // symbol producer `symbols`, the lookup server `lookup`, and a fixer by its
 // own name; a config override names a tool by this name.
@@ -112,7 +116,9 @@ type wire struct {
 
 func blank(s string) bool { return strings.TrimSpace(s) == "" }
 
-// Parse reads a toolset file, refusing what is missing, unknown or repeated.
+// Parse reads a toolset file. `name`, `files` and `install` are required, as
+// are a listed fixer's `name` and `run`; a missing or blank step is left out.
+// What is unknown or repeated is refused.
 func Parse(data []byte) (Toolset, error) {
 	var w wire
 	dec := yaml.NewDecoder(bytes.NewReader(data))
@@ -149,11 +155,7 @@ func Parse(data []byte) (Toolset, error) {
 		}
 	}
 	ts := Toolset{Name: w.Name, Files: w.Files, Install: Command(w.Install)}
-	// A fixer can't take a step's name, also of a step the file leaves out.
-	seen := map[string]bool{"symbols": true, "lookup": true, "mutate": true}
-	for _, step := range GateSteps {
-		seen[step] = true
-	}
+	seen := map[string]bool{} // the fixers' names
 	add := func(name string, role Role, cmd string) {
 		warnOnly := w.CheckWarnOnly && role == RoleGate && name == "check"
 		ts.Tools = append(ts.Tools, Tool{Name: name, Role: role, Command: Command(cmd), From: FromToolset, WarnOnly: warnOnly})
@@ -169,6 +171,9 @@ func Parse(data []byte) (Toolset, error) {
 		}
 		if blank(f.Run) {
 			return Toolset{}, fmt.Errorf("fixers[%d]: `run` is missing", i)
+		}
+		if slices.Contains(stepNames, f.Name) {
+			return Toolset{}, stepNameError(i, f.Name)
 		}
 		if seen[f.Name] {
 			return Toolset{}, fmt.Errorf("fixers[%d]: %s already has a tool named %s", i, w.Name, f.Name)
@@ -186,6 +191,11 @@ func Parse(data []byte) (Toolset, error) {
 		add("mutate", RoleMutate, w.Mutate)
 	}
 	return ts, nil
+}
+
+// stepNameError refuses the fixer at index i for taking a step's name.
+func stepNameError(i int, name string) error {
+	return fmt.Errorf("fixers[%d]: %s is the name of a step; give the fixer another name", i, name)
 }
 
 // Catalogue is a set of toolsets by name.
