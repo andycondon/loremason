@@ -2,6 +2,7 @@ package docscheck_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"strings"
@@ -61,6 +62,14 @@ func TestAMissingValeIsOneWarningAndIsNotRun(t *testing.T) {
 	s := &shell{results: map[toolset.Command]result{findVale: {err: errExit}}}
 	assert.Equal(t, warning("vale isn't installed, so the style rules weren't checked"), style(t, s, "a.md"))
 	assert.Equal(t, []run{{"/repo", findVale}}, s.ran)
+}
+
+func TestStyleRulesThatCantBeCheckedAreAWarningSayingWhy(t *testing.T) {
+	f := docscheck.StyleNotChecked(errors.New("git: not a repository\nfatal"))
+	require.Len(t, f, 1)
+	assert.Equal(t, "style", f[0].From)
+	assert.True(t, f[0].Warning)
+	assert.Contains(t, f[0].Text, "git: not a repository\nfatal")
 }
 
 func TestNoPagesRunsNothing(t *testing.T) {

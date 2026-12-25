@@ -1,9 +1,10 @@
 // Package docscheck checks a repo's docs as the docs section of its profile
 // says, by running the linters the section lists, and warns when a page breaks
 // one of foreman's own style rules, which it holds and has Vale check. It runs
-// programs through a port and imports no adapter. A program the check itself
-// needs is installed by the markdown toolset's install command, in
-// toolsets/markdown.yaml.
+// programs through a port and imports no adapter. The markdown toolset's
+// install command, in toolsets/markdown.yaml, installs what the check needs,
+// except git, which the command runs to list the pages and which is taken as
+// already installed.
 package docscheck
 
 import (
@@ -22,9 +23,9 @@ type Shell func(dir string, output io.Writer) toolset.Runner
 
 // Finding is what one check found.
 type Finding struct {
-	From    string // the name of the linter that found it
+	From    string // the check or linter that found it
 	Warning bool   // it doesn't fail the check
-	Text    string // what the linter printed, or why it failed when it printed nothing
+	Text    string // what it printed, or why it failed or couldn't run
 }
 
 // Report is what a check of the docs found.

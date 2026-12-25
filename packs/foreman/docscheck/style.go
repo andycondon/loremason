@@ -82,6 +82,12 @@ func Style(ctx context.Context, top string, pages []string, rules string, shell 
 	return styleWarning(text.String()), nil
 }
 
+// StyleNotChecked is the warning that the style rules couldn't be checked, with
+// the whole of why. Such a failure never fails the check.
+func StyleNotChecked(why error) []Finding {
+	return styleWarning("the style rules weren't checked: " + why.Error())
+}
+
 func styleWarning(text string) []Finding {
 	return []Finding{{From: "style", Warning: true, Text: text}}
 }

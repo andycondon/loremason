@@ -49,8 +49,8 @@ var docsCmd = &cli.Command{
 }
 
 // runDocsCheck checks the docs of the repo that holds the current folder and
-// prints what it found. An interrupt or SIGTERM stops the linter that is
-// running, with the processes it started.
+// prints what it found. An interrupt or SIGTERM stops the linter or the style
+// check that is running, with the processes it started.
 func runDocsCheck(env *cli.Env) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -81,19 +81,30 @@ func runDocsCheck(env *cli.Env) error {
 }
 
 // checkStyle runs foreman's style rules on the pages of the repo whose top
-// level is top, from a copy of the rules that is removed when it returns.
+// level is top, from a copy of the rules that is removed when it returns. When
+// the pages can't be listed or the copy can't be made, it gives a warning that
+// the rules weren't checked, and no error. When ctx has ended by then, it
+// returns an error wrapping ctx.Err() instead.
 func checkStyle(ctx context.Context, top string) ([]docscheck.Finding, error) {
+	// notChecked turns a failure to start into a warning. An interrupt also
+	// reaches the git being waited for, so an ended ctx stays an error.
+	notChecked := func(why error) ([]docscheck.Finding, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("the style check was cut short: %w", err)
+		}
+		return docscheck.StyleNotChecked(why), nil
+	}
 	pages, err := docsPages(top)
 	if err != nil {
-		return nil, err
+		return notChecked(err)
 	}
 	rules, err := os.MkdirTemp("", "foreman-style-*")
 	if err != nil {
-		return nil, err
+		return notChecked(err)
 	}
 	defer func() { _ = os.RemoveAll(rules) }()
 	if err := os.CopyFS(rules, docscheck.StyleRules()); err != nil {
-		return nil, err
+		return notChecked(err)
 	}
 	return docscheck.Style(ctx, top, pages, rules, docsShell)
 }

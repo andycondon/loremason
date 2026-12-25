@@ -103,6 +103,37 @@ func TestDocsCheckPrintsWhatTheLintersFind(t *testing.T) {
 	assert.Empty(t, stderr)
 }
 
+func TestDocsCheckWarnsWhenTheStyleRulesCantBeChecked(t *testing.T) {
+	fakeShell(t)
+	docsPages = func(string) ([]string, error) { return nil, errors.New("git can't list the pages") }
+
+	t.Chdir(docsRepo(t, warnLinter))
+	code, stdout, stderr := foreman("docs", "check")
+	assert.Equal(t, 0, code)
+	assert.Empty(t, stderr)
+	assert.Contains(t, stdout, "page.md:9: line too long\n")
+	assert.Contains(t, stdout, "style: warning\n")
+	assert.Contains(t, stdout, "git can't list the pages")
+
+	t.Chdir(docsRepo(t, faultyLinter))
+	code, stdout, stderr = foreman("docs", "check")
+	assert.Equal(t, 1, code)
+	assert.Empty(t, stderr)
+	assert.Contains(t, stdout, "page.md:3: broken link\n")
+	assert.Contains(t, stdout, "git can't list the pages")
+}
+
+func TestAnInterruptedStyleCheckIsNoWarning(t *testing.T) {
+	fakeShell(t)
+	docsPages = func(string) ([]string, error) { return nil, errors.New("signal: interrupt") }
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	f, err := checkStyle(ctx, t.TempDir())
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Empty(t, f)
+}
+
 func TestDocsRefusesAnythingButCheck(t *testing.T) {
 	code, _, stderr := foreman("docs", "lint")
 	assert.Equal(t, 2, code)
