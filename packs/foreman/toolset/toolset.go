@@ -64,6 +64,9 @@ type Tool struct {
 	Role    Role
 	Command Command
 	From    Source
+	// WarnOnly says what the tool finds is a warning and never fails a brief;
+	// only the check can be marked, by the toolset's check_warn_only key.
+	WarnOnly bool
 }
 
 // Toolset is the tools a build runs for one language.
@@ -103,6 +106,8 @@ type wire struct {
 	Symbols string `yaml:"symbols"`
 	Lookup  string `yaml:"lookup"`
 	Mutate  string `yaml:"mutate"`
+	// CheckWarnOnly marks the check as one that only warns.
+	CheckWarnOnly bool `yaml:"check_warn_only"`
 }
 
 func blank(s string) bool { return strings.TrimSpace(s) == "" }
@@ -147,7 +152,8 @@ func Parse(data []byte) (Toolset, error) {
 	seen := map[string]bool{}
 	add := func(name string, role Role, cmd string) {
 		seen[name] = true
-		ts.Tools = append(ts.Tools, Tool{Name: name, Role: role, Command: Command(cmd), From: FromToolset})
+		warnOnly := w.CheckWarnOnly && role == RoleGate && name == "check"
+		ts.Tools = append(ts.Tools, Tool{Name: name, Role: role, Command: Command(cmd), From: FromToolset, WarnOnly: warnOnly})
 	}
 	for _, step := range GateSteps {
 		if blank(w.Gate[step]) {

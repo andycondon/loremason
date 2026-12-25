@@ -253,6 +253,69 @@ func TestAGateFailureNamingOnlyAnotherBriefsFileIsLeftToTheSuite(t *testing.T) {
 	assert.Equal(t, "build failed:\nb.k:1: broken", got["b2"].Failure)
 }
 
+// warningKit is the kit toolset with its check marked as one that only warns.
+func warningKit(t *testing.T) toolset.Product {
+	t.Helper()
+	ts, err := toolset.Parse([]byte(kit + "check_warn_only: true\n"))
+	require.NoError(t, err)
+	c, err := toolset.NewCatalogue(ts)
+	require.NoError(t, err)
+	p, err := toolset.ForProduct("app", []workspace.ToolsetUse{{Toolset: "kit", Paths: []string{"."}}}, c)
+	require.NoError(t, err)
+	return p
+}
+
+// A check that only warns finds something.
+func TestACheckThatOnlyWarnsDoesntFailABrief(t *testing.T) {
+	b := newBuilding(t, nil)
+	b.commit("b1", map[string]string{"a.k": "1"})
+	b.commit("b2", map[string]string{"b.k": "1"})
+	b.shell.cmds["kit-check"] = fails("a.k:1: odd")
+	_, got := b.check(warningKit(t))
+	assert.True(t, got["b1"].Passed, got["b1"].Failure)
+	assert.Empty(t, got["b1"].Failure)
+	assert.Equal(t, "check failed:\na.k:1: odd", got["b1"].Warning)
+	assert.Contains(t, b.shell.ran, toolset.Command("test a"))
+	// The finding names only b1's file.
+	assert.Empty(t, got["b2"].Warning)
+	assert.Equal(t, []buildrun.BriefResult{got["b1"], got["b2"]}, task(t, b.reload(b.run), taskA).Briefs)
+}
+
+// A check that isn't marked finds something.
+func TestACheckThatIsntMarkedFailsABrief(t *testing.T) {
+	b := newBuilding(t, nil)
+	b.commit("b1", map[string]string{"a.k": "1"})
+	b.commit("b2", map[string]string{"b.k": "1"})
+	b.shell.cmds["kit-check"] = fails("a.k:1: odd")
+	_, got := b.check(kitTools(t, "kit"))
+	assert.False(t, got["b1"].Passed)
+	assert.Equal(t, "check failed:\na.k:1: odd", got["b1"].Failure)
+	assert.Empty(t, got["b1"].Warning)
+}
+
+// Another step fails beside a check that only warns.
+func TestABriefsTestStillFailsItBesideACheckThatOnlyWarns(t *testing.T) {
+	b := newBuilding(t, nil)
+	b.commit("b1", map[string]string{"a.k": "1"})
+	b.commit("b2", map[string]string{"b.k": "1"})
+	b.shell.cmds["kit-check"] = fails("a.k:1: odd")
+	b.shell.cmds["test a"] = fails("a.k:2: wrong")
+	_, got := b.check(warningKit(t))
+	assert.False(t, got["b1"].Passed)
+	assert.Equal(t, "test failed:\na.k:2: wrong", got["b1"].Failure)
+	assert.Equal(t, "check failed:\na.k:1: odd", got["b1"].Warning)
+}
+
+func TestACheckThatOnlyWarnsAndCantBeRunIsAWarning(t *testing.T) {
+	b := newBuilding(t, nil)
+	b.commit("b1", map[string]string{"a.k": "1"})
+	b.commit("b2", map[string]string{"b.k": "1"})
+	b.shell.cmds["kit-check"] = fails("")
+	_, got := b.check(warningKit(t))
+	assert.True(t, got["b1"].Passed, got["b1"].Failure)
+	assert.Equal(t, "check failed:\nexited: exit status 1", got["b1"].Warning)
+}
+
 func TestOnlyABriefsOwnTestRunsWhereNoToolsetCoversItsFiles(t *testing.T) {
 	b := newBuilding(t, func(p *buildrun.Plan) {
 		p.Briefs = p.Briefs[:1]

@@ -122,8 +122,10 @@ type WaveTry struct {
 // kept from before included, so running it again changes nothing, also when
 // an earlier run was cut off between two briefs. A brief passes when it has a commit and, on a
 // checkout of the branch's head outside the run's worktree, its toolset's
-// fixers, then format, build and static check, then its own test pass; with
-// no toolset for its files, only its own test is run. What a fixer changes in
+// fixers, then format, build and static check, then its own test pass; a
+// static check that only warns passes whatever it finds, which the result
+// keeps as its warning. With no toolset for its files, only its own test is
+// run. What a fixer changes in
 // the brief's own files is committed for the brief. Each result is recorded
 // and saved as soon as it is known. reports are the implementers' who said
 // the plan doesn't fit.
@@ -200,14 +202,14 @@ func (r *Run) checkBriefs(ctx context.Context, with Checker, tools toolset.Produ
 		if len(result.Commits) == 0 {
 			result.Failure = fmt.Sprintf("it left no commit: none since %s has the line %q", t.StartCommit, briefLine(id, b.ID))
 		} else {
-			fixed, failure, err := check.brief(ctx, head, b)
+			fixed, failure, warning, err := check.brief(ctx, head, b)
 			if err != nil {
 				return err
 			}
 			if fixed != "" {
 				result.Commits = append(result.Commits, fixed)
 			}
-			result.Failure = failure
+			result.Failure, result.Warning = failure, warning
 		}
 		result.Passed = result.Failure == ""
 		if err := t.RecordBrief(result); err != nil {
@@ -221,9 +223,10 @@ func (r *Run) checkBriefs(ctx context.Context, with Checker, tools toolset.Produ
 }
 
 // brief checks one brief. It returns the commit of what the fixers changed,
-// "" when they changed nothing of the brief's, and why the brief fails, ""
-// when it passes. start is the branch's head when the wave's check began.
-func (c *waveCheck) brief(ctx context.Context, start Commit, b Brief) (fixed Commit, failure string, err error) {
+// "" when they changed nothing of the brief's, why the brief fails, ""
+// when it passes, and what a check that only warns found, "" when it found
+// nothing of the brief's. start is the branch's head when the wave's check began.
+func (c *waveCheck) brief(ctx context.Context, start Commit, b Brief) (fixed Commit, failure, warning string, err error) {
 	git := c.with.Git
 	files := cleaned(b.Files)
 	words := make([]string, len(files))
@@ -232,12 +235,12 @@ func (c *waveCheck) brief(ctx context.Context, start Commit, b Brief) (fixed Com
 	}
 	use, covered, err := c.tools.Pick(words)
 	if err != nil {
-		return "", err.Error(), nil
+		return "", err.Error(), "", nil
 	}
 	if c.checkout == nil {
 		co, err := c.run.newCheckout(git, start)
 		if err != nil {
-			return "", "", err
+			return "", "", "", err
 		}
 		c.checkout = &co
 	}
@@ -245,10 +248,10 @@ func (c *waveCheck) brief(ctx context.Context, start Commit, b Brief) (fixed Com
 	// The branch's head has what earlier briefs' fixers committed.
 	head, err := c.run.head(git)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	if err := git.Detach(co.dir, head); err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	var fixers, gates []toolset.Tool
 	if covered {
@@ -265,10 +268,11 @@ func (c *waveCheck) brief(ctx context.Context, start Commit, b Brief) (fixed Com
 	}
 	tracked, err := git.Files(co.product)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	own := ownership{files: tracked, own: files, others: c.task.waveFiles(c.wave, b.ID)}
-	// step runs one command of the toolset, and says why it fails the brief.
+	// step runs one command of the toolset, and says how it failed where that
+	// counts against the brief.
 	step := func(tl toolset.Tool) (string, error) {
 		out, err := c.with.Shell.run(ctx, co.product, Command(tl.Command))
 		if ctx.Err() != nil {
@@ -281,34 +285,41 @@ func (c *waveCheck) brief(ctx context.Context, start Commit, b Brief) (fixed Com
 	}
 	for _, tl := range fixers {
 		if failure, err := step(tl); err != nil || failure != "" {
-			return "", failure, err
+			return "", failure, "", err
 		}
 	}
 	if len(fixers) > 0 {
 		if fixed, err = c.commitFixes(co, b, files); err != nil {
-			return "", "", err
+			return "", "", "", err
 		}
 		// Only what was committed stays.
 		if head, err = c.run.head(git); err != nil {
-			return "", "", err
+			return "", "", "", err
 		}
 		if err := git.Detach(co.dir, head); err != nil {
-			return "", "", err
+			return "", "", "", err
 		}
 	}
 	for _, tl := range gates {
-		if failure, err := step(tl); err != nil || failure != "" {
-			return fixed, failure, err
+		found, err := step(tl)
+		switch {
+		case err != nil:
+			return fixed, "", "", err
+		case found == "":
+		case tl.WarnOnly:
+			warning = found
+		default:
+			return fixed, found, warning, nil
 		}
 	}
 	out, err := c.with.Shell.run(ctx, co.product, b.Test)
 	if ctx.Err() != nil {
-		return "", "", fmt.Errorf("stopped while checking brief %s: %w", b.ID, ctx.Err())
+		return "", "", "", fmt.Errorf("stopped while checking brief %s: %w", b.ID, ctx.Err())
 	}
 	if err != nil {
-		return fixed, failureOf("test", out, err), nil
+		return fixed, failureOf("test", out, err), warning, nil
 	}
-	return fixed, "", nil
+	return fixed, "", warning, nil
 }
 
 // commitFixes commits, for the brief, what the fixers changed in its own

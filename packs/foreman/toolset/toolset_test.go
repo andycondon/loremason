@@ -46,6 +46,23 @@ func TestAToolsetMayHaveAMutationCommand(t *testing.T) {
 	assert.False(t, ok)
 }
 
+func TestAToolsetMayMarkItsCheckAsOnlyWarning(t *testing.T) {
+	warnOnly := func(src string) []string {
+		ts, err := toolset.Parse([]byte(src))
+		require.NoError(t, err)
+		var marked []string
+		for _, tl := range ts.Tools {
+			if tl.WarnOnly {
+				marked = append(marked, tl.Name)
+			}
+		}
+		return marked
+	}
+	assert.Equal(t, []string{"check"}, warnOnly(good+"check_warn_only: true\n"))
+	assert.Empty(t, warnOnly(good+"check_warn_only: false\n"))
+	assert.Empty(t, warnOnly(good))
+}
+
 const good = `name: x
 files: ["*.x"]
 install: i

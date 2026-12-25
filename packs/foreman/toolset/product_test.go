@@ -65,6 +65,16 @@ func TestUseToolsAddsTheConfigsOwnFixers(t *testing.T) {
 	require.Equal(t, toolset.Command("make lint-fix"), added.Command)
 }
 
+func TestAnOverriddenCheckKeepsItsWarnOnlyMark(t *testing.T) {
+	alpha, err := toolset.Parse([]byte(strings.ReplaceAll(good, "name: x", "name: alpha") + "check_warn_only: true\n"))
+	require.NoError(t, err)
+	p := productOf(t, []workspace.ToolsetUse{{Toolset: "alpha", Paths: []string{"."}, Commands: map[string]string{"check": "mine"}}}, alpha)
+	tools := p.Uses[0].Tools()
+	i := slices.IndexFunc(tools, func(tl toolset.Tool) bool { return tl.Name == "check" })
+	require.GreaterOrEqual(t, i, 0)
+	require.Equal(t, toolset.Tool{Name: "check", Role: toolset.RoleGate, Command: "mine", From: toolset.FromConfig, WarnOnly: true}, tools[i])
+}
+
 func TestToolsEndsWithTheMeasure(t *testing.T) {
 	names := func(u toolset.Use) []string {
 		var out []string
