@@ -29,7 +29,3 @@ docs:
   # `mason new --tracked-in`, and only that entry takes effect.
   pass_over:
     - mason new --tracked-in
-    # Pages that only the doc checker's eval has.
-    - docs/how-it-works/build-runs.md
-    - docs/how-it-works/build-runs.claims.yaml
-    - docs/how-it-works/staying-current.md
