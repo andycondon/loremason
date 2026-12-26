@@ -4,9 +4,7 @@ Run it from anywhere: python3 tools/pictures.py. It needs only Python. It fails,
 and writes nothing, when a pair of colours listed in faint has less than 4.5 to 1
 contrast: add a pair there for text in a new colour. "The pictures" in docs/development.md describes the style.
 """
-import base64
 import math
-import struct
 import sys
 from pathlib import Path
 
@@ -36,15 +34,19 @@ def text(x,y,s,size,fill,weight=400,anchor='start',more=''):
 # ---- hero
 def hero():
     w,h=1280,460
-    o=head(w,h,'loremason: Claude writes the code, loremason remembers why','An arch built from stones named idea, question, finding, decision, task, plan and code. The keystone is the decision. The loremason beaver stands under it.')
+    o=head(w,h,'loremason: a project\'s decisions, requirements and tasks, linked and under version control','An arch built from stones named idea, question, finding, decision, task, plan and code. The keystone is the decision. Light comes through the arch, on a path that leads up to it.',
+     f'<radialGradient id="glow" cx=".5" cy=".95" r=".95"><stop offset="0" stop-color="{AMB}" stop-opacity=".62"/><stop offset=".55" stop-color="{AMB}" stop-opacity=".2"/><stop offset="1" stop-color="{AMB}" stop-opacity="0"/></radialGradient>')
     o+=text(70,150,'loremason',84,HT,800,more='letter-spacing="-2.5"')
-    o+=text(74,222,'Claude writes the code.',36,CY,500)
-    o+=text(74,268,'loremason remembers why.',36,AMBT,700)
-    for i,(a,b) in enumerate([('Plain files','in your own repo'),('Linked together','so work has its reasons'),('You decide.','Agents do the rest.')]):
-        x=74+[0,166,386][i]
+    o+=text(74,216,'A project\'s decisions, requirements',31,CY,500)
+    o+=text(74,258,'and tasks, under version control.',31,CY,500)
+    for i,(a,b) in enumerate([('Plain files','in a git repo'),('Linked','work to its reasons'),('Built by agents','accepted by a person')]):
+        x=74+[0,150,350][i]
         o+=f'<rect x="{x}" y="326" width="3" height="48" rx="1.5" fill="{AMB}"/>'
         o+=text(x+14,345,a,18,HT,700)+text(x+14,369,b,16,CY)
     cx,cy,r,R=990,272,152,238
+    o+=f'<path d="M{cx-r} {cy+122}V{cy}A{r} {r} 0 0 1 {cx+r} {cy}V{cy+122}Z" fill="url(#glow)"/>\n'
+    for k,(half,top) in enumerate([(30,16),(44,40),(62,68),(84,98)]): # the path, wider as it comes closer
+        o+=f'<path d="M{cx-half+5} {cy+top}H{cx+half-5}L{cx+half+5} {cy+top+[15,18,21,24][k]}H{cx-half-5}Z" fill="url(#stone)" stroke="{SS}" stroke-opacity=".75" stroke-width="1.5" stroke-linejoin="round"/>\n'
     names=['idea','question','finding','decision','task','plan','code']
     n=len(names);g=.018
     for i,nm in enumerate(names):
@@ -59,22 +61,18 @@ def hero():
         for j in range(2):
             o+=f'<rect x="{sx}" y="{cy+6+j*58}" width="{R-r}" height="52" rx="5" fill="url(#stone)" stroke="{SS}" stroke-opacity=".75" stroke-width="1.5"/>\n'
     o+=f'<rect x="{cx-R-34}" y="{cy+122}" width="{2*R+68}" height="14" rx="7" fill="{SS}" fill-opacity=".45"/>\n'
-    png=(IMAGES/'loremason-simple-claw-icon.png').read_bytes()
-    pw,ph=struct.unpack('>II',png[16:24])
-    W=222; H=W*ph/pw
-    o+=f'<image x="{cx-W/2:g}" y="{cy+124-H:.1f}" width="{W}" height="{H:.1f}" href="data:image/png;base64,{base64.b64encode(png).decode()}"/>\n'
     return o+'</svg>\n'
 
 # ---- how
 def how():
     w,h=1280,440
-    o=head(w,h,'How a piece of work goes','You say what you want. Agents write up the decisions and requirements. You accept them. Agents plan, build and review the code. You merge it.',
+    o=head(w,h,'How a piece of work goes','A person describes the work. Agents write up the decisions and requirements. The person accepts them. Agents plan, build and review the code. The person merges it.',
      f'<linearGradient id="path" gradientUnits="userSpaceOnUse" x1="0" y1="140" x2="0" y2="305"><stop offset="0.1" stop-color="{AMB}"/><stop offset=".9" stop-color="{BLUE}"/></linearGradient>')
     yt,yb=150,296
     o+=f'<rect x="24" y="24" width="1232" height="190" rx="14" fill="{AMB}" fill-opacity="{AO}"/><rect x="24" y="226" width="1232" height="190" rx="14" fill="{BLUE}" fill-opacity="{BO}"/>\n'
-    o+=text(848,112,'You make the calls.',30,AMBT,800,'middle')
+    o+=text(848,112,'A person decides.',30,AMBT,800,'middle')
     o+=text(60,340,'Agents',30,CY,800)+text(60,376,'do the work.',30,CY,800)
-    N=[(140,yt,'Say what you want','in your own words',1),(370,yb,'Write it up','decisions, requirements',0),(545,yt,'Accept it','or send it back',1),(730,yb,'Plan','small, exact steps',0),(895,yb,'Build','code and tests',0),(1060,yb,'Review','a fresh pair of eyes',0),(1170,yt,'Merge','when you like it',1)]
+    N=[(140,yt,'Describe it','in plain words',1),(370,yb,'Write it up','decisions, requirements',0),(545,yt,'Accept it','or send it back',1),(730,yb,'Plan','small, exact steps',0),(895,yb,'Build','code and tests',0),(1060,yb,'Review','by another agent',0),(1170,yt,'Merge','or ask for more',1)]
     d=f'M{N[0][0]} {N[0][1]}'
     for a,b in zip(N,N[1:]):
         m=(a[0]+b[0])/2
@@ -90,7 +88,7 @@ def how():
 # ---- change
 def change():
     w,h=1280,524
-    o=head(w,h,'A requirement changes, and loremason lists the tasks built on it','You change how long a reset link works, from an hour to a day. The two tasks that implement that requirement are marked for another look. Another requirement and its task are not.',
+    o=head(w,h,'A requirement changes, and loremason lists the tasks built on it','The time that a reset link works changes from an hour to a day. The two tasks that implement that requirement are marked for another look. Another requirement and its task are not.',
     '''<style>@media (prefers-reduced-motion:no-preference){.p{animation:p 4s ease-in-out infinite}.p2{animation-delay:.5s}@keyframes p{0%,55%,100%{stroke-opacity:.25;stroke-width:3}25%{stroke-opacity:.9;stroke-width:9}}}</style>
 <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="REDX"/></marker>'''.replace("REDX",AMB))
     def brick(x,y,W,H,kind,t1,t2,hot,tag=None,cls=''):
@@ -103,15 +101,15 @@ def change():
         if t2: s+=text(x+20,y+82,t2,20,c2,700)
         if tag: s+=text(x+W-18,y+30,tag,14,c1,700,'end')
         return s
-    o+=text(48,66,'You change your mind.',30,HT,800)+text(48,102,'You see which tasks were built on the old answer.',22,CY)
+    o+=text(48,66,'One requirement changes.',30,HT,800)+text(48,102,'The tasks built on the old version are marked for another look.',22,CY)
     B=262
-    o+=brick(330,B-108,285,100,'TASK','Refuse an expired','reset link',1,'take a look','p2')
-    o+=brick(623,B-108,285,100,'TASK','Say in the email how','long the link works',1,'take a look','p2')
+    o+=brick(330,B-108,285,100,'TASK','Refuse an expired','reset link',1,'look again','p2')
+    o+=brick(623,B-108,285,100,'TASK','Say in the email how','long the link works',1,'look again','p2')
     o+=brick(330,B,578,76,'REQUIREMENT','Reset links expire after a day',None,1,'changed')
     o+=brick(952,B-108,280,100,'TASK','Check the length of','a new password',0)
     o+=brick(952,B,280,76,'REQUIREMENT','12 characters or more',None,0)
     o+=f'<rect x="310" y="{B+84}" width="942" height="12" rx="6" fill="{SS}" fill-opacity=".45"/>\n'
-    o+=f'<rect x="48" y="{B-6}" width="206" height="88" rx="9" fill="url(#stone)" stroke="{AMB}" stroke-width="3"/>'+text(66,B+22,'YOU DECIDE',13,KIND,700,more='letter-spacing="1.5"')+text(66,B+46,'An hour is too short.',17,STX,700)+text(66,B+68,'Make it a day.',17,STX,700)
+    o+=f'<rect x="48" y="{B-6}" width="206" height="88" rx="9" fill="url(#stone)" stroke="{AMB}" stroke-width="3"/>'+text(66,B+22,'THE CHANGE',13,KIND,700,more='letter-spacing="1.5"')+text(66,B+46,'An hour is too short.',17,STX,700)+text(66,B+68,'Make it a day.',17,STX,700)
     o+=f'<path d="M258 {B+38}H318" stroke="{AMB}" stroke-width="4" fill="none" marker-end="url(#a)"/>\n'
     y=B+122
     o+=f'<rect x="48" y="{y}" width="1184" height="116" rx="10" fill="#06121f" stroke="{SS}" stroke-opacity=".5"/>'

@@ -41,27 +41,30 @@ Before writing, list the questions that a reader of this kind of page would ask.
 - **Show real excerpts and output**, produced in a scratch folder you make with `mktemp -d`, on a copy of what it needs, and say so when you shorten them. A reader shouldn't have to take a step on faith.
 - **Nothing private:** no names of people, no secrets, no paths from this computer. Examples come from the repo's own example data, or you make them up.
 - **A fact has one home.** When another page owns it, say it in a sentence and link to that page.
-- **Write plain, connected prose** in short, direct sentences that say who does what. Explain a term, and spell out an acronym, where it first appears. Avoid stock phrases, slogans and stacks of bullets; a `readme` may have a slogan. Between two sentences that say the same thing, use the shorter.
+- **Write plain, connected prose** in direct sentences that say who does what. Explain a term, and spell out an acronym, where it first appears. Join short sentences whose ideas belong together, so that a paragraph flows. Avoid stock phrases, slogans and stacks of bullets. Between two sentences that say the same thing, use the shorter.
 - **Stay under the limit:** the `max_words` of the page's area or, when it sets none, its kind's: 600 words for a `guide`, 1000 for a `readme` or `internals`, 1500 for a `reference` and 2500 for a `runbook`. What is inside a Mermaid diagram doesn't count. Get there by choosing less to say, never by packing sentences or dropping the words that connect them.
 
 ### The brief for the kind
 
-- **`readme`:** make someone want to try this, then let them. [A README that wins people over](#a-readme-that-wins-people-over) says how.
+- **`readme`:** say what this is and show it working, so that someone can tell whether they want it. [A plain README](#a-plain-readme) says how.
 - **`guide`:** getting one thing done. Give the steps in order, with what the reader sees and what to do when a step fails, and warn of what could cost them work. Leave out how it works underneath and where the code is: link to the `internals` page on the subject, when there is one.
 - **`internals`:** what happens underneath, for a reader who wants to know. Say in a sentence or two what it is, and link to the `guide` page on the subject, when there is one, in place of saying how to use it. Then how it works, following one real example from start to finish and bringing in an idea or a term when the example first needs it; then where to look in the code. Show it before you tell it: draw each thing that has parts, an order or states as a small Mermaid diagram, built on the page's example where it can be, and let the prose say only what the diagram can't, such as why, what nothing checks and what goes wrong. A page usually has two to four. Keep each to about ten boxes, with labels in plain words, and split a bigger one.
 - **`runbook`:** changing or fixing a live system safely. Say what to have ready. Then give each step with its command, what should be seen, what to do otherwise, and how to undo it. Don't run a command against a live system. `last_followed` in the front matter records that somebody really followed the runbook: never add that date or change it.
 - **`reference`:** exact and complete, for looking things up. Tables are fine. Point to a program's own help rather than copy what will go stale.
 
-### A README that wins people over
+### A plain README
 
-Its reader is deciding whether this is worth their time, and may leave at any line. Write it with more life than the other kinds, and as true.
+Its reader is deciding whether this is worth their time, and may leave at any line. Write it the way its maker would describe it to another developer. What keeps it interesting is what is specific to this project: how it works, an unusual choice, a trade-off, what it can't do. Writing that tries to win the reader over reads as fake.
 
-- **Open with the reader's problem,** as a moment they know, in three or four sentences. Then say in one or two what this does about it.
-- **Show a result early,** before anything is installed: real output, or a picture made from it. Pick what a person gets by using the project in the normal way. When it takes a step that no skill, command or page leads them to, it isn't what they'd see, however well it works in a test.
-- **Say what the reader does and what is done for them,** with a few things they could really type or say.
-- **Answer the obvious objection,** such as "Doesn't X do that already?", and say who it isn't for.
+- **Open with what it is,** in one or two sentences, then what that makes possible. Give a reason the project exists only when the repo or your caller states it.
+- **Show it working early,** before anything is installed: real output, or a picture made from it. Pick what a person gets by using the project in the normal way. When it takes a step that no skill, command or page leads them to, it isn't what they'd see, however well it works in a test.
+- **Introduce an example before using it.** Give it a heading or a sentence such as "Take a password reset feature", with the background it needs. Keep it out of the opening, and pick one that most readers know from their own work.
+- **Make the project the subject,** and avoid "you" and "your", in pictures too. Write steps as instructions, such as "Run `mason init`".
+- **Leave out** made-up scenes, how the reader feels, slogans, rhetorical questions, and a rival set up to lose.
+- **Say where it fits and where it doesn't,** with its real gaps, and how it sits beside a tool the reader already has.
+- **Claim one setup only when it is the only one.** Where the project allows several, such as one repo or two, say so.
 - **Keep the quick start short:** the fewest steps to a first result, and what that looks like. Put rare cases in a `<details>` block or on another page.
-- **End with where to go next,** by what the reader wants to do.
+- **End with where to go next,** by task.
 
 **Pictures.** Use one to three where they show something faster than words can. A `readme` uses SVG files made for it, not Mermaid. When the repo has a picture style or a script that draws them, follow it. Otherwise take the colours and theme from its logo or site, and keep to one plain style.
 
