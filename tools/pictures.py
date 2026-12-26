@@ -34,12 +34,12 @@ def text(x,y,s,size,fill,weight=400,anchor='start',more=''):
 # ---- hero
 def hero():
     w,h=1280,460
-    o=head(w,h,'loremason: a project\'s decisions, requirements and tasks, kept as files beside the code','An arch built from stones named idea, question, finding, decision, task, plan and code. The keystone is the decision. Light comes through the arch, on a path that leads up to it.',
+    o=head(w,h,'loremason: a project\'s decisions, requirements and tasks, linked and under version control','An arch built from stones named idea, question, finding, decision, task, plan and code. The keystone is the decision. Light comes through the arch, on a path that leads up to it.',
      f'<radialGradient id="glow" cx=".5" cy=".95" r=".95"><stop offset="0" stop-color="{AMB}" stop-opacity=".62"/><stop offset=".55" stop-color="{AMB}" stop-opacity=".2"/><stop offset="1" stop-color="{AMB}" stop-opacity="0"/></radialGradient>')
     o+=text(70,150,'loremason',84,HT,800,more='letter-spacing="-2.5"')
     o+=text(74,216,'A project\'s decisions, requirements',31,CY,500)
-    o+=text(74,258,'and tasks, kept beside its code.',31,CY,500)
-    for i,(a,b) in enumerate([('Plain files','in the repo'),('Linked','work to its reasons'),('Built by agents','accepted by a person')]):
+    o+=text(74,258,'and tasks, under version control.',31,CY,500)
+    for i,(a,b) in enumerate([('Plain files','in a git repo'),('Linked','work to its reasons'),('Built by agents','accepted by a person')]):
         x=74+[0,150,350][i]
         o+=f'<rect x="{x}" y="326" width="3" height="48" rx="1.5" fill="{AMB}"/>'
         o+=text(x+14,345,a,18,HT,700)+text(x+14,369,b,16,CY)

@@ -1,8 +1,8 @@
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.svg"><img src="docs/images/hero-light.svg" alt="loremason: a project's decisions, requirements and tasks, kept beside its code. An arch of stones, from idea to code, with a decision as the keystone." width="100%"></picture></p>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.svg"><img src="docs/images/hero-light.svg" alt="loremason: a project's decisions, requirements and tasks, linked and under version control. An arch of stones, from idea to code, with a decision as the keystone." width="100%"></picture></p>
 
 <p align="center"><b><a href="#quick-start">Quick start</a></b> · <b><a href="docs/guide/idea-to-finished-work.md">First project</a></b> · <b><a href="#where-to-go-next">Guides</a></b> · <b><a href="docs/internals/what-loremason-is.md">How it works</a></b></p>
 
-loremason keeps a project's decisions, requirements and tasks as markdown files in its repo, linked to each other. When a requirement changes, the links show which work was built on it.
+loremason keeps a project's decisions, requirements and tasks as linked markdown files under version control. They can share a repo with the code or have their own. When a requirement changes, the links show which work was built on it.
 
 Claude Code writes the files during ordinary conversation, and later sessions read them back. The `mason` command checks them and follows the links.
 
@@ -73,13 +73,13 @@ claude plugin install foreman@loremason     # plans, builds and reviews code
 claude plugin install sparky@loremason      # only for electronics
 ```
 
-**3. Set up a project.** In the top folder of its repo:
+**3. Set up a project.** In the top folder of the repo for the records:
 
 ```sh
 mason init
 ```
 
-That folder is now a *workspace*. Its settings are in `.loremason/`, and its records will go in `graph/`. Commit both.
+That folder is now a *workspace*. Its settings are in `.loremason/`, and records go in `graph/`. Commit both.
 
 **4. Try it.** Start Claude Code there and type these, one at a time:
 
@@ -94,7 +94,7 @@ An *initiative* is a goal that groups the work. Now run this in the same folder:
 mason where home-page
 ```
 
-The output includes the question, now a file in `graph/` that any later session can find:
+The output includes the question, now a file in `graph/`:
 
 ```text
 open questions
@@ -124,7 +124,7 @@ open questions
 
 To look something up: [commands, skills and agents](docs/reference/commands-and-skills.md), [settings](docs/reference/configuration.md), and the rules for [records](docs/reference/records.md), [parts](docs/reference/parts-and-boms.md) and [margin checks](docs/reference/margin-checks.md). For how it works underneath, start with [What loremason is made of](docs/internals/what-loremason-is.md). To change loremason, read [Developing loremason](docs/development.md).
 
-The name joins *lore*, what a project knows about itself, and *mason*, who builds with it. loremason is built with loremason.
+The name joins *lore*, what a project knows about itself, and *mason*, who builds with it.
 
 ## Licence
 
