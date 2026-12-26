@@ -184,7 +184,7 @@ func TestWordLimit(t *testing.T) {
 		for name, want := range map[string]int{
 			"other.md":         100,
 			"docs/a.md":        200,
-			"docs/unset/a.md":  2500,
+			"docs/unset/a.md":  1000,
 			"docs/long.md":     9000,
 			"docs-old/long.md": 100,
 		} {
@@ -193,6 +193,13 @@ func TestWordLimit(t *testing.T) {
 	}
 	assert.Equal(t, 2500, repoprofile.Docs{Areas: []repoprofile.Area{docs}}.WordLimit("other.md"))
 	assert.Equal(t, 2500, repoprofile.Docs{}.WordLimit("a.md"))
+}
+
+func TestWordLimitOfAKind(t *testing.T) {
+	for kind, want := range map[repoprofile.Kind]int{"readme": 1000, "guide": 600, "internals": 1000, "reference": 1500, repoprofile.Runbook: 2500} {
+		d := repoprofile.Docs{Areas: []repoprofile.Area{{Kind: kind, Paths: []string{"docs"}}}}
+		assert.Equal(t, want, d.WordLimit("docs/a.md"), kind)
+	}
 }
 
 // ---- KindOf ----

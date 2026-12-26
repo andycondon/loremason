@@ -51,9 +51,10 @@ var docsCmd = &cli.Command{
 		"the profile lists. The profile can list text to pass over.\n" +
 		"It also warns about a runbook, as the profile lists them, that nobody has\n" +
 		"recorded following.\n" +
-		"It also warns about a page over its word limit: 2500 words, or the\n" +
-		"max_words of its area in the profile's docs.areas. What is inside a Mermaid\n" +
-		"diagram doesn't count.\n" +
+		"It also warns about a page over its word limit: the max_words of its area in\n" +
+		"the profile's docs.areas or, when that sets none, its kind's: 600 for a guide,\n" +
+		"1000 for a readme or internals, 1500 for reference. Any other page has 2500.\n" +
+		"What is inside a Mermaid diagram doesn't count.\n" +
 		"\n" +
 		"`save <page>` reads a page's claims on standard input, as YAML or JSON,\n" +
 		"copies the lines that prove them and writes them to the page's claims file.\n" +

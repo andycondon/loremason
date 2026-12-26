@@ -134,11 +134,20 @@ A [build run](internals/build-runs.md) from a PRD has its own, shorter steps and
 
 ## Docs
 
-A page is for one kind of reader. [`.loremason.yaml`](../.loremason.yaml) says which folder is for which, with each one's word limit.
+A page is for one kind of reader. [`.loremason.yaml`](../.loremason.yaml) says which folder is for which, and each kind of page has a word limit, which `foreman docs --help` gives.
 
 `go run ./cmd/foreman docs check` checks every Markdown file in the repo. Run `git add` on a new page first, because the checks of links, diagrams and style skip a file git doesn't know. `make check` doesn't run it, but CI does on every pull request. It fails on a dead link inside the repo, a file path, command or flag that doesn't exist, and a diagram that doesn't render. Style and length only get a warning. It needs git, lychee, Vale and Mermaid's `mmdc`, and the `install` line in [`markdown.yaml`](../packs/foreman/toolset/toolsets/markdown.yaml) gets the last three.
 
 A `.claims.yaml` file beside a page holds what proves its sentences. When a change makes one doubtful, CI warns and `foreman docs due` lists it. The `foreman:recheck-docs` skill then has it checked and corrected. Don't edit the file by hand.
+
+### The pictures
+
+The README's pictures are drawn by [`tools/pictures.py`](../tools/pictures.py), in a light and a dark version each. Change the script, never an SVG, and run `python3 tools/pictures.py`. It writes nothing when a text colour on its list is too faint to read, so add any new colour to that list.
+
+- **The theme is masonry,** after the mascot: records are stones, and what holds the rest up sits below it or is the keystone.
+- **Amber marks what is yours or needs you:** a decision, or work to look at again. Blue is for the other records and the agents' work.
+- **Few words.** Someone should get the point in five seconds, on a phone too.
+- **Output is real,** and may be shortened. Show what a person gets by just talking to Claude.
 
 ## Plugins
 

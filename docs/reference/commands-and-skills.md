@@ -149,4 +149,4 @@ An agent works apart from your conversation and reports back. Apart from `forema
 | `foreman:run-planner` | Plans each task, and the fixes its review calls for | `foreman:build` |
 | `foreman:command-runner` | Runs the `mason run` commands | `foreman:build` |
 | `foreman:doc-writer` | Writes or corrects a docs page | `foreman:write-doc`, `foreman:recheck-docs` |
-| `foreman:doc-checker` | Checks a docs page against the code, and saves its claims | `foreman:write-doc`, `foreman:recheck-docs` |
+| `foreman:doc-checker` | Checks a docs page against the code and saves its claims, or reads several pages together | `foreman:write-doc`, `foreman:recheck-docs` |

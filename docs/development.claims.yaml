@@ -1386,11 +1386,6 @@ claims:
             }
         - file: tools/workflowtest.sh
           lines: 'if grep -q ''^workflowtest: no JavaScript shell'' "$log"; then exit 0; fi'
-    - text: '[`.loremason.yaml`](../.loremason.yaml) says which folder is for which, with each one''s word limit.'
-      basis: enforced
-      proofs:
-        - file: .loremason.yaml
-          lines: "  # A page is for one kind of reader. guide/ says how to get something done;\n  # internals/ says what happens underneath, for whoever wants to know;\n  # reference/ is for looking something up.\n  areas:\n    - {paths: [docs/guide], kind: guide, max_words: 600}\n    - {paths: [docs/internals], kind: internals, max_words: 1000}\n    - {paths: [docs/reference], kind: reference, max_words: 1500}"
     - text: '`make check` doesn''t run it, but CI does on every pull request.'
       basis: enforced
       proofs:
@@ -1623,3 +1618,59 @@ claims:
       proofs:
         - file: .loremason.yaml
           lines: "    - name: links\n      run: >-\n        git ls-files -z '*.md' | xargs -0 lychee --config=/dev/null --offline\n        --include-fragments=anchor-only --no-progress --root-dir=\"$PWD\" --\n    - name: diagrams\n      run: |\n        out=$(mktemp -d) && trap 'rm -rf \"$out\"' EXIT\n        git grep -lz '^ *```mermaid' -- '*.md' | xargs -0 -I{} sh -c '\n          mmdc --quiet -i \"$1\" -o \"$2/page.md\" >\"$2/said\" 2>&1 ||\n            { echo \"$1: a diagram does not render:\"; head -5 \"$2/said\"; exit 1; }' sh {} \"$out\"\n    - name: style\n      run: git ls-files -z '*.md' ':!testdata' | xargs -0 vale --config=packs/foreman/docscheck/style/vale.ini --no-global --output=line\n      warn_only: true"
+    - text: '[`.loremason.yaml`](../.loremason.yaml) says which folder is for which, and each kind of page has a word limit, which `foreman docs --help` gives.'
+      basis: enforced
+      proofs:
+        - file: .loremason.yaml
+          lines: "  # A page is for one kind of reader. guide/ says how to get something done;\n  # internals/ says what happens underneath, for whoever wants to know;\n  # reference/ is for looking something up. Each kind has its own word limit,\n  # which `foreman docs --help` gives.\n  areas:\n    - {paths: [docs/guide], kind: guide}\n    - {paths: [docs/internals], kind: internals}\n    - {paths: [docs/reference], kind: reference}"
+        - file: packs/foreman/repoprofile/repoprofile.go
+          lines: |-
+            // kindWordLimits are the word limits of the kinds that have one of their own,
+            // for a page whose area sets none.
+            var kindWordLimits = map[Kind]int{"readme": 1000, "guide": 600, "internals": 1000, "reference": 1500}
+
+            // defaultWordLimit is the word limit of any other page: a runbook, which must
+            // give every step, or a page no area holds.
+            const defaultWordLimit = 2500
+        - file: packs/foreman/repoprofile/repoprofile.go
+          name: Docs.WordLimit
+          lines: |-
+            func (d Docs) WordLimit(page string) int {
+            	area := d.areaOf(page)
+            	if area.MaxWords != nil {
+            		return *area.MaxWords
+            	}
+            	if limit, ok := kindWordLimits[area.Kind]; ok {
+            		return limit
+            	}
+            	return defaultWordLimit
+            }
+        - file: cmd/foreman/docs.go
+          name: docsCmd
+          lines: "\t\t\"It also warns about a page over its word limit: the max_words of its area in\\n\" +\n\t\t\"the profile's docs.areas or, when that sets none, its kind's: 600 for a guide,\\n\" +\n\t\t\"1000 for a readme or internals, 1500 for reference. Any other page has 2500.\\n\" +"
+    - text: The README's pictures are drawn by [`tools/pictures.py`](../tools/pictures.py), in a light and a dark version each.
+      basis: enforced
+      proofs:
+        - file: tools/pictures.py
+          lines: |-
+            for mode,T in THEMES.items():
+                globals().update(T)
+                for name,draw in {'hero':hero,'how-it-goes':how,'when-it-changes':change}.items():
+                    (IMAGES/f'{name}-{mode}.svg').write_text(draw(),encoding='utf-8')
+        - file: README.md
+          lines: '<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.svg"><img src="docs/images/hero-light.svg" alt="Claude writes the code, loremason remembers why. A beaver under an arch of stones, from idea to code, with a decision as the keystone." width="100%"></picture></p>'
+        - file: README.md
+          name: '## Change your mind, and see what that touches'
+          lines: '<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/when-it-changes-dark.svg"><img src="docs/images/when-it-changes-light.svg" alt="A requirement changes from an hour to a day. The two tasks that implement it are marked for another look. Other work isn''t." width="100%"></picture></p>'
+        - file: README.md
+          name: '## You decide, agents build'
+          lines: '<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/how-it-goes-dark.svg"><img src="docs/images/how-it-goes-light.svg" alt="You say what you want, agents write it up, you accept it, agents plan, build and review, and you merge." width="100%"></picture></p>'
+    - text: Change the script, never an SVG, and run `python3 tools/pictures.py`.
+      basis: enforced
+      proofs:
+        - file: tools/pictures.py
+          lines: |-
+            for mode,T in THEMES.items():
+                globals().update(T)
+                for name,draw in {'hero':hero,'how-it-goes':how,'when-it-changes':change}.items():
+                    (IMAGES/f'{name}-{mode}.svg').write_text(draw(),encoding='utf-8')
