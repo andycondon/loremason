@@ -1,0 +1,1119 @@
+# foreman docs save writes this file; don't edit it by hand.
+page: docs/guide/answering-questions.md
+claims:
+    - text: If nothing is listed, someone set it to blocked.
+      basis: enforced
+      proofs:
+        - file: internal/index/release.go
+          name: View.Settle
+          lines: "\t\tif len(w.By) == 0 {\n\t\t\tif w.SetBlocked {\n\t\t\t\tr.Blocked = append(r.Blocked, Blocked{Task: w.Task})\n\t\t\t} else {\n\t\t\t\tr.Next = append(r.Next, NextUp{Task: w.Task})\n\t\t\t}\n\t\t\tcontinue\n\t\t}"
+        - file: cmd/mason/where.go
+          name: printView
+          lines: "\tsection(w, registry.FixedWhereHeadings.Blocked, len(rel.Blocked), func() {\n\t\tfor _, b := range rel.Blocked {\n\t\t\tfmt.Fprintf(w, \"  %s\\n\", f.line(b.Task))\n\t\t\tfor _, j := range b.By {\n\t\t\t\tjudged(\"waiting on\", j)\n\t\t\t}\n\t\t}\n\t})"
+    - text: When it can go on, run `mason progress todo <task>`.
+      basis: enforced
+      proofs:
+        - file: internal/index/release.go
+          name: View.Settle
+          lines: "\t\tif len(w.By) == 0 {\n\t\t\tif w.SetBlocked {\n\t\t\t\tr.Blocked = append(r.Blocked, Blocked{Task: w.Task})\n\t\t\t} else {\n\t\t\t\tr.Next = append(r.Next, NextUp{Task: w.Task})\n\t\t\t}\n\t\t\tcontinue\n\t\t}"
+        - file: cmd/mason/progress.go
+          name: progressCmd
+          lines: |-
+            var progressCmd = &cli.Command{
+            	Name:     "progress",
+            	Summary:  "set the progress of one or more records whose type has progress (tasks)",
+            	Args:     []string{"progress", "record ID"},
+            	Variadic: true,
+            	Setup: func(fs *flag.FlagSet) cli.Action {
+            		return func(env *cli.Env, args []string) error {
+            			return setRecords(env, func(reg *registry.Registry, before *check.Result, judge pinning.Judge) (*pinning.StatusPlan, error) {
+            				return pinning.SetProgress(before.Graph, args[1:], args[0], reg.ProgressTypes(), before.Broken(), judge)
+            			})
+            		}
+            	},
+            }
+    - text: If the line says "never releases this task", change the `blocked_by` link in the task's file.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/where.go
+          name: blockerNote
+          lines: |-
+            func blockerNote(j index.Judgement) (suffix, notice string) {
+            	switch j.Work {
+            	case graph.WorkGone:
+            		return "(no longer in force, so it never releases this task)", ""
+            	case graph.WorkNone:
+            		return "(" + words.Article(j.Type) + " has no progress, so it never releases this task)", ""
+        - file: internal/graph/work.go
+          name: Node.Work
+          lines: |-
+            func (n *Node) Work() Work {
+            	if !n.InForce() {
+            		return WorkGone
+            	}
+            	if n.Tracked() {
+            		return WorkTracked
+            	}
+            	spec := n.Type().Progress
+            	if spec == nil {
+            		return WorkNone
+            	}
+            	if slices.Contains(spec.Done, n.Progress()) {
+            		return WorkFinished
+            	}
+            	return WorkUnfinished
+            }
+        - file: internal/index/where.go
+          name: blockerTargets
+          lines: |-
+            var blockerTargets = `SELECT DISTINCT ` + summaryCols + `, n.work,
+            	EXISTS (SELECT 1 FROM members m WHERE m.id = n.id AND m.initiative = ?)
+            	FROM edges e JOIN nodes n ON n.id = e.dst
+            	WHERE e.src = ? AND e.name = 'blocked_by' ORDER BY n.id`
+    - text: If it replaces an accepted answer, also run `mason status superseded <old decision>`.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/status.go
+          name: statusCmd
+          lines: |-
+            var statusCmd = &cli.Command{
+            	Name:     "status",
+            	Summary:  "set the status of one or more records, leaving a trail on each",
+            	Args:     []string{"status", "record ID"},
+            	Variadic: true,
+            	Setup: func(fs *flag.FlagSet) cli.Action {
+            		by := fs.String("by", "", "the `actor` to record in each trail, such as run:<run id>; wins over LOREMASON_ACTOR")
+            		return func(env *cli.Env, args []string) error {
+            			key, actor, err := sessionAndActor()
+            			if err != nil {
+            				return err
+            			}
+            			if *by != "" {
+            				if err := session.CheckActor(*by); err != nil {
+            					return cli.Usagef("--by: %v", err)
+            				}
+            				actor = *by
+            			}
+            			return setRecords(env, func(reg *registry.Registry, before *check.Result, judge pinning.Judge) (*pinning.StatusPlan, error) {
+            				return pinning.SetStatus(before.Graph, args[1:], args[0], pinning.Trail{Session: key, Actor: actor}, reg.StatusSetTypes(), before.Broken(), judge)
+            			})
+            		}
+            	},
+            }
+        - file: schema/types.yaml
+          lines: '      answers: {to: [question], propagates: false, settles: [accepted], pending: [proposed, leaning], one_in_force: true}'
+        - file: schema/types.yaml
+          lines: '      supersedes: {to: [decision], propagates: false, target_status: [superseded]}'
+        - file: schema/types.yaml
+          lines: '    closed: [rejected, deprecated, superseded]'
+          copies: 5
+    - text: When you come back to a project, loremason can tell you what's left, what's next and why something was decided.
+      basis: enforced
+      proofs:
+        - file: internal/index/stage.go
+          name: Spec.Stage
+          lines: "\tfor _, r := range s.Requirements {\n\t\tif r.UnderPRD() && !r.Implemented {\n\t\t\tmissing = append(missing, Missing{Kind: Unimplemented, Record: r.Summary})\n\t\t}\n\t}\n\tfor _, w := range s.Works {\n\t\tif _, done := judge(w.ID, w.Work, k.Refreshed); !done && !w.ImplementsAny {\n\t\t\tmissing = append(missing, Missing{Kind: ImplementsNothing, Record: w.Summary})\n\t\t}\n\t}\n\tif len(missing) > 0 {\n\t\treturn StageReport{Stage: StageTasks, Missing: missing}\n\t}\n\tfor _, w := range s.Works {\n\t\tif shown, done := judge(w.ID, w.Work, k.Refreshed); !done {\n\t\t\tmissing = append(missing, Missing{Kind: NotDone, Record: w.Summary, Shown: shown})\n\t\t}\n\t}\n\tif len(missing) > 0 {\n\t\treturn StageReport{Stage: StageBuilding, Missing: missing}\n\t}"
+        - file: cmd/mason/where.go
+          name: printStage
+          lines: "\tfor _, m := range st.Missing {\n\t\tline, notice := missingLine(f, m)\n\t\tfmt.Fprintln(w, \"    missing  \"+line)\n\t\tif notice != \"\" {\n\t\t\tfmt.Fprintln(w, \"      \"+notice)\n\t\t}\n\t}"
+        - file: cmd/mason/where.go
+          name: printView
+          lines: "\tsection(w, registry.FixedWhereHeadings.Next, len(rel.Next), func() {\n\t\tfor _, n := range rel.Next {\n\t\t\tfmt.Fprintf(w, \"  %s\\n\", f.line(n.Task))\n\t\t\tfor _, j := range n.ReleasedBy {\n\t\t\t\tjudged(\"released by\", j)\n\t\t\t}\n\t\t}\n\t})"
+        - file: cmd/mason/query.go
+          name: showCmd
+          lines: |-
+            var showCmd = &cli.Command{
+            	Name:    "show",
+            	Summary: "print a record's text and its links in both directions",
+            	Args:    []string{"record ID"},
+        - file: cmd/mason/query.go
+          name: showCmd
+          lines: "\t\t\t\tprintLinks(w, f, \"links out:\", d.Out)\n\t\t\t\tprintLinks(w, f, \"links in:\", d.In)"
+    - text: '**Open questions** have an answer waiting, or none.'
+      basis: enforced
+      proofs:
+        - file: internal/graph/graph.go
+          name: Node.Open
+          lines: |-
+            func (n *Node) Open() bool {
+            	if n.IsSubrecord() || !n.Type().Settleable {
+            		return false
+            	}
+            	if !n.Settled() {
+            		return true
+            	}
+            	for _, e := range n.Incoming {
+            		if e.Pending() {
+            			return true
+            		}
+            	}
+            	return false
+            }
+        - file: internal/graph/graph.go
+          lines: |-
+            func (e *Edge) Settles() bool { return slices.Contains(e.Def.Settles, e.From.Status()) }
+
+            // Pending reports whether the link is an answer still waiting: its edge
+            // lists the source's status as pending, such as a proposed decision
+            // answering a question. A dropped target waits for no answer.
+            func (e *Edge) Pending() bool {
+            	return slices.Contains(e.Def.Pending, e.From.Status()) && (e.Target == nil || !e.Target.dropped())
+            }
+        - file: schema/types.yaml
+          lines: '      answers: {to: [question], propagates: false, settles: [accepted], pending: [proposed, leaning], one_in_force: true}'
+    - text: If you agree with it, run `mason status accepted dec_q78bh1`.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/status.go
+          name: statusCmd
+          lines: |-
+            var statusCmd = &cli.Command{
+            	Name:     "status",
+            	Summary:  "set the status of one or more records, leaving a trail on each",
+            	Args:     []string{"status", "record ID"},
+            	Variadic: true,
+            	Setup: func(fs *flag.FlagSet) cli.Action {
+            		by := fs.String("by", "", "the `actor` to record in each trail, such as run:<run id>; wins over LOREMASON_ACTOR")
+            		return func(env *cli.Env, args []string) error {
+            			key, actor, err := sessionAndActor()
+            			if err != nil {
+            				return err
+            			}
+            			if *by != "" {
+            				if err := session.CheckActor(*by); err != nil {
+            					return cli.Usagef("--by: %v", err)
+            				}
+            				actor = *by
+            			}
+            			return setRecords(env, func(reg *registry.Registry, before *check.Result, judge pinning.Judge) (*pinning.StatusPlan, error) {
+            				return pinning.SetStatus(before.Graph, args[1:], args[0], pinning.Trail{Session: key, Actor: actor}, reg.StatusSetTypes(), before.Broken(), judge)
+            			})
+            		}
+            	},
+            }
+        - file: schema/types.yaml
+          lines: '    status_set_field: status_set'
+          copies: 7
+        - file: schema/types.yaml
+          lines: '      answers: {to: [question], propagates: false, settles: [accepted], pending: [proposed, leaning], one_in_force: true}'
+    - text: It may be on another branch.
+      basis: enforced
+      proofs:
+        - file: internal/workspace/workspace.go
+          name: Find
+          lines: "\tabs, err := filepath.Abs(dir)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\troot, err := Nearest(abs)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif root == \"\" {\n\t\treturn nil, fmt.Errorf(\"no workspace here: no %s folder in %s or any folder above it\", marker, abs)\n\t}\n\treturn open(root)"
+        - file: internal/index/index.go
+          name: Signature
+          lines: |-
+            func Signature(root string, allowed graph.Allowed) (string, error) {
+            	base, err := filepath.EvalSymlinks(filepath.Join(root, graph.Dir))
+            	if errors.Is(err, fs.ErrNotExist) {
+            		return "", nil
+            	} else if err != nil {
+            		return "", err
+            	}
+            	h := sha256.New()
+    - text: It works this out from the project's records.
+      basis: enforced
+      proofs:
+        - file: internal/index/index.go
+          name: Open
+          lines: |-
+            func Open(root string, reg *registry.Registry, allowed graph.Allowed, src observe.Source) (*Index, error) {
+            	sig, err := Signature(root, allowed)
+            	if err != nil {
+            		return nil, err
+            	}
+            	return openWith(root, reg, sig, src, nil, func() (*check.Result, error) { return check.Run(root, reg, allowed) })
+            }
+        - file: internal/index/index.go
+          name: openWith
+          lines: "\tgot, ok := readMeta(path)\n\tif !ok || !got.sameBuild(want) {\n\t\tif res == nil {\n\t\t\tvar err error\n\t\t\tif res, err = load(); err != nil {\n\t\t\t\treturn nil, err\n\t\t\t}\n\t\t\tsnap.Observe(res.Graph)\n\t\t}\n\t\terrs, _ := res.Diagnostics.Count()\n\t\twant.Problems = errs\n\t\tif ignoreErr == nil {\n\t\t\terr = Build(path, res.Graph, want, snap)\n\t\t}\n\t\tif ignoreErr != nil || notWritable(err) {\n\t\t\tpath, err = buildOutside(res, want, snap)\n\t\t\ttemp = path\n\t\t}\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tgot, rebuilt = want, true\n\t}"
+    - text: The examples come from a project about `validate`, a program that checks the files in a folder.
+      basis: enforced
+      proofs:
+        - file: testdata/worked-example/graph/initiative/ini_2m8vqe.md
+          lines: |-
+            title: Make validate robust
+            slug: robust-validate
+            status: active
+            purpose: validate should cope with any file it is given
+            goals:
+              - No file makes validate crash
+        - file: testdata/worked-example/graph/prd/prd_4e8gam.md
+          lines: People run validate on folders they don't control. It should always finish.
+    - text: Records are grouped under an *initiative*, a goal with a short name such as `robust-validate`.
+      basis: enforced
+      proofs:
+        - file: internal/graph/graph.go
+          name: Graph.Members
+          lines: |-
+            func (g *Graph) Members(ini *Node) []*Node {
+            	seen := map[*Node]bool{ini: true}
+            	var out []*Node
+            	queue := []*Node{ini}
+            	for len(queue) > 0 {
+            		n := queue[0]
+            		queue = queue[1:]
+            		for _, e := range n.Incoming {
+            			if e.Name != "part_of" || e.From.IsSubrecord() || seen[e.From] {
+            				continue
+            			}
+            			seen[e.From] = true
+            			out = append(out, e.From)
+            			out = append(out, e.From.Children...)
+            			queue = append(queue, e.From)
+            		}
+            	}
+            	slices.SortFunc(out, func(a, b *Node) int { return strings.Compare(a.ID, b.ID) })
+            	return out
+            }
+        - file: testdata/worked-example/graph/initiative/ini_2m8vqe.md
+          lines: |-
+            id: ini_2m8vqe
+            title: Make validate robust
+            slug: robust-validate
+            status: active
+            purpose: validate should cope with any file it is given
+            goals:
+              - No file makes validate crash
+    - text: 'Ask Claude where the initiative stands, or run this in your workspace:'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/where.go
+          name: whereCmd
+          lines: |-
+            var whereCmd = &cli.Command{
+            	Name:     "where",
+            	Summary:  "show where an initiative stands",
+            	Args:     []string{"initiative"},
+            	Optional: true,
+        - file: cmd/mason/where.go
+          name: whereCmd
+          lines: "\t\t\t\tv, err := x.Where(ref)\n\t\t\t\tif err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t\trep, x2, closeIndex, err := refreshed(env, w, p, x, v.Tracked, *refresh)\n\t\t\t\tdefer closeIndex()\n\t\t\t\tif err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t\tif x2 != x {\n\t\t\t\t\tif v, err = x2.Where(ref); err != nil {\n\t\t\t\t\t\treturn err\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\theld := p.Held(targets(v.HeldTargets()))\n\t\t\t\tfor _, l := range held.Warnings {\n\t\t\t\t\tenv.Warnf(\"%s\", l)\n\t\t\t\t}\n\t\t\t\tk := index.Known{Refreshed: rep.Shown, Held: held.Shown}\n\t\t\t\trel := v.Settle(k)\n\t\t\t\tvar st *index.StageReport\n\t\t\t\tif v.Spec != nil {\n\t\t\t\t\tr := v.Spec.Stage(k) // the same Known Settle reads\n\t\t\t\t\tst = &r\n\t\t\t\t}\n\t\t\t\tprintView(out, recordFormat{ws: w, links: *links}, v, rel, st, trackedSection(v, rep))"
+    - text: mason where robust-validate
+      basis: enforced
+      proofs:
+        - file: cmd/mason/where.go
+          name: whereCmd
+          lines: |-
+            var whereCmd = &cli.Command{
+            	Name:     "where",
+            	Summary:  "show where an initiative stands",
+            	Args:     []string{"initiative"},
+            	Optional: true,
+        - file: internal/index/where.go
+          name: Index.initiative
+          lines: |-
+            func (x *Index) initiative(name string) (string, error) {
+            	if id, err := x.bySlug(name); err != nil || id != "" {
+            		return id, err
+            	}
+        - file: testdata/worked-example/graph/initiative/ini_2m8vqe.md
+          lines: 'slug: robust-validate'
+    - text: stage
+      basis: observed
+      proofs:
+        - file: cmd/mason/where.go
+          name: printStage
+          lines: |-
+            func printStage(w io.Writer, f recordFormat, st *index.StageReport, inProgress []index.Summary) {
+            	fmt.Fprintf(w, "\n%s\n", registry.FixedWhereHeadings.Stage)
+            	fmt.Fprintf(w, "  %s\n", st.Stage)
+    - text: building
+      basis: observed
+      proofs:
+        - file: internal/index/stage.go
+          name: Stage.String
+          lines: |-
+            func (s Stage) String() string {
+            	switch s {
+            	case StageIdeation:
+            		return "ideation"
+            	case StagePRD:
+            		return "PRD"
+            	case StageTasks:
+            		return "tasks"
+            	case StageBuilding:
+            		return "building"
+            	case StageMet:
+            		return "every stage met"
+            	}
+            	return fmt.Sprintf("Stage(%d)", uint8(s))
+            }
+        - file: internal/index/stage.go
+          name: Spec.Stage
+          lines: "\tfor _, w := range s.Works {\n\t\tif shown, done := judge(w.ID, w.Work, k.Refreshed); !done {\n\t\t\tmissing = append(missing, Missing{Kind: NotDone, Record: w.Summary, Shown: shown})\n\t\t}\n\t}\n\tif len(missing) > 0 {\n\t\treturn StageReport{Stage: StageBuilding, Missing: missing}\n\t}"
+    - text: missing  2 tasks not done
+      basis: observed
+      proofs:
+        - file: cmd/mason/where.go
+          name: printStage
+          lines: "\tif st.Stage == index.StageBuilding {\n\t\tfmt.Fprintln(w, \"    missing  \"+notDoneLine(st.Building(inProgress)))\n\t}"
+        - file: cmd/mason/where.go
+          name: notDoneLine
+          lines: |-
+            func notDoneLine(c index.BuildingCount) string {
+            	noun := types().Spec.Work
+            	if c.NotDone != 1 {
+            		noun += "s"
+            	}
+            	line := fmt.Sprintf("%d %s not done", c.NotDone, noun)
+            	if c.InProgress > 0 {
+            		line += fmt.Sprintf(" (%d in progress)", c.InProgress)
+            	}
+            	return line
+            }
+    - text: next up
+      basis: observed
+      proofs:
+        - file: cmd/mason/where.go
+          name: printView
+          lines: "\tsection(w, registry.FixedWhereHeadings.Next, len(rel.Next), func() {\n\t\tfor _, n := range rel.Next {\n\t\t\tfmt.Fprintf(w, \"  %s\\n\", f.line(n.Task))\n\t\t\tfor _, j := range n.ReleasedBy {\n\t\t\t\tjudged(\"released by\", j)\n\t\t\t}\n\t\t}\n\t})"
+    - text: task_9w4hzd  task  accepted  Report unreadable files clearly
+      basis: observed
+      proofs:
+        - file: cmd/mason/where.go
+          name: printView
+          lines: "\tsection(w, registry.FixedWhereHeadings.Next, len(rel.Next), func() {\n\t\tfor _, n := range rel.Next {\n\t\t\tfmt.Fprintf(w, \"  %s\\n\", f.line(n.Task))"
+        - file: testdata/worked-example/graph/task/task_9w4hzd.md
+          lines: |-
+            id: task_9w4hzd
+            title: Report unreadable files clearly
+            status: accepted
+        - file: internal/index/release.go
+          name: View.Settle
+          lines: "\t\tif len(w.By) == 0 {\n\t\t\tif w.SetBlocked {\n\t\t\t\tr.Blocked = append(r.Blocked, Blocked{Task: w.Task})\n\t\t\t} else {\n\t\t\t\tr.Next = append(r.Next, NextUp{Task: w.Task})\n\t\t\t}\n\t\t\tcontinue\n\t\t}"
+    - text: blocked
+      basis: observed
+      proofs:
+        - file: cmd/mason/where.go
+          name: printView
+          lines: "\tsection(w, registry.FixedWhereHeadings.Blocked, len(rel.Blocked), func() {\n\t\tfor _, b := range rel.Blocked {\n\t\t\tfmt.Fprintf(w, \"  %s\\n\", f.line(b.Task))\n\t\t\tfor _, j := range b.By {\n\t\t\t\tjudged(\"waiting on\", j)\n\t\t\t}\n\t\t}\n\t})"
+    - text: task_d51xh0  task  proposed  Repeat the unreadable files at the end
+      basis: observed
+      proofs:
+        - file: cmd/mason/where.go
+          name: printView
+          lines: "\tsection(w, registry.FixedWhereHeadings.Blocked, len(rel.Blocked), func() {\n\t\tfor _, b := range rel.Blocked {\n\t\t\tfmt.Fprintf(w, \"  %s\\n\", f.line(b.Task))"
+        - file: internal/index/release.go
+          name: View.Settle
+          lines: "\t\tvar all, unsatisfied []Judgement\n\t\tfor _, b := range w.By {\n\t\t\tj := b.Judge(k)\n\t\t\tall = append(all, j)\n\t\t\tif !j.Satisfied {\n\t\t\t\tunsatisfied = append(unsatisfied, j)\n\t\t\t}\n\t\t}\n\t\tif len(unsatisfied) > 0 {\n\t\t\tr.Blocked = append(r.Blocked, Blocked{Task: w.Task, By: unsatisfied})"
+    - text: waiting on  task_9w4hzd  task  accepted  Report unreadable files clearly
+      basis: observed
+      proofs:
+        - file: cmd/mason/where.go
+          name: printView
+          lines: "\t\t\tfor _, j := range b.By {\n\t\t\t\tjudged(\"waiting on\", j)\n\t\t\t}"
+        - file: cmd/mason/where.go
+          name: printView
+          lines: "\tjudged := func(label string, j index.Judgement) {\n\t\tline := \"    \" + label + \"  \" + f.line(j.Summary)\n\t\tsuffix, notice := blockerNote(j)\n\t\tif suffix != \"\" {\n\t\t\tline += \"  \" + suffix\n\t\t}\n\t\tfmt.Fprintln(w, line)"
+    - text: open questions
+      basis: observed
+      proofs:
+        - file: cmd/mason/where.go
+          name: printView
+          lines: "\tsection(w, registry.FixedWhereHeadings.Open, len(v.Open), func() {\n\t\tfor _, q := range v.Open {\n\t\t\tfmt.Fprintf(w, \"  %s\\n\", f.line(q.Summary))\n\t\t\tfor _, p := range q.Pending {\n\t\t\t\tfmt.Fprintf(w, \"    answer waiting  %s\\n\", f.line(p))\n\t\t\t}\n\t\t}\n\t})"
+    - text: q_5wmv6h  question  -  Should an unreadable file change the exit code?
+      basis: observed
+      proofs:
+        - file: cmd/mason/where.go
+          name: printView
+          lines: "\t\tfor _, q := range v.Open {\n\t\t\tfmt.Fprintf(w, \"  %s\\n\", f.line(q.Summary))"
+        - file: cmd/mason/query.go
+          name: recordFormat.line
+          lines: |-
+            func (f recordFormat) line(s index.Summary) string {
+            	status := words.OrDash(s.Status)
+            	if !f.links || f.ws == nil || s.Path == "" {
+            		return words.RecordLine(s.ID, s.Type, s.Status, s.Title)
+            	}
+            	return fmt.Sprintf("[%s](%s) (%s)  %s  %s", mdlink.Text(s.Title), mdlink.FileURL(f.ws.File(s.Path)), s.ID, s.Type, status)
+            }
+    - text: answer waiting  dec_q78bh1  decision  proposed  Exit with code 1
+      basis: observed
+      proofs:
+        - file: cmd/mason/where.go
+          name: printView
+          lines: "\t\t\tfor _, p := range q.Pending {\n\t\t\t\tfmt.Fprintf(w, \"    answer waiting  %s\\n\", f.line(p))\n\t\t\t}"
+        - file: schema/types.yaml
+          lines: '      answers: {to: [question], propagates: false, settles: [accepted], pending: [proposed, leaning], one_in_force: true}'
+    - text: '**Stage** is how far the work has got, and what''s missing before it moves on.'
+      basis: enforced
+      proofs:
+        - file: internal/index/stage.go
+          name: Spec.Stage
+          lines: |-
+            // Stage decides the stage, in the order of the constants. A work is done
+            // when judge(id, Work, k.Refreshed) says so (works are members, so the
+            // refresh covers them). It changes nothing in s.
+            func (s *Spec) Stage(k Known) StageReport {
+            	if len(s.PRDs) == 0 {
+            		return StageReport{Stage: StageIdeation, Missing: []Missing{{Kind: NoPRD}}}
+            	}
+            	var missing []Missing
+            	has := map[string]bool{}
+            	for _, r := range s.Requirements {
+            		for _, on := range r.On {
+            			has[on] = true
+            		}
+            	}
+            	for _, p := range s.PRDs {
+            		if !p.Accepted {
+            			missing = append(missing, Missing{Kind: PRDNotAccepted, Record: p.Summary})
+            		}
+            	}
+            	for _, p := range s.PRDs {
+            		if !has[p.ID] {
+            			missing = append(missing, Missing{Kind: PRDNoRequirements, Record: p.Summary})
+            		}
+            	}
+            	if len(missing) > 0 {
+            		// A PRD waiting to be accepted doesn't hide what an accepted one
+            		// still needs a task for.
+            		for _, r := range s.Requirements {
+            			if r.UnderPRD() && r.Accepted && !r.Implemented {
+            				missing = append(missing, Missing{Kind: Unimplemented, Record: r.Summary})
+            			}
+            		}
+            		return StageReport{Stage: StagePRD, Missing: missing}
+            	}
+            	for _, r := range s.Requirements {
+            		if r.UnderPRD() && !r.Implemented {
+            			missing = append(missing, Missing{Kind: Unimplemented, Record: r.Summary})
+            		}
+            	}
+            	for _, w := range s.Works {
+            		if _, done := judge(w.ID, w.Work, k.Refreshed); !done && !w.ImplementsAny {
+            			missing = append(missing, Missing{Kind: ImplementsNothing, Record: w.Summary})
+            		}
+            	}
+            	if len(missing) > 0 {
+            		return StageReport{Stage: StageTasks, Missing: missing}
+            	}
+            	for _, w := range s.Works {
+            		if shown, done := judge(w.ID, w.Work, k.Refreshed); !done {
+            			missing = append(missing, Missing{Kind: NotDone, Record: w.Summary, Shown: shown})
+            		}
+            	}
+            	if len(missing) > 0 {
+            		return StageReport{Stage: StageBuilding, Missing: missing}
+            	}
+            	rep := StageReport{Stage: StageMet}
+            	for _, w := range s.Works {
+            		if shown, done := judge(w.ID, w.Work, k.Refreshed); w.Work == graph.WorkTracked && done && shown != nil && shown.Notice != "" {
+            			rep.RestsOn = append(rep.RestsOn, Rested{Work: w.Summary, Shown: shown})
+            		}
+            	}
+            	return rep
+            }
+        - file: cmd/mason/where.go
+          name: printStage
+          lines: |-
+            func printStage(w io.Writer, f recordFormat, st *index.StageReport, inProgress []index.Summary) {
+            	fmt.Fprintf(w, "\n%s\n", registry.FixedWhereHeadings.Stage)
+            	fmt.Fprintf(w, "  %s\n", st.Stage)
+            	if st.Stage == index.StageBuilding {
+            		fmt.Fprintln(w, "    missing  "+notDoneLine(st.Building(inProgress)))
+            	}
+            	for _, m := range st.Missing {
+            		line, notice := missingLine(f, m)
+            		fmt.Fprintln(w, "    missing  "+line)
+            		if notice != "" {
+            			fmt.Fprintln(w, "      "+notice)
+            		}
+            	}
+    - text: '**Next up** lists the tasks that aren''t waiting for another one, in no order of importance.'
+      basis: enforced
+      proofs:
+        - file: internal/index/release.go
+          name: View.Settle
+          lines: |-
+            func (v *View) Settle(k Known) Release {
+            	var r Release
+            	for _, w := range v.Waiting {
+            		if len(w.By) == 0 {
+            			if w.SetBlocked {
+            				r.Blocked = append(r.Blocked, Blocked{Task: w.Task})
+            			} else {
+            				r.Next = append(r.Next, NextUp{Task: w.Task})
+            			}
+            			continue
+            		}
+            		var all, unsatisfied []Judgement
+            		for _, b := range w.By {
+            			j := b.Judge(k)
+            			all = append(all, j)
+            			if !j.Satisfied {
+            				unsatisfied = append(unsatisfied, j)
+            			}
+            		}
+            		if len(unsatisfied) > 0 {
+            			r.Blocked = append(r.Blocked, Blocked{Task: w.Task, By: unsatisfied})
+            		} else {
+            			r.Next = append(r.Next, NextUp{Task: w.Task, ReleasedBy: all})
+            		}
+            	}
+            	return r
+            }
+        - file: internal/index/where.go
+          name: waitingTasks
+          lines: |-
+            var waitingTasks = `SELECT ` + summaryCols + `, n.progress = 'blocked' FROM nodes n JOIN members m ON m.id = n.id
+            	WHERE m.initiative = ? AND n.type = 'task' AND n.in_force = 1 AND n.progress IN ('todo', 'blocked') ORDER BY n.id`
+    - text: 'Some may still need your acceptance: `mason gate <task>` says whether one can be built.'
+      basis: enforced
+      proofs:
+        - file: internal/index/where.go
+          name: waitingTasks
+          lines: |-
+            var waitingTasks = `SELECT ` + summaryCols + `, n.progress = 'blocked' FROM nodes n JOIN members m ON m.id = n.id
+            	WHERE m.initiative = ? AND n.type = 'task' AND n.in_force = 1 AND n.progress IN ('todo', 'blocked') ORDER BY n.id`
+        - file: cmd/mason/gate.go
+          name: gateCmd
+          lines: |-
+            var gateCmd = &cli.Command{
+            	Name:    "gate",
+            	Summary: "say whether a task may be planned or built: print its content and exit 0 when it may go ahead (accepted, and its code model accepted if it has had one), else print why not and exit 1",
+            	Detail: "A task that has had a code model (a plan derived from it, in any status) passes only when one is accepted " +
+            		"and its link to the task is pinned by mason sync and needs no re-check (for example, the task hasn't been revised since). " +
+            		"A task that never had one passes on its status.",
+            	Args:  []string{"task ID or issue address"},
+            	Setup: func(*flag.FlagSet) cli.Action { return queryIn(runGate) },
+            }
+        - file: cmd/mason/gate.go
+          name: judge
+          lines: |-
+            func judge(task index.Summary, typ *registry.Type, models codeModels, tracked *index.Tracked, read func(observe.Target) observe.Reading) (*observe.Reading, error) {
+            	if typ == nil || typ.Progress == nil {
+            		return nil, &refusal{kind: notATask, task: task}
+            	}
+            	if task.Status != accepted {
+            		return nil, &refusal{kind: notAccepted, task: task}
+            	}
+            	edge := ""
+            	if typ.CodeModel != nil {
+            		edge = typ.CodeModel.Edge
+            	}
+            	if r := models.verdict(task, edge); r != nil {
+            		return nil, r
+            	}
+            	if tracked == nil {
+            		return nil, nil
+            	}
+    - text: When that's done, the task moves to "next up" by itself.
+      basis: enforced
+      proofs:
+        - file: internal/index/release.go
+          name: View.Settle
+          lines: |-
+            func (v *View) Settle(k Known) Release {
+            	var r Release
+            	for _, w := range v.Waiting {
+            		if len(w.By) == 0 {
+            			if w.SetBlocked {
+            				r.Blocked = append(r.Blocked, Blocked{Task: w.Task})
+            			} else {
+            				r.Next = append(r.Next, NextUp{Task: w.Task})
+            			}
+            			continue
+            		}
+            		var all, unsatisfied []Judgement
+            		for _, b := range w.By {
+            			j := b.Judge(k)
+            			all = append(all, j)
+            			if !j.Satisfied {
+            				unsatisfied = append(unsatisfied, j)
+            			}
+            		}
+            		if len(unsatisfied) > 0 {
+            			r.Blocked = append(r.Blocked, Blocked{Task: w.Task, By: unsatisfied})
+            		} else {
+            			r.Next = append(r.Next, NextUp{Task: w.Task, ReleasedBy: all})
+            		}
+            	}
+            	return r
+            }
+        - file: internal/graph/work.go
+          name: Work.Done
+          lines: |-
+            func (w Work) Done(closed bool) bool {
+            	return w == WorkFinished || (w == WorkTracked && closed)
+            }
+    - text: The full answer also has the tasks in progress, those moved to a GitHub issue (**promoted**), and the work that [needs a re-check](staying-current.md).
+      basis: enforced
+      proofs:
+        - file: cmd/mason/where.go
+          name: printView
+          lines: "\tsection(w, registry.FixedWhereHeadings.InProgress, len(v.InProgress), func() {\n\t\tfor _, s := range v.InProgress {\n\t\t\tfmt.Fprintf(w, \"  %s\\n\", f.line(s))\n\t\t}\n\t})"
+        - file: cmd/mason/where.go
+          name: printView
+          lines: "\tsection(w, registry.FixedWhereHeadings.Tracked, len(ls), func() {\n\t\tfor _, l := range ls {\n\t\t\tt := l.Task\n\t\t\tt.Title = l.Shown.Title\n\t\t\tfmt.Fprintf(w, \"  %s\\n\", f.line(t))\n\t\t\turl := l.Shown.URL\n\t\t\tif url == \"\" {\n\t\t\t\turl = \"none\"\n\t\t\t}\n\t\t\tline := \"    issue  \" + url\n\t\t\tif l.Shown.State != \"\" {\n\t\t\t\tline += \"  \" + l.Shown.State\n\t\t\t}\n\t\t\tif l.Shown.MovedFrom != \"\" {\n\t\t\t\tline += \"  (moved from \" + l.Shown.MovedFrom + \")\"\n\t\t\t}\n\t\t\tfmt.Fprintln(w, line)\n\t\t\tif l.Shown.Notice != \"\" {\n\t\t\t\tfmt.Fprintf(w, \"    %s\\n\", l.Shown.Notice)\n\t\t\t}\n\t\t\tif l.Changed {\n\t\t\t\tfmt.Fprintf(w, \"    its issue changed since it was last acknowledged; acknowledge it with mason rehash %s\\n\", l.Artifact)\n\t\t\t}\n\t\t}\n\t})"
+        - file: cmd/mason/where.go
+          name: printView
+          lines: "\tsection(w, registry.FixedWhereHeadings.Recheck, len(v.Recheck), func() {\n\t\tprintRechecks(w, f, v.Recheck, \"  \")\n\t})"
+    - text: 'Search for the decision, then open it:'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/query.go
+          name: findCmd
+          lines: |-
+            var findCmd = &cli.Command{
+            	Name:     "find",
+            	Summary:  "list the records whose title or body has all of the words",
+            	Args:     []string{"words"},
+            	Variadic: true,
+        - file: cmd/mason/query.go
+          name: showCmd
+          lines: |-
+            var showCmd = &cli.Command{
+            	Name:    "show",
+            	Summary: "print a record's text and its links in both directions",
+            	Args:    []string{"record ID"},
+    - text: $ mason find reject
+      basis: observed
+      proofs:
+        - file: cmd/mason/query.go
+          name: findCmd
+          lines: |-
+            var findCmd = &cli.Command{
+            	Name:     "find",
+            	Summary:  "list the records whose title or body has all of the words",
+            	Args:     []string{"words"},
+            	Variadic: true,
+        - file: internal/index/query.go
+          name: Index.Find
+          lines: |-
+            func (x *Index) Find(words string) ([]Summary, error) {
+            	var terms []string
+            	for _, w := range Words(words) {
+            		terms = append(terms, `"`+w+`"`)
+            	}
+            	if len(terms) == 0 {
+            		return nil, nil
+            	}
+            	rows, err := x.db.Query(`SELECT `+summaryCols+` FROM nodes n
+            		WHERE n.id IN (SELECT id FROM nodes_fts WHERE nodes_fts MATCH ?) ORDER BY n.id`, strings.Join(terms, " "))
+            	if err != nil {
+    - text: dec_6n1xtb  decision  accepted  Reject non-UTF-8 files with a clear error
+      basis: observed
+      proofs:
+        - file: testdata/worked-example/graph/decision/dec_6n1xtb.md
+          lines: |-
+            id: dec_6n1xtb
+            title: Reject non-UTF-8 files with a clear error
+            status: accepted
+        - file: cmd/mason/query.go
+          name: recordFormat.line
+          lines: |-
+            func (f recordFormat) line(s index.Summary) string {
+            	status := words.OrDash(s.Status)
+            	if !f.links || f.ws == nil || s.Path == "" {
+            		return words.RecordLine(s.ID, s.Type, s.Status, s.Title)
+            	}
+            	return fmt.Sprintf("[%s](%s) (%s)  %s  %s", mdlink.Text(s.Title), mdlink.FileURL(f.ws.File(s.Path)), s.ID, s.Type, status)
+            }
+    - text: $ mason show dec_6n1xtb
+      basis: observed
+      proofs:
+        - file: cmd/mason/query.go
+          name: showCmd
+          lines: |-
+            var showCmd = &cli.Command{
+            	Name:    "show",
+            	Summary: "print a record's text and its links in both directions",
+            	Args:    []string{"record ID"},
+        - file: testdata/worked-example/graph/decision/dec_6n1xtb.md
+          lines: 'id: dec_6n1xtb'
+    - text: 'links out:'
+      basis: observed
+      proofs:
+        - file: cmd/mason/query.go
+          name: showCmd
+          lines: "\t\t\t\tprintLinks(w, f, \"links out:\", d.Out)"
+    - text: answers  q_3fz8km  question  -  How should validate treat non-UTF-8 files?
+      basis: observed
+      proofs:
+        - file: testdata/worked-example/graph/decision/dec_6n1xtb.md
+          lines: 'answers: q_3fz8km'
+        - file: cmd/mason/query.go
+          name: printLinks
+          lines: |-
+            func printLinks(w io.Writer, f recordFormat, heading string, links []index.Link) {
+            	if len(links) == 0 {
+            		return
+            	}
+            	fmt.Fprintf(w, "\n%s\n", heading)
+            	for _, l := range links {
+            		field := l.Field
+            		if l.Local != "" {
+            			field += " [" + l.Local + "]" // made by that entry of the record named
+            		}
+            		fmt.Fprintf(w, "  %s  %s\n", field, f.linkLine(l))
+            	}
+            }
+    - text: relies_on  bel_7k3m9q  belief  held  validate doesn't handle non-UTF-8 input ...
+      basis: observed
+      proofs:
+        - file: testdata/worked-example/graph/decision/dec_6n1xtb.md
+          lines: 'relies_on: [bel_7k3m9q]'
+        - file: testdata/worked-example/graph/belief/bel_7k3m9q.md
+          lines: |-
+            id: bel_7k3m9q
+            title: validate doesn't handle non-UTF-8 input
+            claim: validate doesn't handle non-UTF-8 input
+            status: held
+        - file: cmd/mason/query.go
+          name: recordFormat.linkLine
+          lines: |-
+            // linkLine is the record at the other end of a link, with its pin if any.
+            func (f recordFormat) linkLine(l index.Link) string {
+            	s := f.line(l.Other)
+            	if l.Pin != nil {
+            		s += fmt.Sprintf("  pinned r%d", l.Pin.Rev)
+            		if l.Pin.FP != "" {
+            			s += " " + l.Pin.FP
+            		}
+            	}
+            	return s
+            }
+    - text: Open the question with `mason show` to see the options, or the belief to see its evidence.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/query.go
+          name: showCmd
+          lines: "\t\t\t\tprintEntries(w, f, d.Entries)"
+        - file: cmd/mason/query.go
+          name: printEntries
+          lines: |-
+            func printEntries(w io.Writer, f recordFormat, lists []index.EntryList) {
+            	for _, l := range lists {
+            		fmt.Fprintf(w, "\n%s:\n", l.List)
+            		for _, it := range l.Entries {
+            			parts := []string{it.Local, words.OrDash(it.Status)}
+            			if it.Title != "" {
+            				parts = append(parts, it.Title)
+            			}
+            			for _, s := range it.Shown {
+            				parts = append(parts, s.Name+" "+s.Value)
+            			}
+            			fmt.Fprintf(w, "  %s\n", strings.Join(parts, "  "))
+            			for _, k := range it.Links {
+            				fmt.Fprintf(w, "    %s  %s\n", k.Field, f.linkLine(k))
+            			}
+            		}
+            	}
+            }
+        - file: schema/types.yaml
+          lines: "    subrecords:\n      options:\n        type: option"
+        - file: schema/types.yaml
+          lines: "    subrecords:\n      support:\n        type: support_link\n        shown: [direction]\n        edges:\n          evidence: {to: [evidence], propagates: false}"
+    - text: '`mason find` needs every word you give it, spelled in full: `file` doesn''t find `files`.'
+      basis: enforced
+      proofs:
+        - file: internal/index/query.go
+          name: Index.Find
+          lines: |-
+            func (x *Index) Find(words string) ([]Summary, error) {
+            	var terms []string
+            	for _, w := range Words(words) {
+            		terms = append(terms, `"`+w+`"`)
+            	}
+            	if len(terms) == 0 {
+            		return nil, nil
+            	}
+            	rows, err := x.db.Query(`SELECT `+summaryCols+` FROM nodes n
+            		WHERE n.id IN (SELECT id FROM nodes_fts WHERE nodes_fts MATCH ?) ORDER BY n.id`, strings.Join(terms, " "))
+            	if err != nil {
+        - file: internal/index/build.go
+          name: tables
+          lines: CREATE VIRTUAL TABLE nodes_fts USING fts5(id UNINDEXED, title, body);
+    - text: If nobody recorded a reason or linked it, you won't find it this way.
+      basis: enforced
+      proofs:
+        - file: internal/index/query.go
+          name: Index.Find
+          lines: |-
+            func (x *Index) Find(words string) ([]Summary, error) {
+            	var terms []string
+            	for _, w := range Words(words) {
+            		terms = append(terms, `"`+w+`"`)
+            	}
+            	if len(terms) == 0 {
+            		return nil, nil
+            	}
+            	rows, err := x.db.Query(`SELECT `+summaryCols+` FROM nodes n
+            		WHERE n.id IN (SELECT id FROM nodes_fts WHERE nodes_fts MATCH ?) ORDER BY n.id`, strings.Join(terms, " "))
+            	if err != nil {
+        - file: internal/index/query.go
+          name: Index.out
+          lines: |-
+            func (x *Index) out(id string) ([]Link, error) {
+            	rows, err := x.db.Query(`SELECT e.name, e.pinned_rev, e.pinned_fp, e.concerns, `+summaryCols+`
+            		FROM edges e JOIN nodes n ON n.id = e.dst
+            		WHERE e.name != ?2 AND e.src = ?1
+            		ORDER BY e.name, n.id`, id, Containment)
+        - file: internal/index/query.go
+          name: Index.in
+          lines: |-
+            func (x *Index) in(id string) ([]Link, error) {
+            	rows, err := x.db.Query(`SELECT e.name, e.pinned_rev, e.pinned_fp, e.concerns, `+summaryCols+`, s.local
+            		FROM edges e
+            		JOIN nodes s ON s.id = e.src
+            		JOIN nodes n ON n.id = s.record
+            		WHERE e.dst = ?1 AND e.name != ?2 ORDER BY e.name, n.id, e.src`, id, Containment)
+    - text: 'Before you change a requirement, see what rests on it:'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/query.go
+          name: dependentsCmd
+          lines: |-
+            var dependentsCmd = &cli.Command{
+            	Name:    "dependents",
+            	Summary: "list the records that rely on a record, directly or through others",
+            	Args:    []string{"record ID"},
+            	Setup: func(*flag.FlagSet) cli.Action {
+            		return query(func(x *index.Index, args []string, w io.Writer) error {
+            			deps, err := x.Dependents(args[0])
+            			for _, d := range deps {
+            				fmt.Fprintf(w, "%d  %s  via %s of %s\n", d.Depth, recordFormat{}.line(d.Summary), d.Field, d.On.ID)
+            			}
+            			return err
+            		})
+            	},
+            }
+    - text: $ mason dependents req_5txk3a
+      basis: observed
+      proofs:
+        - file: cmd/mason/query.go
+          name: dependentsCmd
+          lines: |-
+            var dependentsCmd = &cli.Command{
+            	Name:    "dependents",
+            	Summary: "list the records that rely on a record, directly or through others",
+            	Args:    []string{"record ID"},
+            	Setup: func(*flag.FlagSet) cli.Action {
+            		return query(func(x *index.Index, args []string, w io.Writer) error {
+            			deps, err := x.Dependents(args[0])
+            			for _, d := range deps {
+            				fmt.Fprintf(w, "%d  %s  via %s of %s\n", d.Depth, recordFormat{}.line(d.Summary), d.Field, d.On.ID)
+            			}
+            			return err
+            		})
+            	},
+            }
+        - file: testdata/worked-example/graph/requirement/req_5txk3a.md
+          lines: 'id: req_5txk3a'
+    - text: 1  task_9w4hzd  task  accepted  Report unreadable files clearly  via implements of req_5txk3a
+      basis: observed
+      proofs:
+        - file: cmd/mason/query.go
+          name: dependentsCmd
+          lines: "\t\t\tdeps, err := x.Dependents(args[0])\n\t\t\tfor _, d := range deps {\n\t\t\t\tfmt.Fprintf(w, \"%d  %s  via %s of %s\\n\", d.Depth, recordFormat{}.line(d.Summary), d.Field, d.On.ID)\n\t\t\t}"
+        - file: testdata/worked-example/graph/task/task_9w4hzd.md
+          lines: |-
+            id: task_9w4hzd
+            title: Report unreadable files clearly
+            status: accepted
+            part_of: ini_2m8vqe
+            implements: [req_5txk3a]
+        - file: schema/types.yaml
+          lines: '      implements: {to: [requirement], propagates: true}'
+    - text: The number is how many links away the work is.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/query.go
+          name: dependentsCmd
+          lines: "\t\t\t\tfmt.Fprintf(w, \"%d  %s  via %s of %s\\n\", d.Depth, recordFormat{}.line(d.Summary), d.Field, d.On.ID)"
+        - file: internal/index/query.go
+          name: Index.Dependents
+          lines: "\tseen := map[string]bool{id: true}\n\tvar order []found\n\tfrontier := []string{id} // sorted, so the first link found to a record has the lowest via\n\tfor depth := 1; len(frontier) > 0; depth++ {\n\t\tvar next []found\n\t\tfor _, via := range frontier {\n\t\t\tfor _, r := range in[via] {\n\t\t\t\tif !seen[r.src] {\n\t\t\t\t\tseen[r.src] = true\n\t\t\t\t\tnext = append(next, found{r.src, via, r.field, depth})\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t\tsort.Slice(next, func(i, j int) bool { return next[i].id < next[j].id })\n\t\torder = append(order, next...)\n\t\tfrontier = frontier[:0]\n\t\tfor _, f := range next {\n\t\t\tfrontier = append(frontier, f.id)\n\t\t}\n\t}"
+    - text: Tasks that are only waiting for a record aren't listed.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '      blocked_by: {to: [any], propagates: false}'
+        - file: internal/index/query.go
+          name: Index.Dependents
+          lines: "\trows, err := x.db.Query(`SELECT dst, src, name FROM edges WHERE propagates = 1 ORDER BY dst, src, name`)"
+    - text: loremason doesn't look at your code.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/where.go
+          hash: f73306838b927892
+        - file: internal/graph/graph.go
+          name: Node.Progress
+          lines: |-
+            func (n *Node) Progress() string {
+            	spec := n.Type().Progress
+            	if spec == nil || n.Tracked() {
+            		return ""
+            	}
+            	if p := n.Fields.Text(spec.Field); p != "" {
+            		return p
+            	}
+            	if n.IsSubrecord() {
+            		return ""
+            	}
+            	return n.Type().Default(spec.Field)
+            }
+    - text: Mark the task with `mason progress done task_9w4hzd`.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/progress.go
+          name: progressCmd
+          lines: |-
+            var progressCmd = &cli.Command{
+            	Name:     "progress",
+            	Summary:  "set the progress of one or more records whose type has progress (tasks)",
+            	Args:     []string{"progress", "record ID"},
+            	Variadic: true,
+            	Setup: func(fs *flag.FlagSet) cli.Action {
+            		return func(env *cli.Env, args []string) error {
+            			return setRecords(env, func(reg *registry.Registry, before *check.Result, judge pinning.Judge) (*pinning.StatusPlan, error) {
+            				return pinning.SetProgress(before.Graph, args[1:], args[0], reg.ProgressTypes(), before.Broken(), judge)
+            			})
+            		}
+            	},
+            }
+        - file: schema/types.yaml
+          lines: '    progress: {field: progress, done: [done]}'
+    - text: '**It warns that the graph has errors.**'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/query.go
+          name: openGraph
+          lines: "\tif n := x.Problems(); n > 0 {\n\t\tenv.Warnf(\"the graph has %s; run mason validate\", words.Plural(n, \"error\"))\n\t}"
+    - text: Some records have mistakes, so the answer may be wrong.
+      basis: enforced
+      proofs:
+        - file: internal/index/index.go
+          name: openWith
+          lines: "\t\terrs, _ := res.Diagnostics.Count()\n\t\twant.Problems = errs\n\t\tif ignoreErr == nil {\n\t\t\terr = Build(path, res.Graph, want, snap)"
+        - file: internal/index/build.go
+          name: writer.edges
+          lines: "\tfor _, e := range w.g.Edges {\n\t\tif e.Target == nil || !w.canonical(e.From) || !w.canonical(e.Target) {\n\t\t\tcontinue\n\t\t}"
+    - text: Fix what `mason validate` reports.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/query.go
+          name: openGraph
+          lines: "\tif n := x.Problems(); n > 0 {\n\t\tenv.Warnf(\"the graph has %s; run mason validate\", words.Plural(n, \"error\"))\n\t}"
+    - text: Add `--refresh` to ask GitHub again.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/where.go
+          name: whereCmd
+          lines: "\t\trefresh := fs.Bool(\"refresh\", false, \"ask GitHub about every promoted task now, ignoring the expiry\")"
+        - file: packs/foreman/issues/refresh.go
+          name: Refresher.do
+          lines: "\t\tif m.have && f.now.Sub(m.e.CheckedAt) < r.Settings.Expiry && !force {"
+    - text: The first time loremason reads an issue, it notes the version in your records.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/issues/refresh.go
+          name: refresh.writeFound
+          lines: "\tack := m.tasks[0].Acknowledged\n\tif ack.IsZero() {\n\t\tack = entry.FP\n\t\tfor _, t := range m.tasks {\n\t\t\tif t.Acknowledged.IsZero() && !f.dry {\n\t\t\t\tf.run.FirstAcks = append(f.run.FirstAcks, observe.FirstAck{ID: t.ID, FP: entry.FP, Gone: t.Gone})\n\t\t\t}\n\t\t}\n\t}"
+        - file: cmd/mason/provider.go
+          name: refreshed
+          lines: |-
+            func refreshed(env *cli.Env, w *workspace.Workspace, p observe.Provider, x *index.Index, ts []index.Tracked, force bool) (rep *observe.Report, using *index.Index, closeIndex func() error, err error) {
+            	none := func() error { return nil }
+            	if len(ts) == 0 {
+            		return &observe.Report{Shown: map[string]observe.Shown{}}, x, none, nil
+            	}
+            	rep = p.Refresh(context.Background(), targets(ts), force)
+            	for _, line := range rep.Warnings {
+            		env.Warnf("%s", line)
+            	}
+            	recorded := acknowledge(env, w, rep.FirstAcks)
+            	if !rep.Changed && recorded == 0 {
+        - file: internal/pinning/pinning.go
+          name: Acknowledge
+          lines: |-
+            func Acknowledge(art *graph.Node, fp fingerprint.FP, broken Broken) (*Plan, error) {
+            	o, err := trackedSource(art, fp, broken)
+            	if err != nil {
+            		return nil, err
+            	}
+            	if !o.Acked.IsZero() {
+            		return nil, ErrAlreadyAcknowledged
+            	}
+            	field := art.Type().AckField
+            	p := newPlan()
+            	p.edit(art.File).set = map[string]string{field: record.Render(field, record.Quoted(fp.String()))}
+            	p.say(art.File, "set %s to %s: the issue as first fetched is acknowledged", field, fp)
+            	if err := p.stamp(o, fp, broken, true); err != nil {
+            		return nil, err
+            	}
+            	return p, nil
+            }
+    - text: Delete `.loremason/index.db` and try again.
+      basis: enforced
+      proofs:
+        - file: internal/index/index.go
+          lines: |-
+            const (
+            	dir      = ".loremason"
+            	fileName = "index.db"
+            )
+        - file: internal/index/index.go
+          name: openWith
+          lines: "\tgot, ok := readMeta(path)\n\tif !ok || !got.sameBuild(want) {\n\t\tif res == nil {\n\t\t\tvar err error\n\t\t\tif res, err = load(); err != nil {\n\t\t\t\treturn nil, err\n\t\t\t}\n\t\t\tsnap.Observe(res.Graph)\n\t\t}\n\t\terrs, _ := res.Diagnostics.Count()\n\t\twant.Problems = errs\n\t\tif ignoreErr == nil {\n\t\t\terr = Build(path, res.Graph, want, snap)\n\t\t}\n\t\tif ignoreErr != nil || notWritable(err) {\n\t\t\tpath, err = buildOutside(res, want, snap)\n\t\t\ttemp = path\n\t\t}\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tgot, rebuilt = want, true\n\t}"
+        - file: internal/index/index.go
+          name: readMeta
+          lines: |-
+            func readMeta(path string) (m Meta, ok bool) {
+            	if _, err := os.Stat(path); err != nil {
+            		return Meta{}, false
+            	}
+    - text: It's rebuilt from the records, so you lose nothing.
+      basis: enforced
+      proofs:
+        - file: internal/index/index.go
+          name: openWith
+          lines: "\tgot, ok := readMeta(path)\n\tif !ok || !got.sameBuild(want) {\n\t\tif res == nil {\n\t\t\tvar err error\n\t\t\tif res, err = load(); err != nil {\n\t\t\t\treturn nil, err\n\t\t\t}\n\t\t\tsnap.Observe(res.Graph)\n\t\t}\n\t\terrs, _ := res.Diagnostics.Count()\n\t\twant.Problems = errs\n\t\tif ignoreErr == nil {\n\t\t\terr = Build(path, res.Graph, want, snap)\n\t\t}\n\t\tif ignoreErr != nil || notWritable(err) {\n\t\t\tpath, err = buildOutside(res, want, snap)\n\t\t\ttemp = path\n\t\t}\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tgot, rebuilt = want, true\n\t}"
+        - file: internal/index/build.go
+          name: write
+          lines: |-
+            func write(db *sql.DB, g *graph.Graph, m Meta, snap observe.Snapshot) error {
+            	tx, err := db.Begin()
+            	if err != nil {
+            		return err
+            	}
+            	defer tx.Rollback()
+            	if _, err := tx.Exec(tables); err != nil {
+            		return err
+            	}
+            	meta := [][2]string{
+            		{"version", m.Version},
+            		{"schema", strconv.Itoa(m.Schema)},
+            		{"types", m.Types},
+            		{"fingerprint_method", strconv.Itoa(m.FingerprintMethod)},
+            		{"signature", m.Signature},
+            		{"observed", m.Observed},
+            		{"problems", strconv.Itoa(m.Problems)},
+            	}
+            	for _, kv := range meta {
+            		if _, err := tx.Exec(`INSERT INTO meta VALUES (?, ?)`, kv[0], kv[1]); err != nil {
+            			return err
+            		}
+            	}
+            	w := &writer{g: g, tx: tx, snap: snap}
+            	if err := w.nodes(); err != nil {
+            		return err
+            	}
+            	if err := w.aliases(); err != nil {
+            		return err
+            	}
+            	if err := w.edges(); err != nil {
+            		return err
+            	}
+            	if err := w.tracked(); err != nil {
+            		return err
+            	}
+            	if err := w.initiatives(); err != nil {
+            		return err
+            	}
+            	return tx.Commit()
+            }

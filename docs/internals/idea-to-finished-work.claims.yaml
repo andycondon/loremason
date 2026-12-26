@@ -1,0 +1,1882 @@
+# foreman docs save writes this file; don't edit it by hand.
+page: docs/internals/idea-to-finished-work.md
+claims:
+    - text: loremason keeps each step from an idea to merged work as a separate record, a markdown file that links to others.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: "  idea:\n    prefix: idea\n    layer: knowing\n    document: true\n    revisable: true\n    revisions_inline: false\n    meaning: [title, body]\n    closed: [dropped]\n    status_set_field: status_set\n    session_attached: true\n    taken_in_by: {type: prd, edge: draws_on}\n    edges:\n      part_of: {to: [initiative], propagates: false}\n      generated_by: {to: [activity], propagates: false}"
+        - file: schema/types.yaml
+          lines: "  prd:\n    prefix: prd\n    layer: committing\n    document: true\n    closed: [rejected, deprecated, superseded]\n    revisable: true\n    revisions_inline: false\n    meaning: [title, body]\n    edges:\n      part_of: {to: [initiative], propagates: false}\n      generated_by: {to: [activity], propagates: false}\n      attributed_to: {to: [actor], propagates: false}\n      relies_on: {to: [belief], propagates: true}\n      draws_on: {to: [idea], propagates: false}\n    status_set_field: status_set\n    list: {type: requirement, edge: part_of, field: statement, heading: Requirements}"
+        - file: schema/types.yaml
+          lines: "  requirement:\n    prefix: req\n    layer: committing\n    closed: [rejected, deprecated, superseded]\n    status_from: {edge: part_of, to: [prd], otherwise: proposed, reopens: {at: [accepted], to: proposed}}\n    sealed: {status: [accepted, rejected, deprecated, superseded]}\n    status_set_field: status_set\n    outdated_links: {edge: mentions, to: decision, status: [superseded]}\n    revisable: true\n    revisions_inline: true\n    meaning: [statement]\n    identity: [statement]\n    edges:\n      part_of: {to: [prd, initiative], propagates: true}\n      relies_on: {to: [belief], propagates: true}"
+        - file: schema/types.yaml
+          lines: "  decision:\n    prefix: dec\n    layer: committing\n    closed: [rejected, deprecated, superseded]\n    sealed: {status: [accepted, rejected, deprecated, superseded]}\n    revisable: true\n    revisions_inline: false\n    meaning: [title, criteria, confirmation, body]\n    status_set_field: status_set\n    edges:\n      part_of: {to: [initiative], propagates: false}\n      answers: {to: [question], propagates: false, settles: [accepted], pending: [proposed, leaning], one_in_force: true}\n      chooses: {to: [option], propagates: false, within: answers}\n      decided_by: {to: [actor], propagates: false}\n      consults: {to: [actor], propagates: false}\n      informs: {to: [actor], propagates: false}\n      supersedes: {to: [decision], propagates: false, target_status: [superseded]}\n      amends: {to: [decision], propagates: false}\n      bears_on: {to: [requirement], propagates: false}\n      relies_on: {to: [belief], propagates: true}"
+        - file: schema/types.yaml
+          lines: "  task:\n    prefix: task\n    layer: committing\n    closed: [rejected, deprecated, superseded]\n    outdated_links: {edge: mentions, to: decision, status: [superseded]}\n    requires_link: {edge: implements, scope_has: prd}\n    revisable: true\n    revisions_inline: false\n    meaning: [title, body]\n    status_set_field: status_set\n    sections: [Intent, Value, Scope, Acceptance criteria]\n    ready_sections: [Intent, Acceptance criteria]\n    optional_sections: [Notes]\n    progress: {field: progress, done: [done]}\n    tracked_by: tracked_in\n    session_attached: true\n    code_model: {type: plan, edge: derived_from}\n    edges:\n      part_of: {to: [initiative], propagates: false}\n      implements: {to: [requirement], propagates: true}\n      covers: {to: [finding], propagates: true}\n      generated_by: {to: [activity], propagates: false}\n      blocked_by: {to: [any], propagates: false}\n      relies_on: {to: [belief], propagates: true}\n      tracked_in: {to: [artifact], propagates: false}"
+        - file: docs/conventions.md
+          name: '## Records and IDs'
+          lines: Every record is a markdown file in `graph/<type in kebab-case>/` (for example `graph/bom-line/`), with a YAML header that tools read and a body that people read. Its ID is a type prefix, an underscore and six random characters, such as `bel_7k3m9q`. IDs need no coordination, so parallel branches never collide.
+    - text: From the records it works out how far the work has got and what may be built.
+      basis: enforced
+      proofs:
+        - file: internal/index/stage.go
+          name: Spec.Stage
+          lines: |-
+            func (s *Spec) Stage(k Known) StageReport {
+            	if len(s.PRDs) == 0 {
+            		return StageReport{Stage: StageIdeation, Missing: []Missing{{Kind: NoPRD}}}
+            	}
+            	var missing []Missing
+            	has := map[string]bool{}
+            	for _, r := range s.Requirements {
+            		for _, on := range r.On {
+            			has[on] = true
+            		}
+            	}
+            	for _, p := range s.PRDs {
+            		if !p.Accepted {
+            			missing = append(missing, Missing{Kind: PRDNotAccepted, Record: p.Summary})
+            		}
+            	}
+            	for _, p := range s.PRDs {
+            		if !has[p.ID] {
+            			missing = append(missing, Missing{Kind: PRDNoRequirements, Record: p.Summary})
+            		}
+            	}
+            	if len(missing) > 0 {
+            		// A PRD waiting to be accepted doesn't hide what an accepted one
+            		// still needs a task for.
+            		for _, r := range s.Requirements {
+            			if r.UnderPRD() && r.Accepted && !r.Implemented {
+            				missing = append(missing, Missing{Kind: Unimplemented, Record: r.Summary})
+            			}
+            		}
+            		return StageReport{Stage: StagePRD, Missing: missing}
+            	}
+            	for _, r := range s.Requirements {
+            		if r.UnderPRD() && !r.Implemented {
+            			missing = append(missing, Missing{Kind: Unimplemented, Record: r.Summary})
+            		}
+            	}
+            	for _, w := range s.Works {
+            		if _, done := judge(w.ID, w.Work, k.Refreshed); !done && !w.ImplementsAny {
+            			missing = append(missing, Missing{Kind: ImplementsNothing, Record: w.Summary})
+            		}
+            	}
+            	if len(missing) > 0 {
+            		return StageReport{Stage: StageTasks, Missing: missing}
+            	}
+            	for _, w := range s.Works {
+            		if shown, done := judge(w.ID, w.Work, k.Refreshed); !done {
+            			missing = append(missing, Missing{Kind: NotDone, Record: w.Summary, Shown: shown})
+            		}
+            	}
+            	if len(missing) > 0 {
+            		return StageReport{Stage: StageBuilding, Missing: missing}
+            	}
+            	rep := StageReport{Stage: StageMet}
+            	for _, w := range s.Works {
+            		if shown, done := judge(w.ID, w.Work, k.Refreshed); w.Work == graph.WorkTracked && done && shown != nil && shown.Notice != "" {
+            			rep.RestsOn = append(rep.RestsOn, Rested{Work: w.Summary, Shown: shown})
+            		}
+            	}
+            	return rep
+            }
+        - file: cmd/mason/gate.go
+          name: judge
+          lines: |-
+            func judge(task index.Summary, typ *registry.Type, models codeModels, tracked *index.Tracked, read func(observe.Target) observe.Reading) (*observe.Reading, error) {
+            	if typ == nil || typ.Progress == nil {
+            		return nil, &refusal{kind: notATask, task: task}
+            	}
+            	if task.Status != accepted {
+            		return nil, &refusal{kind: notAccepted, task: task}
+            	}
+            	edge := ""
+            	if typ.CodeModel != nil {
+            		edge = typ.CodeModel.Edge
+            	}
+            	if r := models.verdict(task, edge); r != nil {
+            		return nil, r
+            	}
+    - text: These are the records by the time the work is ready to build.
+      basis: enforced
+      proofs:
+        - file: internal/index/stage.go
+          name: Spec.Stage
+          lines: |-
+            func (s *Spec) Stage(k Known) StageReport {
+            	if len(s.PRDs) == 0 {
+            		return StageReport{Stage: StageIdeation, Missing: []Missing{{Kind: NoPRD}}}
+            	}
+            	var missing []Missing
+            	has := map[string]bool{}
+            	for _, r := range s.Requirements {
+            		for _, on := range r.On {
+            			has[on] = true
+            		}
+            	}
+            	for _, p := range s.PRDs {
+            		if !p.Accepted {
+            			missing = append(missing, Missing{Kind: PRDNotAccepted, Record: p.Summary})
+            		}
+            	}
+            	for _, p := range s.PRDs {
+            		if !has[p.ID] {
+            			missing = append(missing, Missing{Kind: PRDNoRequirements, Record: p.Summary})
+            		}
+            	}
+            	if len(missing) > 0 {
+            		// A PRD waiting to be accepted doesn't hide what an accepted one
+            		// still needs a task for.
+            		for _, r := range s.Requirements {
+            			if r.UnderPRD() && r.Accepted && !r.Implemented {
+            				missing = append(missing, Missing{Kind: Unimplemented, Record: r.Summary})
+            			}
+            		}
+            		return StageReport{Stage: StagePRD, Missing: missing}
+            	}
+            	for _, r := range s.Requirements {
+            		if r.UnderPRD() && !r.Implemented {
+            			missing = append(missing, Missing{Kind: Unimplemented, Record: r.Summary})
+            		}
+            	}
+            	for _, w := range s.Works {
+            		if _, done := judge(w.ID, w.Work, k.Refreshed); !done && !w.ImplementsAny {
+            			missing = append(missing, Missing{Kind: ImplementsNothing, Record: w.Summary})
+            		}
+            	}
+            	if len(missing) > 0 {
+            		return StageReport{Stage: StageTasks, Missing: missing}
+            	}
+            	for _, w := range s.Works {
+            		if shown, done := judge(w.ID, w.Work, k.Refreshed); !done {
+            			missing = append(missing, Missing{Kind: NotDone, Record: w.Summary, Shown: shown})
+            		}
+            	}
+            	if len(missing) > 0 {
+            		return StageReport{Stage: StageBuilding, Missing: missing}
+            	}
+        - file: schema/types.yaml
+          lines: '    requires_link: {edge: implements, scope_has: prd}'
+    - text: Orange marks the ones that you accept.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/record-decision/SKILL.md
+          name: '# Record a decision'
+          lines: 'Run this in the main session: it needs the conversation. It writes one decision with status `proposed`. Only the person who decides accepts it.'
+        - file: plugins/core/skills/draft-prd/SKILL.md
+          name: '# Draft a PRD'
+          lines: A PRD says why an initiative is done, what is in and out of it, and its requirements, each its own record. The PRD and its requirements are one document, accepted together by the person. This skill runs in the main session, so it can refuse and ask before the agent starts, and record what the person agrees to after.
+        - file: plugins/foreman/agents/task-writer.md
+          name: '## Accept and save'
+          lines: '2. Accept each task: `mason status accepted --by <the actor> <task>`. Accept nothing else.'
+    - text: A PRD (product requirements document) says what will be built, and each *requirement* in it is one thing the result must do.
+      basis: told
+      proofs:
+        - file: plugins/core/agents/prd-drafter.md
+          name: '## What goes in'
+          lines: 'Each requirement holds one outcome a test can check, states no more than its decision says, and mentions the accepted decision it rests on. Its sentence is written only in its own record, never in the PRD''s body: `mason sync` writes the PRD''s list of requirements from the records. Set no status on a requirement; it takes its PRD''s.'
+        - file: plugins/core/skills/draft-prd/SKILL.md
+          name: '# Draft a PRD'
+          lines: A PRD says why an initiative is done, what is in and out of it, and its requirements, each its own record. The PRD and its requirements are one document, accepted together by the person. This skill runs in the main session, so it can refuse and ask before the agent starts, and record what the person agrees to after.
+    - text: prd -->|draws on| idea
+      basis: told
+      proofs:
+        - file: schema/types.yaml
+          lines: '      draws_on: {to: [idea], propagates: false}'
+        - file: plugins/core/agents/prd-drafter.md
+          name: '## What goes in'
+          lines: The PRD links with `draws_on` to each open idea it drew on, and to no idea the person set aside.
+    - text: decision -->|mentions| finding
+      basis: told
+      proofs:
+        - file: schema/types.yaml
+          lines: '  mentions: {to: [any], propagates: false}'
+        - file: plugins/core/skills/record-decision/SKILL.md
+          name: '# Record a decision'
+          lines: '6. Run `mason new decision --title "<the choice, in one line>"`, adding `--answers <question>` when it answers a question, and `--chooses <question>/<option id>` when the question lists the chosen option, unless step 5 says to leave them out, `--supersedes <decision>` or `--amends <decision>` only as the user said in step 5, and `--mentions <record>` for each record the decision refers to. It files the decision under the session''s initiative, so leave out `--part-of` unless step 1 said to pass it. Never pass `--decided-by`, and never set `decided_by` or `status` by hand: the decision stays `proposed`.'
+    - text: req -->|part of| prd
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '      part_of: {to: [prd, initiative], propagates: true}'
+    - text: req -->|mentions| decision
+      basis: told
+      proofs:
+        - file: schema/types.yaml
+          lines: '  mentions: {to: [any], propagates: false}'
+        - file: plugins/core/agents/prd-drafter.md
+          name: '## What goes in'
+          lines: 'Each requirement holds one outcome a test can check, states no more than its decision says, and mentions the accepted decision it rests on. Its sentence is written only in its own record, never in the PRD''s body: `mason sync` writes the PRD''s list of requirements from the records. Set no status on a requirement; it takes its PRD''s.'
+    - text: task -->|implements| req
+      basis: told
+      proofs:
+        - file: schema/types.yaml
+          lines: '      implements: {to: [requirement], propagates: true}'
+        - file: plugins/foreman/agents/task-writer.md
+          name: '## Write each task'
+          lines: 'Run `mason new task --title "<title>" --part-of <slug> --implements <requirement>`, with one `--implements` for each of its requirements and `--blocked-by <task>` for each task it needs first. Block a task only on what it really needs: a task that stops holds back everything blocked by it.'
+    - text: The idea and the finding commit nobody to anything.
+      basis: enforced
+      proofs:
+        - file: schema/idea.json
+          lines: "    \"status\": {\n      \"enum\": [\n        \"open\",\n        \"dropped\"\n      ]\n    },"
+        - file: schema/finding.json
+          hash: 158656e00cab9c7c
+        - file: docs/conventions.md
+          name: '### The ideation stage'
+          lines: Ideas, findings and working positions belong to ideation, and none of them commits anyone. Commitment begins when a decision or the PRD is accepted. Write a working position down while it is still forming; once a choice is drafted for the person to accept, write it as a proposed decision, with its options (see "Who decides").
+    - text: An idea is only `open` or `dropped`, and a finding has no status at all.
+      basis: enforced
+      proofs:
+        - file: schema/idea.json
+          lines: "    \"status\": {\n      \"enum\": [\n        \"open\",\n        \"dropped\"\n      ]\n    },"
+        - file: schema/finding.json
+          hash: 158656e00cab9c7c
+    - text: The agent that drafts the PRD is told to write a requirement only for something an accepted decision says.
+      basis: told
+      proofs:
+        - file: plugins/core/agents/prd-drafter.md
+          name: '## What goes in'
+          lines: |-
+            - **Settled:** what an accepted decision says. Only this becomes a requirement.
+            - **Unsettled:** a choice found in the brief, an idea or a finding that no accepted decision settles, including a working position an idea holds. It goes in no requirement and nowhere in the PRD; report it.
+    - text: Each requirement is a record of its own, so that when one changes, only the work for that one is flagged.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: "  requirement:\n    prefix: req\n    layer: committing\n    closed: [rejected, deprecated, superseded]\n    status_from: {edge: part_of, to: [prd], otherwise: proposed, reopens: {at: [accepted], to: proposed}}\n    sealed: {status: [accepted, rejected, deprecated, superseded]}\n    status_set_field: status_set\n    outdated_links: {edge: mentions, to: decision, status: [superseded]}\n    revisable: true\n    revisions_inline: true\n    meaning: [statement]\n    identity: [statement]\n    edges:\n      part_of: {to: [prd, initiative], propagates: true}\n      relies_on: {to: [belief], propagates: true}"
+        - file: schema/types.yaml
+          lines: '      implements: {to: [requirement], propagates: true}'
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: "\tif !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {\n\t\treturn reack\n\t}\n\tc := reack\n\tif e.State.Pin != nil && e.Target.Current() != nil &&\n\t\t(e.State.Pin.Rev != e.Target.Current().Rev || e.State.Pin.FP != e.Target.Fingerprint()) {\n\t\tc |= Stale\n\t}"
+        - file: docs/conventions.md
+          name: '### The PRD stage'
+          lines: 'An initiative can have several PRDs in force, each covering one part of it and accepted on its own. Best is one at a time: leave later parts as ideas, which are free to change, until the PRD before them is built or nearly so. A PRD and its requirements are accepted together: one acceptance for one document. Draft them, once ideation has settled, with the [`draft-prd`](../plugins/core/skills/draft-prd/SKILL.md) skill: it writes the PRD and its requirements as proposed, each requirement mentioning the accepted decision it rests on and the PRD linking the ideas it drew on, revises a proposed PRD in place, and leaves an accepted one unchanged. Beside a PRD already in force, say whether you want a new one or a change to that one; it asks when it can''t tell, and leaves the others alone. It drafts nothing for an initiative with no accepted decisions. Before accepting them, review them with the [`review-prd`](../plugins/core/skills/review-prd/SKILL.md) skill: it checks one PRD and its requirements against the accepted decisions in that PRD''s scope, notes the ones no PRD covers yet, and changes nothing. Each requirement stays its own record, so a task links to the one it implements, and a change flags only the work that relies on it.'
+    - text: '`mason where` names the stage an *initiative*, the group these records belong to, has reached.'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/where.go
+          name: printStage
+          lines: |-
+            func printStage(w io.Writer, f recordFormat, st *index.StageReport, inProgress []index.Summary) {
+            	fmt.Fprintf(w, "\n%s\n", registry.FixedWhereHeadings.Stage)
+            	fmt.Fprintf(w, "  %s\n", st.Stage)
+        - file: internal/index/stage.go
+          lines: |-
+            // Stage is an initiative's stage: the first whose exit isn't met.
+            type Stage uint8
+
+            const (
+            	StageIdeation Stage = iota + 1 // no PRD in force
+            	StagePRD                       // a PRD in force isn't accepted, or has no requirement in force; what an accepted one still lacks is listed too
+            	StageTasks                     // a requirement under a PRD in force no work implements, or a work not done that implements none
+            	StageBuilding                  // a work in force isn't done
+            	StageMet                       // every exit met
+            )
+
+            // String is how where names the stage: "ideation", "PRD", "tasks",
+            // "building", "every stage met".
+            func (s Stage) String() string {
+            	switch s {
+            	case StageIdeation:
+            		return "ideation"
+            	case StagePRD:
+            		return "PRD"
+            	case StageTasks:
+            		return "tasks"
+            	case StageBuilding:
+            		return "building"
+            	case StageMet:
+            		return "every stage met"
+            	}
+            	return fmt.Sprintf("Stage(%d)", uint8(s))
+            }
+    - text: ideation["<b>ideation</b><br/>until there<br/>is a PRD"]
+      basis: enforced
+      proofs:
+        - file: internal/index/stage.go
+          name: Spec.Stage
+          lines: "\tif len(s.PRDs) == 0 {\n\t\treturn StageReport{Stage: StageIdeation, Missing: []Missing{{Kind: NoPRD}}}\n\t}"
+    - text: prd["<b>PRD</b><br/>until each PRD<br/>is accepted, with<br/>a requirement"]
+      basis: enforced
+      proofs:
+        - file: internal/index/stage.go
+          name: Spec.Stage
+          lines: "\tfor _, p := range s.PRDs {\n\t\tif !p.Accepted {\n\t\t\tmissing = append(missing, Missing{Kind: PRDNotAccepted, Record: p.Summary})\n\t\t}\n\t}\n\tfor _, p := range s.PRDs {\n\t\tif !has[p.ID] {\n\t\t\tmissing = append(missing, Missing{Kind: PRDNoRequirements, Record: p.Summary})\n\t\t}\n\t}\n\tif len(missing) > 0 {"
+    - text: tasks["<b>tasks</b><br/>until each<br/>requirement<br/>has a task"]
+      basis: enforced
+      proofs:
+        - file: internal/index/stage.go
+          name: Spec.Stage
+          lines: "\tfor _, r := range s.Requirements {\n\t\tif r.UnderPRD() && !r.Implemented {\n\t\t\tmissing = append(missing, Missing{Kind: Unimplemented, Record: r.Summary})\n\t\t}\n\t}"
+    - text: building["<b>building</b><br/>until each<br/>task is done"]
+      basis: enforced
+      proofs:
+        - file: internal/index/stage.go
+          name: Spec.Stage
+          lines: "\tfor _, w := range s.Works {\n\t\tif shown, done := judge(w.ID, w.Work, k.Refreshed); !done {\n\t\t\tmissing = append(missing, Missing{Kind: NotDone, Record: w.Summary, Shown: shown})\n\t\t}\n\t}\n\tif len(missing) > 0 {\n\t\treturn StageReport{Stage: StageBuilding, Missing: missing}\n\t}"
+    - text: met(["<b>every<br/>stage met</b>"])
+      basis: enforced
+      proofs:
+        - file: internal/index/stage.go
+          name: Stage.String
+          lines: "\tcase StageMet:\n\t\treturn \"every stage met\""
+        - file: internal/index/stage.go
+          name: Spec.Stage
+          lines: "\trep := StageReport{Stage: StageMet}"
+    - text: ideation --> prd --> tasks --> building --> met
+      basis: enforced
+      proofs:
+        - file: internal/index/stage.go
+          name: Spec.Stage
+          lines: |-
+            func (s *Spec) Stage(k Known) StageReport {
+            	if len(s.PRDs) == 0 {
+            		return StageReport{Stage: StageIdeation, Missing: []Missing{{Kind: NoPRD}}}
+            	}
+            	var missing []Missing
+            	has := map[string]bool{}
+            	for _, r := range s.Requirements {
+            		for _, on := range r.On {
+            			has[on] = true
+            		}
+            	}
+            	for _, p := range s.PRDs {
+            		if !p.Accepted {
+            			missing = append(missing, Missing{Kind: PRDNotAccepted, Record: p.Summary})
+            		}
+            	}
+            	for _, p := range s.PRDs {
+            		if !has[p.ID] {
+            			missing = append(missing, Missing{Kind: PRDNoRequirements, Record: p.Summary})
+            		}
+            	}
+            	if len(missing) > 0 {
+            		// A PRD waiting to be accepted doesn't hide what an accepted one
+            		// still needs a task for.
+            		for _, r := range s.Requirements {
+            			if r.UnderPRD() && r.Accepted && !r.Implemented {
+            				missing = append(missing, Missing{Kind: Unimplemented, Record: r.Summary})
+            			}
+            		}
+            		return StageReport{Stage: StagePRD, Missing: missing}
+            	}
+            	for _, r := range s.Requirements {
+            		if r.UnderPRD() && !r.Implemented {
+            			missing = append(missing, Missing{Kind: Unimplemented, Record: r.Summary})
+            		}
+            	}
+            	for _, w := range s.Works {
+            		if _, done := judge(w.ID, w.Work, k.Refreshed); !done && !w.ImplementsAny {
+            			missing = append(missing, Missing{Kind: ImplementsNothing, Record: w.Summary})
+            		}
+            	}
+            	if len(missing) > 0 {
+            		return StageReport{Stage: StageTasks, Missing: missing}
+            	}
+            	for _, w := range s.Works {
+            		if shown, done := judge(w.ID, w.Work, k.Refreshed); !done {
+            			missing = append(missing, Missing{Kind: NotDone, Record: w.Summary, Shown: shown})
+            		}
+            	}
+            	if len(missing) > 0 {
+            		return StageReport{Stage: StageBuilding, Missing: missing}
+            	}
+            	rep := StageReport{Stage: StageMet}
+            	for _, w := range s.Works {
+            		if shown, done := judge(w.ID, w.Work, k.Refreshed); w.Work == graph.WorkTracked && done && shown != nil && shown.Notice != "" {
+            			rep.RestsOn = append(rep.RestsOn, Rested{Work: w.Summary, Shown: shown})
+            		}
+            	}
+            	return rep
+            }
+    - text: The stage isn't stored.
+      basis: enforced
+      proofs:
+        - file: internal/index/stage.go
+          name: Spec.Stage
+          lines: |-
+            func (s *Spec) Stage(k Known) StageReport {
+            	if len(s.PRDs) == 0 {
+            		return StageReport{Stage: StageIdeation, Missing: []Missing{{Kind: NoPRD}}}
+            	}
+            	var missing []Missing
+            	has := map[string]bool{}
+            	for _, r := range s.Requirements {
+            		for _, on := range r.On {
+            			has[on] = true
+            		}
+            	}
+            	for _, p := range s.PRDs {
+            		if !p.Accepted {
+            			missing = append(missing, Missing{Kind: PRDNotAccepted, Record: p.Summary})
+            		}
+            	}
+            	for _, p := range s.PRDs {
+            		if !has[p.ID] {
+            			missing = append(missing, Missing{Kind: PRDNoRequirements, Record: p.Summary})
+            		}
+            	}
+            	if len(missing) > 0 {
+            		// A PRD waiting to be accepted doesn't hide what an accepted one
+            		// still needs a task for.
+            		for _, r := range s.Requirements {
+            			if r.UnderPRD() && r.Accepted && !r.Implemented {
+            				missing = append(missing, Missing{Kind: Unimplemented, Record: r.Summary})
+            			}
+            		}
+            		return StageReport{Stage: StagePRD, Missing: missing}
+            	}
+            	for _, r := range s.Requirements {
+            		if r.UnderPRD() && !r.Implemented {
+            			missing = append(missing, Missing{Kind: Unimplemented, Record: r.Summary})
+            		}
+            	}
+            	for _, w := range s.Works {
+            		if _, done := judge(w.ID, w.Work, k.Refreshed); !done && !w.ImplementsAny {
+            			missing = append(missing, Missing{Kind: ImplementsNothing, Record: w.Summary})
+            		}
+            	}
+            	if len(missing) > 0 {
+            		return StageReport{Stage: StageTasks, Missing: missing}
+            	}
+            	for _, w := range s.Works {
+            		if shown, done := judge(w.ID, w.Work, k.Refreshed); !done {
+            			missing = append(missing, Missing{Kind: NotDone, Record: w.Summary, Shown: shown})
+            		}
+            	}
+            	if len(missing) > 0 {
+            		return StageReport{Stage: StageBuilding, Missing: missing}
+            	}
+            	rep := StageReport{Stage: StageMet}
+            	for _, w := range s.Works {
+            		if shown, done := judge(w.ID, w.Work, k.Refreshed); w.Work == graph.WorkTracked && done && shown != nil && shown.Notice != "" {
+            			rep.RestsOn = append(rep.RestsOn, Rested{Work: w.Summary, Shown: shown})
+            		}
+            	}
+            	return rep
+            }
+        - file: cmd/mason/where.go
+          name: whereCmd
+          lines: "\t\t\t\trel := v.Settle(k)\n\t\t\t\tvar st *index.StageReport\n\t\t\t\tif v.Spec != nil {\n\t\t\t\t\tr := v.Spec.Stage(k) // the same Known Settle reads\n\t\t\t\t\tst = &r\n\t\t\t\t}"
+    - text: '`mason` works it out from the records each time, so it can also go back.'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/where.go
+          name: whereCmd
+          lines: "\t\t\t\trel := v.Settle(k)\n\t\t\t\tvar st *index.StageReport\n\t\t\t\tif v.Spec != nil {\n\t\t\t\t\tr := v.Spec.Stage(k) // the same Known Settle reads\n\t\t\t\t\tst = &r\n\t\t\t\t}"
+        - file: internal/index/stage.go
+          name: Spec.Stage
+          lines: |-
+            // Stage decides the stage, in the order of the constants. A work is done
+            // when judge(id, Work, k.Refreshed) says so (works are members, so the
+            // refresh covers them). It changes nothing in s.
+            func (s *Spec) Stage(k Known) StageReport {
+            	if len(s.PRDs) == 0 {
+            		return StageReport{Stage: StageIdeation, Missing: []Missing{{Kind: NoPRD}}}
+            	}
+            	var missing []Missing
+            	has := map[string]bool{}
+            	for _, r := range s.Requirements {
+            		for _, on := range r.On {
+            			has[on] = true
+            		}
+            	}
+            	for _, p := range s.PRDs {
+            		if !p.Accepted {
+            			missing = append(missing, Missing{Kind: PRDNotAccepted, Record: p.Summary})
+            		}
+            	}
+            	for _, p := range s.PRDs {
+            		if !has[p.ID] {
+            			missing = append(missing, Missing{Kind: PRDNoRequirements, Record: p.Summary})
+            		}
+            	}
+            	if len(missing) > 0 {
+            		// A PRD waiting to be accepted doesn't hide what an accepted one
+            		// still needs a task for.
+            		for _, r := range s.Requirements {
+            			if r.UnderPRD() && r.Accepted && !r.Implemented {
+            				missing = append(missing, Missing{Kind: Unimplemented, Record: r.Summary})
+            			}
+            		}
+            		return StageReport{Stage: StagePRD, Missing: missing}
+            	}
+            	for _, r := range s.Requirements {
+            		if r.UnderPRD() && !r.Implemented {
+            			missing = append(missing, Missing{Kind: Unimplemented, Record: r.Summary})
+            		}
+            	}
+            	for _, w := range s.Works {
+            		if _, done := judge(w.ID, w.Work, k.Refreshed); !done && !w.ImplementsAny {
+            			missing = append(missing, Missing{Kind: ImplementsNothing, Record: w.Summary})
+            		}
+            	}
+            	if len(missing) > 0 {
+            		return StageReport{Stage: StageTasks, Missing: missing}
+            	}
+            	for _, w := range s.Works {
+            		if shown, done := judge(w.ID, w.Work, k.Refreshed); !done {
+            			missing = append(missing, Missing{Kind: NotDone, Record: w.Summary, Shown: shown})
+            		}
+            	}
+            	if len(missing) > 0 {
+            		return StageReport{Stage: StageBuilding, Missing: missing}
+            	}
+            	rep := StageReport{Stage: StageMet}
+            	for _, w := range s.Works {
+            		if shown, done := judge(w.ID, w.Work, k.Refreshed); w.Work == graph.WorkTracked && done && shown != nil && shown.Notice != "" {
+            			rep.RestsOn = append(rep.RestsOn, Rested{Work: w.Summary, Shown: shown})
+            		}
+            	}
+            	return rep
+            }
+    - text: Rejected and superseded records don't count.
+      basis: enforced
+      proofs:
+        - file: internal/index/stage.go
+          name: specPRDsCTE
+          lines: |-
+            const specPRDsCTE = `WITH prds AS (SELECT n.id FROM nodes n JOIN members m ON m.id = n.id
+            	WHERE m.initiative = :ini AND n.type = :prd AND n.in_force = 1) `
+        - file: internal/index/stage.go
+          lines: |-
+            var specRequirements = specPRDsCTE + `SELECT ` + summaryCols + `, n.status = 'accepted',
+            	EXISTS (SELECT 1 FROM edges i JOIN nodes w ON w.id = i.src
+            		WHERE i.dst = n.id AND i.name = :edge AND w.type = :work AND w.in_force = 1)
+            	FROM nodes n
+            	WHERE n.type = :requirement AND n.in_force = 1 AND EXISTS (
+            		SELECT 1 FROM edges p WHERE p.src = n.id AND p.name = 'part_of'
+            		AND (p.dst = :ini OR p.dst IN (SELECT id FROM prds)))
+            	ORDER BY n.id`
+
+            // specRequirementOn selects the PRDs each requirement in force is part of.
+            var specRequirementOn = specPRDsCTE + `SELECT p.src, p.dst FROM edges p
+            	WHERE p.name = 'part_of' AND p.dst IN (SELECT id FROM prds)
+            	AND p.src IN (SELECT id FROM nodes WHERE type = :requirement AND in_force = 1)
+            	ORDER BY p.src, p.dst`
+
+            // specWorks selects the member works in force: summaryCols, work, whether it
+            // implements a requirement (the required_link_met column, from
+            // graph.Node.RequiredLinkMet).
+            var specWorks = `SELECT ` + summaryCols + `, n.work, n.required_link_met
+            	FROM nodes n JOIN members m ON m.id = n.id
+            	WHERE m.initiative = :ini AND n.type = :work AND n.in_force = 1 ORDER BY n.id`
+        - file: internal/graph/graph.go
+          name: Node.InForce
+          lines: |-
+            func (n *Node) InForce() bool {
+            	h := n.HeldStatus()
+            	t := n.Type()
+            	if h.Holder != nil {
+            		t = h.Holder.Type()
+            	}
+            	return !t.IsClosed(h.Status) && !t.IsFallen(h.Status)
+            }
+        - file: schema/types.yaml
+          lines: '    closed: [rejected, deprecated, superseded]'
+          copies: 5
+        - file: schema/types.yaml
+          lines: '    closed: [rejected, deprecated, superseded]'
+          copies: 5
+        - file: schema/types.yaml
+          lines: '    closed: [rejected, deprecated, superseded]'
+          copies: 5
+    - text: A task that isn't done and implements no requirement holds the initiative at `tasks` too.
+      basis: enforced
+      proofs:
+        - file: internal/index/stage.go
+          name: Spec.Stage
+          lines: "\tfor _, w := range s.Works {\n\t\tif _, done := judge(w.ID, w.Work, k.Refreshed); !done && !w.ImplementsAny {\n\t\t\tmissing = append(missing, Missing{Kind: ImplementsNothing, Record: w.Summary})\n\t\t}\n\t}\n\tif len(missing) > 0 {\n\t\treturn StageReport{Stage: StageTasks, Missing: missing}\n\t}"
+    - text: proposed["<b>Proposed</b><br/>No build run<br/>can start"]
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/run.go
+          name: acceptedPRD
+          lines: "\tif n.Status() != \"accepted\" {\n\t\treturn \"\", fmt.Errorf(\"%s is %s; a build run starts from an accepted PRD\", n.ID, n.Status())\n\t}"
+    - text: accepted["<b>Accepted</b><br/>A run can start.<br/>Text is locked"]
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/run.go
+          name: acceptedPRD
+          lines: "\tif n.Status() != \"accepted\" {\n\t\treturn \"\", fmt.Errorf(\"%s is %s; a build run starts from an accepted PRD\", n.ID, n.Status())\n\t}\n\treturn RecordID(n.ID), nil"
+        - file: internal/pinning/status.go
+          name: CheckLocked
+          lines: |-
+            func CheckLocked(n *graph.Node) error {
+            	h := n.Reopens()
+            	if h == nil {
+            		return nil
+            	}
+            	return &LockedError{ID: h.ID, Status: h.Status(), To: h.Type().Locked.To}
+            }
+        - file: internal/graph/heldstatus.go
+          name: Node.Locked
+          lines: |-
+            func (n *Node) Locked() bool {
+            	rec := n.Record()
+            	l := rec.Type().Locked
+            	return l != nil && slices.Contains(l.At, rec.Status())
+            }
+    - text: rejected["<b>Rejected</b><br/>No longer<br/>counts"]
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '    closed: [rejected, deprecated, superseded]'
+          copies: 5
+        - file: internal/index/stage.go
+          name: specPRDsCTE
+          lines: |-
+            const specPRDsCTE = `WITH prds AS (SELECT n.id FROM nodes n JOIN members m ON m.id = n.id
+            	WHERE m.initiative = :ini AND n.type = :prd AND n.in_force = 1) `
+    - text: proposed -->|"mason status<br/>accepted"| accepted
+      basis: enforced
+      proofs:
+        - file: internal/pinning/status.go
+          name: SetStatus
+          lines: |-
+            func SetStatus(g *graph.Graph, names []string, to string, trail Trail, covered []string, broken Broken, judge Judge) (*StatusPlan, error) {
+            	return setField(g, names, to, covered, judge, fieldSetter{
+            		cmd: "mason status",
+            		classify: func(n *graph.Node) (string, ResultKind) {
+            			from := n.HeldStatus().Status
+            			switch {
+            			case n.IsSubrecord() || n.Type().StatusSetField == "":
+            				return from, NotCovered
+            			case takesStatusFrom(n, to):
+            				return from, TakesItsStatus
+            			case broken[n.File.Path]:
+            				return from, HasErrors
+            			case n.Status() == to && sameActor(n, trail.Actor):
+            				return from, Already
+            			}
+            			return from, Changed
+            		},
+            		write: func(p *Plan, n *graph.Node, from string) bool {
+            			p.setStatus(n, graph.StatusSet{Status: to, Session: trail.Session, Actor: trail.Actor})
+            			refreshed := p.refreshUnsealed(n.File)
+            			p.say(n.File, "status %s -> %s", from, to)
+            			return refreshed
+            		},
+            	})
+            }
+        - file: schema/types.yaml
+          lines: '    status_set_field: status_set'
+          copies: 7
+    - text: accepted -->|"mason revise<br/>--reopen"| proposed
+      basis: enforced
+      proofs:
+        - file: cmd/mason/sync.go
+          name: reviseCmd
+          lines: "\t\t\tif !*reopen {\n\t\t\t\tif err := pinning.CheckLocked(n); err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t}\n\t\t\tplan, err := pinning.Revise(n, *breaking, res.Broken(), today(), commitOf(w.Root, n.File.Path), pinning.Trail{Session: key, Actor: actor})"
+        - file: internal/pinning/status.go
+          name: Plan.reopen
+          lines: |-
+            func (p *Plan) reopen(n *graph.Node, broken Broken, by graph.SetBy, trail Trail) error {
+            	if err := unreadHolder(n); err != nil {
+            		return err
+            	}
+            	h := n.Reopens()
+            	if h == nil {
+            		return nil
+            	}
+            	if broken[h.File.Path] {
+            		return fmt.Errorf("%s has errors, and changing %s puts its status back to %s; fix them first (see `mason validate`)", h.File.Path, n.ID, h.Type().Locked.To)
+            	}
+            	to := h.Type().Locked.To
+            	p.setStatus(h, graph.StatusSet{Status: to, By: by, Changed: graph.Ref{Name: n.ID}, Session: trail.Session, Actor: trail.Actor})
+            	why := n.ID + " changed"
+            	if h == n {
+            		why = "it was reopened"
+            	}
+            	p.say(h.File, "status %s -> %s, since %s; accept it again with `mason status %s %s`", h.Status(), to, why, h.Status(), h.ID)
+            	return nil
+            }
+        - file: schema/types.yaml
+          lines: '    status_from: {edge: part_of, to: [prd], otherwise: proposed, reopens: {at: [accepted], to: proposed}}'
+    - text: proposed -->|"mason status<br/>rejected"| rejected
+      basis: enforced
+      proofs:
+        - file: internal/pinning/status.go
+          name: SetStatus
+          lines: |-
+            func SetStatus(g *graph.Graph, names []string, to string, trail Trail, covered []string, broken Broken, judge Judge) (*StatusPlan, error) {
+            	return setField(g, names, to, covered, judge, fieldSetter{
+            		cmd: "mason status",
+            		classify: func(n *graph.Node) (string, ResultKind) {
+            			from := n.HeldStatus().Status
+            			switch {
+            			case n.IsSubrecord() || n.Type().StatusSetField == "":
+            				return from, NotCovered
+            			case takesStatusFrom(n, to):
+            				return from, TakesItsStatus
+            			case broken[n.File.Path]:
+            				return from, HasErrors
+            			case n.Status() == to && sameActor(n, trail.Actor):
+            				return from, Already
+            			}
+            			return from, Changed
+            		},
+            		write: func(p *Plan, n *graph.Node, from string) bool {
+            			p.setStatus(n, graph.StatusSet{Status: to, Session: trail.Session, Actor: trail.Actor})
+            			refreshed := p.refreshUnsealed(n.File)
+            			p.say(n.File, "status %s -> %s", from, to)
+            			return refreshed
+            		},
+            	})
+            }
+        - file: schema/types.yaml
+          lines: '    status_set_field: status_set'
+          copies: 7
+    - text: accepted -->|"mason status<br/>rejected"| rejected
+      basis: enforced
+      proofs:
+        - file: internal/pinning/status.go
+          name: SetStatus
+          lines: |-
+            func SetStatus(g *graph.Graph, names []string, to string, trail Trail, covered []string, broken Broken, judge Judge) (*StatusPlan, error) {
+            	return setField(g, names, to, covered, judge, fieldSetter{
+            		cmd: "mason status",
+            		classify: func(n *graph.Node) (string, ResultKind) {
+            			from := n.HeldStatus().Status
+            			switch {
+            			case n.IsSubrecord() || n.Type().StatusSetField == "":
+            				return from, NotCovered
+            			case takesStatusFrom(n, to):
+            				return from, TakesItsStatus
+            			case broken[n.File.Path]:
+            				return from, HasErrors
+            			case n.Status() == to && sameActor(n, trail.Actor):
+            				return from, Already
+            			}
+            			return from, Changed
+            		},
+            		write: func(p *Plan, n *graph.Node, from string) bool {
+            			p.setStatus(n, graph.StatusSet{Status: to, Session: trail.Session, Actor: trail.Actor})
+            			refreshed := p.refreshUnsealed(n.File)
+            			p.say(n.File, "status %s -> %s", from, to)
+            			return refreshed
+            		},
+            	})
+            }
+        - file: schema/types.yaml
+          lines: '    status_set_field: status_set'
+          copies: 7
+    - text: A requirement takes its status from its PRD, so all of them move together.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '    status_from: {edge: part_of, to: [prd], otherwise: proposed, reopens: {at: [accepted], to: proposed}}'
+        - file: internal/graph/heldstatus.go
+          name: Node.HeldStatus
+          lines: |-
+            func (n *Node) HeldStatus() HeldStatus {
+            	rec := n.Record()
+            	h := HeldStatus{Own: rec.Status(), of: rec}
+            	seen := map[*Node]bool{}
+            	for cur := rec; !seen[cur]; {
+            		seen[cur] = true
+            		own, t := cur.Status(), cur.Type()
+            		from := t.StatusFrom
+            		if from == nil || t.IsClosed(own) || t.IsFallen(own) {
+            			h.Status, h.Holder = own, cur
+            			return h
+            		}
+            		src := cur.StatusSources()
+            		if len(src) == 0 {
+            			if from.Otherwise != "" {
+            				h.Status = from.Otherwise
+            				return h
+            			}
+            			h.Status, h.Holder = own, cur
+            			return h
+            		}
+            		cur = src[0]
+            	}
+            	return h
+            }
+    - text: The only status you can give a requirement on its own is one that closes it, such as `rejected`.
+      basis: enforced
+      proofs:
+        - file: internal/pinning/status.go
+          name: takesStatusFrom
+          lines: |-
+            func takesStatusFrom(n *graph.Node, to string) bool {
+            	t := n.Type()
+            	from := t.StatusFrom
+            	if from == nil || t.IsClosed(to) || t.IsFallen(to) {
+            		return false
+            	}
+            	return len(n.StatusSources()) > 0 || from.Otherwise != ""
+            }
+        - file: internal/pinning/status.go
+          name: SetStatus
+          lines: "\t\t\tcase takesStatusFrom(n, to):\n\t\t\t\treturn from, TakesItsStatus"
+        - file: schema/types.yaml
+          lines: "    closed: [rejected, deprecated, superseded]\n    status_from: {edge: part_of, to: [prd], otherwise: proposed, reopens: {at: [accepted], to: proposed}}"
+    - text: That doesn't reopen the PRD.
+      basis: enforced
+      proofs:
+        - file: internal/pinning/status.go
+          name: SetStatus
+          lines: |-
+            func SetStatus(g *graph.Graph, names []string, to string, trail Trail, covered []string, broken Broken, judge Judge) (*StatusPlan, error) {
+            	return setField(g, names, to, covered, judge, fieldSetter{
+            		cmd: "mason status",
+            		classify: func(n *graph.Node) (string, ResultKind) {
+            			from := n.HeldStatus().Status
+            			switch {
+            			case n.IsSubrecord() || n.Type().StatusSetField == "":
+            				return from, NotCovered
+            			case takesStatusFrom(n, to):
+            				return from, TakesItsStatus
+            			case broken[n.File.Path]:
+            				return from, HasErrors
+            			case n.Status() == to && sameActor(n, trail.Actor):
+            				return from, Already
+            			}
+            			return from, Changed
+            		},
+            		write: func(p *Plan, n *graph.Node, from string) bool {
+            			p.setStatus(n, graph.StatusSet{Status: to, Session: trail.Session, Actor: trail.Actor})
+            			refreshed := p.refreshUnsealed(n.File)
+            			p.say(n.File, "status %s -> %s", from, to)
+            			return refreshed
+            		},
+            	})
+            }
+    - text: The lock means that `mason revise`, the command that opens a record for a change, refuses the PRD and its requirements unless it's given `--reopen`.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/sync.go
+          name: reviseCmd
+          lines: "\t\t\tif !*reopen {\n\t\t\t\tif err := pinning.CheckLocked(n); err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t}"
+        - file: internal/pinning/status.go
+          name: CheckLocked
+          lines: |-
+            func CheckLocked(n *graph.Node) error {
+            	h := n.Reopens()
+            	if h == nil {
+            		return nil
+            	}
+            	return &LockedError{ID: h.ID, Status: h.Status(), To: h.Type().Locked.To}
+            }
+        - file: internal/graph/heldstatus.go
+          name: Node.Reopens
+          lines: |-
+            func (n *Node) Reopens() *Node {
+            	if n.Locked() {
+            		return n.Record()
+            	}
+            	from := n.Type().StatusFrom
+            	if from == nil || from.Reopens == nil {
+            		return nil
+            	}
+            	h := n.HeldStatus()
+            	if !h.Inherited() || !h.Holder.Locked() {
+            		return nil
+            	}
+            	return h.Holder
+            }
+    - text: Setting the PRD back to `proposed` with `mason status` unlocks them too.
+      basis: enforced
+      proofs:
+        - file: internal/graph/heldstatus.go
+          lines: |-
+            func (n *Node) Locked() bool {
+            	rec := n.Record()
+            	l := rec.Type().Locked
+            	return l != nil && slices.Contains(l.At, rec.Status())
+            }
+
+            // Reopens returns the locked record that changing the node's record puts back
+            // to an earlier status: the record itself (an accepted PRD goes back to
+            // proposed), or the one it takes its status from (a requirement's accepted
+            // PRD). It is nil when there is none now: the type reopens nothing, the
+            // record holds its own status, or the holder isn't Locked.
+            func (n *Node) Reopens() *Node {
+            	if n.Locked() {
+            		return n.Record()
+            	}
+            	from := n.Type().StatusFrom
+            	if from == nil || from.Reopens == nil {
+            		return nil
+            	}
+            	h := n.HeldStatus()
+            	if !h.Inherited() || !h.Holder.Locked() {
+            		return nil
+            	}
+            	return h.Holder
+            }
+        - file: internal/pinning/status.go
+          name: SetStatus
+          lines: |-
+            func SetStatus(g *graph.Graph, names []string, to string, trail Trail, covered []string, broken Broken, judge Judge) (*StatusPlan, error) {
+            	return setField(g, names, to, covered, judge, fieldSetter{
+            		cmd: "mason status",
+            		classify: func(n *graph.Node) (string, ResultKind) {
+            			from := n.HeldStatus().Status
+            			switch {
+            			case n.IsSubrecord() || n.Type().StatusSetField == "":
+            				return from, NotCovered
+            			case takesStatusFrom(n, to):
+            				return from, TakesItsStatus
+            			case broken[n.File.Path]:
+            				return from, HasErrors
+            			case n.Status() == to && sameActor(n, trail.Actor):
+            				return from, Already
+            			}
+            			return from, Changed
+            		},
+            		write: func(p *Plan, n *graph.Node, from string) bool {
+            			p.setStatus(n, graph.StatusSet{Status: to, Session: trail.Session, Actor: trail.Actor})
+            			refreshed := p.refreshUnsealed(n.File)
+            			p.say(n.File, "status %s -> %s", from, to)
+            			return refreshed
+            		},
+            	})
+            }
+    - text: If someone edits a requirement's text directly, `mason validate` reports an error.
+      basis: enforced
+      proofs:
+        - file: internal/check/revisions.go
+          name: checker.sealed
+          lines: "\tcase cur.FP != n.Fingerprint():\n\t\tc.ds.Errorf(f.At(meaningLine(f)), \"the meaning changed, but revision %d is sealed (%s): undo the change, run `mason revise %s --breaking` (or `--non-breaking`), then make it again\", cur.Rev, andList(n.SealedBy(cur.Rev)), n.ID)"
+        - file: schema/types.yaml
+          lines: '    sealed: {status: [accepted, rejected, deprecated, superseded]}'
+          copies: 3
+        - file: internal/graph/graph.go
+          name: Node.stateSeals
+          lines: |-
+            func (n *Node) stateSeals() []Seal {
+            	s := n.Type().Sealed
+            	var seals []Seal
+            	if h := n.HeldStatus(); h.Status != "" && slices.Contains(s.Status, h.Status) {
+            		seals = append(seals, Seal{Status: h.Status, Holder: h.Holder, of: n.Record()})
+            	}
+    - text: 'An accepted task isn''t locked: its text can change without an error until a plan is linked to it.'
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: "  task:\n    prefix: task\n    layer: committing\n    closed: [rejected, deprecated, superseded]\n    outdated_links: {edge: mentions, to: decision, status: [superseded]}\n    requires_link: {edge: implements, scope_has: prd}\n    revisable: true\n    revisions_inline: false\n    meaning: [title, body]\n    status_set_field: status_set\n    sections: [Intent, Value, Scope, Acceptance criteria]\n    ready_sections: [Intent, Acceptance criteria]\n    optional_sections: [Notes]\n    progress: {field: progress, done: [done]}\n    tracked_by: tracked_in\n    session_attached: true\n    code_model: {type: plan, edge: derived_from}\n    edges:\n      part_of: {to: [initiative], propagates: false}\n      implements: {to: [requirement], propagates: true}\n      covers: {to: [finding], propagates: true}\n      generated_by: {to: [activity], propagates: false}\n      blocked_by: {to: [any], propagates: false}\n      relies_on: {to: [belief], propagates: true}\n      tracked_in: {to: [artifact], propagates: false}"
+        - file: schema/types.yaml
+          lines: '      derived_from: {to: [task], propagates: true, one_in_force: true}'
+        - file: internal/graph/graph.go
+          name: Node.Seals
+          lines: |-
+            func (n *Node) Seals(rev int) (active, pending []Seal) {
+            	var seen []string
+            	for _, e := range n.Incoming {
+            		if id := e.From.Record().ID; e.Seals() && e.State.Pin.Rev == rev && !slices.Contains(seen, id) {
+            			seen = append(seen, id)
+            			active = append(active, Seal{By: e})
+            		}
+            	}
+            	cur := n.Current()
+            	if cur == nil || cur.Rev != rev || n.IsSubrecord() {
+            		return active, nil
+            	}
+            	if cur.Implicit || cur.FP.IsZero() {
+            		return active, n.stateSeals()
+            	}
+            	return append(active, n.stateSeals()...), nil
+            }
+        - file: internal/check/revisions.go
+          name: checker.sealed
+          lines: "\tcase !n.Sealed(cur.Rev):\n\t\t// What the record's state seals counts only once the revision is written down.\n\t\tif _, pending := n.Seals(cur.Rev); len(pending) > 0 {\n\t\t\tc.ds.Warnf(cur.At.Pos, \"revision %d isn't written down yet, and %s will seal it once it is; %s\", cur.Rev, andList(pendingReasons(pending)), c.nextStep(n))\n\t\t}\n\tcase cur.FP.IsZero():\n\t\t// Sealed before sync wrote the revision down: sync records it.\n\t\tc.ds.Warnf(cur.At.Pos, \"revision %d is sealed but isn't written down yet; %s\", cur.Rev, c.nextStep(n))\n\tcase cur.FP != n.Fingerprint() && listLostMarker(n):\n\t\t// The marker's loss is what changed the meaning: list reports it, and\n\t\t// putting it back is the fix, not a revision.\n\t\tc.ds.Errorf(f.At(meaningLine(f)), \"the meaning changed, but revision %d is sealed (%s): its list has lost a marker, reported below; put it back\", cur.Rev, andList(n.SealedBy(cur.Rev)))\n\tcase cur.FP != n.Fingerprint():\n\t\tc.ds.Errorf(f.At(meaningLine(f)), \"the meaning changed, but revision %d is sealed (%s): undo the change, run `mason revise %s --breaking` (or `--non-breaking`), then make it again\", cur.Rev, andList(n.SealedBy(cur.Rev)), n.ID)\n\t}"
+    - text: Agents are told that only you accept a decision or a PRD, and to leave theirs `proposed`.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/record-decision/SKILL.md
+          name: '# Record a decision'
+          lines: 'Run this in the main session: it needs the conversation. It writes one decision with status `proposed`. Only the person who decides accepts it.'
+        - file: plugins/core/skills/record-decision/SKILL.md
+          name: '## Rules'
+          lines: '- Write only `proposed`. Never accept, lean, reject or supersede a decision, and never set `decided_by`. Only the person who decides does that.'
+        - file: plugins/core/skills/draft-prd/SKILL.md
+          name: '# Draft a PRD'
+          lines: 'An initiative can have several PRDs in force, each covering one part of it. A run works on one: it writes a new PRD and its requirements with status `proposed`, or revises a proposed PRD and its requirements in place. It leaves the initiative''s other PRDs alone. Only the person accepts them. It never answers a question, never writes a design doc (how a capability works now, kept in the product repo) and changes nothing in a product repo.'
+        - file: plugins/core/skills/draft-prd/SKILL.md
+          name: '## Rules'
+          lines: '- Write only `proposed`. Never accept a PRD, a requirement, a decision or anything else, and never answer a question.'
+        - file: plugins/core/agents/prd-drafter.md
+          name: '## Write'
+          lines: Leave every status as it is, and new records `proposed`. Never accept anything, never pass `--reopen` to `mason` (an accepted PRD is locked, and reopening it is the person's call), never answer a question, and never write more than one PRD in a run or change one the brief didn't give as this run's.
+    - text: A build run is told to accept the tasks it writes, and nothing else.
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/task-writer.md
+          name: '## Accept and save'
+          lines: '2. Accept each task: `mason status accepted --by <the actor> <task>`. Accept nothing else.'
+    - text: No program checks this.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/status.go
+          hash: 21c745843365426f
+        - file: internal/pinning/status.go
+          name: SetStatus
+          lines: |-
+            func SetStatus(g *graph.Graph, names []string, to string, trail Trail, covered []string, broken Broken, judge Judge) (*StatusPlan, error) {
+            	return setField(g, names, to, covered, judge, fieldSetter{
+            		cmd: "mason status",
+            		classify: func(n *graph.Node) (string, ResultKind) {
+            			from := n.HeldStatus().Status
+            			switch {
+            			case n.IsSubrecord() || n.Type().StatusSetField == "":
+            				return from, NotCovered
+            			case takesStatusFrom(n, to):
+            				return from, TakesItsStatus
+            			case broken[n.File.Path]:
+            				return from, HasErrors
+            			case n.Status() == to && sameActor(n, trail.Actor):
+            				return from, Already
+            			}
+            			return from, Changed
+            		},
+            		write: func(p *Plan, n *graph.Node, from string) bool {
+            			p.setStatus(n, graph.StatusSet{Status: to, Session: trail.Session, Actor: trail.Actor})
+            			refreshed := p.refreshUnsealed(n.File)
+            			p.say(n.File, "status %s -> %s", from, to)
+            			return refreshed
+            		},
+            	})
+            }
+    - text: An agent that ran `mason status accepted` on your PRD would succeed.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/status.go
+          name: statusCmd
+          lines: "\t\treturn func(env *cli.Env, args []string) error {\n\t\t\tkey, actor, err := sessionAndActor()\n\t\t\tif err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t\tif *by != \"\" {\n\t\t\t\tif err := session.CheckActor(*by); err != nil {\n\t\t\t\t\treturn cli.Usagef(\"--by: %v\", err)\n\t\t\t\t}\n\t\t\t\tactor = *by\n\t\t\t}\n\t\t\treturn setRecords(env, func(reg *registry.Registry, before *check.Result, judge pinning.Judge) (*pinning.StatusPlan, error) {\n\t\t\t\treturn pinning.SetStatus(before.Graph, args[1:], args[0], pinning.Trail{Session: key, Actor: actor}, reg.StatusSetTypes(), before.Broken(), judge)\n\t\t\t})"
+        - file: internal/pinning/status.go
+          name: SetStatus
+          lines: |-
+            func SetStatus(g *graph.Graph, names []string, to string, trail Trail, covered []string, broken Broken, judge Judge) (*StatusPlan, error) {
+            	return setField(g, names, to, covered, judge, fieldSetter{
+            		cmd: "mason status",
+            		classify: func(n *graph.Node) (string, ResultKind) {
+            			from := n.HeldStatus().Status
+            			switch {
+            			case n.IsSubrecord() || n.Type().StatusSetField == "":
+            				return from, NotCovered
+            			case takesStatusFrom(n, to):
+            				return from, TakesItsStatus
+            			case broken[n.File.Path]:
+            				return from, HasErrors
+            			case n.Status() == to && sameActor(n, trail.Actor):
+            				return from, Already
+            			}
+            			return from, Changed
+            		},
+            		write: func(p *Plan, n *graph.Node, from string) bool {
+            			p.setStatus(n, graph.StatusSet{Status: to, Session: trail.Session, Actor: trail.Actor})
+            			refreshed := p.refreshUnsealed(n.File)
+            			p.say(n.File, "status %s -> %s", from, to)
+            			return refreshed
+            		},
+            	})
+            }
+    - text: task_gamtgr  task  accepted  Warn when a book is already on the list
+      basis: enforced
+      proofs:
+        - file: cmd/mason/query.go
+          name: showCmd
+          lines: "\t\t\t\tfmt.Fprintln(w, f.line(summary))"
+    - text: set by  mason status, session shelf-1, actor run:prd_npse4s-20261226T043113
+      basis: enforced
+      proofs:
+        - file: cmd/mason/query.go
+          name: showCmd
+          lines: "\t\t\t\tif d.StatusSet != nil {\n\t\t\t\t\tfmt.Fprintln(w, setByLine(*d.StatusSet))\n\t\t\t\t}"
+        - file: cmd/mason/query.go
+          name: setByLine
+          lines: "\tcase s.Session != \"\" && s.Actor != \"\":\n\t\treturn \"set by  \" + by + \", session \" + s.Session + \", actor \" + s.Actor"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: ACTOR
+          lines: const ACTOR = `run:${RUN.id}`
+        - file: plugins/foreman/agents/task-writer.md
+          name: '## Accept and save'
+          lines: '2. Accept each task: `mason status accepted --by <the actor> <task>`. Accept nothing else.'
+    - text: A task also has a `progress` field, for how far the work has got.
+      basis: enforced
+      proofs:
+        - file: schema/task.json
+          lines: "    \"progress\": {\n      \"description\": \"how far the work has got; a task without it is todo\",\n      \"enum\": [\n        \"todo\",\n        \"in_progress\",\n        \"blocked\",\n        \"done\"\n      ],\n      \"default\": \"todo\"\n    },"
+    - text: A build run never changes it.
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          hash: 0af9121946a716d9
+        - file: plugins/foreman/skills/build/SKILL.md
+          hash: 24f5d07eeca83675
+        - file: plugins/foreman/agents/task-writer.md
+          hash: 57a72c6bcc0f7c21
+        - file: packs/foreman/buildrun/run.go
+          hash: 2dbec4ff021e4710
+        - file: packs/foreman/buildrun/end.go
+          hash: 335047762f6057a3
+    - text: When a run calls a task finished, its code is on a branch and has passed the full test suite.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/taskstate.go
+          name: TaskState.Finish
+          lines: |-
+            func (t *TaskState) Finish(head Commit) error {
+            	const asked = "finish"
+            	switch {
+            	case t.Status != InReview:
+            		return t.refuse(asked, "")
+            	case t.Review == nil:
+            		return t.refuse(asked, "its code review isn't saved")
+            	case !t.allFinal(t.Review.Fixes):
+            		return t.refuse(asked, "the code review's fixes aren't all built")
+            	case t.Suite == nil:
+            		return t.refuse(asked, "the full test suite hasn't run")
+            	case !t.Suite.Passed:
+            		why := "the last full test suite failed"
+            		if t.Suite.Failure != "" {
+            			why += ": " + t.Suite.Failure
+            		}
+            		return t.refuse(asked, why)
+            	case t.Suite.Commit != head:
+            		return t.refuse(asked, fmt.Sprintf("the full test suite passed on %s, and the branch is now at %s", t.Suite.Commit, head))
+            	}
+            	t.Status = Finished
+            	return nil
+            }
+        - file: packs/foreman/buildrun/run.go
+          name: Run.FinishTask
+          lines: "\thead, err := r.head(git)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif err := t.Finish(head); err != nil {\n\t\treturn nil, err\n\t}"
+    - text: By loremason's conventions a task is `done` only once that is merged.
+      basis: told
+      proofs:
+        - file: docs/conventions.md
+          name: '### The building stage'
+          lines: 'A task is built only once it is accepted: `accepted` is the go-ahead, and a task still `proposed` waits. `mason gate <task>` says whether a task may be built, and why not when it may not. Its `progress` is `done` only once its acceptance criteria are verified and its work is merged; set it with `mason progress done <task>`, not by hand. A promoted task has no `progress`: it counts as done once its issue is closed. Once every stage is met, `mason where` may still list a closed promoted task as "rests on", with a remark about its issue (such as how old the copy it read is): the initiative rests on that issue staying closed.'
+    - text: So `mason where` stays at `building` until someone runs `mason progress done`.
+      basis: enforced
+      proofs:
+        - file: internal/index/stage.go
+          name: Spec.Stage
+          lines: "\tfor _, w := range s.Works {\n\t\tif shown, done := judge(w.ID, w.Work, k.Refreshed); !done {\n\t\t\tmissing = append(missing, Missing{Kind: NotDone, Record: w.Summary, Shown: shown})\n\t\t}\n\t}\n\tif len(missing) > 0 {\n\t\treturn StageReport{Stage: StageBuilding, Missing: missing}\n\t}"
+        - file: internal/graph/work.go
+          name: Node.Work
+          lines: "\tspec := n.Type().Progress\n\tif spec == nil {\n\t\treturn WorkNone\n\t}\n\tif slices.Contains(spec.Done, n.Progress()) {\n\t\treturn WorkFinished\n\t}\n\treturn WorkUnfinished"
+    - text: '`mason` takes that on trust.'
+      basis: enforced
+      proofs:
+        - file: internal/pinning/status.go
+          name: SetProgress
+          lines: |-
+            func SetProgress(g *graph.Graph, names []string, to string, covered []string, broken Broken, judge Judge) (*StatusPlan, error) {
+            	return setField(g, names, to, covered, judge, fieldSetter{
+            		cmd:  "mason progress",
+            		sets: "progress",
+            		classify: func(n *graph.Node) (string, ResultKind) {
+            			from := n.Progress()
+            			switch {
+            			case n.IsSubrecord() || n.Type().Progress == nil:
+            				return from, NotCovered
+            			case n.Tracked():
+            				return from, Promoted
+            			case broken[n.File.Path]:
+            				return from, HasErrors
+            			case from == to:
+            				return from, Already
+            			}
+            			return from, Changed
+            		},
+            		write: func(p *Plan, n *graph.Node, from string) bool {
+            			p.setProgress(n, to)
+            			p.say(n.File, "progress %s -> %s", from, to)
+            			return false
+            		},
+            	})
+            }
+    - text: A task moved to a GitHub issue has no `progress`, and counts as done once the issue is closed.
+      basis: enforced
+      proofs:
+        - file: internal/pinning/pinning.go
+          name: Hollow
+          lines: "\tif f.Type.Progress != nil {\n\t\te.remove = []string{f.Type.Progress.Field}\n\t}"
+        - file: internal/graph/work.go
+          name: Work.Done
+          lines: |-
+            func (w Work) Done(closed bool) bool {
+            	return w == WorkFinished || (w == WorkTracked && closed)
+            }
+        - file: packs/foreman/issues/provider.go
+          name: toShown
+          lines: |-
+            func toShown(s Shown) observe.Shown {
+            	return observe.Shown{
+            		Title: s.Title, Body: s.Body, State: string(s.State), Closed: s.State == tracker.Closed,
+            		URL: s.URL, MovedFrom: s.MovedFrom, Notice: s.Notice.String(), NotFound: s.NotFound,
+            	}
+            }
+    - text: '| The requirement is revised with `--reopen` | proposed | done | `PRD` |'
+      basis: enforced
+      proofs:
+        - file: internal/pinning/status.go
+          name: Plan.reopen
+          lines: |-
+            func (p *Plan) reopen(n *graph.Node, broken Broken, by graph.SetBy, trail Trail) error {
+            	if err := unreadHolder(n); err != nil {
+            		return err
+            	}
+            	h := n.Reopens()
+            	if h == nil {
+            		return nil
+            	}
+            	if broken[h.File.Path] {
+            		return fmt.Errorf("%s has errors, and changing %s puts its status back to %s; fix them first (see `mason validate`)", h.File.Path, n.ID, h.Type().Locked.To)
+            	}
+            	to := h.Type().Locked.To
+            	p.setStatus(h, graph.StatusSet{Status: to, By: by, Changed: graph.Ref{Name: n.ID}, Session: trail.Session, Actor: trail.Actor})
+            	why := n.ID + " changed"
+            	if h == n {
+            		why = "it was reopened"
+            	}
+            	p.say(h.File, "status %s -> %s, since %s; accept it again with `mason status %s %s`", h.Status(), to, why, h.Status(), h.ID)
+            	return nil
+            }
+        - file: internal/index/stage.go
+          name: Spec.Stage
+          lines: "\tfor _, p := range s.PRDs {\n\t\tif !p.Accepted {\n\t\t\tmissing = append(missing, Missing{Kind: PRDNotAccepted, Record: p.Summary})\n\t\t}\n\t}\n\tfor _, p := range s.PRDs {\n\t\tif !has[p.ID] {\n\t\t\tmissing = append(missing, Missing{Kind: PRDNoRequirements, Record: p.Summary})\n\t\t}\n\t}\n\tif len(missing) > 0 {\n\t\t// A PRD waiting to be accepted doesn't hide what an accepted one\n\t\t// still needs a task for.\n\t\tfor _, r := range s.Requirements {\n\t\t\tif r.UnderPRD() && r.Accepted && !r.Implemented {\n\t\t\t\tmissing = append(missing, Missing{Kind: Unimplemented, Record: r.Summary})\n\t\t\t}\n\t\t}\n\t\treturn StageReport{Stage: StagePRD, Missing: missing}"
+    - text: '| You accept the PRD again | accepted | done | `every stage met`, and lists the task for a re-check |'
+      basis: enforced
+      proofs:
+        - file: internal/index/stage.go
+          name: Spec.Stage
+          lines: "\tfor _, w := range s.Works {\n\t\tif shown, done := judge(w.ID, w.Work, k.Refreshed); !done {\n\t\t\tmissing = append(missing, Missing{Kind: NotDone, Record: w.Summary, Shown: shown})\n\t\t}\n\t}\n\tif len(missing) > 0 {\n\t\treturn StageReport{Stage: StageBuilding, Missing: missing}\n\t}\n\trep := StageReport{Stage: StageMet}\n\tfor _, w := range s.Works {\n\t\tif shown, done := judge(w.ID, w.Work, k.Refreshed); w.Work == graph.WorkTracked && done && shown != nil && shown.Notice != \"\" {\n\t\t\trep.RestsOn = append(rep.RestsOn, Rested{Work: w.Summary, Shown: shown})\n\t\t}\n\t}\n\treturn rep"
+        - file: cmd/mason/where.go
+          name: printView
+          lines: "\tsection(w, registry.FixedWhereHeadings.Recheck, len(v.Recheck), func() {\n\t\tprintRechecks(w, f, v.Recheck, \"  \")\n\t})"
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: "\tif !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {\n\t\treturn reack\n\t}\n\tc := reack\n\tif e.State.Pin != nil && e.Target.Current() != nil &&\n\t\t(e.State.Pin.Rev != e.Target.Current().Rev || e.State.Pin.FP != e.Target.Fingerprint()) {\n\t\tc |= Stale\n\t}"
+        - file: schema/types.yaml
+          lines: '      implements: {to: [requirement], propagates: true}'
+    - text: '| The task is rewritten and re-checked | accepted | done | `every stage met` |'
+      basis: enforced
+      proofs:
+        - file: internal/index/stage.go
+          name: Spec.Stage
+          lines: "\tfor _, w := range s.Works {\n\t\tif shown, done := judge(w.ID, w.Work, k.Refreshed); !done {\n\t\t\tmissing = append(missing, Missing{Kind: NotDone, Record: w.Summary, Shown: shown})\n\t\t}\n\t}\n\tif len(missing) > 0 {\n\t\treturn StageReport{Stage: StageBuilding, Missing: missing}\n\t}\n\trep := StageReport{Stage: StageMet}\n\tfor _, w := range s.Works {\n\t\tif shown, done := judge(w.ID, w.Work, k.Refreshed); w.Work == graph.WorkTracked && done && shown != nil && shown.Notice != \"\" {\n\t\t\trep.RestsOn = append(rep.RestsOn, Rested{Work: w.Summary, Shown: shown})\n\t\t}\n\t}\n\treturn rep"
+        - file: internal/graph/work.go
+          name: Node.Work
+          lines: |-
+            func (n *Node) Work() Work {
+            	if !n.InForce() {
+            		return WorkGone
+            	}
+            	if n.Tracked() {
+            		return WorkTracked
+            	}
+            	spec := n.Type().Progress
+            	if spec == nil {
+            		return WorkNone
+            	}
+            	if slices.Contains(spec.Done, n.Progress()) {
+            		return WorkFinished
+            	}
+            	return WorkUnfinished
+            }
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: "\tif !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {\n\t\treturn reack\n\t}\n\tc := reack\n\tif e.State.Pin != nil && e.Target.Current() != nil &&\n\t\t(e.State.Pin.Rev != e.Target.Current().Rev || e.State.Pin.FP != e.Target.Fingerprint()) {\n\t\tc |= Stale\n\t}"
+    - text: '| Someone sets the task back | accepted | todo | `building` |'
+      basis: enforced
+      proofs:
+        - file: internal/pinning/status.go
+          name: SetProgress
+          lines: |-
+            func SetProgress(g *graph.Graph, names []string, to string, covered []string, broken Broken, judge Judge) (*StatusPlan, error) {
+            	return setField(g, names, to, covered, judge, fieldSetter{
+            		cmd:  "mason progress",
+            		sets: "progress",
+            		classify: func(n *graph.Node) (string, ResultKind) {
+            			from := n.Progress()
+            			switch {
+            			case n.IsSubrecord() || n.Type().Progress == nil:
+            				return from, NotCovered
+            			case n.Tracked():
+            				return from, Promoted
+            			case broken[n.File.Path]:
+            				return from, HasErrors
+            			case from == to:
+            				return from, Already
+            			}
+            			return from, Changed
+            		},
+            		write: func(p *Plan, n *graph.Node, from string) bool {
+            			p.setProgress(n, to)
+            			p.say(n.File, "progress %s -> %s", from, to)
+            			return false
+            		},
+            	})
+            }
+        - file: internal/index/stage.go
+          name: Spec.Stage
+          lines: "\tfor _, w := range s.Works {\n\t\tif shown, done := judge(w.ID, w.Work, k.Refreshed); !done {\n\t\t\tmissing = append(missing, Missing{Kind: NotDone, Record: w.Summary, Shown: shown})\n\t\t}\n\t}\n\tif len(missing) > 0 {\n\t\treturn StageReport{Stage: StageBuilding, Missing: missing}\n\t}"
+    - text: After the third step nothing is listed, but the change isn't built.
+      basis: enforced
+      proofs:
+        - file: internal/index/stage.go
+          name: Spec.Stage
+          lines: "\tfor _, w := range s.Works {\n\t\tif shown, done := judge(w.ID, w.Work, k.Refreshed); !done {\n\t\t\tmissing = append(missing, Missing{Kind: NotDone, Record: w.Summary, Shown: shown})\n\t\t}\n\t}\n\tif len(missing) > 0 {\n\t\treturn StageReport{Stage: StageBuilding, Missing: missing}\n\t}\n\trep := StageReport{Stage: StageMet}\n\tfor _, w := range s.Works {\n\t\tif shown, done := judge(w.ID, w.Work, k.Refreshed); w.Work == graph.WorkTracked && done && shown != nil && shown.Notice != \"\" {\n\t\t\trep.RestsOn = append(rep.RestsOn, Rested{Work: w.Summary, Shown: shown})\n\t\t}\n\t}\n\treturn rep"
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: "\tif !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {\n\t\treturn reack\n\t}\n\tc := reack\n\tif e.State.Pin != nil && e.Target.Current() != nil &&\n\t\t(e.State.Pin.Rev != e.Target.Current().Rev || e.State.Pin.FP != e.Target.Fingerprint()) {\n\t\tc |= Stale\n\t}"
+    - text: No skill tells an agent to take the fourth.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/recheck/SKILL.md
+          hash: 8b2f481983a6fa66
+        - file: plugins/core/skills/draft-prd/SKILL.md
+          hash: 9d12592dd4ece2e4
+        - file: plugins/foreman/skills/draft-change-contract/SKILL.md
+          hash: bc69f60ee83f43b2
+    - text: The task's status stays `accepted` throughout, even for text you haven't read.
+      basis: enforced
+      proofs:
+        - file: internal/pinning/status.go
+          name: Plan.reopen
+          lines: |-
+            // reopen plans setting the locked record that changing n reopens
+            // (graph.Node.Reopens: n itself, or the one it takes its status from) to its
+            // type's Locked.To, with a trail naming n and the command
+            // (by), when there is one. It writes no revision of its own, records no fingerprint and
+            // moves no pin, so only the links to n itself go stale when n's meaning
+            // changes. A holder whose file is in broken is refused, and so is one whose
+            // file can't be read (unreadHolder).
+            func (p *Plan) reopen(n *graph.Node, broken Broken, by graph.SetBy, trail Trail) error {
+            	if err := unreadHolder(n); err != nil {
+            		return err
+            	}
+            	h := n.Reopens()
+            	if h == nil {
+            		return nil
+            	}
+            	if broken[h.File.Path] {
+            		return fmt.Errorf("%s has errors, and changing %s puts its status back to %s; fix them first (see `mason validate`)", h.File.Path, n.ID, h.Type().Locked.To)
+            	}
+            	to := h.Type().Locked.To
+            	p.setStatus(h, graph.StatusSet{Status: to, By: by, Changed: graph.Ref{Name: n.ID}, Session: trail.Session, Actor: trail.Actor})
+            	why := n.ID + " changed"
+            	if h == n {
+            		why = "it was reopened"
+            	}
+            	p.say(h.File, "status %s -> %s, since %s; accept it again with `mason status %s %s`", h.Status(), to, why, h.Status(), h.ID)
+            	return nil
+            }
+        - file: internal/pinning/pinning.go
+          name: openRevision
+          lines: "\trs = append(rs, graph.Revision{Rev: cur.Rev + 1, Date: today, Breaking: breaking})\n\tp.edit(f).revisions = rs\n\treturn p, cur.Rev + 1, nil"
+    - text: If you reject a requirement, `mason stale` lists the tasks that implement it.
+      basis: enforced
+      proofs:
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: |-
+            func (e *Edge) Concerns() Concern {
+            	var reack Concern
+            	if e.Watches() && e.From.InForce() && !e.State.Acked.IsZero() {
+            		if o, ok := e.Target.Outside(); ok && !o.Acked.IsZero() && e.State.Acked != o.Acked {
+            			reack = Reacknowledged
+            		}
+            	}
+            	if !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {
+            		return reack
+            	}
+            	c := reack
+            	if e.State.Pin != nil && e.Target.Current() != nil &&
+            		(e.State.Pin.Rev != e.Target.Current().Rev || e.State.Pin.FP != e.Target.Fingerprint()) {
+            		c |= Stale
+            	}
+            	switch {
+            	case e.Target.Type().IsFallen(e.Target.Status()):
+            		c |= Reopens
+            	case !e.Target.InForce():
+            		c |= Orphaned
+            	}
+            	if e.doubts() {
+            		c |= Doubted
+            	}
+            	return c
+            }
+        - file: schema/types.yaml
+          lines: '      implements: {to: [requirement], propagates: true}'
+        - file: internal/index/query.go
+          lines: |-
+            func (x *Index) Stale() ([]Change, error) { return x.recheck("") }
+
+            // recheck returns the links with a concern, grouped by their target, whose
+            // source is a member of the initiative; an empty ini means every link.
+            func (x *Index) recheck(ini string) ([]Change, error) {
+            	rows, err := x.db.Query(`SELECT t.id, t.type, `+titleCol("t")+`, t.status, t.path, COALESCE(t.revision, 0),
+            		e.name, e.pinned_rev, e.pinned_fp, e.concerns, s.id, s.type, `+titleCol("s")+`, s.status, s.path
+            		FROM edges e JOIN nodes t ON t.id = e.dst JOIN nodes s ON s.id = e.src
+            		WHERE e.concerns != 0 AND (? = '' OR e.src IN (SELECT id FROM members WHERE initiative = ?))
+            		ORDER BY t.id, s.id, e.name`, ini, ini)
+    - text: They stay accepted, and `mason gate` still lets them through.
+      basis: enforced
+      proofs:
+        - file: internal/pinning/status.go
+          name: SetStatus
+          lines: "\t\twrite: func(p *Plan, n *graph.Node, from string) bool {\n\t\t\tp.setStatus(n, graph.StatusSet{Status: to, Session: trail.Session, Actor: trail.Actor})\n\t\t\trefreshed := p.refreshUnsealed(n.File)\n\t\t\tp.say(n.File, \"status %s -> %s\", from, to)\n\t\t\treturn refreshed\n\t\t},"
+        - file: cmd/mason/gate.go
+          name: judge
+          lines: |-
+            func judge(task index.Summary, typ *registry.Type, models codeModels, tracked *index.Tracked, read func(observe.Target) observe.Reading) (*observe.Reading, error) {
+            	if typ == nil || typ.Progress == nil {
+            		return nil, &refusal{kind: notATask, task: task}
+            	}
+            	if task.Status != accepted {
+            		return nil, &refusal{kind: notAccepted, task: task}
+            	}
+            	edge := ""
+            	if typ.CodeModel != nil {
+            		edge = typ.CodeModel.Edge
+            	}
+            	if r := models.verdict(task, edge); r != nil {
+            		return nil, r
+            	}
+            	if tracked == nil {
+            		return nil, nil
+            	}
+    - text: A rejected or superseded decision puts nothing on that list.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '  mentions: {to: [any], propagates: false}'
+        - file: schema/types.yaml
+          lines: "    edges:\n      part_of: {to: [initiative], propagates: false}\n      answers: {to: [question], propagates: false, settles: [accepted], pending: [proposed, leaning], one_in_force: true}\n      chooses: {to: [option], propagates: false, within: answers}\n      decided_by: {to: [actor], propagates: false}\n      consults: {to: [actor], propagates: false}\n      informs: {to: [actor], propagates: false}\n      supersedes: {to: [decision], propagates: false, target_status: [superseded]}\n      amends: {to: [decision], propagates: false}\n      bears_on: {to: [requirement], propagates: false}\n      relies_on: {to: [belief], propagates: true}"
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: "\tif !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {\n\t\treturn reack\n\t}"
+    - text: '`mason validate` warns about a requirement or a task only if every decision it mentions is superseded.'
+      basis: enforced
+      proofs:
+        - file: internal/check/spec.go
+          name: checker.outdatedLinks
+          lines: |-
+            func (c *checker) outdatedLinks(f *graph.File) {
+            	rule := f.Type.OutdatedLinks
+            	if f.Misplaced() || f.Record == nil || rule == nil || !f.Node.InForce() {
+            		return
+            	}
+            	var targets []*graph.Node
+            	for _, e := range f.Node.Links(rule.Edge) {
+            		if e.Target == nil || e.Target.IsSubrecord() || e.Target.Kind.Name != rule.To {
+            			continue
+            		}
+            		if !slices.Contains(rule.Status, e.Target.Status()) {
+            			return
+            		}
+            		targets = append(targets, e.Target)
+            	}
+            	counted := uniqueNodes(targets)
+            	if len(counted) == 0 {
+            		return
+            	}
+            	ids := make([]string, len(counted))
+            	for i, n := range counted {
+            		ids[i] = n.ID
+            	}
+            	c.ds.Warnf(f.At(f.Node.Fields.KeyLine(rule.Edge)), "every %s that `%s` leads to is %s: %s; point it at what is in force now",
+            		rule.To, rule.Edge, words.OrList(rule.Status), strings.Join(ids, ", "))
+            }
+        - file: schema/types.yaml
+          lines: '    outdated_links: {edge: mentions, to: decision, status: [superseded]}'
+          copies: 2
+        - file: schema/types.yaml
+          lines: '    outdated_links: {edge: mentions, to: decision, status: [superseded]}'
+          copies: 2
+    - text: '- **Whether a task covers its requirement.** One task is enough for `mason where`, even if it does half the job.'
+      basis: enforced
+      proofs:
+        - file: internal/index/stage.go
+          name: specRequirements
+          lines: |-
+            // specRequirements selects the requirements in force part of a PRD in force or
+            // of the initiative: summaryCols, whether accepted, whether a work in force
+            // implements it.
+            var specRequirements = specPRDsCTE + `SELECT ` + summaryCols + `, n.status = 'accepted',
+            	EXISTS (SELECT 1 FROM edges i JOIN nodes w ON w.id = i.src
+            		WHERE i.dst = n.id AND i.name = :edge AND w.type = :work AND w.in_force = 1)
+        - file: internal/index/stage.go
+          name: Spec.Stage
+          lines: "\tfor _, r := range s.Requirements {\n\t\tif r.UnderPRD() && !r.Implemented {\n\t\t\tmissing = append(missing, Missing{Kind: Unimplemented, Record: r.Summary})\n\t\t}\n\t}"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          hash: 0af9121946a716d9
+        - file: plugins/foreman/agents/task-reviewer.md
+          hash: 78e71e5eb6c67675
+    - text: A run's reviewer compares the code with one task at a time.
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: reviewAndFix
+          lines: "  const review = await call('the code review', `review code: ${task}`, `${HEAD}\n\nReview the code of task ${task}, once. Change nothing.\n- Intent: the task's Intent and Acceptance criteria (mason show ${task}).\n- Change: the commits \\`git -C ${RUN.worktree} log --reverse -p --grep='^Brief: ${task}/' ${RUN.baseCommit}..HEAD\\` shows.\n- The approved plan: ${F}/plan.json. Compare the change with it.\n- Mutation test: \\`mutation\\` in ${F}/state.json, when it is there. A tool made small changes to the task's lines, and \\`uncaught\\` is what it printed: the changes no fast test noticed. Report one only when it matters, because wrong behaviour could go in unnoticed; most don't. Its \"Not covered\" count takes in code that only slow tests reach. When \\`stopped\\` is true the list is partial, and with a \\`failure\\` there may be none: go on without it, and don't run the tool yourself.\n- Checklist: the one under step 2 of ${skillFile('review-change')}; the testing method it names is ${skillFile('testing-method')}.\nReturn findings, each with severity, text (the problem and its fix), file and kind; none when there are none. ${REVIEW_OK}\nThe kind is \\`fault\\`, \\`test_gap\\` (a gap in the tests) or \\`wording\\` (wording or taste). Judge it by what the finding is about, never by its severity. A comment or message that says something untrue is a \\`fault\\`. \\`wording\\` is only a point about how something is put, or a preference.`,\n    { ...reviewer, schema: SCHEMA.codeReview })"
+    - text: '- **Whether the result meets the PRD.**'
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          hash: 0af9121946a716d9
+    - text: '`schema/types.yaml` defines the record types: `status_from` gives a requirement its PRD''s status, and `reopens` is the lock.'
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '    status_from: {edge: part_of, to: [prd], otherwise: proposed, reopens: {at: [accepted], to: proposed}}'
+        - file: schema/types.yaml
+          lines: |-
+            # status_from       Where a record takes its status from when its own is empty or in force: `edge`,
+            #                   an edge of the type, leads to the record that holds it (a step has its plan's,
+            #                   a requirement its PRD's). A closed or fallen own status (rejected) stands.
+            #                   to: the edge's target types that hold the status (empty: every target; a
+            #                   field that holds a list needs it). otherwise: a status of the type, read when
+            #                   no holder resolves (a requirement with no PRD is proposed). reopens:
+            #                   {at, to}: `mason new` and `mason revise` on the record set a holder whose
+            #                   status is in `at` to `to`, with a trail naming the record, and write no
+            #                   revision; each holder type needs a status_set_field. At a status in `at` the
+            #                   holder is locked: changing it or the record needs `--reopen`. The record's in-force
+    - text: '`internal/pinning/status.go` sets a status or progress, and `internal/index/stage.go` works out the stage.'
+      basis: enforced
+      proofs:
+        - file: internal/pinning/status.go
+          name: SetStatus
+          lines: |-
+            func SetStatus(g *graph.Graph, names []string, to string, trail Trail, covered []string, broken Broken, judge Judge) (*StatusPlan, error) {
+            	return setField(g, names, to, covered, judge, fieldSetter{
+            		cmd: "mason status",
+            		classify: func(n *graph.Node) (string, ResultKind) {
+            			from := n.HeldStatus().Status
+            			switch {
+            			case n.IsSubrecord() || n.Type().StatusSetField == "":
+            				return from, NotCovered
+            			case takesStatusFrom(n, to):
+            				return from, TakesItsStatus
+            			case broken[n.File.Path]:
+            				return from, HasErrors
+            			case n.Status() == to && sameActor(n, trail.Actor):
+            				return from, Already
+            			}
+            			return from, Changed
+            		},
+            		write: func(p *Plan, n *graph.Node, from string) bool {
+            			p.setStatus(n, graph.StatusSet{Status: to, Session: trail.Session, Actor: trail.Actor})
+            			refreshed := p.refreshUnsealed(n.File)
+            			p.say(n.File, "status %s -> %s", from, to)
+            			return refreshed
+            		},
+            	})
+            }
+        - file: internal/pinning/status.go
+          name: SetProgress
+          lines: |-
+            func SetProgress(g *graph.Graph, names []string, to string, covered []string, broken Broken, judge Judge) (*StatusPlan, error) {
+            	return setField(g, names, to, covered, judge, fieldSetter{
+            		cmd:  "mason progress",
+            		sets: "progress",
+            		classify: func(n *graph.Node) (string, ResultKind) {
+            			from := n.Progress()
+            			switch {
+            			case n.IsSubrecord() || n.Type().Progress == nil:
+            				return from, NotCovered
+            			case n.Tracked():
+            				return from, Promoted
+            			case broken[n.File.Path]:
+            				return from, HasErrors
+            			case from == to:
+            				return from, Already
+            			}
+            			return from, Changed
+            		},
+            		write: func(p *Plan, n *graph.Node, from string) bool {
+            			p.setProgress(n, to)
+            			p.say(n.File, "progress %s -> %s", from, to)
+            			return false
+            		},
+            	})
+            }
+        - file: internal/index/stage.go
+          name: Spec.Stage
+          lines: |-
+            func (s *Spec) Stage(k Known) StageReport {
+            	if len(s.PRDs) == 0 {
+            		return StageReport{Stage: StageIdeation, Missing: []Missing{{Kind: NoPRD}}}
+            	}
+            	var missing []Missing
+            	has := map[string]bool{}
+            	for _, r := range s.Requirements {
+            		for _, on := range r.On {
+            			has[on] = true
+            		}
+            	}
+            	for _, p := range s.PRDs {
+            		if !p.Accepted {
+            			missing = append(missing, Missing{Kind: PRDNotAccepted, Record: p.Summary})
+            		}
+            	}
+            	for _, p := range s.PRDs {
+            		if !has[p.ID] {
+            			missing = append(missing, Missing{Kind: PRDNoRequirements, Record: p.Summary})
+            		}
+            	}
+            	if len(missing) > 0 {
+            		// A PRD waiting to be accepted doesn't hide what an accepted one
+            		// still needs a task for.
+            		for _, r := range s.Requirements {
+            			if r.UnderPRD() && r.Accepted && !r.Implemented {
+            				missing = append(missing, Missing{Kind: Unimplemented, Record: r.Summary})
+            			}
+            		}
+            		return StageReport{Stage: StagePRD, Missing: missing}
+            	}
+            	for _, r := range s.Requirements {
+            		if r.UnderPRD() && !r.Implemented {
+            			missing = append(missing, Missing{Kind: Unimplemented, Record: r.Summary})
+            		}
+            	}
+            	for _, w := range s.Works {
+            		if _, done := judge(w.ID, w.Work, k.Refreshed); !done && !w.ImplementsAny {
+            			missing = append(missing, Missing{Kind: ImplementsNothing, Record: w.Summary})
+            		}
+            	}
+            	if len(missing) > 0 {
+            		return StageReport{Stage: StageTasks, Missing: missing}
+            	}
+            	for _, w := range s.Works {
+            		if shown, done := judge(w.ID, w.Work, k.Refreshed); !done {
+            			missing = append(missing, Missing{Kind: NotDone, Record: w.Summary, Shown: shown})
+            		}
+            	}
+            	if len(missing) > 0 {
+            		return StageReport{Stage: StageBuilding, Missing: missing}
+            	}
+            	rep := StageReport{Stage: StageMet}
+            	for _, w := range s.Works {
+            		if shown, done := judge(w.ID, w.Work, k.Refreshed); w.Work == graph.WorkTracked && done && shown != nil && shown.Notice != "" {
+            			rep.RestsOn = append(rep.RestsOn, Rested{Work: w.Summary, Shown: shown})
+            		}
+            	}
+            	return rep
+            }
+    - text: '`packs/foreman/buildrun/` has the run''s checks, in `run.go` for the PRD and `records.go` for the tasks.'
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/run.go
+          name: acceptedPRD
+          lines: |-
+            // acceptedPRD returns the ID of the accepted PRD that name names.
+            func acceptedPRD(g *graph.Graph, name string) (RecordID, error) {
+            	n, err := g.Lookup(name)
+            	if err != nil {
+            		return "", err
+            	}
+            	if n.Type().Name != "prd" {
+            		return "", fmt.Errorf("%s is a %s; a build run starts from an accepted PRD", n.ID, n.Type().Name)
+            	}
+            	if n.Status() != "accepted" {
+            		return "", fmt.Errorf("%s is %s; a build run starts from an accepted PRD", n.ID, n.Status())
+            	}
+            	return RecordID(n.ID), nil
+            }
+        - file: packs/foreman/buildrun/records.go
+          name: Run.SaveTasks
+          lines: "\t\tif n.Type().Name != \"task\" {\n\t\t\treturn fmt.Errorf(\"%s is a %s, not a task\", n.ID, n.Type().Name)\n\t\t}\n\t\tif n.Status() != \"accepted\" {\n\t\t\treturn fmt.Errorf(\"%s is %s; a build run builds accepted tasks\", n.ID, n.Status())\n\t\t}"
+    - text: What agents are told is in `plugins/core/skills/`, `plugins/core/agents/prd-drafter.md` and `plugins/foreman/agents/task-writer.md`.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/record-decision/SKILL.md
+          name: '## Rules'
+          lines: '- Write only `proposed`. Never accept, lean, reject or supersede a decision, and never set `decided_by`. Only the person who decides does that.'
+        - file: plugins/core/agents/prd-drafter.md
+          name: '## Write'
+          lines: Leave every status as it is, and new records `proposed`. Never accept anything, never pass `--reopen` to `mason` (an accepted PRD is locked, and reopening it is the person's call), never answer a question, and never write more than one PRD in a run or change one the brief didn't give as this run's.
+        - file: plugins/foreman/agents/task-writer.md
+          name: '## Accept and save'
+          lines: '2. Accept each task: `mason status accepted --by <the actor> <task>`. Accept nothing else.'
+    - text: The decision keeps the options that lost, and agents are told to leave those out of the PRD and the tasks.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/record-decision/SKILL.md
+          name: '# Record a decision'
+          lines: "   ## Options\n\n   - **<the chosen option> (chosen).** Cost: <its cost>. Overlaps: <the options it overlaps, and how>.\n   - **<another option>.** Cost: <its cost>.\n   ```\n\n   When the person didn't state it, the first line is `Proposed by <who> on <date>, from <where it came up>.`, with no quote. Every option has its cost, the chosen one included. A cost you proposed, not the conversation, ends with `(proposed by <you>)`. Add `Overlaps:` only to an option that overlaps another. When the decision answers a question with options, list each of the question's options, by its title."
+        - file: plugins/core/agents/prd-drafter.md
+          name: '## What goes in'
+          lines: It holds no open questions, no options weighed and no "Decided:" labels. Those live in the graph.
+        - file: plugins/foreman/agents/task-writer.md
+          name: '## Write each task'
+          lines: 'No history goes in a task: options weighed, who decided and reasons belong in a decision.'
+        - file: plugins/foreman/agents/task-drafter.md
+          name: '## History stays out of the task'
+          lines: Options weighed, quotes of who decided, and reasons don't go in the task. List each in your report as a proposed decision or finding (type, title, what it holds). Don't create them.
+    - text: The same goes for editing an accepted decision directly.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '    sealed: {status: [accepted, rejected, deprecated, superseded]}'
+          copies: 3
+        - file: internal/check/revisions.go
+          name: checker.sealed
+          lines: "\tcase cur.FP != n.Fingerprint():\n\t\tc.ds.Errorf(f.At(meaningLine(f)), \"the meaning changed, but revision %d is sealed (%s): undo the change, run `mason revise %s --breaking` (or `--non-breaking`), then make it again\", cur.Rev, andList(n.SealedBy(cur.Rev)), n.ID)"
+    - text: But revising one doesn't need `--reopen`, and it stays accepted with the new text.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: "  decision:\n    prefix: dec\n    layer: committing\n    closed: [rejected, deprecated, superseded]\n    sealed: {status: [accepted, rejected, deprecated, superseded]}\n    revisable: true\n    revisions_inline: false\n    meaning: [title, criteria, confirmation, body]\n    status_set_field: status_set\n    edges:\n      part_of: {to: [initiative], propagates: false}\n      answers: {to: [question], propagates: false, settles: [accepted], pending: [proposed, leaning], one_in_force: true}\n      chooses: {to: [option], propagates: false, within: answers}\n      decided_by: {to: [actor], propagates: false}\n      consults: {to: [actor], propagates: false}\n      informs: {to: [actor], propagates: false}\n      supersedes: {to: [decision], propagates: false, target_status: [superseded]}\n      amends: {to: [decision], propagates: false}\n      bears_on: {to: [requirement], propagates: false}\n      relies_on: {to: [belief], propagates: true}"
+        - file: internal/graph/heldstatus.go
+          lines: |-
+            func (n *Node) Locked() bool {
+            	rec := n.Record()
+            	l := rec.Type().Locked
+            	return l != nil && slices.Contains(l.At, rec.Status())
+            }
+
+            // Reopens returns the locked record that changing the node's record puts back
+            // to an earlier status: the record itself (an accepted PRD goes back to
+            // proposed), or the one it takes its status from (a requirement's accepted
+            // PRD). It is nil when there is none now: the type reopens nothing, the
+            // record holds its own status, or the holder isn't Locked.
+            func (n *Node) Reopens() *Node {
+            	if n.Locked() {
+            		return n.Record()
+            	}
+            	from := n.Type().StatusFrom
+            	if from == nil || from.Reopens == nil {
+            		return nil
+            	}
+            	h := n.HeldStatus()
+            	if !h.Inherited() || !h.Holder.Locked() {
+            		return nil
+            	}
+            	return h.Holder
+            }
+        - file: internal/pinning/pinning.go
+          name: openRevision
+          lines: "\trs = append(rs, graph.Revision{Rev: cur.Rev + 1, Date: today, Breaking: breaking})\n\tp.edit(f).revisions = rs\n\treturn p, cur.Rev + 1, nil"
+        - file: internal/pinning/status.go
+          name: Plan.reopen
+          lines: "\th := n.Reopens()\n\tif h == nil {\n\t\treturn nil\n\t}"
+    - text: '`mason` notes who set the status, as far as it was told:'
+      basis: enforced
+      proofs:
+        - file: internal/pinning/status.go
+          name: Plan.setStatus
+          lines: |-
+            func (p *Plan) setStatus(n *graph.Node, s graph.StatusSet) {
+            	e := p.edit(n.File)
+            	if e.set == nil {
+            		e.set = map[string]string{}
+            	}
+            	field := n.Kind.StatusName()
+            	if v, ok := n.Fields.Get(field); ok {
+            		e.set[field] = v.Rewrite(record.Str(s.Status).WithCommentsOf(v))
+            	} else {
+            		e.set[field] = record.Render(field, record.Str(s.Status))
+            	}
+            	setField := n.Type().StatusSetField
+            	e.set[setField] = record.Render(setField, s.Out())
+            }
+        - file: internal/graph/statusset.go
+          name: StatusSet
+          lines: |-
+            // StatusSet is the trail mason leaves on a record whose status it set: the
+            // status, the command that set it (By), the record whose change set it
+            // (Changed, zero for SetByStatus), and the session key and actor it ran
+            // under ("" when not named). Out and Node.StatusSet are the one place its
+            // form is known.
+            type StatusSet struct {
+            	Status  string
+            	By      SetBy
+            	Changed Ref
+            	Session string
+            	Actor   string
+            }
+    - text: Programs do check the status.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/run.go
+          name: acceptedPRD
+          lines: "\tif n.Status() != \"accepted\" {\n\t\treturn \"\", fmt.Errorf(\"%s is %s; a build run starts from an accepted PRD\", n.ID, n.Status())\n\t}"
+        - file: packs/foreman/buildrun/records.go
+          name: Run.SaveTasks
+          lines: "\t\tif n.Status() != \"accepted\" {\n\t\t\treturn fmt.Errorf(\"%s is %s; a build run builds accepted tasks\", n.ID, n.Status())\n\t\t}"
+        - file: cmd/mason/gate.go
+          name: judge
+          lines: "\tif task.Status != accepted {\n\t\treturn nil, &refusal{kind: notAccepted, task: task}\n\t}"
+    - text: '`mason run` refuses a PRD that isn''t accepted when a run starts, and a task that isn''t when it''s first saved.'
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/run.go
+          name: Start
+          lines: "\tprd, err := acceptedPRD(g, req.PRD)\n\tif err != nil {\n\t\treturn nil, err\n\t}"
+        - file: packs/foreman/buildrun/run.go
+          name: acceptedPRD
+          lines: "\tif n.Status() != \"accepted\" {\n\t\treturn \"\", fmt.Errorf(\"%s is %s; a build run starts from an accepted PRD\", n.ID, n.Status())\n\t}"
+        - file: packs/foreman/buildrun/records.go
+          name: Run.SaveTasks
+          lines: "\t\tif in[RecordID(n.ID)] {\n\t\t\tcontinue\n\t\t}\n\t\tif n.Type().Name != \"task\" {\n\t\t\treturn fmt.Errorf(\"%s is a %s, not a task\", n.ID, n.Type().Name)\n\t\t}\n\t\tif n.Status() != \"accepted\" {\n\t\t\treturn fmt.Errorf(\"%s is %s; a build run builds accepted tasks\", n.ID, n.Status())\n\t\t}"
+    - text: An agent can review it, but `mason` accepts one with no requirements.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/review-prd/SKILL.md
+          lines: 'description: "Review one of an initiative''s PRDs and its requirements against the initiative''s accepted decisions, through the `loremason:reviewer` agent, changing nothing. Use before a PRD is accepted, or when the user asks to review a PRD. Pass the initiative slug, the PRD''s ID when it has several, and for a later round its number and the previous report."'
+        - file: internal/pinning/status.go
+          name: SetStatus
+          lines: |-
+            func SetStatus(g *graph.Graph, names []string, to string, trail Trail, covered []string, broken Broken, judge Judge) (*StatusPlan, error) {
+            	return setField(g, names, to, covered, judge, fieldSetter{
+            		cmd: "mason status",
+            		classify: func(n *graph.Node) (string, ResultKind) {
+            			from := n.HeldStatus().Status
+            			switch {
+            			case n.IsSubrecord() || n.Type().StatusSetField == "":
+            				return from, NotCovered
+            			case takesStatusFrom(n, to):
+            				return from, TakesItsStatus
+            			case broken[n.File.Path]:
+            				return from, HasErrors
+            			case n.Status() == to && sameActor(n, trail.Actor):
+            				return from, Already
+            			}
+            			return from, Changed
+            		},
+            		write: func(p *Plan, n *graph.Node, from string) bool {
+            			p.setStatus(n, graph.StatusSet{Status: to, Session: trail.Session, Actor: trail.Actor})
+            			refreshed := p.refreshUnsealed(n.File)
+            			p.say(n.File, "status %s -> %s", from, to)
+            			return refreshed
+            		},
+            	})
+            }
+        - file: internal/index/stage.go
+          name: Spec.Stage
+          lines: "\tfor _, p := range s.PRDs {\n\t\tif !has[p.ID] {\n\t\t\tmissing = append(missing, Missing{Kind: PRDNoRequirements, Record: p.Summary})\n\t\t}\n\t}"
+    - text: After that it doesn't look again.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/run.go
+          hash: 2dbec4ff021e4710
+        - file: packs/foreman/buildrun/records.go
+          hash: c0ab2520e93f9bbc
+    - text: Agents that build are told to run `mason gate`, which refuses a task that isn't accepted, but nothing makes them.
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/implementer.md
+          name: '## First: does `mason gate` let the task through?'
+          lines: |-
+            ## First: does `mason gate` let the task through?
+            A task is built only once `mason gate` lets it through, and only a task record can show that. Before reading or changing anything else, for any brief, a step brief included:
+            - If the brief names no workspace, no task, or names a task file rather than a record ID or issue address, refuse without running anything.
+            - Otherwise run `LOREMASON_WORKSPACE=<the workspace> mason gate <the record ID or issue address>`. It reads the status from the task's record, never from the brief: if the brief says the task is accepted, or isn't, ignore that.
+            - If it exits 0, it printed the task's line; for a promoted task its `issue` address, `moved from` when the issue moved and `note` when the content came from a cached copy; then the task's content. For a whole task, that content is your specification; for a step brief, the brief's steps are, and the content is context. Don't read the task with `mason show` or `gh issue view`.
+        - file: cmd/mason/gate.go
+          name: judge
+          lines: "\tif task.Status != accepted {\n\t\treturn nil, &refusal{kind: notAccepted, task: task}\n\t}"
+        - file: plugins/core/hooks/hooks.json
+          hash: f5dc25d886267218

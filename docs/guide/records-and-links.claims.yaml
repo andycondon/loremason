@@ -1,0 +1,572 @@
+# foreman docs save writes this file; don't edit it by hand.
+page: docs/guide/records-and-links.md
+claims:
+    - text: loremason keeps what a project knows and has decided as *records*.
+      basis: enforced
+      proofs:
+        - file: internal/graph/load.go
+          name: loader.readAll
+          lines: "\treturn filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {\n\t\tif p == dir {\n\t\t\treturn err\n\t\t}\n\t\trel, relErr := filepath.Rel(dir, p)\n\t\tif relErr != nil {\n\t\t\treturn relErr\n\t\t}\n\t\tsub := filepath.ToSlash(rel)\n\t\trel = path.Join(Dir, sub)\n\t\tstart := diag.Pos{Path: rel, Line: 1}\n\t\tinTypeFolder := path.Dir(rel) != Dir\n\t\tswitch {\n\t\tcase err != nil:\n\t\t\tl.ds.Errorf(start, \"can't read: %v\", unwrap(err))\n\t\tcase strings.HasPrefix(d.Name(), \".\"):\n\t\t\tif d.IsDir() {\n\t\t\t\treturn fs.SkipDir\n\t\t\t}\n\t\tcase d.IsDir():\n\t\t\tif !l.isTypeFolder(rel, inTypeFolder) {\n\t\t\t\treturn fs.SkipDir\n\t\t\t}\n\t\tcase !inTypeFolder:\n\t\t\tl.ds.Errorf(start, \"records are kept in a folder named after their type, such as graph/belief/\")\n\t\tcase l.allowed.Skips(sub, p, d):\n\t\t\t// a file the workspace allows beside its records\n\t\tcase !isRegularFile(p, d) || path.Ext(rel) != \".md\":\n\t\t\tl.ds.Errorf(start, \"only record files (<id>.md) belong here\")\n\t\tdefault:\n\t\t\tl.read(p, rel)\n\t\t}\n\t\treturn nil\n\t})"
+    - text: Each is a markdown file about one thing, such as a question or a task, with links to other records.
+      basis: enforced
+      proofs:
+        - file: internal/graph/load.go
+          name: loader.readAll
+          lines: "\t\tcase l.allowed.Skips(sub, p, d):\n\t\t\t// a file the workspace allows beside its records\n\t\tcase !isRegularFile(p, d) || path.Ext(rel) != \".md\":\n\t\t\tl.ds.Errorf(start, \"only record files (<id>.md) belong here\")\n\t\tdefault:\n\t\t\tl.read(p, rel)\n\t\t}"
+        - file: internal/graph/load.go
+          name: loader.addEdges
+          lines: "\tfor _, name := range slices.Sorted(maps.Keys(defs)) {\n\t\tvalue, _ := from.Fields.Get(name)\n\t\tfor _, item := range value.Items() {\n\t\t\ttarget, s := item, LinkState{}\n\t\t\tm, isMap := item.Map()\n\t\t\tif isMap {\n\t\t\t\ttarget, _ = m.Get(\"to\")\n\t\t\t\ts = readLink(m)\n\t\t\t}\n\t\t\tto, at, ok := ref(from.File, target)\n\t\t\tif !ok {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tedge := &Edge{From: from, Name: name, Def: defs[name], To: to, State: s, At: at, Item: item}\n\t\t\tl.g.Edges = append(l.g.Edges, edge)"
+    - text: The examples come from a project about `validate`, a program that checks the files in a folder.
+      basis: enforced
+      proofs:
+        - file: testdata/worked-example/graph/prd/prd_4e8gam.md
+          lines: People run validate on folders they don't control. It should always finish.
+        - file: internal/check/check_test.go
+          name: TestWorkedExampleIsValid
+          lines: |-
+            func TestWorkedExampleIsValid(t *testing.T) {
+            	if _, got := run(t, "../../testdata/worked-example"); got != "" {
+            		t.Error(got)
+            	}
+            }
+    - text: '| A question to settle later | "Capture this question" |'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/capture-question/SKILL.md
+          lines: 'description: Record open questions in the graph. Use when the user raises a question to settle later, or asks to capture, log or track questions for an initiative.'
+    - text: '| A choice you''ve made | "Record this decision" |'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/record-decision/SKILL.md
+          lines: 'description: Record a decision from the conversation as proposed, with who stated or proposed it, the choice, why, and the options with their costs. Use when the user states or settles on a choice, asks to record, log or propose a decision, or another skill hands you a decision to write.'
+    - text: '| Something you learned | "Record this finding" |'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/record-finding/SKILL.md
+          lines: 'description: Record a finding, something learned that a later session would want. Use when you learn a fact, constraint or surprise worth keeping, or the user asks you to note, record or save what was found.'
+    - text: '| A loose thought | "Capture this idea" |'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/capture-idea/SKILL.md
+          lines: 'description: Record an idea from the conversation as an open idea record, part of an initiative. Use when the user voices a loose thought worth keeping before the PRD, or asks to capture, note or keep an idea.'
+    - text: '| Work to be done | "Create a task for this" |'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/new-task/SKILL.md
+          lines: 'description: Create a task record for a piece of work, with its intent, value, scope and Gherkin acceptance criteria. Use when the user wants to write one task now; when there is a conversation to draw on, use `foreman:draft-task`, from the foreman plugin, instead.'
+    - text: A decision or task starts as `proposed`.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: "    template: |\n      status: proposed"
+          copies: 4
+        - file: schema/types.yaml
+          lines: "    template: |\n      status: proposed"
+          copies: 4
+        - file: internal/graph/create.go
+          name: Render
+          lines: "\tfor _, f := range t.Template {\n\t\tinTemplate[f.Name] = true\n\t\tif _, ok := links[f.Name]; ok {\n\t\t\theader.WriteString(link(f.Name))\n\t\t\tcontinue\n\t\t}\n\t\tvalue := f.Value\n\t\tswitch f.Placeholder {\n\t\tcase \"\": // a fixed value\n\t\tcase registry.PlaceholderTitle:\n\t\t\tvalue = record.Str(title)\n\t\tcase registry.PlaceholderSlug:\n\t\t\tvalue = record.Str(slug(title, rid))\n\t\tcase registry.PlaceholderToday:\n\t\t\tvalue = record.Date(now.Format(time.DateOnly))\n\t\tcase registry.PlaceholderNow:\n\t\t\tvalue = record.Date(now.Format(time.RFC3339))\n\t\tdefault:\n\t\t\tpanic(fmt.Sprintf(\"graph: no value for placeholder {%s}\", f.Placeholder))\n\t\t}\n\t\theader.WriteString(record.Render(f.Name, value))\n\t}"
+    - text: If you agree with it, accept it with `mason status accepted <id>`.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/status.go
+          name: statusCmd
+          lines: "\t\t\treturn setRecords(env, func(reg *registry.Registry, before *check.Result, judge pinning.Judge) (*pinning.StatusPlan, error) {\n\t\t\t\treturn pinning.SetStatus(before.Graph, args[1:], args[0], pinning.Trail{Session: key, Actor: actor}, reg.StatusSetTypes(), before.Broken(), judge)\n\t\t\t})"
+        - file: schema/types.yaml
+          lines: '    status_set_field: status_set'
+          copies: 7
+        - file: schema/types.yaml
+          lines: '    status_set_field: status_set'
+          copies: 7
+        - file: schema/common.json
+          lines: "    \"maturity\": {\n      \"enum\": [\n        \"proposed\",\n        \"leaning\",\n        \"accepted\",\n        \"rejected\",\n        \"deprecated\",\n        \"superseded\"\n      ]\n    },"
+    - text: '`mason show` prints one record, then its links in both directions (shortened here):'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/query.go
+          name: showCmd
+          lines: "\t\t\t\tfmt.Fprintln(w, f.line(summary))\n\t\t\t\tfor _, s := range d.Shown {\n\t\t\t\t\tfmt.Fprintf(w, \"%s  %s\\n\", s.Name, s.Value)\n\t\t\t\t}\n\t\t\t\tif d.StatusFrom != \"\" {\n\t\t\t\t\tfmt.Fprintf(w, \"status  %s (from %s)\\n\", d.Status, d.StatusFrom)\n\t\t\t\t}\n\t\t\t\tif d.StatusSet != nil {\n\t\t\t\t\tfmt.Fprintln(w, setByLine(*d.StatusSet))\n\t\t\t\t}\n\t\t\t\tif sh.State != \"\" {\n\t\t\t\t\tfmt.Fprintln(w, \"state  \"+sh.State)\n\t\t\t\t}\n\t\t\t\tif sh.Notice != \"\" {\n\t\t\t\t\tfmt.Fprintln(w, sh.Notice)\n\t\t\t\t}\n\t\t\t\tbody := d.Body\n\t\t\t\tif sh.HasContent() {\n\t\t\t\t\tbody = sh.Body\n\t\t\t\t}\n\t\t\t\tif body = strings.TrimSpace(body); body != \"\" {\n\t\t\t\t\tfmt.Fprintf(w, \"\\n%s\\n\", body)\n\t\t\t\t}\n\t\t\t\tprintEntries(w, f, d.Entries)\n\t\t\t\tprintLinks(w, f, \"links out:\", d.Out)\n\t\t\t\tprintLinks(w, f, \"links in:\", d.In)"
+    - text: req_5txk3a  requirement  accepted  Unreadable files are reported clearly
+      basis: enforced
+      proofs:
+        - file: cmd/mason/query.go
+          name: showCmd
+          lines: "\t\t\t\tfmt.Fprintln(w, f.line(summary))"
+        - file: testdata/worked-example/graph/requirement/req_5txk3a.md
+          lines: |-
+            id: req_5txk3a
+            title: Unreadable files are reported clearly
+            statement: validate reports unreadable files clearly
+            part_of: prd_4e8gam
+        - file: testdata/worked-example/graph/prd/prd_4e8gam.md
+          lines: 'status: accepted'
+    - text: part_of  prd_4e8gam  prd  accepted  A validate that never crashes
+      basis: enforced
+      proofs:
+        - file: cmd/mason/query.go
+          name: showCmd
+          lines: "\t\t\t\tprintLinks(w, f, \"links out:\", d.Out)"
+        - file: testdata/worked-example/graph/requirement/req_5txk3a.md
+          lines: 'part_of: prd_4e8gam'
+        - file: testdata/worked-example/graph/prd/prd_4e8gam.md
+          lines: |-
+            id: prd_4e8gam
+            title: A validate that never crashes
+            status: accepted
+    - text: implements  task_9w4hzd  task  accepted  Report unreadable files clearly
+      basis: enforced
+      proofs:
+        - file: cmd/mason/query.go
+          name: showCmd
+          lines: "\t\t\t\tprintLinks(w, f, \"links in:\", d.In)"
+        - file: testdata/worked-example/graph/task/task_9w4hzd.md
+          lines: |-
+            id: task_9w4hzd
+            title: Report unreadable files clearly
+            status: accepted
+            part_of: ini_2m8vqe
+            implements: [req_5txk3a]
+    - text: '`robust-validate` is the short name of an *initiative*, the piece of work that the task belongs to.'
+      basis: enforced
+      proofs:
+        - file: testdata/worked-example/graph/initiative/ini_2m8vqe.md
+          lines: |-
+            id: ini_2m8vqe
+            title: Make validate robust
+            slug: robust-validate
+        - file: internal/graph/create.go
+          name: Graph.initiativeBySlug
+          lines: |-
+            func (g *Graph) initiativeBySlug(e registry.Edge, slug string) *Node {
+            	for _, n := range g.nodes {
+            		if n.Kind.Name == "initiative" && e.Allows(n.Kind) && n.Fields.Text("slug") == slug {
+            			return n
+            		}
+            	}
+            	return nil
+            }
+        - file: schema/types.yaml
+          lines: '      part_of: {to: [initiative], propagates: false}'
+          copies: 8
+    - text: Open the file it names and replace the template with your text.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/new.go
+          name: newCmd
+          lines: "\t\t\tfmt.Fprintln(env.Stdout, filepath.Join(w.Root, filepath.FromSlash(created.Path)))"
+        - file: internal/graph/create.go
+          name: Render
+          lines: "\tbody := t.Body\n\tif opts.Body != \"\" {\n\t\tbody = strings.TrimRight(opts.Body, \"\\n\") + \"\\n\"\n\t}\n\tbody = withEmptyList(t, body)\n\tvar b strings.Builder\n\tb.WriteString(\"---\\n\" + header.String() + \"---\\n\")\n\tif body != \"\" {\n\t\tb.WriteString(\"\\n\" + body)\n\t}"
+    - text: Run `mason sync`, which fills in the parts loremason looks after.
+      basis: enforced
+      proofs:
+        - file: internal/pinning/pinning.go
+          name: Sync
+          lines: "\t\tp.writeList(g, f)\n\t\tp.unlist(f)\n\t\tif f.Node.Revisable() {\n\t\t\trevs[f.Node] = p.recordRevision(f, today)\n\t\t}\n\t\tif f.Type.Fixed {\n\t\t\tp.recordFixed(f)\n\t\t}\n\t}\n\tfor _, e := range g.Edges {\n\t\tif e.Pinnable() && !broken[e.From.File.Path] && !broken[e.Target.File.Path] && !unwritten[e.From.File] {\n\t\t\tp.pin(e, revs[e.Target])\n\t\t}\n\t}\n\tp.recordAcked(g, broken, unwritten)\n\tp.dropHeldStatus(g, broken, unwritten)\n\treturn p"
+    - text: Run `mason validate`, which reports mistakes.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/validate.go
+          name: validate
+          lines: "\tall := append(diag.List{}, res.Diagnostics...)\n\tall = append(all, check.HeldFilesOnDisk(disk, res.Graph)...)\n\tall.Sort()\n\tfor _, d := range all {\n\t\tfmt.Fprintln(env.Stdout, d)\n\t}\n\terrs, warnings := all.Count()\n\tfmt.Fprintf(env.Stdout, \"%s: %s, %s\\n\", words.Plural(res.Records, \"record\"), words.Plural(errs, \"error\"), words.Plural(warnings, \"warning\"))\n\tif errs > 0 {\n\t\treturn cli.ErrFailed\n\t}\n\treturn nil"
+    - text: When you edit a file yourself, nothing runs the last two for you.
+      basis: enforced
+      proofs:
+        - file: plugins/core/hooks/hooks.json
+          hash: f5dc25d886267218
+        - file: plugins/core/hooks/session-start
+          hash: 30a4566b02dc7567
+    - text: 'Each line names the file, the line and the problem (wrapped here):'
+      basis: enforced
+      proofs:
+        - file: internal/diag/diag.go
+          name: Diagnostic.String
+          lines: |-
+            func (d Diagnostic) String() string {
+            	level := "error"
+            	if d.Severity == Warning {
+            		level = "warning"
+            	}
+            	return fmt.Sprintf("%s:%d: %s: %s", d.Path, d.Line, level, d.Msg)
+            }
+    - text: 'graph/task/task_2m6ze4.md:4: error: `status` is `approved`; it must be one of'
+      basis: enforced
+      proofs:
+        - file: internal/check/shape.go
+          name: notAllowed
+          lines: "\tcase string:\n\t\treturn fmt.Sprintf(\"`%s` is `%s`; it must be one of %s%s\", fl.at, got, allowed, suggest.Hint(suggest.Near(got, want)))"
+        - file: internal/diag/diag.go
+          name: Diagnostic.String
+          lines: |-
+            func (d Diagnostic) String() string {
+            	level := "error"
+            	if d.Severity == Warning {
+            		level = "warning"
+            	}
+            	return fmt.Sprintf("%s:%d: %s: %s", d.Path, d.Line, level, d.Msg)
+            }
+    - text: proposed, leaning, accepted, rejected, deprecated, superseded
+      basis: enforced
+      proofs:
+        - file: schema/common.json
+          lines: "    \"maturity\": {\n      \"enum\": [\n        \"proposed\",\n        \"leaning\",\n        \"accepted\",\n        \"rejected\",\n        \"deprecated\",\n        \"superseded\"\n      ]\n    },"
+        - file: schema/task.json
+          lines: "    \"status\": {\n      \"$ref\": \"common.json#/$defs/maturity\"\n    },"
+    - text: 'graph/task/task_2m6ze4.md:8: error: unknown field `implemets`; did you mean'
+      basis: enforced
+      proofs:
+        - file: internal/check/shape.go
+          name: unknownField
+          lines: |-
+            // unknownField explains a field the schema doesn't have.
+            func unknownField(fl failure, name string) string {
+            	topLevel := len(fl.at) == 0
+            	if topLevel && name == "type" {
+            		return "unknown field `type`; the type comes from the ID's prefix, so remove it"
+            	}
+            	var known []string
+            	if fl.schema != nil {
+            		known = slices.Sorted(maps.Keys(fl.schema.Properties))
+            	}
+            	where := ""
+            	if !topLevel {
+            		where = fmt.Sprintf(" in `%s`", fl.at)
+            	}
+            	hint := suggest.Hint(suggest.Near(name, known))
+            	switch {
+            	case hint != "":
+            	case topLevel:
+            		hint = "; fields the schema doesn't know go under `extra`"
+            	default:
+            		hint = "; known fields are " + strings.Join(known, ", ")
+            	}
+            	return fmt.Sprintf("unknown field `%s`%s%s", name, where, hint)
+            }
+        - file: internal/diag/diag.go
+          name: Diagnostic.String
+          lines: |-
+            func (d Diagnostic) String() string {
+            	level := "error"
+            	if d.Severity == Warning {
+            		level = "warning"
+            	}
+            	return fmt.Sprintf("%s:%d: %s: %s", d.Path, d.Line, level, d.Msg)
+            }
+    - text: Correct the errors and run `mason sync` again, because it skips a file with errors like these.
+      basis: enforced
+      proofs:
+        - file: internal/pinning/pinning.go
+          name: Sync
+          lines: "\tfor _, f := range g.Files {\n\t\tif broken[f.Path] {\n\t\t\tp.Skipped = append(p.Skipped, f.Path)\n\t\t\tcontinue\n\t\t}"
+        - file: internal/check/check.go
+          name: Result.Broken
+          lines: |-
+            func (r *Result) Broken() map[string]bool {
+            	broken := map[string]bool{}
+            	for _, d := range r.Diagnostics {
+            		if d.Severity == diag.Error {
+            			broken[d.Path] = true
+            		}
+            	}
+            	return broken
+            }
+        - file: internal/check/shape.go
+          name: checker.schemaError
+          lines: "\tif k, ok := e.ErrorKind.(*kind.AdditionalProperties); ok {\n\t\tfor _, name := range k.Properties {\n\t\t\tc.ds.Errorf(f.At(f.Node.Fields.LineOf(fl.at.Field(name))), \"%s\", unknownField(fl, name))\n\t\t}\n\t\treturn\n\t}\n\tif msg, ok := c.unlist(f, fl, e.ErrorKind); ok {\n\t\tc.ds.Fixablef(fl.pos, \"%s\", msg)\n\t\treturn\n\t}\n\tc.ds.Errorf(fl.pos, \"%s\", explain(fl, e.ErrorKind))"
+    - text: A warning may be fine as it is.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/validate.go
+          name: validate
+          lines: "\terrs, warnings := all.Count()\n\tfmt.Fprintf(env.Stdout, \"%s: %s, %s\\n\", words.Plural(res.Records, \"record\"), words.Plural(errs, \"error\"), words.Plural(warnings, \"warning\"))\n\tif errs > 0 {\n\t\treturn cli.ErrFailed\n\t}\n\treturn nil"
+        - file: internal/check/check.go
+          name: checker.duplicates
+          lines: "\t\tif earlier := first[id.Key]; earlier != nil {\n\t\t\tc.ds.Warnf(id.At, \"same %s as %s; if they're the same thing, use that record instead\", andList(id.Fields), earlier.Node.ID)"
+    - text: If other work is built on the record, or it's an accepted decision or requirement, `mason validate` may say that "the meaning changed, but revision 1 is sealed".
+      basis: enforced
+      proofs:
+        - file: internal/check/revisions.go
+          name: checker.sealed
+          lines: "\tcase cur.FP != n.Fingerprint():\n\t\tc.ds.Errorf(f.At(meaningLine(f)), \"the meaning changed, but revision %d is sealed (%s): undo the change, run `mason revise %s --breaking` (or `--non-breaking`), then make it again\", cur.Rev, andList(n.SealedBy(cur.Rev)), n.ID)"
+        - file: internal/graph/graph.go
+          lines: |-
+            func (n *Node) Seals(rev int) (active, pending []Seal) {
+            	var seen []string
+            	for _, e := range n.Incoming {
+            		if id := e.From.Record().ID; e.Seals() && e.State.Pin.Rev == rev && !slices.Contains(seen, id) {
+            			seen = append(seen, id)
+            			active = append(active, Seal{By: e})
+            		}
+            	}
+            	cur := n.Current()
+            	if cur == nil || cur.Rev != rev || n.IsSubrecord() {
+            		return active, nil
+            	}
+            	if cur.Implicit || cur.FP.IsZero() {
+            		return active, n.stateSeals()
+            	}
+            	return append(active, n.stateSeals()...), nil
+            }
+
+            // stateSeals are the seals the type's sealed key gives the node as it is now,
+            // whether or not its revision's fingerprint has been recorded.
+            func (n *Node) stateSeals() []Seal {
+            	s := n.Type().Sealed
+            	var seals []Seal
+            	if h := n.HeldStatus(); h.Status != "" && slices.Contains(s.Status, h.Status) {
+            		seals = append(seals, Seal{Status: h.Status, Holder: h.Holder, of: n.Record()})
+            	}
+            	if s.Settled && n.settledByAnswer() {
+            		seals = append(seals, Seal{Answered: true})
+            	}
+            	return seals
+            }
+        - file: schema/types.yaml
+          lines: '    sealed: {status: [accepted, rejected, deprecated, superseded]}'
+          copies: 3
+        - file: schema/types.yaml
+          lines: '    sealed: {status: [accepted, rejected, deprecated, superseded]}'
+          copies: 3
+    - text: Undo the edit and open a revision first, as [Keeping work up to date](staying-current.md) shows.
+      basis: enforced
+      proofs:
+        - file: internal/check/revisions.go
+          name: checker.sealed
+          lines: "\tcase cur.FP != n.Fingerprint():\n\t\tc.ds.Errorf(f.At(meaningLine(f)), \"the meaning changed, but revision %d is sealed (%s): undo the change, run `mason revise %s --breaking` (or `--non-breaking`), then make it again\", cur.Rev, andList(n.SealedBy(cur.Rev)), n.ID)"
+        - file: internal/pinning/pinning.go
+          name: openRevision
+          lines: "\tcase !cur.FP.IsZero() && cur.FP != fp:\n\t\treturn nil, 0, fmt.Errorf(\"the meaning of %s already changed after revision %d was pinned; undo the change first, so the old wording can be kept\", n.ID, cur.Rev)"
+    - text: To drop a task, decision, plan, PRD (product requirements document) or requirement, run `mason status rejected <id>`.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/status.go
+          name: statusCmd
+          lines: "\t\t\treturn setRecords(env, func(reg *registry.Registry, before *check.Result, judge pinning.Judge) (*pinning.StatusPlan, error) {\n\t\t\t\treturn pinning.SetStatus(before.Graph, args[1:], args[0], pinning.Trail{Session: key, Actor: actor}, reg.StatusSetTypes(), before.Broken(), judge)\n\t\t\t})"
+        - file: schema/types.yaml
+          lines: '    closed: [rejected, deprecated, superseded]'
+          copies: 5
+        - file: schema/types.yaml
+          lines: '    status_set_field: status_set'
+          copies: 7
+        - file: schema/types.yaml
+          lines: '    closed: [rejected, deprecated, superseded]'
+          copies: 5
+        - file: schema/types.yaml
+          lines: '    status_set_field: status_set'
+          copies: 7
+        - file: schema/types.yaml
+          lines: '    closed: [rejected, deprecated, superseded]'
+          copies: 5
+        - file: schema/types.yaml
+          lines: '    status_set_field: status_set'
+          copies: 7
+        - file: schema/types.yaml
+          lines: '    closed: [rejected, deprecated, superseded]'
+          copies: 5
+        - file: schema/types.yaml
+          lines: '    status_set_field: status_set'
+          copies: 7
+        - file: schema/types.yaml
+          lines: '    closed: [rejected, deprecated, superseded]'
+          copies: 5
+        - file: schema/types.yaml
+          lines: '    status_set_field: status_set'
+          copies: 7
+    - text: For an idea, use `dropped`.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/status.go
+          name: statusCmd
+          lines: "\t\t\treturn setRecords(env, func(reg *registry.Registry, before *check.Result, judge pinning.Judge) (*pinning.StatusPlan, error) {\n\t\t\t\treturn pinning.SetStatus(before.Graph, args[1:], args[0], pinning.Trail{Session: key, Actor: actor}, reg.StatusSetTypes(), before.Broken(), judge)\n\t\t\t})"
+        - file: schema/types.yaml
+          lines: "    closed: [dropped]\n    status_set_field: status_set"
+        - file: schema/idea.json
+          lines: "      \"enum\": [\n        \"open\",\n        \"dropped\"\n      ]\n    },\n    \"part_of\": {"
+    - text: Don't delete the file, because links to it would break.
+      basis: enforced
+      proofs:
+        - file: internal/check/check.go
+          name: checker.target
+          lines: |-
+            func (c *checker) target(e *graph.Edge) {
+            	n := e.Target
+            	switch {
+            	case n == nil:
+            		c.ds.Errorf(e.At.Pos, "`%s` points at `%s`, which doesn't exist%s", e.At.Field, e.To, c.missingHint(e.To))
+    - text: '`mason sync` writes it from the requirement records and replaces what you typed there.'
+      basis: enforced
+      proofs:
+        - file: internal/pinning/pinning.go
+          name: Plan.writeList
+          lines: |-
+            func (p *Plan) writeList(g *graph.Graph, f *graph.File) {
+            	n := f.Node
+            	if !n.InForce() || g.MembersUnread(n) {
+            		return
+            	}
+            	lb, ok := n.BodyWithList()
+            	if !ok {
+            		return
+            	}
+            	m, _ := n.MemberList()
+            	heading := n.Type().List.Heading
+            	switch lb.How {
+            	case graph.ListCurrent:
+            		return
+            	case graph.ListLeftSealed:
+            		if lb.Would == graph.ListReplacedSection {
+            			p.warn(f, "%s has a hand-kept %s section, and replacing it with the %s would change revision %d, which is sealed; run `mason revise --non-breaking %s`, then mason sync", n.ID, heading, m.What(), n.Current().Rev, n.ID)
+            		} else {
+            			p.warn(f, "writing the %s of %s would change revision %d, which is sealed; run `mason revise --non-breaking %s`, then mason sync", m.What(), n.ID, n.Current().Rev, n.ID)
+            		}
+            		return
+            	case graph.ListBroken:
+            		p.warn(f, "the %s of %s has lost a marker, so it is left as it is; put the marker back, then run mason sync", m.What(), n.ID)
+            		return
+            	case graph.ListInOpenFence:
+            		p.warn(f, "%s's body ends inside fenced code, so the %s is not added; close the fence, then run mason sync", n.ID, m.What())
+            		return
+            	case graph.ListRewritten:
+            		p.say(f, "rewrite the %s", m.What())
+            	case graph.ListAppended:
+            		p.say(f, "write the %s", m.What())
+            	case graph.ListReplacedSection:
+            		p.say(f, "replace the hand-kept %s section with the %s", heading, m.What())
+            	}
+            	body := lb.Body
+            	p.edit(f).body = &body
+            }
+        - file: schema/types.yaml
+          lines: '    list: {type: requirement, edge: part_of, field: statement, heading: Requirements}'
+    - text: Change the requirement's own file instead.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '    list: {type: requirement, edge: part_of, field: statement, heading: Requirements}'
+        - file: schema/types.yaml
+          lines: '      statement: {title}'
+    - text: '`mason pages` writes them from the records, so your edits there are lost.'
+      basis: enforced
+      proofs:
+        - file: internal/page/plan.go
+          name: Plan
+          lines: "\t\to, err := x.Overview(slug)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\twant, err := README(o, shown)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}"
+        - file: internal/page/plan.go
+          name: Plan
+          lines: "\t\tcase !bytes.Equal(lf(got), want):\n\t\t\tp.write(page, want, \"rewrite the page\")\n\t\t\tgenerated[slug] = true"
+    - text: Its text is only in the issue.
+      basis: enforced
+      proofs:
+        - file: internal/pinning/pinning.go
+          name: Hollow
+          lines: "\tbody := fmt.Sprintf(\"\\nPromoted to [%s](%s).\\n\", artifact.Fields.Text(\"title\"), url)\n\te := p.edit(f)\n\te.set = map[string]string{tracked: record.Render(tracked, link)}\n\tif f.Type.Progress != nil {\n\t\te.remove = []string{f.Type.Progress.Field}\n\t}\n\te.body = &body\n\tif f.Type.Progress != nil {\n\t\tp.say(f, \"link to %s, drop %s, and replace the body with a line pointing at the issue\", artifact.ID, f.Type.Progress.Field)\n\t} else {\n\t\tp.say(f, \"link to %s and replace the body with a line pointing at the issue\", artifact.ID)\n\t}"
+    - text: Change it there.
+      basis: enforced
+      proofs:
+        - file: internal/check/tracked.go
+          name: checker.tracked
+          lines: "\tconst lead = \"a promoted task holds only its title, its links and its issue link; \"\n\tlines := 0\n\tfor _, l := range strings.Split(f.Record.Body, \"\\n\") {\n\t\tif strings.TrimSpace(l) != \"\" {\n\t\t\tlines++\n\t\t}\n\t}\n\tif lines > 1 {\n\t\tc.ds.Contentf(f.At(f.Record.BodyLine), lead+\"its content belongs in the issue\")\n\t}"
+    - text: Git can merge cleanly and still leave a link to a record that one branch deleted.
+      basis: enforced
+      proofs:
+        - file: internal/check/check.go
+          name: checker.target
+          lines: |-
+            func (c *checker) target(e *graph.Edge) {
+            	n := e.Target
+            	switch {
+            	case n == nil:
+            		c.ds.Errorf(e.At.Pos, "`%s` points at `%s`, which doesn't exist%s", e.At.Field, e.To, c.missingHint(e.To))
+        - file: internal/graph/load.go
+          name: LoadWith
+          lines: "\tfor _, e := range l.g.Edges {\n\t\te.From.Outgoing = append(e.From.Outgoing, e)\n\t\tif e.Target = l.g.Resolve(e.To); e.Target != nil {\n\t\t\te.Target.Incoming = append(e.Target.Incoming, e)\n\t\t}\n\t}"
+    - text: Claude is told to give you the record's ID.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/capture-question/SKILL.md
+          name: '# Capture questions'
+          lines: 5. Report each new question's ID, in the order given.
+        - file: plugins/core/skills/record-decision/SKILL.md
+          name: '# Record a decision'
+          lines: '9. Report the new decision''s ID and title, and show the user the options it records, each with its cost, the chosen one marked. Say it is `proposed`: they accept it with `mason status accepted <id>`, or change it. When it supersedes a decision, say they mark that one `superseded` with `mason status` when they accept the new one.'
+        - file: plugins/core/skills/record-finding/SKILL.md
+          name: '# Record a finding'
+          lines: 5. Report the new finding's ID.
+        - file: plugins/core/skills/capture-idea/SKILL.md
+          name: '# Capture an idea'
+          lines: '6. Report the new idea''s ID and title, and the initiative it is part of. Say it is `open`: the person drops it with `mason status dropped <id>`, and a PRD takes it in by linking to it with `draws_on`.'
+        - file: plugins/core/skills/new-task/SKILL.md
+          name: '# New task'
+          lines: 8. Report the new task's ID.
+    - text: 'Read what it wrote: loremason can''t tell whether it makes sense.'
+      basis: enforced
+      proofs:
+        - file: internal/check/check.go
+          hash: 913c5649090aab2a
+        - file: internal/check/sections.go
+          hash: 5d823995bc2d68da
+    - text: '`mason find` searches titles and the text below the header, not a question''s wording.'
+      basis: enforced
+      proofs:
+        - file: internal/index/build.go
+          name: tables
+          lines: CREATE VIRTUAL TABLE nodes_fts USING fts5(id UNINDEXED, title, body);
+        - file: internal/index/build.go
+          name: writer.nodes
+          lines: "\t\t\ttitle, body, header := n.Fields.Text(\"title\"), \"\", \"\"\n\t\t\tif n.File.Record != nil && !n.IsSubrecord() {\n\t\t\t\tbody = n.File.Record.Body\n\t\t\t\tdata, err := json.Marshal(n.File.Record.Data) // sorted keys, so the same on every build"
+        - file: internal/index/build.go
+          name: writer.nodes
+          lines: "\t\t\t\tif title == \"\" {\n\t\t\t\t\ttitle = n.ID\n\t\t\t\t}\n\t\t\t\tftsTitle, ftsBody := title, body\n\t\t\t\tif n.Tracked() {\n\t\t\t\t\tif c, ok := w.snap.Copy(n.TrackedURL()); ok {\n\t\t\t\t\t\tftsTitle, ftsBody = title+\"\\n\"+c.Title, body+\"\\n\\n\"+c.Body\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\tif _, err := fts.Exec(n.ID, ftsTitle, ftsBody); err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}"
+        - file: internal/index/query.go
+          name: Index.Find
+          lines: |-
+            func (x *Index) Find(words string) ([]Summary, error) {
+            	var terms []string
+            	for _, w := range Words(words) {
+            		terms = append(terms, `"`+w+`"`)
+            	}
+            	if len(terms) == 0 {
+            		return nil, nil
+            	}
+            	rows, err := x.db.Query(`SELECT `+summaryCols+` FROM nodes n
+            		WHERE n.id IN (SELECT id FROM nodes_fts WHERE nodes_fts MATCH ?) ORDER BY n.id`, strings.Join(terms, " "))
+            	if err != nil {
+        - file: schema/types.yaml
+          lines: '    meaning: [question]'
+    - text: '`mason new task --help` lists the flags for links.'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/new.go
+          name: newCmd
+          lines: "\t\tif typ != nil {\n\t\t\tfor _, name := range slices.Sorted(maps.Keys(typ.Edges)) {\n\t\t\t\tr := &refs{}\n\t\t\t\tlinks[name] = r\n\t\t\t\tagain := \"; repeatable\"\n\t\t\t\tswitch most := typ.MaxLinks(name); {\n\t\t\t\tcase most == 1:\n\t\t\t\t\tagain = \"; once\" // its field holds one link\n\t\t\t\tcase most > 1:\n\t\t\t\t\tagain = fmt.Sprintf(\"; up to %d times\", most)\n\t\t\t\t}\n\t\t\t\tusage := fmt.Sprintf(\"a `record` to link along %s, one of %s%s%s\", name, strings.Join(typ.Edges[name].To, \", \"), again, slugNote(reg, typ.Edges[name]))\n\t\t\t\tif name == typ.TrackedBy {\n\t\t\t\t\tusage = \"\" // refused below, so not offered: only `mason hollow` links a tracked record to its issue\n\t\t\t\t}\n\t\t\t\tfs.Var(r, edgeFlag(name), usage)\n\t\t\t}"
+    - text: After each merge, run `mason sync`, `mason validate` and `mason stale`.
+      basis: enforced
+      proofs:
+        - file: internal/check/check.go
+          name: checker.target
+          lines: |-
+            func (c *checker) target(e *graph.Edge) {
+            	n := e.Target
+            	switch {
+            	case n == nil:
+            		c.ds.Errorf(e.At.Pos, "`%s` points at `%s`, which doesn't exist%s", e.At.Field, e.To, c.missingHint(e.To))
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: "\tif e.State.Pin != nil && e.Target.Current() != nil &&\n\t\t(e.State.Pin.Rev != e.Target.Current().Rev || e.State.Pin.FP != e.Target.Fingerprint()) {\n\t\tc |= Stale\n\t}"
+        - file: cmd/mason/query.go
+          name: staleCmd
+          lines: |-
+            var staleCmd = &cli.Command{
+            	Name:    "stale",
+            	Summary: "list the links that need a re-check, grouped by the record that changed: stale pins, reopened or orphaned commitments, doubted beliefs, sources acknowledged again",
+            	Setup: func(*flag.FlagSet) cli.Action {
+            		return query(func(x *index.Index, _ []string, w io.Writer) error {
+            			changes, err := x.Stale()
+            			printRechecks(w, recordFormat{}, changes, "")
+            			return err
+            		})
+            	},
+            }
+        - file: internal/pinning/pinning.go
+          name: Sync
+          lines: "\tfor _, e := range g.Edges {\n\t\tif e.Pinnable() && !broken[e.From.File.Path] && !broken[e.Target.File.Path] && !unwritten[e.From.File] {\n\t\t\tp.pin(e, revs[e.Target])\n\t\t}\n\t}"
