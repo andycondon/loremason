@@ -52,7 +52,7 @@ flowchart TD
   classDef think fill:#ffe9bf,stroke:#b37400,color:#111
 ```
 
-The planner is told to have each brief write its own tests with its code, with no first wave of failing tests. When the review's findings lead to no fix brief, the task finishes on the check it already had.
+The planner is told to have each brief write its own tests with its code, with no first wave of failing tests. A brief whose test command passes without running a single test fails its check, when the toolset gives the lines to tell by (`no_tests`; only `go` does). When the review's findings lead to no fix brief, the task finishes on the check it already had.
 
 The reviewer marks each finding as a fault, a gap in the tests or wording. When all are wording, there is no round of fixes: they go on the end-of-run list. Slow tests that failed or were stopped before the review always go to the planner; after the fixes, they go on that list.
 

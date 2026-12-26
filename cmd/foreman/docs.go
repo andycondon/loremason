@@ -52,7 +52,8 @@ var docsCmd = &cli.Command{
 		"It also warns about a runbook, as the profile lists them, that nobody has\n" +
 		"recorded following.\n" +
 		"It also warns about a page over its word limit: 2500 words, or the\n" +
-		"max_words of its area in the profile's docs.areas.\n" +
+		"max_words of its area in the profile's docs.areas. What is inside a Mermaid\n" +
+		"diagram doesn't count.\n" +
 		"\n" +
 		"`save <page>` reads a page's claims on standard input, as YAML or JSON,\n" +
 		"copies the lines that prove them and writes them to the page's claims file.\n" +

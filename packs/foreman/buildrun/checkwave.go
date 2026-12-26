@@ -323,6 +323,9 @@ func (c *waveCheck) brief(ctx context.Context, start Commit, b Brief) (fixed Com
 	if err != nil {
 		return fixed, failureOf("test", out, err), warning, nil
 	}
+	if covered && use.Toolset.RanNoTest(out) {
+		return fixed, failureOf("test", strings.TrimRight(out, "\n")+"\n"+noTestRan, nil), warning, nil
+	}
 	return fixed, "", warning, nil
 }
 
