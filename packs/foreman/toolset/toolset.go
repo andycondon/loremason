@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"maps"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -88,6 +89,30 @@ type Toolset struct {
 	// then symbols, lookup and mutate, each FromToolset. A step the toolset
 	// leaves out has no tool.
 	Tools []Tool
+	// noTest and someTest match a line of a test command's output that says
+	// that no test ran in a part of the code, and that some did. Both are nil
+	// when the toolset gives no `no_tests`.
+	noTest, someTest *regexp.Regexp
+}
+
+// RanNoTest reports whether the output of a test command that passed says
+// that not one test ran, such as when the test it names doesn't exist. It is
+// false when the output doesn't tell.
+func (t Toolset) RanNoTest(output string) bool {
+	if t.noTest == nil {
+		return false
+	}
+	none := false
+	for line := range strings.Lines(output) {
+		line = strings.TrimRight(line, "\r\n")
+		switch {
+		case t.noTest.MatchString(line):
+			none = true
+		case t.someTest.MatchString(line):
+			return false
+		}
+	}
+	return none
 }
 
 // Tool returns the tool with the given name.
@@ -124,6 +149,13 @@ type wire struct {
 	Mutate  string `yaml:"mutate"`
 	// CheckWarnOnly marks the check as one that only warns.
 	CheckWarnOnly bool `yaml:"check_warn_only"`
+	// NoTests are regular expressions for the lines a test command prints: one
+	// for a part of the code where no test ran, one for a part where some did.
+	// A line both match counts as none.
+	NoTests *struct {
+		None string `yaml:"none"`
+		Some string `yaml:"some"`
+	} `yaml:"no_tests"`
 }
 
 func blank(s string) bool { return strings.TrimSpace(s) == "" }
@@ -167,6 +199,15 @@ func Parse(data []byte) (Toolset, error) {
 		}
 	}
 	ts := Toolset{Name: w.Name, Files: w.Files, Install: Command(w.Install)}
+	if n := w.NoTests; n != nil {
+		var err error
+		if ts.noTest, err = linePattern("none", n.None); err != nil {
+			return Toolset{}, err
+		}
+		if ts.someTest, err = linePattern("some", n.Some); err != nil {
+			return Toolset{}, err
+		}
+	}
 	seen := map[string]bool{} // the fixers' names
 	add := func(name string, role Role, cmd string) {
 		warnOnly := w.CheckWarnOnly && role == RoleGate && name == "check"
@@ -203,6 +244,18 @@ func Parse(data []byte) (Toolset, error) {
 		add("mutate", RoleMutate, w.Mutate)
 	}
 	return ts, nil
+}
+
+// linePattern compiles one of the patterns of `no_tests`.
+func linePattern(key, pattern string) (*regexp.Regexp, error) {
+	if blank(pattern) {
+		return nil, fmt.Errorf("no_tests: `%s` is missing", key)
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return nil, fmt.Errorf("no_tests.%s: %w", key, err)
+	}
+	return re, nil
 }
 
 // stepNameError refuses the fixer at index i for taking a step's name.
