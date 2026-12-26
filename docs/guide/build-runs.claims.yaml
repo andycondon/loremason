@@ -104,61 +104,12 @@ claims:
         - file: plugins/foreman/skills/build/SKILL.md
           name: '## Starting'
           lines: '3. **Start the run.** From the workspace, run `mason run start --prd <prd> --product <product id>`, adding `--from-branch <branch>` only when one was named. Keep its printed JSON whole. If it refuses (say, the folder isn''t on the default branch), give its message as is and stop: never pick or switch a branch, or retry. When `tasks` is empty, tell the person it started from `baseBranch` at `baseCommit`; with no `baseBranch`, give the commit alone, not the run''s `branch`.'
-    - text: You can ask Claude how the run is going.
-      basis: told
-      proofs:
-        - file: plugins/foreman/skills/build/SKILL.md
-          name: '## Running'
-          lines: '**Status updates.** Asked how the run is going, run `mason run status --run <run folder>` and report each task by its `state`, in those words. Never call a task done or finished unless its state is `finished`.'
-    - text: It's told to say where each task stands, such as `building` or `finished`.
-      basis: told
-      proofs:
-        - file: plugins/foreman/skills/build/SKILL.md
-          name: '## Running'
-          lines: '**Status updates.** Asked how the run is going, run `mason run status --run <run folder>` and report each task by its `state`, in those words. Never call a task done or finished unless its state is `finished`.'
-        - file: packs/foreman/buildrun/types.go
-          lines: |-
-            const (
-            	Waiting  Status = "waiting"
-            	Planning Status = "planning"
-            	Building Status = "building"
-            	InReview Status = "in_review"
-            	Finished Status = "finished"
-            	Stopped  Status = "stopped"
-            )
-
-            // String is the status in words for people: in_review reads "built, in
-            // review", and the others read as their value.
-            func (s Status) String() string {
-            	if s == InReview {
-            		return "built, in review"
-            	}
-            	return string(s)
-            }
-    - text: If the run is interrupted, give the same command again.
-      basis: enforced
-      proofs:
-        - file: packs/foreman/buildrun/run.go
-          name: Start
-          lines: "\trun, err := unfinished(runs, prd, req.Product)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif run != nil {\n\t\treturn run, run.takeUp(git)\n\t}"
-    - text: It continues from what it saved.
-      basis: enforced
-      proofs:
-        - file: packs/foreman/buildrun/run.go
-          name: Run.takeUp
-          lines: "\tfor _, t := range r.Tasks {\n\t\tif t.Status == Waiting || t.Status == Finished {\n\t\t\tcontinue\n\t\t}\n\t\tif err := t.Resume(); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif err := r.store().SaveTask(t); err != nil {\n\t\t\treturn err\n\t\t}\n\t}"
-        - file: packs/foreman/buildrun/taskstate.go
-          name: TaskState.Resume
-          lines: "\tvar kept []BriefResult\n\tfor _, r := range t.Briefs {\n\t\tswitch {\n\t\tcase !planned(r.Brief):\n\t\tcase r.Final() && (r.Passed || was != Building):\n\t\t\tkept = append(kept, r)\n\t\tcase r.PlanMisfit != \"\":\n\t\t\tkept = append(kept, BriefResult{Brief: r.Brief, PlanMisfit: r.PlanMisfit})\n\t\t}\n\t}\n\tt.Briefs = kept\n\tt.Retried = slices.DeleteFunc(t.Retried, func(id BriefID) bool { return !planned(id) })\n\tt.Status = InReview\n\tif !t.allFinal(t.Plan.Briefs) {\n\t\tt.Status = Building\n\t}"
-        - file: plugins/foreman/skills/build/build.workflow.js
-          name: taken
-          lines: "  // A task this pass hasn't touched stands as it did when the run was started.\n  const was = RUN.tasks.find((t) => t.task === task) || { status: 'waiting' }\n  const at = { planning: was.status === 'waiting' || was.status === 'planning' }"
     - text: Claude is told to sum up `end-of-run.md`, which is in the run's folder under `.loremason/runs/`.
       basis: told
       proofs:
         - file: plugins/foreman/skills/build/SKILL.md
           name: '## Reporting'
-          lines: '2. Read `end-of-run.md` and tell the person from it what stopped and why, what that holds back, what was left open, and the decisions to make: every proposed decision on the PRD''s requirements. Those are theirs to accept or reject.'
+          lines: '2. Read `end-of-run.md` and tell the person, in its order, where own code replaced a tool the PRD names, what stopped and why, what that holds back, what was left open, and the decisions to make: every proposed decision on the PRD''s requirements. Those are theirs to accept or reject.'
         - file: packs/foreman/buildrun/end.go
           name: Run.End
           lines: "\tend := Ending{List: Path(filepath.Join(string(r.Folder), listFile)), MissingPasses: missing}\n\tif err := writeFile(string(end.List), []byte(list)); err != nil {\n\t\treturn Ending{}, err\n\t}"
@@ -197,7 +148,15 @@ claims:
           lines: "\tstring(CodeBroken):          \"the code is broken\","
         - file: packs/foreman/buildrun/endlist.go
           name: during
-          lines: "\tif s == InReview {\n\t\treturn \"in review\"\n\t}"
+          lines: |-
+            func during(s Status) string {
+            	switch s {
+            	case InReview:
+            		return "in review"
+            	case Planned:
+            		return "waiting to be built"
+            	}
+            	return string(s)
     - text: '## Left open'
       basis: enforced
       proofs:
@@ -256,18 +215,6 @@ claims:
         - file: packs/foreman/buildrun/endlist.go
           name: proposedDecisions
           lines: "\t\tfor _, bears := range part.From.Incoming {\n\t\t\tif d := bears.From; bears.Name == \"bears_on\" && d.Type().Name == \"decision\" && d.Status() == \"proposed\" {\n\t\t\t\tids = append(ids, RecordID(d.ID))\n\t\t\t}"
-    - text: If the code is broken, fix it in the run's own copy of it, under `.worktrees/`, and commit the fix.
-      basis: enforced
-      proofs:
-        - file: packs/foreman/buildrun/run.go
-          name: newRun
-          lines: "\t\tWorktree:      Path(filepath.Join(req.MainCheckout, \".worktrees\", string(id))),"
-        - file: packs/foreman/buildrun/run.go
-          name: Run.takeUp
-          lines: "\t// A person may be working in the worktree after a stop, so only what a\n\t// cut-off pass left is thrown away.\n\tif slices.ContainsFunc(r.Tasks, (*TaskState).underWay) {\n\t\tif err := git.Discard(r.Worktree); err != nil {\n\t\t\treturn err\n\t\t}\n\t}"
-        - file: packs/foreman/buildrun/checktask.go
-          name: Run.CheckTask
-          lines: "\thead, err := r.head(with.Git)\n\tif err != nil {\n\t\treturn nil, slow, err\n\t}\n\tco, err := r.newCheckout(with.Git, head)"
     - text: If the task conflicts with something you accepted, or goes past the PRD, change one of them.
       basis: told
       proofs:
@@ -281,28 +228,7 @@ claims:
             - `public_interface`: it changes a public interface the PRD doesn't call for.
         - file: packs/foreman/buildrun/taskstate.go
           name: TaskState.Resume
-          lines: "\tif t.Plan == nil {\n\t\tt.Status, t.Briefs, t.Retried = Planning, nil, nil\n\t\treturn nil\n\t}"
-    - text: A PRD you revise has to be accepted again.
-      basis: enforced
-      proofs:
-        - file: cmd/mason/sync.go
-          name: reviseCmd
-          lines: "\t\t\tif !*reopen {\n\t\t\t\tif err := pinning.CheckLocked(n); err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t}"
-        - file: internal/pinning/pinning.go
-          name: Revise
-          lines: "\tif err := p.reopen(n, broken, graph.SetByRevise, trail); err != nil {\n\t\treturn nil, err\n\t}"
-        - file: packs/foreman/buildrun/run.go
-          name: acceptedPRD
-          lines: "\tif n.Status() != \"accepted\" {\n\t\treturn \"\", fmt.Errorf(\"%s is %s; a build run starts from an accepted PRD\", n.ID, n.Status())\n\t}"
-    - text: Then give the build command again.
-      basis: enforced
-      proofs:
-        - file: packs/foreman/buildrun/run.go
-          name: Start
-          lines: "\trun, err := unfinished(runs, prd, req.Product)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif run != nil {\n\t\treturn run, run.takeUp(git)\n\t}"
-        - file: packs/foreman/buildrun/run.go
-          name: Run.takeUp
-          lines: "\tfor _, t := range r.Tasks {\n\t\tif t.Status == Waiting || t.Status == Finished {\n\t\t\tcontinue\n\t\t}\n\t\tif err := t.Resume(); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif err := r.store().SaveTask(t); err != nil {\n\t\t\treturn err\n\t\t}\n\t}"
+          lines: "\tif t.Plan == nil {\n\t\tt.Status, t.Briefs, t.Retried = Planning, nil, nil\n\t\tt.StartCommit, t.Check = \"\", nil\n\t\treturn nil\n\t}"
     - text: A brief is one part of a task.
       basis: told
       proofs:
@@ -352,30 +278,6 @@ claims:
         - file: packs/foreman/buildrun/taskstate.go
           name: TaskState.Resume
           lines: "\tif t.Status == Waiting || t.Status == Finished {\n\t\treturn t.refuse(\"resume\", \"\")\n\t}"
-    - text: Other entries, such as review findings that weren't fixed, are for you to judge.
-      basis: told
-      proofs:
-        - file: plugins/foreman/agents/run-planner.md
-          name: '## The plan'
-          lines: '- `open`: what is left for a person at the end of the run, with each page the task''s Notes say has to change. `severity` is `high`, `medium` or `low`.'
-        - file: plugins/foreman/agents/run-planner.md
-          name: '## Mode fixes'
-          lines: 'The code review is over. Read the plan and the code, then cut fix briefs for the findings by the rules above, ids F1, F2 and so on, waves from 1. What you won''t fix goes in `open`, `from` `code_review`, or `slow_tests` for the slow tests. Feed the `save-review` command on standard input:'
-        - file: packs/foreman/buildrun/endlist.go
-          name: TaskState.leftOpen
-          lines: "\tif t.Review != nil {\n\t\titems(t.Review.Open)\n\t}"
-    - text: Where the PRD can be read two ways, the run is told to pick one, build it and propose the decision.
-      basis: told
-      proofs:
-        - file: plugins/foreman/agents/task-writer.md
-          name: '## A choice above the bar'
-          lines: A choice is above the bar when it changes what a requirement or scenario commits to, or picks between two readings of one. Record it as a proposed decision (`mason new decision`, part of the initiative, with `--bears-on <requirement>` for each it bears on, its options with each one's cost, and your pick as its choice), never accept it, and write the task on the pick. Make every other choice yourself and record nothing.
-        - file: plugins/foreman/agents/run-planner.md
-          name: '## Choices and stops'
-          lines: A choice is above the bar when it changes what a requirement or scenario commits to, or picks between two readings of one. Record it as a proposed decision (`mason new decision`, part of the task's initiative, with `--bears-on <requirement>`, its options with each one's cost and your pick), never accept it, and plan on the pick. The end-of-run list shows it from the record, so don't add it to `open`. Make every other choice yourself.
-        - file: plugins/foreman/agents/implementer.md
-          name: '## In a build run'
-          lines: '- **A choice above the bar** doesn''t stop you: record a proposed decision (`LOREMASON_WORKSPACE=<the workspace> mason new decision`, part of the task''s initiative, with `--bears-on <requirement>` for each requirement it bears on, its options, each one''s cost and your pick; never accept it) and build on the pick.'
     - text: Accept it with `mason status accepted dec_2709z7`.
       basis: enforced
       proofs:
@@ -407,12 +309,6 @@ claims:
         - file: packs/foreman/buildrun/taskstate.go
           name: TaskState.Finish
           lines: "\tcase t.Suite == nil:\n\t\treturn t.refuse(asked, \"the full test suite hasn't run\")\n\tcase !t.Suite.Passed:\n\t\twhy := \"the last full test suite failed\"\n\t\tif t.Suite.Failure != \"\" {\n\t\t\twhy += \": \" + t.Suite.Failure\n\t\t}\n\t\treturn t.refuse(asked, why)\n\tcase t.Suite.Commit != head:\n\t\treturn t.refuse(asked, fmt.Sprintf(\"the full test suite passed on %s, and the branch is now at %s\", t.Suite.Commit, head))\n\t}"
-    - text: Their code is on the branch too, and merging brings it in.
-      basis: enforced
-      proofs:
-        - file: packs/foreman/buildrun/run.go
-          name: Run.StopTask
-          lines: "\tif err := r.onBranch(git); err != nil {\n\t\treturn nil, err\n\t}\n\tif err := t.Stop(reason, detail); err != nil {\n\t\treturn nil, err\n\t}\n\tt.OpenItems = append(t.OpenItems, open...)\n\tif err := git.Discard(r.Worktree); err != nil {\n\t\treturn nil, err\n\t}\n\treturn t, r.store().SaveTask(t)"
     - text: A run builds in one repository.
       basis: enforced
       proofs:
@@ -422,21 +318,6 @@ claims:
         - file: packs/foreman/buildrun/run.go
           name: newRun
           lines: "\tif err := git.AddWorktree(productFolder, run.Worktree, run.Branch, base); err != nil {"
-    - text: If a requirement needs another one, you still have to get that part built.
-      basis: told
-      proofs:
-        - file: plugins/foreman/agents/task-writer.md
-          name: '## Split the PRD'
-          lines: '- **Work for another repository is its own task, outside the run.** The run builds only in its product''s repository. When a requirement is met by changing another one (the PRD''s scope says which), give it a task of its own: write it, accept it and block it on what it needs like the others, but don''t save it in the run. No task of the run may be blocked by it. If one has to be, save nothing, and return `ok` false saying the other repository''s part comes first.'
-        - file: plugins/foreman/skills/build/SKILL.md
-          name: '## Reporting'
-          lines: '5. Run `mason show <prd>`. For each of its requirements, name any task that implements it and isn''t in the run: it is for another repository, and still to build.'
-    - text: Claude is told to name the task.
-      basis: told
-      proofs:
-        - file: plugins/foreman/skills/build/SKILL.md
-          name: '## Reporting'
-          lines: '5. Run `mason show <prd>`. For each of its requirements, name any task that implements it and isn''t in the run: it is for another repository, and still to build.'
     - text: 'Merge the branch yourself, then mark the finished tasks done:'
       basis: told
       proofs:
@@ -473,7 +354,7 @@ claims:
           name: Start
           lines: "\tif run != nil {\n\t\treturn run, run.takeUp(git)\n\t}\n\treturn newRun(req, prd, Path(product.Folder), git)"
         - file: plugins/foreman/skills/build/build.workflow.js
-          name: next
+          name: ahead
           lines: |-
             if (!RUN.tasks.length) {
               try {
@@ -548,9 +429,128 @@ claims:
       basis: enforced
       proofs:
         - file: plugins/foreman/skills/build/build.workflow.js
-          hash: 0554ab7bb57c4b30
+          hash: 0af9121946a716d9
         - file: internal/index/stage.go
           name: SpecRequirement
           lines: "\tImplemented bool     // a work in force, in any initiative, links to it by RequiresLink.Edge"
         - file: plugins/foreman/agents/task-writer.md
           lines: You write all the tasks a build run builds, in one pass, and save them in the run. No one reviews them after you, so check your own work. You design no code.
+    - text: You can ask Claude where each task stands.
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/build/SKILL.md
+          name: '## Running'
+          lines: '**Status updates.** Asked how the run is going, run `mason run status --run <run folder>` and report each task by its `state`, in those words. Never call a task done or finished unless its state is `finished`.'
+    - text: If the run is interrupted, give the same command again to continue it.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/run.go
+          name: Start
+          lines: "\trun, err := unfinished(runs, prd, req.Product)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif run != nil {\n\t\treturn run, run.takeUp(git)\n\t}"
+        - file: packs/foreman/buildrun/run.go
+          name: Run.takeUp
+          lines: "\tfor _, t := range r.Tasks {\n\t\tif t.Status == Waiting || t.Status == Finished {\n\t\t\tcontinue\n\t\t}\n\t\tif err := t.Resume(); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif err := r.store().SaveTask(t); err != nil {\n\t\t\treturn err\n\t\t}\n\t}\n\treturn nil"
+        - file: packs/foreman/buildrun/taskstate.go
+          name: TaskState.Resume
+          lines: "\tif t.Plan == nil {\n\t\tt.Status, t.Briefs, t.Retried = Planning, nil, nil\n\t\tt.StartCommit, t.Check = \"\", nil\n\t\treturn nil\n\t}\n\tif was == Planned || was == Planning {\n\t\tt.Status, t.Briefs, t.Retried = Planned, nil, nil\n\t\treturn nil\n\t}\n\tplanned := func(id BriefID) bool {\n\t\treturn slices.ContainsFunc(t.Plan.Briefs, func(b Brief) bool { return b.ID == id })\n\t}\n\tvar kept []BriefResult\n\tfor _, r := range t.Briefs {\n\t\tswitch {\n\t\tcase !planned(r.Brief):\n\t\tcase r.Final() && (r.Passed || was != Building):\n\t\t\tkept = append(kept, r)\n\t\tcase r.PlanMisfit != \"\":\n\t\t\tkept = append(kept, BriefResult{Brief: r.Brief, PlanMisfit: r.PlanMisfit})\n\t\t}\n\t}\n\tt.Briefs = kept\n\tt.Retried = slices.DeleteFunc(t.Retried, func(id BriefID) bool { return !planned(id) })\n\tt.Status = InReview\n\tif !t.allFinal(t.Plan.Briefs) {\n\t\tt.Status = Building\n\t}"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: ahead
+          lines: "  // A task this pass hasn't touched stands as it did when the run was started.\n  const was = saved.has(task) ? { status: 'planned' } : RUN.tasks.find((t) => t.task === task) || { status: 'waiting' }\n  const at = { planning: was.status === 'waiting' || was.status === 'planning' }"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: buildTask
+          lines: "  if (at.planning) {\n    await plan(task)\n    at.planning = false\n  }\n  if (['waiting', 'planning', 'planned'].includes(was.status)) {\n    const begun = await beginBuild(task)\n    building(begun.ahead)\n    await build(task, begun.briefs, inPlan)\n  } else {\n    building(ahead)\n    if (was.status === 'building') await build(task, was.remainingBriefs, inPlan)\n  }"
+    - text: This comes first, if present.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/endlist.go
+          name: Run.endList
+          lines: "\tfmt.Fprintf(&b, \"# End of run %s\\n\\n%d of %d tasks finished, %d stopped, %d not built.\\n\", r.ID, finished, len(r.Tasks), stopped, notBuilt)\n\n\tvar own []string\n\tfor _, t := range tasks {\n\t\tif t.Plan == nil {\n\t\t\tcontinue\n\t\t}\n\t\tfor _, o := range t.Plan.Open {\n\t\t\tif o.From == FromOwnCode {\n\t\t\t\town = append(own, fmt.Sprintf(\"- %s: %s\\n\", name(t.Task), oneLine(o.Text)))\n\t\t\t}\n\t\t}\n\t}\n\tif len(own) > 0 {\n\t\tb.WriteString(\"\\n## Own code in place of a tool the PRD names\\n\\n\" + strings.Join(own, \"\"))\n\t}\n\n\tif stopped > 0 {\n\t\tb.WriteString(\"\\n## Stopped\\n\\n\")"
+    - text: The tasks it names depart from the PRD you accepted, so check them before you merge.
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## Rules for briefs'
+          lines: '- **Use the tools the PRD names.** Read the PRD (`mason show <prd>`). Where it names an existing tool for something the task needs, plan on that tool. Plan code of your own in its place only when the tool can''t do what a requirement asks, and then add an `open` item, `from` `own_code`, naming the tool and what it can''t do: the end-of-run report lists these first. When the PRD names no tool and the code would do what a known tool does, say so in `open`.'
+        - file: packs/foreman/buildrun/endlist.go
+          name: Run.endList
+          lines: "\tfor _, t := range tasks {\n\t\tif t.Plan == nil {\n\t\t\tcontinue\n\t\t}\n\t\tfor _, o := range t.Plan.Open {\n\t\t\tif o.From == FromOwnCode {\n\t\t\t\town = append(own, fmt.Sprintf(\"- %s: %s\\n\", name(t.Task), oneLine(o.Text)))\n\t\t\t}\n\t\t}"
+    - text: Planners are only told to report this, so a case can go unlisted.
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## Rules for briefs'
+          lines: '- **Use the tools the PRD names.** Read the PRD (`mason show <prd>`). Where it names an existing tool for something the task needs, plan on that tool. Plan code of your own in its place only when the tool can''t do what a requirement asks, and then add an `open` item, `from` `own_code`, naming the tool and what it can''t do: the end-of-run report lists these first. When the PRD names no tool and the code would do what a known tool does, say so in `open`.'
+        - file: packs/foreman/buildrun/plan.go
+          hash: c9348b178e51e1c8
+    - text: Fix broken code in the run's own copy, under `.worktrees/`, and commit the fix.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/run.go
+          name: newRun
+          lines: "\t\tWorktree:      Path(filepath.Join(req.MainCheckout, \".worktrees\", string(id))),"
+        - file: packs/foreman/buildrun/run.go
+          name: Run.takeUp
+          lines: "\t// A person may be working in the worktree after a stop, so only what a\n\t// cut-off pass left is thrown away.\n\tif slices.ContainsFunc(r.Tasks, (*TaskState).underWay) {\n\t\tif err := git.Discard(r.Worktree); err != nil {\n\t\t\treturn err\n\t\t}\n\t}"
+        - file: packs/foreman/buildrun/checktask.go
+          name: Run.CheckTask
+          lines: "\thead, err := r.head(with.Git)\n\tif err != nil {\n\t\treturn nil, slow, err\n\t}\n\tco, err := r.newCheckout(with.Git, head)"
+    - text: Judge other entries yourself, such as unfixed review findings.
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## The plan'
+          lines: '- `open`: what is left for a person at the end of the run, with each page the task''s Notes say has to change. `severity` is `high`, `medium` or `low`.'
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## Mode fixes'
+          lines: 'The code review is over. Read the plan and the code, then cut fix briefs for the findings by the rules above, ids F1, F2 and so on, waves from 1. What you won''t fix goes in `open`, `from` `code_review`, or `slow_tests` for the slow tests. Feed the `save-review` command on standard input:'
+        - file: packs/foreman/buildrun/endlist.go
+          name: TaskState.leftOpen
+          lines: "\tif t.Review != nil {\n\t\titems(t.Review.Open)\n\t}"
+    - text: Where the PRD can be read two ways, the run is told to build one and propose the decision.
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/task-writer.md
+          name: '## A choice above the bar'
+          lines: A choice is above the bar when it changes what a requirement or scenario commits to, or picks between two readings of one. Record it as a proposed decision (`mason new decision`, part of the initiative, with `--bears-on <requirement>` for each it bears on, its options with each one's cost, and your pick as its choice), never accept it, and write the task on the pick. Make every other choice yourself and record nothing.
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## Choices and stops'
+          lines: A choice is above the bar when it changes what a requirement or scenario commits to, or picks between two readings of one. Record it as a proposed decision (`mason new decision`, part of the task's initiative, with `--bears-on <requirement>`, its options with each one's cost and your pick), never accept it, and plan on the pick. The end-of-run list shows it from the record, so don't add it to `open`. Make every other choice yourself.
+        - file: plugins/foreman/agents/implementer.md
+          name: '## In a build run'
+          lines: '- **A choice above the bar** doesn''t stop you: record a proposed decision (`LOREMASON_WORKSPACE=<the workspace> mason new decision`, part of the task''s initiative, with `--bears-on <requirement>` for each requirement it bears on, its options, each one''s cost and your pick; never accept it) and build on the pick.'
+    - text: Merging brings in their code too.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/run.go
+          name: Run.StopTask
+          lines: "\tif err := r.onBranch(git); err != nil {\n\t\treturn nil, err\n\t}\n\twasBuilt := t.beingBuilt()\n\tif err := t.Stop(reason, detail); err != nil {\n\t\treturn nil, err\n\t}\n\tt.OpenItems = append(t.OpenItems, open...)\n\tif wasBuilt || !slices.ContainsFunc(r.Tasks, (*TaskState).beingBuilt) {\n\t\tif err := git.Discard(r.Worktree); err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t}\n\treturn t, r.store().SaveTask(t)"
+    - text: Claude is told to name any task for another one, which you still have to get built.
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/build/SKILL.md
+          name: '## Reporting'
+          lines: '5. Run `mason show <prd>`. For each of its requirements, name any task that implements it and isn''t in the run: it is for another repository, and still to build.'
+        - file: plugins/foreman/agents/task-writer.md
+          name: '## Split the PRD'
+          lines: '- **Work for another repository is its own task, outside the run.** The run builds only in its product''s repository. When a requirement is met by changing another one (the PRD''s scope says which), give it a task of its own: write it, accept it and block it on what it needs like the others, but don''t save it in the run. No task of the run may be blocked by it. If one has to be, save nothing, and return `ok` false saying the other repository''s part comes first.'
+    - text: Accept a revised PRD again.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/sync.go
+          name: reviseCmd
+          lines: "\t\t\tif !*reopen {\n\t\t\t\tif err := pinning.CheckLocked(n); err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t}"
+        - file: internal/pinning/pinning.go
+          name: Revise
+          lines: "\tif err := p.reopen(n, broken, graph.SetByRevise, trail); err != nil {\n\t\treturn nil, err\n\t}"
+        - file: packs/foreman/buildrun/run.go
+          name: acceptedPRD
+          lines: "\tif n.Status() != \"accepted\" {\n\t\treturn \"\", fmt.Errorf(\"%s is %s; a build run starts from an accepted PRD\", n.ID, n.Status())\n\t}"
+    - text: After any fix, give the build command again.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/run.go
+          name: Start
+          lines: "\trun, err := unfinished(runs, prd, req.Product)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif run != nil {\n\t\treturn run, run.takeUp(git)\n\t}"
+        - file: packs/foreman/buildrun/run.go
+          name: Run.takeUp
+          lines: "\tfor _, t := range r.Tasks {\n\t\tif t.Status == Waiting || t.Status == Finished {\n\t\t\tcontinue\n\t\t}\n\t\tif err := t.Resume(); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif err := r.store().SaveTask(t); err != nil {\n\t\t\treturn err\n\t\t}\n\t}\n\treturn nil"
