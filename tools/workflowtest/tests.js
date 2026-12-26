@@ -292,6 +292,18 @@ test('each way of giving no result is made once more', async function () {
   }
 })
 
+test('a review that says ok is false keeps its findings', async function () {
+  var found = { ok: false, problem: 'the plan is not fine', findings: [{ severity: 'high', text: 'loses the world', file: 'a.go' }] }
+  setup([task('A')])
+  REPLIES['review plan: A'] = [found]
+  REPLIES['review code: A'] = [found]
+  await runScript()
+  eq('each review once', [labels('review plan').length, labels('review code').length], [1, 1])
+  has('to the plan', prompt('fix plan: A'), 'loses the world')
+  has('to the fixes', prompt('plan fixes: A'), 'loses the world')
+  eq('status', WORLD.tasks.A.status, 'finished')
+})
+
 test('every call is made once more, then stops its task', async function () {
   var all = [['plan: A', 'the plan'], ['review plan: A', "the plan's review"], ['fix plan: A', 'fixing and saving the plan'], ['build: A/B1', 'brief B1'], ['check-task A', 'check-task'], ['repair: A', 'the repair'], ['review code: A', 'the code review'], ['plan fixes: A', 'the fix briefs'], ['build: A/F1', 'brief F1'], ['finish-task A', 'finish-task']]
   for (var i = 0; i < all.length; i++) {
