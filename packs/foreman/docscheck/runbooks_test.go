@@ -1,7 +1,6 @@
 package docscheck_test
 
 import (
-	"errors"
 	"slices"
 	"testing"
 
@@ -70,13 +69,4 @@ func TestRunbooksGivesOneFindingWithALineForEachRunbookAtFault(t *testing.T) {
 
 	require.Len(t, got, 1)
 	assert.Regexp(t, "^runbooks/b.md: [^\n]*\nrunbooks/a.md: [^\n]*\n$", got[0].Text)
-}
-
-func TestRunbooksNotChecked(t *testing.T) {
-	got := docscheck.RunbooksNotChecked(errors.New("git can't list the pages"))
-
-	require.Len(t, got, 1)
-	assert.Equal(t, "runbooks", got[0].From)
-	assert.True(t, got[0].Warning)
-	assert.Contains(t, got[0].Text, "git can't list the pages")
 }

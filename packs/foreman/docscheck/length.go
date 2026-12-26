@@ -27,12 +27,6 @@ func Length(pages []Page, docs repoprofile.Docs) []Finding {
 	return lengthWarning(text.String())
 }
 
-// LengthNotChecked is the warning that the pages' lengths couldn't be checked,
-// with the whole of why. Such a failure never fails the check.
-func LengthNotChecked(why error) []Finding {
-	return lengthWarning("the pages' lengths weren't checked: " + why.Error())
-}
-
 func lengthWarning(text string) []Finding {
 	return []Finding{{From: "length", Warning: true, Text: text}}
 }

@@ -7,18 +7,18 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path"
 	"strings"
 
 	"github.com/andycondon/loremason/internal/symbols"
 	"github.com/andycondon/loremason/packs/foreman/gosymbols"
-	"github.com/andycondon/loremason/packs/foreman/jssymbols"
-	"github.com/andycondon/loremason/packs/foreman/mdsymbols"
 	"github.com/andycondon/loremason/packs/foreman/toolset"
 )
 
-// ReadJavaScript reads JavaScript files, returning one File per source.
-type ReadJavaScript func(ctx context.Context, sources []jssymbols.Source) ([]jssymbols.File, error)
+// ReadPlaces returns the named places of each of the pages and JavaScript files
+// named, which are paths from the top of the repo.
+type ReadPlaces func(ctx context.Context, names []string) (map[string][]symbols.Span, error)
 
 // Prove turns the claims given for a page into claims with their proof,
 // keeping the order of the claims and of their proofs. The page, which must be
@@ -28,11 +28,12 @@ type ReadJavaScript func(ctx context.Context, sources []jssymbols.Source) ([]jss
 // A proof by lines holds them byte for byte, without the last one's line break,
 // and the name of the function or heading around them, when a toolset's symbols
 // find one, and in Copies how many places have those lines under that name,
-// when more than one. A proof by a whole file holds the file's hash. readJS is called
-// once, with the JavaScript files that need a name, or not at all.
+// when more than one. A proof by a whole file holds the file's hash. readPlaces
+// is called once, with the pages and JavaScript files that need a name, or not
+// at all.
 //
 // The faults of all the claims come back in one error, each naming its claim.
-func Prove(ctx context.Context, page string, given []Given, repo fs.FS, toolsets toolset.Catalogue, readJS ReadJavaScript) (Saved, error) {
+func Prove(ctx context.Context, page string, given []Given, repo fs.FS, toolsets toolset.Catalogue, readPlaces ReadPlaces) (Saved, error) {
 	p := prover{repo: repo, files: map[string]file{}}
 	if _, err := p.read(page); err != nil {
 		return Saved{}, fmt.Errorf("page %s: %w", page, err)
@@ -82,7 +83,7 @@ func Prove(ctx context.Context, page string, given []Given, repo fs.FS, toolsets
 		return Saved{}, errors.Join(faults...)
 	}
 
-	spans, err := p.spans(ctx, runs, toolsets, readJS)
+	spans, err := p.spans(ctx, runs, toolsets, readPlaces)
 	if err != nil {
 		return Saved{}, err
 	}
@@ -195,11 +196,11 @@ func (p prover) prove(place Place) (proof Proof, first, last int, err error) {
 }
 
 // spans returns the named places of each file of the runs that a toolset
-// covers, reading all the JavaScript ones in one call.
-func (p prover) spans(ctx context.Context, runs []run, toolsets toolset.Catalogue, readJS ReadJavaScript) (map[string][]symbols.Span, error) {
+// covers, reading all but the Go ones in one call.
+func (p prover) spans(ctx context.Context, runs []run, toolsets toolset.Catalogue, readPlaces ReadPlaces) (map[string][]symbols.Span, error) {
 	spans := map[string][]symbols.Span{}
 	seen := map[string]bool{}
-	var sources []jssymbols.Source
+	var names []string
 	for _, u := range runs {
 		if seen[u.file] {
 			continue
@@ -209,30 +210,23 @@ func (p prover) spans(ctx context.Context, runs []run, toolsets toolset.Catalogu
 		if !ok {
 			continue
 		}
-		text := string(p.files[u.file].data)
 		switch ts.Name {
 		case "go":
 			// The toolset covers go.mod and go.sum too, which aren't Go code.
 			if path.Ext(u.file) == ".go" {
-				spans[u.file] = gosymbols.Spans(text)
+				spans[u.file] = gosymbols.Spans(string(p.files[u.file].data))
 			}
-		case "markdown":
-			spans[u.file] = mdsymbols.Spans(text)
-		case "javascript":
-			sources = append(sources, jssymbols.Source{Name: u.file, Text: text})
+		case "markdown", "javascript":
+			names = append(names, u.file)
 		}
 	}
-	if len(sources) == 0 {
+	if len(names) == 0 {
 		return spans, nil
 	}
-	files, err := readJS(ctx, sources)
+	places, err := readPlaces(ctx, names)
 	if err != nil {
 		return nil, err
 	}
-	for _, f := range files {
-		for _, d := range f.Decls {
-			spans[f.Name] = append(spans[f.Name], symbols.Span{Name: d.Name, First: d.First, Last: d.Last})
-		}
-	}
+	maps.Copy(spans, places)
 	return spans, nil
 }

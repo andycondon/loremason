@@ -6,10 +6,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
-	"github.com/andycondon/loremason/packs/foreman/repoprofile"
 	"github.com/andycondon/loremason/packs/foreman/toolset"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -106,48 +104,6 @@ func TestDocsCheckPrintsWhatTheLintersFind(t *testing.T) {
 	assert.Empty(t, stderr)
 }
 
-func TestDocsCheckFailsWhenMmdcIsntInstalled(t *testing.T) {
-	fakeShell(t) // its shell finds no program
-	docsPages = func(string) ([]string, error) { return []string{"page.md"}, nil }
-	top := docsRepo(t, warnLinter)
-	page := "# A page\n\n```mermaid\ngraph TD\n  A-->B\n```\n"
-	require.NoError(t, os.WriteFile(filepath.Join(top, "page.md"), []byte(page), 0o644))
-	t.Chdir(top)
-
-	code, stdout, stderr := foreman("docs", "check")
-
-	assert.Equal(t, 1, code)
-	assert.Empty(t, stderr)
-	assert.Contains(t, stdout, "diagrams: failed\n")
-	assert.Contains(t, stdout, "mmdc")
-}
-
-func TestDocsCheckFailsWhenLycheeIsntInstalled(t *testing.T) {
-	fakeShell(t) // its shell finds no program
-	docsPages = func(string) ([]string, error) { return []string{"page.md"}, nil }
-	top := docsRepo(t, warnLinter)
-	require.NoError(t, os.WriteFile(filepath.Join(top, "page.md"), []byte("# A page\n"), 0o644))
-	t.Chdir(top)
-
-	code, stdout, stderr := foreman("docs", "check")
-
-	assert.Equal(t, 1, code)
-	assert.Empty(t, stderr)
-	assert.Contains(t, stdout, "links: failed\nlychee isn't installed")
-}
-
-func TestDocsCheckSaysWhenTheLinksWerentChecked(t *testing.T) {
-	fakeShell(t)
-	docsPages = func(string) ([]string, error) { return nil, errors.New("git can't list the pages") }
-	t.Chdir(docsRepo(t, ""))
-
-	code, stdout, stderr := foreman("docs", "check")
-
-	assert.Equal(t, 1, code)
-	assert.Empty(t, stderr)
-	assert.Contains(t, stdout, "links: failed\nthe links weren't checked: git can't list the pages\n")
-}
-
 func TestDocsCheckFailsWhenAListedPageCantBeRead(t *testing.T) {
 	fakeShell(t)
 	docsPages = func(string) ([]string, error) { return []string{"gone.md"}, nil }
@@ -156,82 +112,20 @@ func TestDocsCheckFailsWhenAListedPageCantBeRead(t *testing.T) {
 	code, stdout, stderr := foreman("docs", "check")
 
 	assert.Equal(t, 1, code)
-	assert.Empty(t, stderr)
-	assert.Contains(t, stdout, "diagrams: failed\n")
-	assert.Contains(t, stdout, "gone.md")
+	assert.Empty(t, stdout)
+	assert.Contains(t, stderr, "gone.md")
 }
 
-func TestDocsCheckWarnsWhenTheStyleRulesCantBeChecked(t *testing.T) {
-	fakeShell(t)
-	docsPages = func(string) ([]string, error) { return nil, errors.New("git can't list the pages") }
-
-	t.Chdir(docsRepo(t, warnLinter))
-	code, stdout, stderr := foreman("docs", "check")
-	assert.Equal(t, 1, code) // the diagrams couldn't be checked either
-	assert.Empty(t, stderr)
-	assert.Contains(t, stdout, "diagrams: failed\n")
-	assert.Contains(t, stdout, "page.md:9: line too long\n")
-	assert.Contains(t, stdout, "style: warning\n")
-	assert.Contains(t, stdout, "git can't list the pages")
-
-	t.Chdir(docsRepo(t, faultyLinter))
-	code, stdout, stderr = foreman("docs", "check")
-	assert.Equal(t, 1, code)
-	assert.Empty(t, stderr)
-	assert.Contains(t, stdout, "page.md:3: broken link\n")
-	assert.Contains(t, stdout, "git can't list the pages")
-}
-
-func TestAnInterruptedStyleCheckIsNoWarning(t *testing.T) {
-	fakeShell(t)
-	docsPages = func(string) ([]string, error) { return nil, errors.New("signal: interrupt") }
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	f, err := checkStyle(ctx, t.TempDir())
-	require.ErrorIs(t, err, context.Canceled)
-	assert.Empty(t, f)
-}
-
-func TestAnInterruptedDiagramCheckIsNoFinding(t *testing.T) {
-	fakeShell(t)
-	docsPages = func(string) ([]string, error) { return nil, errors.New("signal: interrupt") }
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	f, err := checkDiagrams(ctx, t.TempDir())
-	require.ErrorIs(t, err, context.Canceled)
-	assert.Empty(t, f)
-}
-
-func TestAnInterruptedLinkCheckIsNoFinding(t *testing.T) {
-	fakeShell(t)
-	docsPages = func(string) ([]string, error) { return nil, errors.New("signal: interrupt") }
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	f, err := checkLinks(ctx, t.TempDir())
-	require.ErrorIs(t, err, context.Canceled)
-	assert.Empty(t, f)
-}
-
-// fakeProgram prints the help of a made-up program, run as run-tool, answers
-// for a lychee that finds no broken link, and fails on any other command.
+// fakeProgram prints the help of a made-up program, run as run-tool, and fails
+// on any other command.
 type fakeProgram struct {
 	output io.Writer
 }
 
 func (f fakeProgram) Run(_ context.Context, command toolset.Command) error {
-	if command == "command -v 'lychee'" {
-		return nil
-	}
-	if strings.HasPrefix(string(command), "lychee ") {
-		_, err := io.WriteString(f.output, `{"error_map":{}}`)
-		return err
-	}
 	help, ok := map[toolset.Command]string{
-		"run-tool --help":         "Usage: tool [command]\n\nCommands:\n  build  Build it\n",
-		"run-tool 'build' --help": "Usage: tool build\n\nFlags:\n  --all  Build all\n",
+		"run-tool --help":       "Usage: tool [command]\n\nCommands:\n  build  Build it\n",
+		"run-tool build --help": "Usage: tool build\n\nFlags:\n  --all  Build all\n",
 	}[command]
 	if !ok {
 		return errors.New("exit status 1")
@@ -299,43 +193,6 @@ func TestDocsCheckPassesOverTextTheProfileLists(t *testing.T) {
 	assert.NotContains(t, stdout, "page.md")
 }
 
-func TestDocsCheckSaysWhichChecksWerentMade(t *testing.T) {
-	toolRepo(t, "# A page\n\n`tool nope`\n", "")
-	docsFiles = func(string) ([]string, error) { return nil, errors.New("git can't list the files") }
-	code, stdout, stderr := foreman("docs", "check")
-	assert.Equal(t, 1, code)
-	assert.Empty(t, stderr)
-	assert.Contains(t, stdout, "paths: failed\nthe paths weren't checked: git can't list the files\n")
-	assert.Contains(t, stdout, "page.md:3: `tool nope`")
-
-	docsPages = func(string) ([]string, error) { return nil, errors.New("git can't list the pages") }
-	_, stdout, _ = foreman("docs", "check")
-	assert.Contains(t, stdout, "paths: failed\nthe paths weren't checked: git can't list the pages\n")
-	assert.Contains(t, stdout, "commands: failed\nthe commands and flags weren't checked: git can't list the pages\n")
-
-	t.Chdir(docsRepo(t, ""))
-	_, stdout, _ = foreman("docs", "check")
-	assert.Contains(t, stdout, "paths: failed\n")
-	assert.NotContains(t, stdout, "commands:")
-}
-
-func TestAnInterruptedCheckOfNamesIsNoFinding(t *testing.T) {
-	fakeShell(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	interrupted := func(string) ([]string, error) { return nil, errors.New("signal: interrupt") }
-
-	docsFiles = interrupted
-	f, err := checkNames(ctx, t.TempDir(), repoprofile.Docs{})
-	require.ErrorIs(t, err, context.Canceled)
-	assert.Empty(t, f)
-
-	docsPages = interrupted
-	f, err = checkNames(ctx, t.TempDir(), repoprofile.Docs{})
-	require.ErrorIs(t, err, context.Canceled)
-	assert.Empty(t, f)
-}
-
 const runbookAreas = "  areas:\n  - kind: runbook\n    paths: [docs/runbooks]\n"
 
 func TestDocsCheckWarnsOfARunbookNobodyFollowed(t *testing.T) {
@@ -366,30 +223,6 @@ func TestDocsCheckWarnsOfARunbookNobodyFollowed(t *testing.T) {
 	}
 }
 
-func TestDocsCheckSaysWhenTheRunbooksWerentChecked(t *testing.T) {
-	toolRepo(t, "# A page\n", runbookAreas)
-	docsPages = func(string) ([]string, error) { return nil, errors.New("git can't list the pages") }
-	_, stdout, _ := foreman("docs", "check")
-	assert.Contains(t, stdout, "runbooks: warning\n")
-	assert.Contains(t, stdout, "git can't list the pages")
-
-	t.Chdir(docsRepo(t, ""))
-	_, stdout, _ = foreman("docs", "check")
-	assert.NotContains(t, stdout, "runbooks:")
-}
-
-func TestAnInterruptedCheckOfRunbooksIsNoFinding(t *testing.T) {
-	fakeShell(t)
-	docsPages = func(string) ([]string, error) { return nil, errors.New("signal: interrupt") }
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	docs := repoprofile.Docs{Areas: []repoprofile.Area{{Kind: repoprofile.Runbook, Paths: []string{"docs"}}}}
-
-	f, err := checkRunbooks(ctx, t.TempDir(), docs)
-	require.ErrorIs(t, err, context.Canceled)
-	assert.Empty(t, f)
-}
-
 func TestDocsCheckWarnsOfAPageOverItsWordLimit(t *testing.T) {
 	const areas = "  areas:\n  - kind: reference\n    paths: [page.md]\n    max_words: 5\n"
 	for _, row := range []struct {
@@ -412,25 +245,4 @@ func TestDocsCheckWarnsOfAPageOverItsWordLimit(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestDocsCheckSaysWhenTheLengthsWerentChecked(t *testing.T) {
-	fakeShell(t)
-	docsPages = func(string) ([]string, error) { return nil, errors.New("git can't list the pages") }
-	t.Chdir(docsRepo(t, ""))
-
-	_, stdout, _ := foreman("docs", "check")
-
-	assert.Contains(t, stdout, "length: warning\nthe pages' lengths weren't checked: git can't list the pages\n")
-}
-
-func TestAnInterruptedCheckOfLengthsIsNoFinding(t *testing.T) {
-	fakeShell(t)
-	docsPages = func(string) ([]string, error) { return nil, errors.New("signal: interrupt") }
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	f, err := checkLength(ctx, t.TempDir(), repoprofile.Docs{})
-	require.ErrorIs(t, err, context.Canceled)
-	assert.Empty(t, f)
 }

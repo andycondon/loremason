@@ -1,0 +1,6 @@
+# a recheck of the build runs page's doubtful claims
+# page.txt is a test page with mistakes in it. Never give the checker graders/.
+schema_version: "1.1"
+name: build-runs-recheck
+context:
+  scaffold_script: scaffold.sh

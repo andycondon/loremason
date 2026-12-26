@@ -5,14 +5,15 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/andycondon/loremason/internal/symbols"
 	"github.com/andycondon/loremason/packs/foreman/claims"
-	"github.com/andycondon/loremason/packs/foreman/jssymbols"
 	"github.com/andycondon/loremason/packs/foreman/toolset"
 )
 
@@ -21,17 +22,36 @@ const (
 	proveMd = "# Top\n\n## Saving\n\nIt saves. \n\tTabbed.\n\n## Other\n\nNo.\n"
 )
 
-// prove proves claims about docs/page.md in a repo of the given files. A
-// JavaScript file read is a failure.
-func prove(t *testing.T, files map[string]string, given ...claims.Given) (claims.Saved, error) {
-	t.Helper()
-	return proveJS(t, files, func(context.Context, []jssymbols.Source) ([]jssymbols.File, error) {
-		t.Error("JavaScript was read")
-		return nil, nil
-	}, given...)
+// sections is a stand-in for ctags: the sections of files, each a page, from
+// its lines that start with # or ##.
+func sections(files map[string]string) claims.ReadPlaces {
+	return func(_ context.Context, names []string) (map[string][]symbols.Span, error) {
+		spans := map[string][]symbols.Span{}
+		for _, name := range names {
+			lines := strings.Split(strings.TrimSuffix(files[name], "\n"), "\n")
+			var found []symbols.Span
+			for i, line := range lines {
+				if !strings.HasPrefix(line, "#") {
+					continue
+				}
+				if n := len(found); n > 1 {
+					found[n-1].Last = i
+				}
+				found = append(found, symbols.Span{Name: line, First: i + 1, Last: len(lines)})
+			}
+			spans[name] = found
+		}
+		return spans, nil
+	}
 }
 
-func proveJS(t *testing.T, files map[string]string, readJS claims.ReadJavaScript, given ...claims.Given) (claims.Saved, error) {
+// prove proves claims about docs/page.md in a repo of the given files.
+func prove(t *testing.T, files map[string]string, given ...claims.Given) (claims.Saved, error) {
+	t.Helper()
+	return proveWith(t, files, sections(files), given...)
+}
+
+func proveWith(t *testing.T, files map[string]string, readPlaces claims.ReadPlaces, given ...claims.Given) (claims.Saved, error) {
 	t.Helper()
 	repo := fstest.MapFS{"docs/page.md": {Data: []byte("# Page\n")}}
 	for name, text := range files {
@@ -39,7 +59,7 @@ func proveJS(t *testing.T, files map[string]string, readJS claims.ReadJavaScript
 	}
 	shipped, err := toolset.Shipped()
 	require.NoError(t, err)
-	return claims.Prove(t.Context(), "docs/page.md", given, repo, shipped, readJS)
+	return claims.Prove(t.Context(), "docs/page.md", given, repo, shipped, readPlaces)
 }
 
 func claim(proofs ...claims.Place) claims.Given {
@@ -183,31 +203,29 @@ func TestProveRefusesAPageThatIsNotAMarkdownFile(t *testing.T) {
 	}
 }
 
-func TestProveReadsTheJavaScriptFilesThatNeedANameOnce(t *testing.T) {
-	files := map[string]string{"a.js": "function a() {\n  go()\n}\n", "b.mjs": "const b = 1\n", "c.js": "x\n"}
-	var calls [][]jssymbols.Source
-	saved, err := proveJS(t, files,
-		func(_ context.Context, sources []jssymbols.Source) ([]jssymbols.File, error) {
-			calls = append(calls, sources)
-			return []jssymbols.File{
-				{Name: "a.js", Decls: []jssymbols.Decl{{Name: "a", First: 1, Last: 3}}},
-				{Name: "b.mjs", Decls: []jssymbols.Decl{{Name: "b", First: 1, Last: 1}}},
-			}, nil
+func TestProveReadsTheFilesThatNeedANameOnce(t *testing.T) {
+	files := map[string]string{"a.js": "function a() {\n  go()\n}\n", "b.md": "# B\n", "c.js": "x\n", "d.go": proveGo}
+	var calls [][]string
+	saved, err := proveWith(t, files,
+		func(_ context.Context, names []string) (map[string][]symbols.Span, error) {
+			calls = append(calls, names)
+			return map[string][]symbols.Span{"a.js": {{Name: "a", First: 1, Last: 3}}, "b.md": {{Name: "# B", First: 1, Last: 1}}}, nil
 		},
-		claim(lines("a.js", 2, 2), lines("b.mjs", 1, 1)),
+		claim(lines("a.js", 2, 2), lines("b.md", 1, 1), lines("d.go", 5, 5)),
 		claim(lines("a.js", 1, 1), claims.Place{File: "c.js", Whole: true}),
 	)
 	require.NoError(t, err)
-	assert.Equal(t, [][]jssymbols.Source{{{Name: "a.js", Text: files["a.js"]}, {Name: "b.mjs", Text: files["b.mjs"]}}}, calls)
+	assert.Equal(t, [][]string{{"a.js", "b.md"}}, calls)
 	assert.Equal(t, "a", saved.Claims[0].Proofs[0].Name)
-	assert.Equal(t, "b", saved.Claims[0].Proofs[1].Name)
+	assert.Equal(t, "# B", saved.Claims[0].Proofs[1].Name)
+	assert.Equal(t, "Run", saved.Claims[0].Proofs[2].Name)
 	assert.Equal(t, "a", saved.Claims[1].Proofs[0].Name)
 }
 
-func TestProveReturnsTheErrorOfReadingJavaScript(t *testing.T) {
-	broken := errors.New("no compiler")
-	_, err := proveJS(t, map[string]string{"a.js": "a\n"},
-		func(context.Context, []jssymbols.Source) ([]jssymbols.File, error) { return nil, broken },
+func TestProveReturnsTheErrorOfReadingPlaces(t *testing.T) {
+	broken := errors.New("no ctags")
+	_, err := proveWith(t, map[string]string{"a.js": "a\n"},
+		func(context.Context, []string) (map[string][]symbols.Span, error) { return nil, broken },
 		claim(lines("a.js", 1, 1)))
 	require.ErrorIs(t, err, broken)
 }

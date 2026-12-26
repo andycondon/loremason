@@ -7,8 +7,7 @@ claims:
         - file: gate.go
           name: Open
           lines: "\treturn false"
-        - file: docs/rules.md
-          name: '## Gates'
+        - file: docs/rules.txt
           lines: An agent opens no gate.
     - text: An agent opens no gate.
       basis: told

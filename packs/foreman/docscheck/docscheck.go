@@ -1,18 +1,11 @@
 // Package docscheck checks a repo's docs as the docs section of its profile
-// says, by running the linters the section lists. It warns when a page breaks
-// one of foreman's own style rules, which it holds and has Vale check, and
-// fails a page with a link to a page or heading that doesn't exist, which
-// lychee decides, with a Mermaid diagram that doesn't render, which Mermaid's
-// mmdc decides, whose code names a file path that isn't among the repo's
-// files, which it is given, or whose code names a command or a flag that the
-// program's --help doesn't show. It warns about a runbook, a page the profile
-// lists as one, that nobody has recorded following. It warns about a page over
-// its word limit, which the profile may set for an area. It runs programs
-// through a port, reads no disk and imports no adapter. The markdown toolset's install
-// command, in toolsets/markdown.yaml, installs what the check needs, except
-// git, which the command runs to list the pages and which is taken as already
-// installed, and the programs the profile lists, which are the repo's own to
-// provide.
+// says. It runs the linters the section lists, which is how links, diagrams and
+// style are checked, by tools such as lychee, mmdc and Vale. What no such tool
+// does it checks itself: it fails a page whose code names a file path that isn't
+// among the repo's files, or a command or flag that the program's --help doesn't
+// show, and warns about a runbook nobody has recorded following and a page over
+// its word limit. It runs programs through a port, reads no disk and imports no
+// adapter.
 package docscheck
 
 import (
@@ -24,6 +17,12 @@ import (
 	"github.com/andycondon/loremason/packs/foreman/repoprofile"
 	"github.com/andycondon/loremason/packs/foreman/toolset"
 )
+
+// Page is a page of the docs.
+type Page struct {
+	Name string // its path relative to the top level
+	Text string
+}
 
 // Shell makes what runs a command in dir, its standard output and error both
 // written to output.

@@ -13,9 +13,8 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// It isn't parallel: slowtest.TypeScript sets the PATH.
+// It isn't parallel: it changes the current folder.
 func TestDocsSaveAndDueWorkInACheckoutWithNoWorkspace(t *testing.T) {
-	slowtest.TypeScript(t)
 	saveRepo(t, map[string]string{
 		"page.md":  "# A page\n\nA gate is shut. Nothing is pushed. It listens.\n",
 		"gate.go":  "package gate\n\nfunc Open() bool {\n\treturn false\n}\n",

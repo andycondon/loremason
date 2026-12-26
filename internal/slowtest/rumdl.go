@@ -3,6 +3,7 @@
 package slowtest
 
 import (
+	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -17,4 +18,13 @@ func Rumdl(t *testing.T) {
 	npmInstall(t, dir, "rumdl@0.4.4")
 	rumdl := filepath.Join(dir, "node_modules", ".bin", "rumdl")
 	FakeProgram(t, "rumdl", `exec "`+rumdl+`" "$@"`)
+}
+
+// npmInstall installs an npm package, named with its version, into dir.
+func npmInstall(t *testing.T, dir, pkg string) {
+	t.Helper()
+	cmd := exec.Command("npm", "install", "--no-audit", "--no-fund", "--prefix", dir, pkg)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("npm install %s: %v\n%s", pkg, err, out)
+	}
 }

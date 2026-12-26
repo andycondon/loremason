@@ -1,7 +1,6 @@
 package docscheck_test
 
 import (
-	"errors"
 	"strings"
 	"testing"
 
@@ -50,13 +49,4 @@ func TestLengthGivesOneFindingWithALineForEachPageOverItsLimit(t *testing.T) {
 
 	require.Len(t, got, 1)
 	assert.Regexp(t, "^short/b.md: [^\n]*\nshort/a.md: [^\n]*\n$", got[0].Text)
-}
-
-func TestLengthNotChecked(t *testing.T) {
-	got := docscheck.LengthNotChecked(errors.New("git can't list the pages"))
-
-	require.Len(t, got, 1)
-	assert.Equal(t, "length", got[0].From)
-	assert.True(t, got[0].Warning)
-	assert.Contains(t, got[0].Text, "git can't list the pages")
 }
