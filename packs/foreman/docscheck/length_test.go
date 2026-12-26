@@ -24,6 +24,8 @@ func TestLengthWarnsOnlyOfAPageOverItsLimit(t *testing.T) {
 		"one over":           {"short/a.md", "a b c d e f", "short/a.md: 6 words, over its limit of 5\n"},
 		"all white space":    {"short/a.md", "a\tb\nc\r\n\n  d e\n", ""},
 		"front matter, code": {"short/a.md", "---\na: b\n---\n```\nc\n", "short/a.md: 6 words, over its limit of 5\n"},
+		"a diagram":          {"short/a.md", "a b c\n```mermaid\nflowchart LR\n  x --> y\n```\n", ""},
+		"beside a diagram":   {"short/a.md", "a b c d\n```mermaid\nx --> y\n```\n", "short/a.md: 6 words, over its limit of 5\n"},
 		"at the default":     {"a.md", strings.Repeat("w ", 2500), ""},
 		"over the default":   {"a.md", strings.Repeat("w ", 2501), "a.md: 2501 words, over its limit of 2500\n"},
 	} {

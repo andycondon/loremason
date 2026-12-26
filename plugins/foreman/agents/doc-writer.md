@@ -42,13 +42,13 @@ Before writing, list the questions that a reader of this kind of page would ask.
 - **Nothing private:** no names of people, no secrets, no paths from this computer. Examples come from the repo's own example data, or you make them up.
 - **A fact has one home.** When another page owns it, say it in a sentence and link to that page.
 - **Write plain, connected prose** in short, direct sentences that say who does what. Explain a term, and spell out an acronym, where it first appears. Avoid stock phrases, slogans and stacks of bullets. Between two sentences that say the same thing, use the shorter.
-- **Stay under the limit:** the `max_words` of the page's area, or 2500 words when it sets none. Get there by choosing less to say, never by packing sentences or dropping the words that connect them.
+- **Stay under the limit:** the `max_words` of the page's area, or 2500 words when it sets none. What is inside a Mermaid diagram doesn't count. Get there by choosing less to say, never by packing sentences or dropping the words that connect them.
 
 ### The brief for the kind
 
 - **`readme`:** what this is, whether the reader needs it and how to try it. Link to the rest.
 - **`guide`:** getting one thing done. Give the steps in order, with what the reader sees and what to do when a step fails, and warn of what could cost them work. Leave out how it works underneath and where the code is: link to the `internals` page on the subject, when there is one.
-- **`internals`:** what happens underneath, for a reader who wants to know. Say in a sentence or two what it is, and link to the `guide` page on the subject, when there is one, in place of saying how to use it. Then how it works, following one real example from start to finish and bringing in an idea or a term when the example first needs it; then where to look in the code. At most one diagram, and only for what prose can't explain.
+- **`internals`:** what happens underneath, for a reader who wants to know. Say in a sentence or two what it is, and link to the `guide` page on the subject, when there is one, in place of saying how to use it. Then how it works, following one real example from start to finish and bringing in an idea or a term when the example first needs it; then where to look in the code. Show it before you tell it: draw each thing that has parts, an order or states as a small Mermaid diagram, built on the page's example where it can be, and let the prose say only what the diagram can't, such as why, what nothing checks and what goes wrong. A page usually has two to four. Keep each to about ten boxes, with labels in plain words, and split a bigger one.
 - **`runbook`:** changing or fixing a live system safely. Say what to have ready. Then give each step with its command, what should be seen, what to do otherwise, and how to undo it. Don't run a command against a live system. `last_followed` in the front matter records that somebody really followed the runbook: never add that date or change it.
 - **`reference`:** exact and complete, for looking things up. Tables are fine. Point to a program's own help rather than copy what will go stale.
 
