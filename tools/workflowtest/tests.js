@@ -147,7 +147,7 @@ test('one code review and one round of fixes', async function () {
   eq('one review', labels('review code').length, 1)
   has('the planner is given the finding', prompt('plan fixes: A'), 'it leaks')
   has('and saves the review', prompt('plan fixes: A'), "mason run save-review --run '/runs/R' --task A")
-  eq('fixes then the suite then finish', keys().slice(keys().indexOf('plan fixes: A')), ['plan fixes: A', 'build: A/F1', 'check-wave A', 'build: A/F2', 'check-wave A', 'check-task A', 'finish-task A'])
+  eq('fixes then the suite then finish', keys().slice(keys().indexOf('plan fixes: A')), ['plan fixes: A', 'build: A/F1', 'check-wave A', 'build: A/F2', 'check-wave A', 'check-task A', 'finish-task A', 'read docs'])
   has('read from the review', prompt('build: A/F1'), '`review.fixes` of /runs/R/tasks/A/state.json, the entry with id F1')
   eq('finish alone', prompt('finish-task A').indexOf('save-review'), -1)
 })
@@ -204,13 +204,13 @@ test('the skill gives the command\'s message and starts no agents when a run is 
 test('every agent a run of four briefs with findings starts', async function () {
   setup([fourBriefs()], { unwritten: true })
   await runScript()
-  eq('by name', keys(), ['write tasks', 'plan: A', 'review plan: A', 'fix plan: A', 'begin-build A', 'build: A/B1', 'build: A/B2', 'check-wave A', 'build: A/B3', 'build: A/B4', 'check-wave A', 'check-task A', 'review code: A', 'plan fixes: A', 'build: A/F1', 'check-wave A', 'check-task A', 'finish-task A'])
-  var parts = ['write tasks', 'plan', 'review plan', 'fix plan', 'build', 'repair', 'review code', 'plan fixes', 'mason']
-  eq('labels', labels().filter(function (l) { return !/^(write tasks|[a-z ]+: [^\/]+(\/[^\/]+)?)$/.test(l) || parts.indexOf(l.split(': ')[0]) < 0 }), [])
+  eq('by name', keys(), ['write tasks', 'plan: A', 'review plan: A', 'fix plan: A', 'begin-build A', 'build: A/B1', 'build: A/B2', 'check-wave A', 'build: A/B3', 'build: A/B4', 'check-wave A', 'check-task A', 'review code: A', 'plan fixes: A', 'build: A/F1', 'check-wave A', 'check-task A', 'finish-task A', 'read docs'])
+  var parts = ['write tasks', 'read docs', 'plan', 'review plan', 'fix plan', 'build', 'repair', 'review code', 'plan fixes', 'mason']
+  eq('labels', labels().filter(function (l) { return !/^(write tasks|read docs|[a-z ]+: [^\/]+(\/[^\/]+)?)$/.test(l) || parts.indexOf(l.split(': ')[0]) < 0 }), [])
   eq('a wave at once', MAXINFLIGHT, 2)
   var types = {}
   CALLS.forEach(function (c) { types[c.opts.agentType] = true })
-  eq('nothing drafts a contract, reviews a task or measures', Object.keys(types).sort(), ['foreman:command-runner', 'foreman:implementer', 'foreman:run-planner', 'foreman:task-writer', 'loremason:reviewer'])
+  eq('nothing drafts a contract, reviews a task or measures', Object.keys(types).sort(), ['foreman:command-runner', 'foreman:doc-checker', 'foreman:implementer', 'foreman:run-planner', 'foreman:task-writer', 'loremason:reviewer'])
   eq('no contract, task review or measure asked for', CALLS.filter(function (c) { return /change.contract|task-review|measur/i.test(c.prompt) }).map(function (c) { return c.label }), [])
   eq('steps are cheap', CALLS.filter(function (c) { return c.label.indexOf('mason: ') === 0 && (c.opts.model !== 'haiku' || c.opts.effort !== 'low') }), [])
   eq('briefs are built with their models', [calls('build: A/B1')[0].opts.model, calls('build: A/B2')[0].opts.model], ['haiku', 'sonnet'])
@@ -219,7 +219,7 @@ test('every agent a run of four briefs with findings starts', async function () 
 test('no findings: one step saves the review and finishes', async function () {
   setup([task('A')])
   await runScript()
-  eq('tail', keys().slice(-3), ['check-task A', 'review code: A', 'finish-task A'])
+  eq('tail', keys().slice(-4), ['check-task A', 'review code: A', 'finish-task A', 'read docs'])
   eq('review', fed(prompt('finish-task A'), 'save-review'), { findings: 0, fixes: [], open: [] })
   has('then finish and status', prompt('finish-task A'), "mason run finish-task --run '/runs/R' --task A < /dev/null\nmason run status --run '/runs/R'")
 })
@@ -259,7 +259,7 @@ test('The code review says what kind each finding is', async function () {
 test('Only wording or taste', async function () {
   setup([task('A', { findings: WORDING, fixes: [{ id: 'F1', wave: 1 }] })])
   await runScript()
-  eq('no fixes planned or built', keys().slice(keys().indexOf('check-task A')), ['check-task A', 'review code: A', 'finish-task A'])
+  eq('no fixes planned or built', keys().slice(keys().indexOf('check-task A')), ['check-task A', 'review code: A', 'finish-task A', 'read docs'])
   eq('one check', calls('check-task A').length, 1)
   eq('finished', WORLD.tasks.A.status, 'finished')
   eq('saved', WORLD.tasks.A.review, { findings: 2, fixes: [], open: [
@@ -318,7 +318,7 @@ test('a building task builds its remaining briefs, with no new plan', async func
 test('a task in review is checked and reviewed', async function () {
   setup([task('A', { status: 'in_review' })])
   await runScript()
-  eq('from the check', keys(), ['check-task A', 'review code: A', 'finish-task A'])
+  eq('from the check', keys(), ['check-task A', 'review code: A', 'finish-task A', 'read docs'])
 })
 
 // ---- the criteria of the task that saves a clean plan with a command step ----
@@ -616,7 +616,7 @@ test('a check of a wave names its wave and try, so it can be run again', async f
 test('findings that lead to no fix brief need no second check', async function () {
   setup([task('A', { findings: [FINDING], slow: ['failed'] })])
   await runScript()
-  eq('tail', keys().slice(keys().indexOf('check-task A')), ['check-task A', 'review code: A', 'plan fixes: A', 'finish-task A'])
+  eq('tail', keys().slice(keys().indexOf('check-task A')), ['check-task A', 'review code: A', 'plan fixes: A', 'finish-task A', 'read docs'])
   eq('the slow tests are left open', WORLD.tasks.A.open.map(function (o) { return o.from }), ['slow_tests'])
 })
 
@@ -813,6 +813,83 @@ test('only a plan made ahead is told of the task being built', async function ()
   })
   has('half-changed code is no fault', prompt('review plan: B'), 'not a fault of the plan')
   ;['plan: A', 'review plan: A', 'fix plan: A'].forEach(function (key) { eq(key, prompt(key).indexOf('is being built'), -1) })
+})
+
+// ---- the docs, once every task has had its turn ----
+
+function report(page, text) { return { page: page, text: text } }
+function docsKeys() { return keys().filter(function (k) { return /docs|correct/.test(k) }) }
+
+test('the docs are read once, after the last task, against all the run changed', async function () {
+  setup([task('A'), task('B')])
+  var r = await runScript()
+  eq('one read, no more', docsKeys(), ['read docs'])
+  eq('last', keys()[keys().length - 1], 'read docs')
+  eq('by', [calls('read docs')[0].opts.agentType, calls('read docs')[0].opts.model], ['foreman:doc-checker', 'sonnet'])
+  has('the change', prompt('read docs'), 'c0..HEAD')
+  has('the worktree', prompt('read docs'), "The repo's folder: /wt")
+  eq('result', r.docs, { seen: 'a flag is gone', corrected: [], left: [], notes: '', problem: '' })
+})
+
+test('what the run made wrong is corrected page by page, read again and committed', async function () {
+  setup([task('A')], { unwritten: true })
+  DOCS.reads = [[report('README.md', 'one'), report('docs/a.md', 'two'), report('README.md', 'three')], []]
+  var r = await runScript()
+  eq('order', docsKeys(), ['read docs', 'correct README.md', 'correct docs/a.md', 'read corrections', 'commit-docs'])
+  has('a page\'s own problems', prompt('correct README.md'), '1. one\n2. three')
+  eq('and no other', prompt('correct README.md').indexOf('two'), -1)
+  eq('both writers end first', at('end correct README.md') < at('start read corrections') && at('end correct docs/a.md') < at('start read corrections'), true)
+  has('commits', prompt('commit-docs'), 'git commit -q')
+  has('and runs the suite the writer found', prompt('commit-docs'), 'if (\nmake all\n); then')
+  eq('result', [r.ok, r.docs.corrected, r.docs.left, r.docs.problem], [true, ['README.md', 'docs/a.md'], [], ''])
+})
+
+test('what two rounds leave wrong goes to the person', async function () {
+  setup([task('A')])
+  DOCS.reads = [[report('a.md', 'one')], [report('a.md', 'still')], [report('a.md', 'yet')], []]
+  var r = await runScript()
+  eq('two rounds', docsKeys(), ['read docs', 'correct a.md', 'read corrections', 'correct a.md', 'read corrections', 'commit-docs'])
+  has('the second is given what was left', prompt('correct a.md', 1), '1. still')
+  eq('left', [r.ok, r.docs.left], [true, [report('a.md', 'yet')]])
+})
+
+test('a docs step that fails leaves the run done', async function () {
+  setup([task('A')])
+  REPLIES['read docs'] = [null, null]
+  var r = await runScript()
+  eq('done, and said', [r.ok, r.docs.problem], [true, 'the read of the docs failed twice: it returned nothing'])
+  eq('nothing committed', docsKeys(), ['read docs', 'read docs'])
+
+  setup([task('A')])
+  DOCS.reads = [[report('a.md', 'one'), report('b.md', 'two')]]
+  REPLIES['correct a.md'] = [null, null]
+  r = await runScript()
+  eq('b.md is committed and the reports are kept', [docsKeys().slice(-1), r.docs.left.length, r.docs.problem], [['commit-docs'], 2, 'correcting a page failed twice: it returned nothing'])
+})
+
+test('a suite the corrections break is said', async function () {
+  setup([task('A')])
+  DOCS.reads = [[report('a.md', 'one')], []]
+  DOCS.suite = false
+  var r = await runScript()
+  eq('ok', r.ok, true)
+  has('said', r.docs.problem, 'the full test suite, `make all`, fails with the docs corrected')
+})
+
+test('the docs are read only when a task has finished', async function () {
+  setup([task('A', { suite: [false, false] })])
+  var r = await runScript()
+  eq('none finished', [docsKeys(), r.docs], [[], null])
+
+  setup([task('A', { status: 'finished' })])
+  await runScript()
+  eq('a run cut off before the docs', docsKeys(), ['read docs'])
+
+  setup([task('A', { status: 'finished' }), task('B')])
+  REPLIES['begin-build B'] = [null, null]
+  REPLIES['stop-task B'] = [null, null]
+  r = await runScript()
+  eq('not when the run breaks off', [r.ok, docsKeys()], [false, []])
 })
 
 ;(async function () {

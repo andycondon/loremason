@@ -136,8 +136,8 @@ Only `docs` is required, and `docs: {}` is enough. An unknown key is refused.
 
 | Key | What it accepts |
 |---|---|
-| `areas` | The kind of page in some folders. Agents that write docs are told to go by it, and `foreman:recheck-docs` to read these pages as well as the README and `docs/` |
-| `areas[].paths` | Folders or pages from the repo's top level, or `.` for all of it. Required. The longest path that holds a page decides. A path listed twice, or outside the repo, is refused |
+| `areas` | The kind of page in some folders. Agents writing docs are told to use it, and rechecks read these pages |
+| `areas[].paths` | Folders or pages from the repo's top level, or `.` for all of it. Required. The longest path that holds a page decides. One listed twice, or outside the repo, is refused |
 | `areas[].kind` | `readme`, `guide`, `internals`, `runbook` or `reference`. Required |
 | `areas[].max_words` | A whole number of 1 or more. Default by kind: `guide` 600, `readme` and `internals` 1000, `reference` 1500. A `runbook` or a page in no area has 2500 |
 | `linters` | Commands to run from the repo's top level. One that exits with anything but 0 fails the check |

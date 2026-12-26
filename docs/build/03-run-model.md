@@ -18,11 +18,22 @@ flowchart TD
   next{"next task whose<br/>blockers are finished"} -->|one| plan["plan the task,<br/>unless it is planned"]
   plan --> task["build the task"] --> next
   task -.->|meanwhile| ahead["plan the task<br/>that comes after it"] -.-> next
-  next -->|none left| done["mason run end"]
+  next -->|"none left,<br/>one finished"| docs["<b>Doc checker</b><br/>reads all the docs against<br/>what the run changed"]:::think
+  docs -->|something wrong| correct["<b>Doc writers</b> correct,<br/><b>doc checker</b> reads again"]:::think --> commit["commit, full suite"] --> done["mason run end"]
+  docs -->|nothing| done
+  next -->|"none left,<br/>none finished"| done
   classDef think fill:#ffe9bf,stroke:#b37400,color:#111
 ```
 
 One task is built at a time. Meanwhile the script plans the task that would come next if this one were finished, even one that this one blocks. If that task stops, the next that can be planned takes its place. The worktree's code may be half changed then, so the planner and reviewer are told to read the other task's plan and change nothing there. No command enforces that.
+
+### The docs
+
+A change can make a page wrong that its task doesn't name, so the docs are read once, whole, when no task is left. It happens only when a task has finished, and it is skipped when the run breaks off. The read is against every commit since the run's base, those of a stopped task included, because the docs describe the code that is there.
+
+Each page with something wrong gets a writer, and the pages are corrected at the same time. One agent then reads the corrected sentences. After two rounds, what is left goes to the person. The corrections are committed even then, as one commit, and the full suite runs once more because a test can read a page.
+
+None of this fails the run or stops a task. `mason run` keeps no state for it: the workflow returns how it went, and the session tells the person. So `end-of-run.md` says nothing of the docs. A run cut off here reads them again when it is taken up, but once `mason run end` has marked it finished it can't be: the docs then need `foreman:recheck-docs`.
 
 ## One task
 
@@ -280,8 +291,10 @@ A commit belongs to the brief its `Brief: <task>/<brief>` line names. The code r
 | Planner | designs the change and cuts it into briefs, checks a plan whose files have changed, and cuts fix briefs |
 | Reviewer | reviews each task's plan once and its code once |
 | Implementer | builds a brief, or makes a repair, and flags a plan that doesn't fit the code |
+| Doc checker | reads all the docs against what the run changed, and the corrected sentences; it runs on Sonnet |
+| Doc writer | corrects one page |
 | Command runner | runs the commands of one step; it has only Bash and runs on Haiku at low effort |
 
 ## How many agents a task takes
 
-A task of four briefs in two waves, with findings to fix, takes about 12 agents that think and 8 command runners. That is counted from the diagrams, not measured.
+A task of four briefs in two waves, with findings to fix, takes about 12 agents that think and 8 command runners. A run adds one for the docs, and more when a page is wrong. That is counted from the diagrams, not measured.

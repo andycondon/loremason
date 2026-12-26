@@ -30,7 +30,7 @@ In Claude Code, in your workspace:
 /foreman:build prd_3ynd38 myapp
 ```
 
-You can ask Claude where each task stands.
+Ask Claude where each task stands.
 
 If it's interrupted, give the same command again to continue.
 
@@ -54,28 +54,30 @@ Claude is told to sum up `end-of-run.md`, which is in the run's folder under `.l
 
 **Own code in place of a tool the PRD names.** The tasks it names depart from the PRD you accepted, so check them before you merge. Planners are only told to report this, so a case can go unlisted.
 
-**Stopped.** Fix broken code in the run's copy, under `.worktrees/`, and commit the fix. If the task conflicts with something you accepted, or goes past the PRD, change one of them. Accept a revised PRD again. After any fix, give the build command again.
+**Stopped.** Fix broken code in the run's copy, under `.worktrees/`, and commit the fix. If the task conflicts with something you accepted, or goes past the PRD, change one of them. Accept a revised PRD again. Then build again.
 
-**Left open.** A brief is one part of a task. If one failed twice, that part may be missing though the task finished. Building again won't retry it, so ask Claude to finish it on the branch. Do the same for slow tests that failed. Judge other entries yourself.
+**Left open.** A brief is one part of a task. If one failed twice, that part may be missing though the task finished. Building again won't retry it, so ask Claude to finish it on the branch. Do the same for slow tests that failed. Judge the rest yourself.
 
-**Decisions to make.** Where the PRD can be read two ways, the run is told to build one and propose the decision. Accept it with `mason status accepted dec_2709z7`. If you reject it, the code has to change.
+**Decisions to make.** Where the PRD can be read two ways, the run builds one and proposes the decision. Accept it with `mason status accepted dec_2709z7`. If you reject it, the code has to change.
 
 ## Check before merging
 
-**Missing work.** `mason where <initiative>` lists requirements that no task implements. Nothing checks that the tasks cover all of the others, so compare those with what you got.
+**Missing work.** `mason where <initiative>` lists requirements that no task implements. Nothing checks that tasks cover the others, so compare those with what you got.
 
-**Late fixes.** Fixes made after the code review are tested but not reviewed, so read them.
+**Docs.** An agent corrects what the run made wrong in them. Claude reports pages, what is left and any failing tests. If they weren't checked, say "recheck the docs".
+
+**Late fixes.** Nobody reviews fixes made after the review, so read them.
 
 **Stopped tasks.** Merging brings in their code too.
 
-**Other repositories.** A run builds in one repository. Claude is told to name any task for another one, which you still have to get built.
+**Other repositories.** A run builds in one. Claude is told to name tasks for others, still to build.
 
 ## Merge
 
-Merge the branch yourself, then mark the finished tasks done:
+Merge the branch, then mark the finished tasks done:
 
 ```text
 mason progress done task_qngvz5
 ```
 
-Once every task has finished, don't give the build command again. It would start a new run of the whole PRD.
+Once every task has finished, don't build again: it would start a new run of the whole PRD.
