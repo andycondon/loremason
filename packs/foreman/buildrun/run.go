@@ -273,13 +273,13 @@ func (r *Run) head(git Git) (Commit, error) {
 // saves it. It refuses while a task of the run that blocks it isn't finished,
 // building or in review: a task may be planned while its blocker is built.
 // A task already planning is left as it is, so a planner that died can be
-// started again.
+// started again, unless it was resumed with no plan: it takes the head.
 func (r *Run) BeginTask(git Git, blockers Blockers, id RecordID) (*TaskState, error) {
 	t, err := r.Task(id)
 	if err != nil {
 		return nil, err
 	}
-	if t.Status == Planning {
+	if t.Status == Planning && t.StartCommit != "" {
 		return t, nil
 	}
 	for _, b := range blockers[id] {
@@ -300,8 +300,11 @@ func (r *Run) BeginTask(git Git, blockers Blockers, id RecordID) (*TaskState, er
 
 // BeginBuild moves a planned task to building, from the branch's head, and
 // saves it. It refuses while a task of the run that blocks it isn't finished,
-// and while another task of the run is building or in review. A task already
-// building is left as it is, so the step can be run twice.
+// and while another task of the run is building or in review. When a file the
+// plan names has changed since it was last current, the task stays planned,
+// with a check for the planner to do (TaskState.NeedCheck), and there is no
+// error. A task already building is left as it is, so the step can be run
+// twice.
 func (r *Run) BeginBuild(git Git, blockers Blockers, id RecordID) (*TaskState, error) {
 	t, err := r.Task(id)
 	if err != nil {
@@ -323,10 +326,51 @@ func (r *Run) BeginBuild(git Git, blockers Blockers, id RecordID) (*TaskState, e
 	if err != nil {
 		return nil, err
 	}
+	if t.Status == Planned {
+		changed, err := r.changedInPlan(git, t)
+		if err != nil {
+			return nil, err
+		}
+		if len(changed) > 0 {
+			if err := t.NeedCheck(head, changed); err != nil {
+				return nil, err
+			}
+			return t, r.store().SaveTask(t)
+		}
+	}
 	if err := t.BeginBuilding(head); err != nil {
 		return nil, err
 	}
 	return t, r.store().SaveTask(t)
+}
+
+// changedInPlan lists the files the task's plan names that have changed in the
+// run's worktree since the plan was last current, from the product's folder.
+func (r *Run) changedInPlan(git Git, t *TaskState) ([]Path, error) {
+	changed, err := git.ChangedSince(r.Worktree, t.checkFrom())
+	if err != nil {
+		return nil, err
+	}
+	prefix, err := git.Prefix(r.ProductFolder)
+	if err != nil {
+		return nil, err
+	}
+	// git writes a folder's prefix with a slash at its end.
+	within := strings.TrimSuffix(string(prefix), "/")
+	var named []Path
+	for _, f := range changed {
+		if within != "" {
+			rest, ok := strings.CutPrefix(string(f), within+"/")
+			if !ok {
+				continue
+			}
+			f = Path(rest)
+		}
+		if t.Plan.Names(f) {
+			named = append(named, f)
+		}
+	}
+	return named, nil
 }
 
 // SavePlan saves a task's reviewed plan in the run folder and moves it to

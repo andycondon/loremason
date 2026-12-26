@@ -100,11 +100,13 @@ func (f *fixture) begin(run *buildrun.Run, id buildrun.RecordID) {
 	require.NoError(f.t, err)
 }
 
-// beginBuild begins building a planned task that nothing unfinished blocks.
+// beginBuild begins building a planned task that nothing unfinished blocks and
+// that needs no check.
 func (f *fixture) beginBuild(run *buildrun.Run, id buildrun.RecordID) {
 	f.t.Helper()
-	_, err := run.BeginBuild(f.git, run.BlockersOf(f.ws.Load()), id)
+	ts, err := run.BeginBuild(f.git, run.BlockersOf(f.ws.Load()), id)
 	require.NoError(f.t, err)
+	require.Equal(f.t, buildrun.Building, ts.Status)
 }
 
 // reload reads the run back from its folder.

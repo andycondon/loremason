@@ -29,6 +29,7 @@ type TaskReport struct {
 	StartCommit     Commit      `json:"startCommit,omitempty"`
 	BuildCommit     Commit      `json:"buildCommit,omitempty"`
 	RemainingBriefs []BriefName `json:"remainingBriefs"`
+	Changed         []Path      `json:"changed,omitempty"` // the files of a check that isn't done
 	Stopped         *Halt       `json:"stop,omitempty"`
 }
 
@@ -38,6 +39,10 @@ func (t *TaskState) Report() TaskReport {
 	for _, b := range t.Remaining() {
 		remaining = append(remaining, BriefName{b.ID, b.Wave, b.Title, b.Model})
 	}
+	var changed []Path
+	if t.checkDue() {
+		changed = t.Check.Files
+	}
 	return TaskReport{
 		Task:            t.Task,
 		Status:          t.Status,
@@ -45,6 +50,7 @@ func (t *TaskState) Report() TaskReport {
 		StartCommit:     t.StartCommit,
 		BuildCommit:     t.BuildCommit,
 		RemainingBriefs: remaining,
+		Changed:         changed,
 		Stopped:         t.Stopped,
 	}
 }

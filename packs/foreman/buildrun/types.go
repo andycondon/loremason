@@ -151,7 +151,7 @@ const (
 )
 
 // TaskState is where one of a run's tasks stands. Its JSON is state.json,
-// without Plan, which is plan.json. Only its methods change Status.
+// without Plan, which is plan.json. Only its methods change Status and Check.
 type TaskState struct {
 	Task   RecordID `json:"task"`
 	Status Status   `json:"status"`
@@ -160,8 +160,9 @@ type TaskState struct {
 	StartCommit Commit        `json:"startCommit,omitempty"`
 	BuildCommit Commit        `json:"buildCommit,omitempty"`
 	Plan        *Plan         `json:"-"`
-	Briefs      []BriefResult `json:"briefs,omitempty"` // of the plan's briefs and the review's fixes
-	Suite       *SuiteResult  `json:"suite,omitempty"`  // the last full test suite
+	Check       *PlanCheck    `json:"planCheck,omitempty"` // the latest check the plan needed
+	Briefs      []BriefResult `json:"briefs,omitempty"`    // of the plan's briefs and the review's fixes
+	Suite       *SuiteResult  `json:"suite,omitempty"`     // the last full test suite
 	// Mutation is the task's one mutation test, nil when none was run.
 	Mutation  *MutationResult `json:"mutation,omitempty"`
 	Review    *CodeReview     `json:"review,omitempty"`
@@ -172,6 +173,15 @@ type TaskState struct {
 	// the task has stopped.
 	Retried []BriefID `json:"retried,omitempty"`
 	Stops   int       `json:"stops,omitempty"`
+}
+
+// PlanCheck is a planner's check of a plan some of whose files changed before
+// its building began.
+type PlanCheck struct {
+	From  Commit `json:"from"`  // the commit the changes are counted from
+	To    Commit `json:"to"`    // the branch's head when the changes were found
+	Files []Path `json:"files"` // the files the plan names that changed, from the product's folder
+	Done  bool   `json:"done"`  // whether a plan was saved since
 }
 
 // Plan is a task's reviewed design: what changes, the test of each scenario,

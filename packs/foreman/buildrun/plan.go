@@ -3,6 +3,7 @@ package buildrun
 import (
 	"fmt"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -39,6 +40,84 @@ func (p *Plan) Check(scenarios []string) []string {
 		}
 	}
 	return append(problems, itemProblems(p.Open)...)
+}
+
+// Names reports whether the plan names file, a path from the product's folder:
+// in a symbol's file or callers, or in a brief's files, callers, readFirst or
+// reuse. Steps, tests and open items name nothing. An entry may say more than
+// the path (entryNames).
+func (p *Plan) Names(file Path) bool {
+	var entries []string
+	paths := func(all ...Path) {
+		for _, e := range all {
+			entries = append(entries, string(e))
+		}
+	}
+	for _, s := range p.Symbols {
+		paths(s.File)
+		paths(s.Callers...)
+	}
+	for _, b := range p.Briefs {
+		paths(b.Files...)
+		paths(b.Callers...)
+		entries = append(append(entries, b.ReadFirst...), b.Reuse...)
+	}
+	name := path.Clean(string(file))
+	return slices.ContainsFunc(entries, func(e string) bool { return entryNames(e, name) })
+}
+
+// filename matches a text that begins with a file's name, and pathInFolder
+// finds a path with a folder, both in an entry of a plan.
+var (
+	filename     = regexp.MustCompile(`^[^/\s,():]+\.\w`)
+	pathInFolder = regexp.MustCompile(`[^\s,()]*/[^\s,()]*\.\w`)
+)
+
+// entryNames reports whether an entry of a plan names file. The entry holds
+// the whole path, perhaps among other words, such as `a/b.go:12` or
+// `a/b.go: Run`; or its bare name, after a path in the same folder, as in
+// `(a/run.go, order.go)`. Otherwise a bare name is a file at the top.
+func entryNames(entry, file string) bool {
+	dir, base := path.Split(file)
+	if dir != "" && len(pathStarts(entry, file)) > 0 {
+		return true
+	}
+	return slices.ContainsFunc(pathStarts(entry, base), func(i int) bool {
+		before := entry[:i]
+		if dir == "" {
+			return strings.HasSuffix(before, "./") || !pathInFolder.MatchString(before)
+		}
+		return slices.ContainsFunc(pathStarts(before, dir), func(j int) bool {
+			return filename.MatchString(before[j+len(dir):])
+		})
+	})
+}
+
+// pathStarts lists where name stands in text as a path of its own, or as the
+// start of one when it is a folder: not as the tail of a longer path, and, for
+// a file, not as the head of a longer name. "./" before it is allowed.
+func pathStarts(text, name string) []int {
+	const before, after = " \t\n([{<,:;=*`\"'", " \t\n)]}>,:;#*`\"'?!"
+	starts := func(i int) bool { return i == 0 || strings.IndexByte(before, text[i-1]) >= 0 }
+	ends := func(rest string) bool {
+		switch {
+		case strings.HasSuffix(name, "/"), rest == "":
+			return true
+		case rest[0] == '.': // the end of a sentence, not an extension
+			return len(rest) == 1 || strings.IndexByte(after, rest[1]) >= 0
+		}
+		return strings.IndexByte(after, rest[0]) >= 0
+	}
+	var found []int
+	for i := 0; i+len(name) <= len(text); i++ {
+		if !strings.HasPrefix(text[i:], name) || !ends(text[i+len(name):]) {
+			continue
+		}
+		if starts(i) || strings.HasSuffix(text[:i], "./") && starts(i-2) {
+			found = append(found, i)
+		}
+	}
+	return found
 }
 
 // itemProblems are the problems of a list of open items: each needs a source

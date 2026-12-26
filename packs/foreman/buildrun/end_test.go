@@ -105,6 +105,7 @@ func TestTheListShowsStoppedTasksAndWhatTheyHoldBack(t *testing.T) {
 	// Started again and finished, it isn't shown as stopped.
 	again := f.start()
 	require.Equal(t, run.ID, again.ID)
+	f.begin(again, taskA)
 	_, err = again.SavePlan(f.ws.Load(), taskA, plan())
 	require.NoError(t, err)
 	f.beginBuild(again, taskA)
@@ -321,6 +322,7 @@ func TestARunLeavesOneLineOfStats(t *testing.T) {
 	// Taken up again and ended again, it still has one line, with the later
 	// numbers.
 	again := f.start()
+	f.begin(again, taskC)
 	_, err = again.SavePlan(f.ws.Load(), taskC, plan())
 	require.NoError(t, err)
 	f.beginBuild(again, taskC)

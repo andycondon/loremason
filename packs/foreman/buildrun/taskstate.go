@@ -15,9 +15,10 @@ func (t *TaskState) refuse(asked, why string) error {
 }
 
 // BeginPlanning moves a waiting task to planning, with head the commit the
-// planning starts from.
+// planning starts from. It also gives that commit to a planning task that has
+// none: one resumed with no plan.
 func (t *TaskState) BeginPlanning(head Commit) error {
-	if t.Status != Waiting {
+	if t.Status != Waiting && (t.Status != Planning || t.StartCommit != "") {
 		return t.refuse("begin planning", "")
 	}
 	t.Status, t.StartCommit = Planning, head
@@ -25,24 +26,58 @@ func (t *TaskState) BeginPlanning(head Commit) error {
 }
 
 // SavePlan gives a planning task its reviewed plan and moves it to planned.
-// It refuses a plan with problems (Plan.Check, given the task's scenarios),
+// A planned task whose check isn't done takes one too, which replaces its plan
+// and does the check. It refuses a plan with problems (Plan.Check, given the task's scenarios),
 // and names each.
 func (t *TaskState) SavePlan(p *Plan, scenarios []string) error {
-	if t.Status != Planning {
+	if t.Status != Planning && (t.Status != Planned || !t.checkDue()) {
 		return t.refuse("save a plan", "")
 	}
 	if problems := p.Check(scenarios); len(problems) > 0 {
 		return t.refuse("save the plan", list(problems))
 	}
 	t.Status, t.Plan, t.Briefs = Planned, p, nil
+	if t.Check != nil {
+		t.Check.Done = true
+	}
 	return nil
 }
 
+// NeedCheck records that a planned task waits for a check of its plan before
+// it is built: files, which the plan names, differ at head from where the last
+// check left off. The task stays planned.
+func (t *TaskState) NeedCheck(head Commit, files []Path) error {
+	if t.Status != Planned {
+		return t.refuse("need a check of its plan", "")
+	}
+	t.Check = &PlanCheck{From: t.checkFrom(), To: head, Files: files}
+	return nil
+}
+
+// checkFrom is the commit the plan is current as of: where the last check that
+// was done got to, or where planning began.
+func (t *TaskState) checkFrom() Commit {
+	switch {
+	case t.Check == nil:
+		return t.StartCommit
+	case t.Check.Done:
+		return t.Check.To
+	}
+	return t.Check.From
+}
+
+// checkDue reports whether a check of the plan was needed and isn't done.
+func (t *TaskState) checkDue() bool { return t.Check != nil && !t.Check.Done }
+
 // BeginBuilding moves a planned task to building, with head the commit its
-// own work starts from.
+// own work starts from. A check that isn't done is dropped: the caller has
+// found that nothing the plan names differs any more.
 func (t *TaskState) BeginBuilding(head Commit) error {
 	if t.Status != Planned {
 		return t.refuse("begin building", "")
+	}
+	if t.checkDue() {
+		t.Check = nil
 	}
 	t.Status, t.BuildCommit = Building, head
 	return nil
@@ -182,19 +217,20 @@ func (t *TaskState) Stop(reason StopReason, detail string) error {
 }
 
 // Resume takes up a task again when its run is started again, from what it
-// has kept. With no plan it goes back to planning with nothing else kept but
-// its start commit. A task whose building hadn't begun stays planned, with its
-// plan: one that was planned, one stopped while it was, and one that was
-// planning and has a plan, cut off while its plan was saved. A task that was
-// building keeps the results of the briefs
-// that passed, so the others, those that failed for good included, are built
-// again; one that was in review keeps every final result of its plan's
-// briefs. It goes to building when a plan brief is left and to in_review
-// otherwise, with the code review, its fixes' results and the last test suite
-// cleared. The mutation test is kept: a task gets one. A brief that is built again keeps the report that its plan didn't
-// fit, as a result with no try, and the fixes' history goes with the review. A
-// stopped task resumes by where it stopped. A waiting task has
-// nothing to resume, and a finished one is never reopened.
+// has kept. With no plan it goes back to planning with nothing else kept, its
+// start commit cleared too: it is planned from the start. A task whose
+// building hadn't begun stays planned, with its plan and its check: one that
+// was planned, one stopped while it was, and one that was planning and has a
+// plan, cut off while its plan was saved. A task that was building keeps the
+// results of the briefs that passed, so the others, those that failed for good
+// included, are built again; one that was in review keeps every final result
+// of its plan's briefs. It goes to building when a plan brief is left and to
+// in_review otherwise, with the code review, its fixes' results and the last
+// test suite cleared. The mutation test is kept: a task gets one. A brief that
+// is built again keeps the report that its plan didn't fit, as a result with
+// no try, and the fixes' history goes with the review. A stopped task resumes
+// by where it stopped. A waiting task has nothing to resume, and a finished one
+// is never reopened.
 func (t *TaskState) Resume() error {
 	if t.Status == Waiting || t.Status == Finished {
 		return t.refuse("resume", "")
@@ -208,6 +244,7 @@ func (t *TaskState) Resume() error {
 	t.Stopped, t.Review, t.Suite, t.OpenItems = nil, nil, nil, nil
 	if t.Plan == nil {
 		t.Status, t.Briefs, t.Retried = Planning, nil, nil
+		t.StartCommit, t.Check = "", nil
 		return nil
 	}
 	if was == Planned || was == Planning {

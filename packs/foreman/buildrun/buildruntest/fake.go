@@ -250,6 +250,33 @@ func (f *Fake) Log(dir buildrun.Path, since buildrun.Commit) ([]buildrun.LogEntr
 	return log, nil
 }
 
+// ChangedSince lists the files that differ between since and the commit dir
+// has checked out.
+func (f *Fake) ChangedSince(dir buildrun.Path, since buildrun.Commit) ([]buildrun.Path, error) {
+	c, err := f.checkout(dir)
+	if err != nil {
+		return nil, err
+	}
+	history, err := f.find(since)
+	if err != nil {
+		return nil, err
+	}
+	was, now := history[len(history)-1].files, f.at(c).files
+	var changed []buildrun.Path
+	for name, content := range now {
+		if before, ok := was[name]; !ok || before != content {
+			changed = append(changed, buildrun.Path(name))
+		}
+	}
+	for name := range was {
+		if _, ok := now[name]; !ok {
+			changed = append(changed, buildrun.Path(name))
+		}
+	}
+	slices.Sort(changed)
+	return changed, nil
+}
+
 // AddCheckout checks commit out at dir on no branch.
 func (f *Fake) AddCheckout(_, dir buildrun.Path, commit buildrun.Commit) error {
 	if err := os.MkdirAll(string(dir), 0o755); err != nil {

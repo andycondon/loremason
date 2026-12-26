@@ -58,6 +58,46 @@ func TestAReviewsFixesAreHeldToTheBriefRules(t *testing.T) {
 	assert.ErrorContains(t, ts.SaveReview(buildrun.CodeReview{}), "it has one already")
 }
 
+func TestAPlanNamesTheFilesInItsEntries(t *testing.T) {
+	read := func(entry string) buildrun.Plan {
+		return buildrun.Plan{Briefs: []buildrun.Brief{{ReadFirst: []string{entry}}}}
+	}
+	group := "Run.head, Run.store (a/run.go, order.go)"
+	path := []buildrun.Path{"a/b.go"}
+	cases := []struct {
+		name string
+		plan buildrun.Plan
+		file buildrun.Path
+		want bool
+	}{
+		{"a symbol's file", buildrun.Plan{Symbols: []buildrun.Symbol{{File: "a/b.go"}}}, "a/b.go", true},
+		{"a symbol's caller", buildrun.Plan{Symbols: []buildrun.Symbol{{Callers: []buildrun.Path{"a/b.go:12"}}}}, "a/b.go", true},
+		{"a brief's file", buildrun.Plan{Briefs: []buildrun.Brief{{Files: path}}}, "a/b.go", true},
+		{"a brief's caller", buildrun.Plan{Briefs: []buildrun.Brief{{Callers: path}}}, "a/b.go", true},
+		{"a brief's reading", read("a/b.go"), "a/b.go", true},
+		{"a brief's reuse", buildrun.Plan{Briefs: []buildrun.Brief{{Reuse: []string{"a/b.go"}}}}, "a/b.go", true},
+		{"a line", read("a/b.go:12"), "a/b.go", true},
+		{"symbols after it", read("a/b.go: Run, Stop"), "a/b.go", true},
+		{"a path in brackets", read(group), "a/run.go", true},
+		{"a bare name after a path", read(group), "a/order.go", true},
+		{"not the top file of that name", read(group), "order.go", false},
+		{"a bare name alone", read("order.go: Sort"), "order.go", true},
+		{"a bare name alone is at the top", read("order.go"), "a/order.go", false},
+		{"a longer path", read("x/a/b.go"), "a/b.go", false},
+		{"a longer name", read("a/b.go.txt"), "a/b.go", false},
+		{"a space in the path", read("the docs/a b.md: all"), "the docs/a b.md", true},
+		{"brackets in the path", read("app/(shop)/[id].tsx:3"), "app/(shop)/[id].tsx", true},
+		{"steps, tests and open items", buildrun.Plan{
+			Tests:  []buildrun.ScenarioTest{{Test: "a/b.go"}},
+			Briefs: []buildrun.Brief{{Steps: "Change a/b.go", Test: "go test a/b.go"}},
+			Open:   []buildrun.OpenItem{{Text: "a/b.go"}},
+		}, "a/b.go", false},
+	}
+	for _, c := range cases {
+		assert.Equal(t, c.want, c.plan.Names(c.file), c.name)
+	}
+}
+
 func TestScenarios(t *testing.T) {
 	got := buildrun.Scenarios("```gherkin\nFeature: f\n  Scenario: One thing\n    Given x\n  Scenario Outline: Another\n```\n")
 	assert.Equal(t, []string{"One thing", "Another"}, got)

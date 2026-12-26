@@ -36,6 +36,11 @@ type Git interface {
 	// Log lists the commits of dir's head that since doesn't hold, the oldest
 	// first.
 	Log(dir Path, since Commit) ([]LogEntry, error)
+	// ChangedSince lists the files that differ between since and the head of
+	// the checkout at dir, from the worktree's top: one added or deleted is
+	// listed, and a renamed one under both its names. Uncommitted changes don't
+	// count, and the user's git settings don't alter the list.
+	ChangedSince(dir Path, since Commit) ([]Path, error)
 	// AddCheckout adds a worktree of the repository holding repo at dir, an
 	// empty folder or none, with commit checked out on no branch.
 	AddCheckout(repo, dir Path, commit Commit) error
