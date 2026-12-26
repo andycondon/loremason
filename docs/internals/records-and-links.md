@@ -32,7 +32,7 @@ This is the *header*, which programs read. Text for people goes below.
 
 The ID is the type's prefix and six random characters. It's also the file's name, in `graph/task/`, and it stays the same when the title changes.
 
-`part_of` and `implements` are links. `ini_2m8vqe` is the *initiative*, the piece of work that the task belongs to.
+`part_of` and `implements` are links. `ini_2m8vqe` is the *initiative*, a goal that groups the work.
 
 ### Links and layers
 

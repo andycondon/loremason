@@ -1,6 +1,6 @@
 # Asking where work stands, and why
 
-When you come back to a project, loremason can tell you what's left, what's next and why something was decided. It works this out from the project's records. [How loremason answers questions](../internals/answering-questions.md) explains how.
+When you come back to a project, loremason can tell you what's left, what's next and why something was decided. [How loremason answers questions](../internals/answering-questions.md) explains how.
 
 The examples come from a project about `validate`, a program that checks the files in a folder.
 
@@ -31,7 +31,7 @@ open questions
     answer waiting  dec_q78bh1  decision  proposed  Exit with code 1
 ```
 
-**Stage** is how far the work has got, and what's missing before it moves on. [From an idea to finished work](idea-to-finished-work.md) describes the stages.
+**Stage** is how far the work has got, and what's missing before it moves on: ideation, PRD (product requirements document), tasks, building, then every stage met.
 
 **Next up** lists the tasks that aren't waiting for another one, in no order of importance. Some may still need your acceptance: `mason gate <task>` says whether one can be built.
 
@@ -56,7 +56,7 @@ links out:
   relies_on  bel_7k3m9q  belief  held  validate doesn't handle non-UTF-8 input ...
 ```
 
-Open the question with `mason show` to see the options, or the belief to see its evidence.
+Open the question with `mason show` to see the options, or the belief, a claim the decision rests on, to see its evidence.
 
 `mason find` needs every word you give it, spelled in full: `file` doesn't find `files`. If nobody recorded a reason or linked it, you won't find it this way.
 
@@ -74,7 +74,7 @@ The number is how many links away the work is. Tasks that are only waiting for a
 
 ## When the answer looks wrong
 
-**A finished task isn't shown as done.** loremason doesn't look at your code. Mark the task with `mason progress done task_9w4hzd`.
+**A task you've merged isn't shown as done.** loremason doesn't look at your code. Mark it with `mason progress done task_9w4hzd`.
 
 **It warns that the graph has errors.** Some records have mistakes, so the answer may be wrong. Fix what `mason validate` reports.
 

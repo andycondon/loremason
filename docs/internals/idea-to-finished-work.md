@@ -46,7 +46,7 @@ flowchart LR
   ideation --> prd --> tasks --> building --> met
 ```
 
-The stage isn't stored. `mason` works it out from the records each time, so it can also go back. Rejected and superseded records don't count. A task that isn't done and implements no requirement holds the initiative at `tasks` too. [How loremason answers questions](answering-questions.md) has the details.
+The stage isn't stored, so it can also go back. [How loremason answers questions](answering-questions.md#the-stage) says how `mason` works it out.
 
 ### What accepting the PRD does
 
@@ -65,7 +65,7 @@ A requirement takes its status from its PRD, so all of them move together. The o
 
 The lock means that `mason revise`, the command that opens a record for a change, refuses the PRD and its requirements unless it's given `--reopen`. Setting the PRD back to `proposed` with `mason status` unlocks them too. If someone edits a requirement's text directly, `mason validate` reports an error.
 
-The same goes for editing an accepted decision directly. But revising one doesn't need `--reopen`, and it stays accepted with the new text. An accepted task isn't locked: its text can change without an error until a plan is linked to it.
+The same goes for editing an accepted decision directly. But revising one doesn't need `--reopen`, and it stays accepted with the new text. An accepted task has no such lock, and isn't even [sealed](staying-current.md) until a plan is linked to it: until then, its text can change without an error.
 
 ### Who can accept
 

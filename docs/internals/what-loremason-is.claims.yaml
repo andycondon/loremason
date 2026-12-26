@@ -1930,60 +1930,31 @@ claims:
             }
         - file: cmd/foreman/docs.go
           hash: 56c0f76f9404f9ba
-    - text: '[Developing loremason](../development.md) describes the packages.'
+    - text: '[How the code is organised](code-layout.md) describes the packages.'
       basis: enforced
       proofs:
-        - file: docs/development.md
-          name: '## The shape of the code'
+        - file: docs/internals/code-layout.md
+          name: '## Where to look in the code'
           lines: |-
-            ```
-            cmd/mason/          the commands: each calls the domain and prints what it returns; wires in foreman's commands and its issue provider
-            cmd/sparky/         the sparky commands (margin), built the same way; it carries the core types and sparky's
-            cmd/foreman/        foreman's binary: the go toolset's symbol producer (go-symbols) and its code lookup filter (lookup)
-            internal/cli/       commands, flags, help and exit codes; knows nothing about loremason
-            internal/graph/     the model: Graph, File, Node, Edge, Ref, Pin; Load and Create
-            internal/check/     rules over a loaded graph, and the disk pass over held files that `validate` runs
-            internal/words/     wording helpers shared across packages, check included
-            internal/index/     a SQLite index of the graph, rebuilt when the files change, and the queries over it
-            internal/vcs/       asks git about a workspace's files and finds the main checkout
-            internal/pinning/  sync, revise, recheck and rehash: plan the changes, then apply them
-            internal/page/     the generated initiative pages: render them from an embedded template, compare them with what is on disk, plan what `mason pages` writes and deletes
-            internal/fingerprint/ the fp1 method, pure functions
-            internal/splice/   rewrite the header fields tools own; leave every other byte
-            internal/record/    reading a record file (Parse; ParseFields for a template's fields; Map, Value and Path over the header)
-                                and writing YAML in the one form tools use (Out, Render, Rewrite)
-            internal/registry/  the core's record types (schema/types.yaml) and every pack's, given to Parse, and their JSON Schemas
-            internal/diag/      errors and warnings, each at a place in a file
-            internal/workspace/ finding or creating the workspace, and reading its config
-            internal/id/        making and recognising IDs
-            internal/version/    the version each binary prints and compare with a workspace's
-            internal/suggest/   "did you mean"
-            internal/observe/   what the core knows of records tracked elsewhere, through a provider; the core reads tracked content only through it
-            internal/observe/observetest/ an in-memory stand-in provider for tests
-            internal/textdiff/  a line diff
-            internal/symbols/   the shared symbol table format, its check (Parse) and the diff of two tables; holds no language's code
-            internal/testws/    workspaces for tests
-            internal/testws/coretypes/ the core's types alone, for core tests
-            schema/             the core's types: types.yaml and one JSON Schema per record type, embedded
-            packs/sparky/schema/ the sparky pack's record types, as data mason carries: types.yaml and chain.json, embedded
-            packs/sparky/margin/ the chain type's code: reading a chain and computing its margins; reads only records
-            packs/sparky/sparkytest/ the core's types and the sparky pack's, for sparky's tests
-            packs/foreman/      foreman's commands, issue-body, hollow, toolset, install-toolsets, time-limit and run, compiled into mason; they take what they need from it through foreman.Mason
-            packs/foreman/tracker/ work that lives in an issue tracker: its types, and the checks before a task is copied out; never imports graph. `tracker/github` is the `gh` adapter that `cmd/mason` builds the provider over
-            packs/foreman/tracker/trackertest/ a recording stand-in tracker for tests
-            packs/foreman/toolset/ a toolset is data foreman ships in its `toolsets/` folder; picks the toolset that covers a product's files, and installs through the Installer port and runs a command through the Runner port
-            packs/foreman/toolset/shell/ the adapter that runs a toolset's install command, and any command under a time limit, with sh
-            packs/foreman/toolset/toolsettest/ a recording stand-in Installer and Runner, and the contract each meets
-            packs/foreman/gosymbols/ the go toolset's symbol producer: builds the symbol table from type-checked packages; loads nothing
-            packs/foreman/gosymbols/goload/ the adapter that loads a module's packages with golang.org/x/tools/go/packages
-            packs/foreman/ctags/ the adapter that lists the headings of pages and the names of JavaScript files with Universal Ctags
-            packs/foreman/buildrun/ a build run's state: the run, each task's state and plan, the moves between statuses, the build order, the checks of a wave and a task, the run log, end-of-run list and stats, and the run folder's files; asks git through the Git port and runs commands through a Shell over toolset.Runner
-            packs/foreman/buildrun/gitrepo/ the adapter that asks git for a build run
-            packs/foreman/buildrun/transcripts/ reads what a workflow's host keeps of one pass's agents: its journal and their transcripts, with each agent's turns, tokens and times
-            packs/foreman/buildrun/buildruntest/ an in-memory fake of the Git port, and the contract it and the adapter meet
-            packs/foreman/mcpfilter/ lets an MCP client reach only the tools an allow list names, over JSON-RPC on stdio
-            packs/foreman/issuecache/ the local cache of fetched issues, one file per issue
-            packs/foreman/issuecache/cachetest/ puts issues in a test workspace's issue cache
-            packs/foreman/issues/ refreshes the cache for promoted tasks and says how each stands; implements `observe.Provider` and imports no core package but `observe`, `workspace` and `fingerprint`
-            testdata/           workspaces the tests load
-            ```
+            | To change | Open, in `internal/` |
+            |---|---|
+            | How a file is read, or a type is defined | `record`, `registry`, `id`, and `schema/` at the top of the repo |
+            | What a record or a link means | `graph`, `fingerprint` |
+            | What `mason validate` reports | `check`, `diag` |
+            | What a command writes | `pinning` and `splice` for existing records, `graph/create.go` and `publish` for new ones |
+            | What `where`, `show` and `find` answer | `index`, `observe` |
+            | The pages `mason pages` writes | `page`, `mdlink` |
+            | Workspaces, sessions and versions | `workspace`, `session`, `version` |
+            | Help, flags and wording | `cli`, `suggest`, `words` |
+            | Comparing texts or tables of symbols | `textdiff`, `symbols` |
+            | Workspaces and helpers for tests | `testws`, `slowtest`, `observe/observetest` |
+
+            | To change | Open, in `packs/` |
+            |---|---|
+            | foreman's commands in `mason` | `foreman` itself |
+            | Issues: fetching, keeping and showing them | `foreman/tracker`, `foreman/issuecache`, `foreman/issues` |
+            | What `mason run` does in a build | `foreman/buildrun` |
+            | Which tools a language uses | `foreman/toolset` |
+            | `foreman docs` | `foreman/docscheck`, `foreman/claims`, `foreman/repoprofile` |
+            | `foreman`'s lists of symbols, and its code lookup | `foreman/gosymbols`, `foreman/ctags`, `foreman/mcpfilter` |
+            | The margin check | `sparky/margin`, `sparky/schema` |

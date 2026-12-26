@@ -16,19 +16,6 @@ claims:
         - file: internal/graph/load.go
           name: loader.addEdges
           lines: "\tfor _, name := range slices.Sorted(maps.Keys(defs)) {\n\t\tvalue, _ := from.Fields.Get(name)\n\t\tfor _, item := range value.Items() {\n\t\t\ttarget, s := item, LinkState{}\n\t\t\tm, isMap := item.Map()\n\t\t\tif isMap {\n\t\t\t\ttarget, _ = m.Get(\"to\")\n\t\t\t\ts = readLink(m)\n\t\t\t}\n\t\t\tto, at, ok := ref(from.File, target)\n\t\t\tif !ok {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tedge := &Edge{From: from, Name: name, Def: defs[name], To: to, State: s, At: at, Item: item}\n\t\t\tl.g.Edges = append(l.g.Edges, edge)"
-    - text: The examples come from a project about `validate`, a program that checks the files in a folder.
-      basis: enforced
-      proofs:
-        - file: testdata/worked-example/graph/prd/prd_4e8gam.md
-          lines: People run validate on folders they don't control. It should always finish.
-        - file: internal/check/check_test.go
-          name: TestWorkedExampleIsValid
-          lines: |-
-            func TestWorkedExampleIsValid(t *testing.T) {
-            	if _, got := run(t, "../../testdata/worked-example"); got != "" {
-            		t.Error(got)
-            	}
-            }
     - text: '| A question to settle later | "Capture this question" |'
       basis: told
       proofs:
@@ -126,28 +113,6 @@ claims:
             status: accepted
             part_of: ini_2m8vqe
             implements: [req_5txk3a]
-    - text: '`robust-validate` is the short name of an *initiative*, the piece of work that the task belongs to.'
-      basis: enforced
-      proofs:
-        - file: testdata/worked-example/graph/initiative/ini_2m8vqe.md
-          lines: |-
-            id: ini_2m8vqe
-            title: Make validate robust
-            slug: robust-validate
-        - file: internal/graph/create.go
-          name: Graph.initiativeBySlug
-          lines: |-
-            func (g *Graph) initiativeBySlug(e registry.Edge, slug string) *Node {
-            	for _, n := range g.nodes {
-            		if n.Kind.Name == "initiative" && e.Allows(n.Kind) && n.Fields.Text("slug") == slug {
-            			return n
-            		}
-            	}
-            	return nil
-            }
-        - file: schema/types.yaml
-          lines: '      part_of: {to: [initiative], propagates: false}'
-          copies: 8
     - text: Open the file it names and replace the template with your text.
       basis: enforced
       proofs:
@@ -176,19 +141,6 @@ claims:
           hash: f5dc25d886267218
         - file: plugins/core/hooks/session-start
           hash: 30a4566b02dc7567
-    - text: 'Each line names the file, the line and the problem (wrapped here):'
-      basis: enforced
-      proofs:
-        - file: internal/diag/diag.go
-          name: Diagnostic.String
-          lines: |-
-            func (d Diagnostic) String() string {
-            	level := "error"
-            	if d.Severity == Warning {
-            		level = "warning"
-            	}
-            	return fmt.Sprintf("%s:%d: %s: %s", d.Path, d.Line, level, d.Msg)
-            }
     - text: 'graph/task/task_2m6ze4.md:4: error: `status` is `approved`; it must be one of'
       basis: enforced
       proofs:
@@ -480,24 +432,6 @@ claims:
         - file: internal/graph/load.go
           name: LoadWith
           lines: "\tfor _, e := range l.g.Edges {\n\t\te.From.Outgoing = append(e.From.Outgoing, e)\n\t\tif e.Target = l.g.Resolve(e.To); e.Target != nil {\n\t\t\te.Target.Incoming = append(e.Target.Incoming, e)\n\t\t}\n\t}"
-    - text: Claude is told to give you the record's ID.
-      basis: told
-      proofs:
-        - file: plugins/core/skills/capture-question/SKILL.md
-          name: '# Capture questions'
-          lines: 5. Report each new question's ID, in the order given.
-        - file: plugins/core/skills/record-decision/SKILL.md
-          name: '# Record a decision'
-          lines: '9. Report the new decision''s ID and title, and show the user the options it records, each with its cost, the chosen one marked. Say it is `proposed`: they accept it with `mason status accepted <id>`, or change it. When it supersedes a decision, say they mark that one `superseded` with `mason status` when they accept the new one.'
-        - file: plugins/core/skills/record-finding/SKILL.md
-          name: '# Record a finding'
-          lines: 5. Report the new finding's ID.
-        - file: plugins/core/skills/capture-idea/SKILL.md
-          name: '# Capture an idea'
-          lines: '6. Report the new idea''s ID and title, and the initiative it is part of. Say it is `open`: the person drops it with `mason status dropped <id>`, and a PRD takes it in by linking to it with `draws_on`.'
-        - file: plugins/core/skills/new-task/SKILL.md
-          name: '# New task'
-          lines: 8. Report the new task's ID.
     - text: 'Read what it wrote: loremason can''t tell whether it makes sense.'
       basis: enforced
       proofs:
@@ -570,3 +504,138 @@ claims:
         - file: internal/pinning/pinning.go
           name: Sync
           lines: "\tfor _, e := range g.Edges {\n\t\tif e.Pinnable() && !broken[e.From.File.Path] && !broken[e.Target.File.Path] && !unwritten[e.From.File] {\n\t\t\tp.pin(e, revs[e.Target])\n\t\t}\n\t}"
+    - text: The examples come from a project about `validate`, a program that checks files (not `mason validate`).
+      basis: enforced
+      proofs:
+        - file: testdata/worked-example/graph/prd/prd_4e8gam.md
+          lines: People run validate on folders they don't control. It should always finish.
+        - file: internal/check/check_test.go
+          name: TestWorkedExampleIsValid
+          lines: |-
+            func TestWorkedExampleIsValid(t *testing.T) {
+            	if _, got := run(t, "../../testdata/worked-example"); got != "" {
+            		t.Error(got)
+            	}
+            }
+    - text: '`robust-validate` is the short name of an *initiative*, a goal that groups the work.'
+      basis: enforced
+      proofs:
+        - file: testdata/worked-example/graph/initiative/ini_2m8vqe.md
+          lines: |-
+            id: ini_2m8vqe
+            title: Make validate robust
+            slug: robust-validate
+        - file: internal/graph/create.go
+          name: Graph.initiativeBySlug
+          lines: |-
+            func (g *Graph) initiativeBySlug(e registry.Edge, slug string) *Node {
+            	for _, n := range g.nodes {
+            		if n.Kind.Name == "initiative" && e.Allows(n.Kind) && n.Fields.Text("slug") == slug {
+            			return n
+            		}
+            	}
+            	return nil
+            }
+        - file: schema/types.yaml
+          lines: '      part_of: {to: [initiative], propagates: false}'
+          copies: 8
+    - text: 'Each line says where the problem is (wrapped here):'
+      basis: enforced
+      proofs:
+        - file: internal/diag/diag.go
+          name: Diagnostic.String
+          lines: |-
+            func (d Diagnostic) String() string {
+            	level := "error"
+            	if d.Severity == Warning {
+            		level = "warning"
+            	}
+            	return fmt.Sprintf("%s:%d: %s: %s", d.Path, d.Line, level, d.Msg)
+            }
+    - text: Claude gives you the record's ID.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/capture-question/SKILL.md
+          name: '# Capture questions'
+          lines: 5. Report each new question's ID, in the order given.
+        - file: plugins/core/skills/record-decision/SKILL.md
+          name: '# Record a decision'
+          lines: '9. Report the new decision''s ID and title, and show the user the options it records, each with its cost, the chosen one marked. Say it is `proposed`: they accept it with `mason status accepted <id>`, or change it. When it supersedes a decision, say they mark that one `superseded` with `mason status` when they accept the new one.'
+        - file: plugins/core/skills/record-finding/SKILL.md
+          name: '# Record a finding'
+          lines: 5. Report the new finding's ID.
+        - file: plugins/core/skills/capture-idea/SKILL.md
+          name: '# Capture an idea'
+          lines: '6. Report the new idea''s ID and title, and the initiative it is part of. Say it is `open`: the person drops it with `mason status dropped <id>`, and a PRD takes it in by linking to it with `draws_on`.'
+        - file: plugins/core/skills/new-task/SKILL.md
+          name: '# New task'
+          lines: 8. Report the new task's ID.
+    - text: '[Rules for records](../reference/records.md) says what each type needs.'
+      basis: enforced
+      proofs:
+        - file: docs/reference/records.md
+          name: '## What each type needs'
+          lines: |-
+            ## What each type needs
+
+            `mason validate` warns if a record repeats a heading at the same level. Fields of your own go under `extra`.
+
+            ### Idea
+
+            The thought, in the person's words. It belongs to exactly one initiative.
+
+            ### Question
+
+            The full question in `question`, and `options` only if the person gave them. To drop it, write why in `dropped`.
+
+            ### Decision
+
+            Who stated or proposed it and when, then `## Choice`, `## Why` and `## Options`, with every option's cost. If it answers a question, include that question's options.
+
+            When one decision replaces another, accept the new one and set the old one to `superseded`.
+
+            ### Finding
+
+            What was learned, how, and what it affects. A finding never decides anything. To rely on something in it, write a belief with evidence.
+
+            ### Evidence
+
+            A quote or observation, word for word. Finish it before you sync. Correct it with new evidence that `undermines` it.
+
+            ### Belief
+
+            One claim, with its evidence under `support`. `asserted_by` is `person` only if a person made or confirmed it. If evidence disputes the claim, set it to `incorrect`.
+
+            ### PRD
+
+            What it's for, then `## Why`, `## Scope`, `## Existing tools` if it needs new code, `## Requirements` and `## Rollout`. Leave out open questions.
+
+            `mason sync` writes the list under `## Requirements`. Keep the two marker comments around it, and change a requirement in its own file.
+
+            Keep later parts as ideas until this is nearly built.
+
+            ### Requirement
+
+            One outcome that a test can check, in both `statement` and the title. It `mentions` the accepted decision it rests on. When that is superseded, mention the new one, in tasks too.
+
+            ### Task
+
+            - `## Intent`: what will be true, for whom.
+            - `## Value`: why it's worth doing.
+            - `## Scope`: what is in, and what is out and why.
+            - `## Acceptance criteria`: Gherkin scenarios of behaviour someone can observe.
+            - `## Notes`, optional: what else the builder needs.
+
+            A missing heading, except Notes, is an error until the task is done or closed.
+
+            Give a task one outcome and one plan. Say what, not how. Put its history in a decision or finding, and mention that. Once the initiative has a PRD, `mason validate` warns about an unfinished task that implements no requirement.
+
+            A task moved to GitHub [has other rules](../guide/tracking-tasks-on-github.md).
+
+            ### Plan
+
+            How one task will be built, such as a change contract. Its steps can be records too.
+
+            ### Initiative
+
+            A `purpose`, and `goals` that say when it's finished. A milestone is an initiative too.

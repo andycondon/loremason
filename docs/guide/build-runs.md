@@ -4,13 +4,13 @@ A build run takes a PRD (product requirements document) you've accepted and buil
 
 ## Before you start
 
-You need the foreman plugin in Claude Code and an accepted PRD. Then check three things about the product:
+You need the foreman plugin in Claude Code and an accepted PRD. Then check three things about the *product*, the repo to build in:
 
-- **It's in `.loremason/config.yaml`** in your workspace, with its folder. foreman has toolsets only for `go`, `javascript` and `markdown`, so leave `toolsets` out for another language. Only the `go` one checks formatting and compiling.
+- **It's in `.loremason/config.yaml`** in your workspace, with its folder. A [toolset](../reference/configuration.md#toolsets) names a language's tools. There are only `go`, `javascript` and `markdown`, so leave `toolsets` out for another language.
 
   ```yaml
   products:
-    myapp: ../myapp
+    myapp: .  # or ../myapp, if your records have their own repo
   toolsets:
     myapp:
       - toolset: go
@@ -19,6 +19,8 @@ You need the foreman plugin in Claude Code and an accepted PRD. Then check three
 
 - **Its development guide gives the command that runs all the tests.**
 - **Its default branch is checked out,** and your work is committed. To start from another branch, add `--from-branch <branch>`.
+
+Add `.worktrees/` to your workspace's `.gitignore`: a run keeps its copy of the code there.
 
 ## Start it
 
@@ -30,11 +32,11 @@ In Claude Code, in your workspace:
 
 You can ask Claude where each task stands.
 
-If the run is interrupted, give the same command again to continue it.
+If it's interrupted, give the same command again to continue.
 
 ## Read the final list
 
-Claude is told to sum up `end-of-run.md`, which is in the run's folder under `.loremason/runs/`. If your workspace is a git worktree, look in its main checkout. A shortened example:
+Claude is told to sum up `end-of-run.md`, which is in the run's folder under `.loremason/runs/`. A shortened example:
 
 ```text
 1 of 3 tasks finished, 1 stopped, 1 not built.
@@ -50,11 +52,11 @@ Claude is told to sum up `end-of-run.md`, which is in the run's folder under `.l
 - A folder with no files is not an error (dec_2709z7)
 ```
 
-**Own code in place of a tool the PRD names.** This comes first, if present. The tasks it names depart from the PRD you accepted, so check them before you merge. Planners are only told to report this, so a case can go unlisted.
+**Own code in place of a tool the PRD names.** The tasks it names depart from the PRD you accepted, so check them before you merge. Planners are only told to report this, so a case can go unlisted.
 
-**Stopped.** Fix broken code in the run's own copy, under `.worktrees/`, and commit the fix. If the task conflicts with something you accepted, or goes past the PRD, change one of them. Accept a revised PRD again. After any fix, give the build command again.
+**Stopped.** Fix broken code in the run's copy, under `.worktrees/`, and commit the fix. If the task conflicts with something you accepted, or goes past the PRD, change one of them. Accept a revised PRD again. After any fix, give the build command again.
 
-**Left open.** A brief is one part of a task. If one failed twice, that part may be missing even though the task finished. Building again won't retry it, so ask Claude to finish it on the branch. Do the same for slow tests that failed. Judge other entries yourself, such as unfixed review findings.
+**Left open.** A brief is one part of a task. If one failed twice, that part may be missing though the task finished. Building again won't retry it, so ask Claude to finish it on the branch. Do the same for slow tests that failed. Judge other entries yourself.
 
 **Decisions to make.** Where the PRD can be read two ways, the run is told to build one and propose the decision. Accept it with `mason status accepted dec_2709z7`. If you reject it, the code has to change.
 

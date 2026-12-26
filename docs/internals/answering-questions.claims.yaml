@@ -1584,27 +1584,6 @@ claims:
       proofs:
         - file: internal/index/stage.go
           hash: 6fb403c713f62391
-    - text: A task that was moved to an issue is finished when the issue is closed, so the files alone can't answer.
-      basis: enforced
-      proofs:
-        - file: internal/graph/work.go
-          name: Node.Work
-          lines: "\tif n.Tracked() {\n\t\treturn WorkTracked\n\t}"
-        - file: internal/graph/work.go
-          name: Work.Done
-          lines: |-
-            func (w Work) Done(closed bool) bool {
-            	return w == WorkFinished || (w == WorkTracked && closed)
-            }
-        - file: packs/foreman/issues/provider.go
-          name: toShown
-          lines: |-
-            func toShown(s Shown) observe.Shown {
-            	return observe.Shown{
-            		Title: s.Title, Body: s.Body, State: string(s.State), Closed: s.State == tracker.Closed,
-            		URL: s.URL, MovedFrom: s.MovedFrom, Notice: s.Notice.String(), NotFound: s.NotFound,
-            	}
-            }
     - text: '`mason` asks through `gh`, GitHub''s command line tool, and saves the reply.'
       basis: enforced
       proofs:
@@ -2078,3 +2057,24 @@ claims:
             id: ini_2m8vqe
             title: Make validate robust
             slug: robust-validate
+    - text: A task that was [moved to an issue](../guide/tracking-tasks-on-github.md) counts as done when the issue is closed, so the files alone can't answer.
+      basis: enforced
+      proofs:
+        - file: internal/graph/work.go
+          name: Node.Work
+          lines: "\tif n.Tracked() {\n\t\treturn WorkTracked\n\t}"
+        - file: internal/graph/work.go
+          name: Work.Done
+          lines: |-
+            func (w Work) Done(closed bool) bool {
+            	return w == WorkFinished || (w == WorkTracked && closed)
+            }
+        - file: packs/foreman/issues/provider.go
+          name: toShown
+          lines: |-
+            func toShown(s Shown) observe.Shown {
+            	return observe.Shown{
+            		Title: s.Title, Body: s.Body, State: string(s.State), Closed: s.State == tracker.Closed,
+            		URL: s.URL, MovedFrom: s.MovedFrom, Notice: s.Notice.String(), NotFound: s.NotFound,
+            	}
+            }

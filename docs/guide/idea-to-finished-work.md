@@ -8,7 +8,7 @@ You need a [workspace](../../README.md#quick-start) and the loremason and forema
 
 ## 1. Keep the idea
 
-An *initiative* groups the records for one body of work. An idea commits you to nothing. Tell Claude:
+An *initiative* is a goal that groups the work. An idea commits you to nothing. Tell Claude:
 
 ```text
 Start an initiative for my book list
@@ -36,7 +36,7 @@ Draft the PRD for book-list
 Review the PRD for book-list
 ```
 
-Claude is told to list what you haven't decided. Accept that, then ask again.
+Claude lists what you haven't decided. Accept that, then ask again.
 
 Tell Claude which problems to fix, then read the PRD and its *requirements*, the things the result must do. If it has an "Existing tools" section, check it: those picks are Claude's, and the build is told to use them. It asks you nothing after this. Accepting the PRD accepts its requirements too:
 
@@ -93,4 +93,4 @@ A *finding* is a record of something learned. To act on the ones you have:
 Group the findings of book-list into tasks
 ```
 
-`foreman:group-findings` is told to propose groups and draft a task for each one you pick. If there's a PRD, say which requirement each meets. Accept a task, then [build it by hand](building-one-task.md).
+Claude proposes groups and drafts a task for each one you pick. If there's a PRD, say which requirement each meets. Accept a task, then [build it by hand](building-one-task.md).

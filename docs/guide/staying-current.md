@@ -2,7 +2,7 @@
 
 When a requirement changes, the tasks and plans built on it may be wrong. loremason can list them for you, so that you or Claude can look at them again. [How loremason notices something is out of date](../internals/staying-current.md) explains how it knows.
 
-The examples come from a project about `validate`, a program that checks the files in a folder.
+The examples come from a project about `validate`, a program that checks files (not `mason validate`).
 
 ## See what is out of date
 
@@ -25,9 +25,9 @@ You have to ask. The everyday commands, `mason sync` and `mason validate`, don't
 
 ## Deal with the list
 
-Ask Claude to "re-check what `mason stale` lists". Its skill for this, `loremason:recheck`, tells it to read each piece of work against the change, then either record why the work is still right or revise it. It's told to leave changes to accepted decisions to you.
+Ask Claude to "re-check what `mason stale` lists". Its skill for this, `loremason:recheck`, tells it to read each one against the change, then either record why the work is still right or revise it. It's told to leave changes to accepted decisions to you.
 
-Revising a task can put its plan on the list next, so run `mason stale` again at the end. Read the reasons Claude gives, because loremason doesn't judge them.
+Revising a task can put its plan, such as a change contract, on the list next, so run `mason stale` again at the end. Read the reasons Claude gives, because loremason doesn't judge them.
 
 ## Change a requirement
 
@@ -51,7 +51,7 @@ mason status accepted prd_4e8gam
 
 ## What to watch for yourself
 
-**A finished task stays finished.** If a `done` task is revised, it's still marked `done`, and once the list is clear nothing shows that the change was never built. Set it back with `mason progress todo task_9w4hzd`.
+**A done task stays done.** If you revise it, it's still marked `done`, and once the list is clear nothing shows that the change was never built. Set it back with `mason progress todo task_9w4hzd`.
 
 **Revised work stays accepted.** A revised task or plan keeps its `accepted` status, even if you haven't seen the new text. Read it before it's built.
 

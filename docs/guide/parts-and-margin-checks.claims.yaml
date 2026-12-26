@@ -29,17 +29,6 @@ claims:
       proofs:
         - file: plugins/core/skills/part-intake/SKILL.md
           lines: 'description: "Turn a datasheet into a part record, checking first whether the sheet is already held, then spot-checking its values. Use when the user gives a datasheet path or URL, or asks to add, file or read up a part."'
-    - text: Claude is told to write a *part record*, a file with a table of the part's ratings.
-      basis: told
-      proofs:
-        - file: plugins/core/skills/part-intake/SKILL.md
-          name: '## 3. Extract and write'
-          lines: Start the `loremason:part-intake` agent twice, one step each, so the step that writes the record never sees the datasheet.
-        - file: plugins/core/skills/part-intake/SKILL.md
-          name: '## 3. Extract and write'
-          lines: '2. **Write.** A new run, whose brief says "Step: Write" and names only the extraction file, the workspace path (it runs `mason` there with `LOREMASON_WORKSPACE`) and, when the part was already filed, the part record to revise. It runs `mason validate <id>` on its own record and reports it done only when that is clean; otherwise it reports the record''s ID, path and validate''s output, and says the record is not done. It returns the part record''s ID. The record labels every value in one form, `min`, `typ`, `nom`, `max` or `unlabelled` before the number; the part type''s Ratings guide line is the one home of that form.'
-        - file: schema/types.yaml
-          lines: "      ## Ratings\n\n      _One row per value. Page is the PDF page (the viewer's page number, not the printed footer). Read from: `text` (read from clean extracted text), `image` (read from a rendered page) or `check` (worth a second look: read from a drawing or graph and still unsure, unclear even when rendered, or its condition is unclear). Value: each value comes after its label (`min`, `typ`, `nom`, `max` or `unlabelled`); several go in that order, separated by \", \", never as a range: `min 4.5 V, max 5.5 V`. The label is what the sheet prints for that value: a Min, Typ, Nom or Max column, or a word or sign next to the value or in its item name (\"typical\", \"nominal\", `<` or `≤` for max, `>` or `≥` for min); a column or word next to the value wins over a table heading; a sign wins over a column. With neither, a table heading that says maximum (such as Absolute Maximum Ratings) makes it `max`, and one that says minimum makes it `min`. A range (a to b, a–b, a ~ b or a … b) with no label on its ends is `min` for the lower end and `max` for the higher, even under a heading that says maximum: `min -0.3 V, max 6.5 V`. `unlabelled` is a value nothing labels (no column, word, sign, heading or range), and never `typ`. A note follows in brackets: `max 9.2 V (falls to 8 V above 85 °C)`. The margin check reads this table: keep the Item, Value and Condition headings, and cite an Item as written._\n\n      | Item | Value | Condition | Page | Read from |\n      | --- | --- | --- | --- | --- |"
     - text: '| Contact resistance | max 30 mΩ | 25 °C | 4 | text |'
       basis: told
       proofs:
@@ -230,18 +219,6 @@ claims:
         - file: cmd/sparky/margin.go
           name: statusLine
           lines: "\tswitch r.Result {\n\tcase margin.Pass:\n\t\treturn r.Result.String()"
-    - text: Any margin from zero up passes, so decide whether yours is enough.
-      basis: enforced
-      proofs:
-        - file: packs/sparky/margin/check.go
-          name: stepOf
-          lines: "\t\t\tm := volts(in.Value - floor.Value)\n\t\t\ts.Margin = &m\n\t\t\tif Below(m, volts(0)) {\n\t\t\t\taddProblem(Short, fmt.Sprintf(\"%s reaches it, below its %s minimum, short by %s\", in, floor, volts(-m.Value)))\n\t\t\t}"
-        - file: packs/sparky/margin/quantity.go
-          name: Below
-          lines: |-
-            // Below reports whether a is below b, counting a difference within 1e-9 of the
-            // base unit as equal, so a margin that is zero on paper passes.
-            func Below(a, b Quantity) bool { return b.Value-a.Value > tolerance }
     - text: '**`short`**: too little voltage arrives or too much current flows.'
       basis: enforced
       proofs:
@@ -332,24 +309,6 @@ claims:
         - file: packs/sparky/margin/check.go
           name: Check
           lines: "\tvar in *Quantity // the voltage reaching the next element\n\tfor i := range c.Elements {\n\t\tvar s Step\n\t\ts, in = stepOf(c, i, in, cur)\n\t\tr.Steps = append(r.Steps, s)\n\t}"
-    - text: sparky never adds up several chains on one supply, or checks heat or brief dips.
-      basis: enforced
-      proofs:
-        - file: packs/sparky/margin/check.go
-          hash: 08b1f26840cd51b7
-        - file: cmd/sparky/margin.go
-          hash: 13ffdb24f3454fec
-    - text: A second agent is told to check only a sample.
-      basis: told
-      proofs:
-        - file: plugins/core/skills/part-intake/SKILL.md
-          name: '## 4. Spot-check'
-          lines: 'Start the `loremason:part-spot-check` agent with **only** the datasheet''s absolute path, the part record''s ID and the workspace path. Don''t pass the extraction, the intake agent''s reports or your own notes: the check is worth having because it doesn''t see how the record was made.'
-        - file: plugins/core/agents/part-spot-check.md
-          name: '## What to sample'
-          lines: |-
-            - Every value whose Read from is `check`, in any section: ratings, package, pinout or errata.
-            - At least eight others, chosen across the record: absolute maximum ratings, operating conditions, electrical characteristics, the package, the pinout, and an erratum if there is one. Favour values a design would rely on (voltage limits, current limits, thresholds) and values with conditions attached.
     - text: 'Then list what the current passes through, in order:'
       basis: enforced
       proofs:
@@ -446,7 +405,48 @@ claims:
             // packs are the type packs built into mason: their schemas, never their
             // commands. Pack commands live in their own binaries.
             var packs = []registry.Pack{sparkyschema.Pack}
-    - text: 'If [a datasheet](staying-current.md) changes, correct the part record first: sparky doesn''t read the PDF.'
+    - text: Claude writes a [*part record*](../reference/parts-and-boms.md), a file with a table of the part's ratings.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 3. Extract and write'
+          lines: Start the `loremason:part-intake` agent twice, one step each, so the step that writes the record never sees the datasheet.
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 3. Extract and write'
+          lines: '2. **Write.** A new run, whose brief says "Step: Write" and names only the extraction file, the workspace path (it runs `mason` there with `LOREMASON_WORKSPACE`) and, when the part was already filed, the part record to revise. It runs `mason validate <id>` on its own record and reports it done only when that is clean; otherwise it reports the record''s ID, path and validate''s output, and says the record is not done. It returns the part record''s ID. The record labels every value in one form, `min`, `typ`, `nom`, `max` or `unlabelled` before the number; the part type''s Ratings guide line is the one home of that form.'
+        - file: schema/types.yaml
+          lines: "      ## Ratings\n\n      _One row per value. Page is the PDF page (the viewer's page number, not the printed footer). Read from: `text` (read from clean extracted text), `image` (read from a rendered page) or `check` (worth a second look: read from a drawing or graph and still unsure, unclear even when rendered, or its condition is unclear). Value: each value comes after its label (`min`, `typ`, `nom`, `max` or `unlabelled`); several go in that order, separated by \", \", never as a range: `min 4.5 V, max 5.5 V`. The label is what the sheet prints for that value: a Min, Typ, Nom or Max column, or a word or sign next to the value or in its item name (\"typical\", \"nominal\", `<` or `≤` for max, `>` or `≥` for min); a column or word next to the value wins over a table heading; a sign wins over a column. With neither, a table heading that says maximum (such as Absolute Maximum Ratings) makes it `max`, and one that says minimum makes it `min`. A range (a to b, a–b, a ~ b or a … b) with no label on its ends is `min` for the lower end and `max` for the higher, even under a heading that says maximum: `min -0.3 V, max 6.5 V`. `unlabelled` is a value nothing labels (no column, word, sign, heading or range), and never `typ`. A note follows in brackets: `max 9.2 V (falls to 8 V above 85 °C)`. The margin check reads this table: keep the Item, Value and Condition headings, and cite an Item as written._\n\n      | Item | Value | Condition | Page | Read from |\n      | --- | --- | --- | --- | --- |"
+    - text: Any margin from zero up passes.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\t\tm := volts(in.Value - floor.Value)\n\t\t\ts.Margin = &m\n\t\t\tif Below(m, volts(0)) {\n\t\t\t\taddProblem(Short, fmt.Sprintf(\"%s reaches it, below its %s minimum, short by %s\", in, floor, volts(-m.Value)))\n\t\t\t}"
+        - file: packs/sparky/margin/quantity.go
+          name: Below
+          lines: |-
+            // Below reports whether a is below b, counting a difference within 1e-9 of the
+            // base unit as equal, so a margin that is zero on paper passes.
+            func Below(a, b Quantity) bool { return b.Value-a.Value > tolerance }
+    - text: sparky never adds up chains on one supply, or checks heat or brief dips.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+        - file: cmd/sparky/margin.go
+          hash: 13ffdb24f3454fec
+    - text: A second agent checks only a sample.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 4. Spot-check'
+          lines: 'Start the `loremason:part-spot-check` agent with **only** the datasheet''s absolute path, the part record''s ID and the workspace path. Don''t pass the extraction, the intake agent''s reports or your own notes: the check is worth having because it doesn''t see how the record was made.'
+        - file: plugins/core/agents/part-spot-check.md
+          name: '## What to sample'
+          lines: |-
+            - Every value whose Read from is `check`, in any section: ratings, package, pinout or errata.
+            - At least eight others, chosen across the record: absolute maximum ratings, operating conditions, electrical characteristics, the package, the pinout, and an erratum if there is one. Favour values a design would rely on (voltage limits, current limits, thresholds) and values with conditions attached.
+    - text: If [a datasheet](staying-current.md) changes, correct the part record first.
       basis: enforced
       proofs:
         - file: cmd/sparky/margin.go
@@ -455,3 +455,18 @@ claims:
           hash: fb017d456678da92
         - file: packs/sparky/margin/ratings.go
           hash: ce437916275762fb
+    - text: With the sparky plugin, Claude can also "review the design of <chain>".
+      basis: told
+      proofs:
+        - file: plugins/sparky/skills/review-design/SKILL.md
+          lines: 'description: "Review an electrical design record against its intent, through the `loremason:reviewer` agent with sparky''s checklist. Use when a design record is written or changed, before anything is built from it. Pass the record''s ID and what it is meant to show."'
+        - file: plugins/sparky/skills/review-design/SKILL.md
+          name: '# Review a design'
+          lines: |-
+            2. **Start the `loremason:reviewer` agent** with this brief, and nothing about why the author made their choices:
+               - **Intent:** what the design is meant to show, from $ARGUMENTS or the record's own body, read with `mason show <record>`.
+               - **What to read:** the record, and the part records and evidence it links to.
+               - **Checklist**, word for word:
+                 1. Every value cites its source: a part record's page, a measurement, or a record that derives it. Name each value that cites none.
+                 2. Where a limit matters, the worst case is used, not the typical: the minimum or maximum the source gives over the conditions the design meets. Name each typical value used against a limit.
+            3. **Pass the reviewer's report back unchanged.** Don't fix anything it finds, and write no record.

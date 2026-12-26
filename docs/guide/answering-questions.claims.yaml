@@ -213,22 +213,6 @@ claims:
             		return "", err
             	}
             	h := sha256.New()
-    - text: It works this out from the project's records.
-      basis: enforced
-      proofs:
-        - file: internal/index/index.go
-          name: Open
-          lines: |-
-            func Open(root string, reg *registry.Registry, allowed graph.Allowed, src observe.Source) (*Index, error) {
-            	sig, err := Signature(root, allowed)
-            	if err != nil {
-            		return nil, err
-            	}
-            	return openWith(root, reg, sig, src, nil, func() (*check.Result, error) { return check.Run(root, reg, allowed) })
-            }
-        - file: internal/index/index.go
-          name: openWith
-          lines: "\tgot, ok := readMeta(path)\n\tif !ok || !got.sameBuild(want) {\n\t\tif res == nil {\n\t\t\tvar err error\n\t\t\tif res, err = load(); err != nil {\n\t\t\t\treturn nil, err\n\t\t\t}\n\t\t\tsnap.Observe(res.Graph)\n\t\t}\n\t\terrs, _ := res.Diagnostics.Count()\n\t\twant.Problems = errs\n\t\tif ignoreErr == nil {\n\t\t\terr = Build(path, res.Graph, want, snap)\n\t\t}\n\t\tif ignoreErr != nil || notWritable(err) {\n\t\t\tpath, err = buildOutside(res, want, snap)\n\t\t\ttemp = path\n\t\t}\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tgot, rebuilt = want, true\n\t}"
     - text: The examples come from a project about `validate`, a program that checks the files in a folder.
       basis: enforced
       proofs:
@@ -438,91 +422,6 @@ claims:
           lines: "\t\t\tfor _, p := range q.Pending {\n\t\t\t\tfmt.Fprintf(w, \"    answer waiting  %s\\n\", f.line(p))\n\t\t\t}"
         - file: schema/types.yaml
           lines: '      answers: {to: [question], propagates: false, settles: [accepted], pending: [proposed, leaning], one_in_force: true}'
-    - text: '**Stage** is how far the work has got, and what''s missing before it moves on.'
-      basis: enforced
-      proofs:
-        - file: internal/index/stage.go
-          name: Spec.Stage
-          lines: |-
-            // Stage decides the stage, in the order of the constants. A work is done
-            // when judge(id, Work, k.Refreshed) says so (works are members, so the
-            // refresh covers them). It changes nothing in s.
-            func (s *Spec) Stage(k Known) StageReport {
-            	if len(s.PRDs) == 0 {
-            		return StageReport{Stage: StageIdeation, Missing: []Missing{{Kind: NoPRD}}}
-            	}
-            	var missing []Missing
-            	has := map[string]bool{}
-            	for _, r := range s.Requirements {
-            		for _, on := range r.On {
-            			has[on] = true
-            		}
-            	}
-            	for _, p := range s.PRDs {
-            		if !p.Accepted {
-            			missing = append(missing, Missing{Kind: PRDNotAccepted, Record: p.Summary})
-            		}
-            	}
-            	for _, p := range s.PRDs {
-            		if !has[p.ID] {
-            			missing = append(missing, Missing{Kind: PRDNoRequirements, Record: p.Summary})
-            		}
-            	}
-            	if len(missing) > 0 {
-            		// A PRD waiting to be accepted doesn't hide what an accepted one
-            		// still needs a task for.
-            		for _, r := range s.Requirements {
-            			if r.UnderPRD() && r.Accepted && !r.Implemented {
-            				missing = append(missing, Missing{Kind: Unimplemented, Record: r.Summary})
-            			}
-            		}
-            		return StageReport{Stage: StagePRD, Missing: missing}
-            	}
-            	for _, r := range s.Requirements {
-            		if r.UnderPRD() && !r.Implemented {
-            			missing = append(missing, Missing{Kind: Unimplemented, Record: r.Summary})
-            		}
-            	}
-            	for _, w := range s.Works {
-            		if _, done := judge(w.ID, w.Work, k.Refreshed); !done && !w.ImplementsAny {
-            			missing = append(missing, Missing{Kind: ImplementsNothing, Record: w.Summary})
-            		}
-            	}
-            	if len(missing) > 0 {
-            		return StageReport{Stage: StageTasks, Missing: missing}
-            	}
-            	for _, w := range s.Works {
-            		if shown, done := judge(w.ID, w.Work, k.Refreshed); !done {
-            			missing = append(missing, Missing{Kind: NotDone, Record: w.Summary, Shown: shown})
-            		}
-            	}
-            	if len(missing) > 0 {
-            		return StageReport{Stage: StageBuilding, Missing: missing}
-            	}
-            	rep := StageReport{Stage: StageMet}
-            	for _, w := range s.Works {
-            		if shown, done := judge(w.ID, w.Work, k.Refreshed); w.Work == graph.WorkTracked && done && shown != nil && shown.Notice != "" {
-            			rep.RestsOn = append(rep.RestsOn, Rested{Work: w.Summary, Shown: shown})
-            		}
-            	}
-            	return rep
-            }
-        - file: cmd/mason/where.go
-          name: printStage
-          lines: |-
-            func printStage(w io.Writer, f recordFormat, st *index.StageReport, inProgress []index.Summary) {
-            	fmt.Fprintf(w, "\n%s\n", registry.FixedWhereHeadings.Stage)
-            	fmt.Fprintf(w, "  %s\n", st.Stage)
-            	if st.Stage == index.StageBuilding {
-            		fmt.Fprintln(w, "    missing  "+notDoneLine(st.Building(inProgress)))
-            	}
-            	for _, m := range st.Missing {
-            		line, notice := missingLine(f, m)
-            		fmt.Fprintln(w, "    missing  "+line)
-            		if notice != "" {
-            			fmt.Fprintln(w, "      "+notice)
-            		}
-            	}
     - text: '**Next up** lists the tasks that aren''t waiting for another one, in no order of importance.'
       basis: enforced
       proofs:
@@ -777,37 +676,6 @@ claims:
             	}
             	return s
             }
-    - text: Open the question with `mason show` to see the options, or the belief to see its evidence.
-      basis: enforced
-      proofs:
-        - file: cmd/mason/query.go
-          name: showCmd
-          lines: "\t\t\t\tprintEntries(w, f, d.Entries)"
-        - file: cmd/mason/query.go
-          name: printEntries
-          lines: |-
-            func printEntries(w io.Writer, f recordFormat, lists []index.EntryList) {
-            	for _, l := range lists {
-            		fmt.Fprintf(w, "\n%s:\n", l.List)
-            		for _, it := range l.Entries {
-            			parts := []string{it.Local, words.OrDash(it.Status)}
-            			if it.Title != "" {
-            				parts = append(parts, it.Title)
-            			}
-            			for _, s := range it.Shown {
-            				parts = append(parts, s.Name+" "+s.Value)
-            			}
-            			fmt.Fprintf(w, "  %s\n", strings.Join(parts, "  "))
-            			for _, k := range it.Links {
-            				fmt.Fprintf(w, "    %s  %s\n", k.Field, f.linkLine(k))
-            			}
-            		}
-            	}
-            }
-        - file: schema/types.yaml
-          lines: "    subrecords:\n      options:\n        type: option"
-        - file: schema/types.yaml
-          lines: "    subrecords:\n      support:\n        type: support_link\n        shown: [direction]\n        edges:\n          evidence: {to: [evidence], propagates: false}"
     - text: '`mason find` needs every word you give it, spelled in full: `file` doesn''t find `files`.'
       basis: enforced
       proofs:
@@ -957,27 +825,6 @@ claims:
             	}
             	return n.Type().Default(spec.Field)
             }
-    - text: Mark the task with `mason progress done task_9w4hzd`.
-      basis: enforced
-      proofs:
-        - file: cmd/mason/progress.go
-          name: progressCmd
-          lines: |-
-            var progressCmd = &cli.Command{
-            	Name:     "progress",
-            	Summary:  "set the progress of one or more records whose type has progress (tasks)",
-            	Args:     []string{"progress", "record ID"},
-            	Variadic: true,
-            	Setup: func(fs *flag.FlagSet) cli.Action {
-            		return func(env *cli.Env, args []string) error {
-            			return setRecords(env, func(reg *registry.Registry, before *check.Result, judge pinning.Judge) (*pinning.StatusPlan, error) {
-            				return pinning.SetProgress(before.Graph, args[1:], args[0], reg.ProgressTypes(), before.Broken(), judge)
-            			})
-            		}
-            	},
-            }
-        - file: schema/types.yaml
-          lines: '    progress: {field: progress, done: [done]}'
     - text: '**It warns that the graph has errors.**'
       basis: enforced
       proofs:
@@ -1117,3 +964,162 @@ claims:
             	}
             	return tx.Commit()
             }
+    - text: '**Stage** is how far the work has got, and what''s missing before it moves on: ideation, PRD (product requirements document), tasks, building, then every stage met.'
+      basis: enforced
+      proofs:
+        - file: internal/index/stage.go
+          name: Spec.Stage
+          lines: |-
+            // Stage decides the stage, in the order of the constants. A work is done
+            // when judge(id, Work, k.Refreshed) says so (works are members, so the
+            // refresh covers them). It changes nothing in s.
+            func (s *Spec) Stage(k Known) StageReport {
+            	if len(s.PRDs) == 0 {
+            		return StageReport{Stage: StageIdeation, Missing: []Missing{{Kind: NoPRD}}}
+            	}
+            	var missing []Missing
+            	has := map[string]bool{}
+            	for _, r := range s.Requirements {
+            		for _, on := range r.On {
+            			has[on] = true
+            		}
+            	}
+            	for _, p := range s.PRDs {
+            		if !p.Accepted {
+            			missing = append(missing, Missing{Kind: PRDNotAccepted, Record: p.Summary})
+            		}
+            	}
+            	for _, p := range s.PRDs {
+            		if !has[p.ID] {
+            			missing = append(missing, Missing{Kind: PRDNoRequirements, Record: p.Summary})
+            		}
+            	}
+            	if len(missing) > 0 {
+            		// A PRD waiting to be accepted doesn't hide what an accepted one
+            		// still needs a task for.
+            		for _, r := range s.Requirements {
+            			if r.UnderPRD() && r.Accepted && !r.Implemented {
+            				missing = append(missing, Missing{Kind: Unimplemented, Record: r.Summary})
+            			}
+            		}
+            		return StageReport{Stage: StagePRD, Missing: missing}
+            	}
+            	for _, r := range s.Requirements {
+            		if r.UnderPRD() && !r.Implemented {
+            			missing = append(missing, Missing{Kind: Unimplemented, Record: r.Summary})
+            		}
+            	}
+            	for _, w := range s.Works {
+            		if _, done := judge(w.ID, w.Work, k.Refreshed); !done && !w.ImplementsAny {
+            			missing = append(missing, Missing{Kind: ImplementsNothing, Record: w.Summary})
+            		}
+            	}
+            	if len(missing) > 0 {
+            		return StageReport{Stage: StageTasks, Missing: missing}
+            	}
+            	for _, w := range s.Works {
+            		if shown, done := judge(w.ID, w.Work, k.Refreshed); !done {
+            			missing = append(missing, Missing{Kind: NotDone, Record: w.Summary, Shown: shown})
+            		}
+            	}
+            	if len(missing) > 0 {
+            		return StageReport{Stage: StageBuilding, Missing: missing}
+            	}
+            	rep := StageReport{Stage: StageMet}
+            	for _, w := range s.Works {
+            		if shown, done := judge(w.ID, w.Work, k.Refreshed); w.Work == graph.WorkTracked && done && shown != nil && shown.Notice != "" {
+            			rep.RestsOn = append(rep.RestsOn, Rested{Work: w.Summary, Shown: shown})
+            		}
+            	}
+            	return rep
+            }
+        - file: cmd/mason/where.go
+          name: printStage
+          lines: |-
+            func printStage(w io.Writer, f recordFormat, st *index.StageReport, inProgress []index.Summary) {
+            	fmt.Fprintf(w, "\n%s\n", registry.FixedWhereHeadings.Stage)
+            	fmt.Fprintf(w, "  %s\n", st.Stage)
+            	if st.Stage == index.StageBuilding {
+            		fmt.Fprintln(w, "    missing  "+notDoneLine(st.Building(inProgress)))
+            	}
+            	for _, m := range st.Missing {
+            		line, notice := missingLine(f, m)
+            		fmt.Fprintln(w, "    missing  "+line)
+            		if notice != "" {
+            			fmt.Fprintln(w, "      "+notice)
+            		}
+            	}
+        - file: internal/index/stage.go
+          name: Stage.String
+          lines: |-
+            // String is how where names the stage: "ideation", "PRD", "tasks",
+            // "building", "every stage met".
+            func (s Stage) String() string {
+            	switch s {
+            	case StageIdeation:
+            		return "ideation"
+            	case StagePRD:
+            		return "PRD"
+            	case StageTasks:
+            		return "tasks"
+            	case StageBuilding:
+            		return "building"
+            	case StageMet:
+            		return "every stage met"
+            	}
+            	return fmt.Sprintf("Stage(%d)", uint8(s))
+    - text: Open the question with `mason show` to see the options, or the belief, a claim the decision rests on, to see its evidence.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/query.go
+          name: showCmd
+          lines: "\t\t\t\tprintEntries(w, f, d.Entries)"
+        - file: cmd/mason/query.go
+          name: printEntries
+          lines: |-
+            func printEntries(w io.Writer, f recordFormat, lists []index.EntryList) {
+            	for _, l := range lists {
+            		fmt.Fprintf(w, "\n%s:\n", l.List)
+            		for _, it := range l.Entries {
+            			parts := []string{it.Local, words.OrDash(it.Status)}
+            			if it.Title != "" {
+            				parts = append(parts, it.Title)
+            			}
+            			for _, s := range it.Shown {
+            				parts = append(parts, s.Name+" "+s.Value)
+            			}
+            			fmt.Fprintf(w, "  %s\n", strings.Join(parts, "  "))
+            			for _, k := range it.Links {
+            				fmt.Fprintf(w, "    %s  %s\n", k.Field, f.linkLine(k))
+            			}
+            		}
+            	}
+            }
+        - file: schema/types.yaml
+          lines: "    subrecords:\n      options:\n        type: option"
+        - file: schema/types.yaml
+          lines: "    subrecords:\n      support:\n        type: support_link\n        shown: [direction]\n        edges:\n          evidence: {to: [evidence], propagates: false}"
+        - file: schema/types.yaml
+          lines: '      relies_on: {to: [belief], propagates: true}'
+          copies: 5
+    - text: Mark it with `mason progress done task_9w4hzd`.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/progress.go
+          name: progressCmd
+          lines: |-
+            var progressCmd = &cli.Command{
+            	Name:     "progress",
+            	Summary:  "set the progress of one or more records whose type has progress (tasks)",
+            	Args:     []string{"progress", "record ID"},
+            	Variadic: true,
+            	Setup: func(fs *flag.FlagSet) cli.Action {
+            		return func(env *cli.Env, args []string) error {
+            			return setRecords(env, func(reg *registry.Registry, before *check.Result, judge pinning.Judge) (*pinning.StatusPlan, error) {
+            				return pinning.SetProgress(before.Graph, args[1:], args[0], reg.ProgressTypes(), before.Broken(), judge)
+            			})
+            		}
+            	},
+            }
+        - file: schema/types.yaml
+          lines: '    progress: {field: progress, done: [done]}'

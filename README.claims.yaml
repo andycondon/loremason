@@ -120,52 +120,6 @@ claims:
                   "description": "The sparky pack for loremason: review an electrical design for cited values and worst-case limits."
                 }
               ]
-    - text: Commit both with your code.
-      basis: enforced
-      proofs:
-        - file: internal/workspace/ignore.go
-          lines: |-
-            // ignored are what git ignores in a .loremason folder: the index and its
-            // temporary and journal files, the write lock, the issue provider's cache,
-            // and the build runs' stats and folders.
-            const ignored = "index.db*\nlock\ncache/\nbuild-stats.jsonl\nruns/\n"
-
-            // Ignore makes <root>/.loremason/.gitignore cover what mason keeps there and
-            // git should not, but not config.yaml. It writes the file when it is missing,
-            // and otherwise appends any of those lines it lacks, keeping the lines already
-            // there.
-            func Ignore(root string) error {
-            	p := filepath.Join(root, marker, ".gitignore")
-            	data, err := os.ReadFile(p)
-            	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-            		return err
-            	}
-            	have := map[string]bool{}
-            	for _, l := range strings.Split(string(data), "\n") {
-            		have[strings.TrimSpace(l)] = true
-            	}
-            	var add string
-            	for _, l := range strings.Fields(ignored) {
-            		if !have[l] {
-            			add += l + "\n"
-            		}
-            	}
-            	if add == "" {
-            		return nil
-            	}
-            	if len(data) > 0 && data[len(data)-1] != '\n' {
-            		add = "\n" + add
-            	}
-            	f, err := os.OpenFile(p, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
-            	if err != nil {
-            		return err
-            	}
-            	_, err = f.WriteString(add)
-            	return errors.Join(err, f.Close())
-            }
-        - file: internal/index/index.go
-          name: openWith
-          lines: "\tignoreErr := workspace.Ignore(root)"
     - text: An *initiative* is a goal that groups the work.
       basis: enforced
       proofs:
@@ -574,17 +528,6 @@ claims:
           lines: '  "name": "loremason",'
         - file: .claude-plugin/marketplace.json
           lines: "      \"name\": \"sparky\",\n      \"source\": \"./plugins/sparky\",\n      \"description\": \"The sparky pack for loremason: review an electrical design for cited values and worst-case limits.\""
-    - text: Your settings are now in `.loremason/`, and your records will go in `graph/`.
-      basis: enforced
-      proofs:
-        - file: internal/workspace/workspace.go
-          name: Create
-          lines: "\tif err := os.MkdirAll(markerPath, 0o755); err != nil {\n\t\treturn nil, err\n\t}\n\tdata, err := yaml.Marshal(Config{Version: version})\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif err := os.WriteFile(filepath.Join(markerPath, \"config.yaml\"), data, 0o644); err != nil {\n\t\treturn nil, err\n\t}\n\treturn open(dir)"
-        - file: internal/graph/layout.go
-          name: Dir
-          lines: |-
-            // Dir is the folder in a workspace that holds every record.
-            const Dir = "graph"
     - text: Start an initiative called "Home page"
       basis: told
       proofs:
@@ -1007,27 +950,6 @@ claims:
         - file: packs/foreman/buildrun/run.go
           name: newRun
           lines: "\t\tWorktree:      Path(filepath.Join(req.MainCheckout, \".worktrees\", string(id))),\n\t\tBranch:        string(id),\n\t\tBaseCommit:    base,\n\t\tBaseBranch:    from,\n\t\tLoremason:     req.Version,\n\t\tFolder:        Path(filepath.Join(req.MainCheckout, \".loremason\", \"runs\", string(id))),\n\t}\n\tif err := git.AddWorktree(productFolder, run.Worktree, run.Branch, base); err != nil {"
-    - text: This is version 0.0.1, so the records' format may still change.
-      basis: enforced
-      proofs:
-        - file: internal/version/version.go
-          name: Loremason
-          lines: |-
-            // Loremason is the version every binary prints and compares with the
-            // workspace's. Release builds may override it with
-            // -ldflags "-X github.com/andycondon/loremason/internal/version.Loremason=…".
-            var Loremason = "0.0.1"
-        - file: internal/workspace/workspace.go
-          name: Workspace.CheckVersion
-          lines: |-
-            // CheckVersion returns an error when the workspace's config names a
-            // loremason version other than running, which is program's.
-            func (w *Workspace) CheckVersion(program, running string) error {
-            	if w.Config.Version != running {
-            		return fmt.Errorf("this is %s %s, but the workspace uses %s", program, running, w.Config.Version)
-            	}
-            	return nil
-            }
     - text: '| **When a requirement changes** | An old note looks as true as a new one | `mason stale` lists the tasks built on it |'
       basis: enforced
       proofs:
@@ -1101,4 +1023,88 @@ claims:
             			fmt.Fprintf(w, "%s  %s  %s  (%s)\n", indent, l.Field, f.linkLine(l.Link), concernReasons(l.Concerns, c.Target))
             		}
             	}
+            }
+    - text: That folder is now your *workspace*.
+      basis: enforced
+      proofs:
+        - file: internal/workspace/workspace.go
+          name: Create
+          lines: "\tif err := os.MkdirAll(markerPath, 0o755); err != nil {\n\t\treturn nil, err\n\t}\n\tdata, err := yaml.Marshal(Config{Version: version})\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif err := os.WriteFile(filepath.Join(markerPath, \"config.yaml\"), data, 0o644); err != nil {\n\t\treturn nil, err\n\t}\n\treturn open(dir)"
+    - text: Its settings are in `.loremason/`, and your records will go in `graph/`.
+      basis: enforced
+      proofs:
+        - file: internal/workspace/workspace.go
+          name: Create
+          lines: "\tif err := os.MkdirAll(markerPath, 0o755); err != nil {\n\t\treturn nil, err\n\t}\n\tdata, err := yaml.Marshal(Config{Version: version})\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif err := os.WriteFile(filepath.Join(markerPath, \"config.yaml\"), data, 0o644); err != nil {\n\t\treturn nil, err\n\t}\n\treturn open(dir)"
+        - file: internal/graph/layout.go
+          name: Dir
+          lines: |-
+            // Dir is the folder in a workspace that holds every record.
+            const Dir = "graph"
+    - text: Commit both.
+      basis: enforced
+      proofs:
+        - file: internal/workspace/ignore.go
+          lines: |-
+            // ignored are what git ignores in a .loremason folder: the index and its
+            // temporary and journal files, the write lock, the issue provider's cache,
+            // and the build runs' stats and folders.
+            const ignored = "index.db*\nlock\ncache/\nbuild-stats.jsonl\nruns/\n"
+
+            // Ignore makes <root>/.loremason/.gitignore cover what mason keeps there and
+            // git should not, but not config.yaml. It writes the file when it is missing,
+            // and otherwise appends any of those lines it lacks, keeping the lines already
+            // there.
+            func Ignore(root string) error {
+            	p := filepath.Join(root, marker, ".gitignore")
+            	data, err := os.ReadFile(p)
+            	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+            		return err
+            	}
+            	have := map[string]bool{}
+            	for _, l := range strings.Split(string(data), "\n") {
+            		have[strings.TrimSpace(l)] = true
+            	}
+            	var add string
+            	for _, l := range strings.Fields(ignored) {
+            		if !have[l] {
+            			add += l + "\n"
+            		}
+            	}
+            	if add == "" {
+            		return nil
+            	}
+            	if len(data) > 0 && data[len(data)-1] != '\n' {
+            		add = "\n" + add
+            	}
+            	f, err := os.OpenFile(p, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
+            	if err != nil {
+            		return err
+            	}
+            	_, err = f.WriteString(add)
+            	return errors.Join(err, f.Close())
+            }
+        - file: internal/index/index.go
+          name: openWith
+          lines: "\tignoreErr := workspace.Ignore(root)"
+    - text: This is version 0.0.1, so the record format may change.
+      basis: enforced
+      proofs:
+        - file: internal/version/version.go
+          name: Loremason
+          lines: |-
+            // Loremason is the version every binary prints and compares with the
+            // workspace's. Release builds may override it with
+            // -ldflags "-X github.com/andycondon/loremason/internal/version.Loremason=…".
+            var Loremason = "0.0.1"
+        - file: internal/workspace/workspace.go
+          name: Workspace.CheckVersion
+          lines: |-
+            // CheckVersion returns an error when the workspace's config names a
+            // loremason version other than running, which is program's.
+            func (w *Workspace) CheckVersion(program, running string) error {
+            	if w.Config.Version != running {
+            		return fmt.Errorf("this is %s %s, but the workspace uses %s", program, running, w.Config.Version)
+            	}
+            	return nil
             }

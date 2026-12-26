@@ -153,4 +153,4 @@ If you're going to change loremason, start with [How records and links work](rec
 
 ## Where to look in the code
 
-`cmd/` has the three commands, `internal/` the core's code and `schema/` the core's record types. The packs' code is in `packs/`, and the three plugins are in `plugins/`. `cmd/mason/types.go` adds sparky's record type to `mason`, and `cmd/mason/foreman.go` adds foreman's commands. The example is in `testdata/worked-example`. [Developing loremason](../development.md) describes the packages.
+`cmd/` has the three commands, `internal/` the core's code and `schema/` the core's record types. The packs' code is in `packs/`, and the three plugins are in `plugins/`. `cmd/mason/types.go` adds sparky's record type to `mason`, and `cmd/mason/foreman.go` adds foreman's commands. The example is in `testdata/worked-example`. [How the code is organised](code-layout.md) describes the packages.

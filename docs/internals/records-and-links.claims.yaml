@@ -141,17 +141,6 @@ claims:
       proofs:
         - file: schema/types.yaml
           lines: "      part_of: {to: [initiative], propagates: false}\n      implements: {to: [requirement], propagates: true}"
-    - text: '`ini_2m8vqe` is the *initiative*, the piece of work that the task belongs to.'
-      basis: enforced
-      proofs:
-        - file: testdata/worked-example/graph/initiative/ini_2m8vqe.md
-          lines: |-
-            id: ini_2m8vqe
-            title: Make validate robust
-            slug: robust-validate
-        - file: schema/types.yaml
-          lines: '      part_of: {to: [initiative], propagates: false}'
-          copies: 8
     - text: A link's name says what it means, and limits what it can point at.
       basis: enforced
       proofs:
@@ -1729,3 +1718,21 @@ claims:
             }
         - file: schema/types.yaml
           lines: '    list: {type: requirement, edge: part_of, field: statement, heading: Requirements}'
+    - text: '`ini_2m8vqe` is the *initiative*, a goal that groups the work.'
+      basis: enforced
+      proofs:
+        - file: testdata/worked-example/graph/initiative/ini_2m8vqe.md
+          lines: |-
+            id: ini_2m8vqe
+            title: Make validate robust
+            slug: robust-validate
+        - file: schema/types.yaml
+          lines: '      part_of: {to: [initiative], propagates: false}'
+          copies: 8
+    - text: Text for people goes below.
+      basis: enforced
+      proofs:
+        - file: internal/record/record.go
+          lines: |-
+            // Package record reads record files: a YAML header between --- lines, then a
+            // markdown body.

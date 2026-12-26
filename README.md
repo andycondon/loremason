@@ -40,7 +40,7 @@ Keep `CLAUDE.md` for how to work in your repo, such as build commands and style.
 | **When a requirement changes** | An old note looks as true as a new one | `mason stale` lists the tasks built on it |
 | **Holds** | Rules | Decisions, questions, findings and tasks, with their links |
 
-**It isn't for everything.** loremason suits one developer whose project has outgrown a single session. For a small script, it's more reading than it's worth. This is version 0.0.1, so the records' format may still change.
+**It isn't for everything.** It suits one developer whose project has outgrown a single session. A small script isn't worth the reading. This is version 0.0.1, so the record format may change.
 
 ## Quick start
 
@@ -74,7 +74,7 @@ claude plugin install sparky@loremason      # only for electronics
 mason init
 ```
 
-Your settings are now in `.loremason/`, and your records will go in `graph/`. Commit both with your code.
+That folder is now your *workspace*. Its settings are in `.loremason/`, and your records will go in `graph/`. Commit both.
 
 **4. Try it.** Start Claude Code there and type these, one at a time:
 
@@ -117,7 +117,7 @@ open questions
 | Keep a task as a GitHub issue | [Tracking tasks on GitHub](docs/guide/tracking-tasks-on-github.md) |
 | Check that a circuit gets enough voltage | [Adding datasheets and checking a power path](docs/guide/parts-and-margin-checks.md) |
 
-To look something up, see the [commands, skills and agents](docs/reference/commands-and-skills.md), the [settings](docs/reference/configuration.md) or the [rules for records](docs/reference/records.md). For how it works underneath, start with [What loremason is made of](docs/internals/what-loremason-is.md). To change loremason, read [Developing loremason](docs/development.md).
+To look something up: [commands, skills and agents](docs/reference/commands-and-skills.md), [settings](docs/reference/configuration.md), and the rules for [records](docs/reference/records.md), [parts](docs/reference/parts-and-boms.md) and [margin checks](docs/reference/margin-checks.md). For how it works underneath, start with [What loremason is made of](docs/internals/what-loremason-is.md). To change loremason, read [Developing loremason](docs/development.md).
 
 *lore: everything your project knows, and why. mason: the one who builds with it.* loremason is built with loremason.
 

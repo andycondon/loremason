@@ -123,7 +123,7 @@ So the stage can go backwards: a second PRD takes a finished initiative back to 
 
 ### Asking GitHub
 
-A task that was moved to an issue is finished when the issue is closed, so the files alone can't answer. `mason` asks through `gh`, GitHub's command line tool, and saves the reply. It uses that copy for five minutes, unless the workspace sets another time.
+A task that was [moved to an issue](../guide/tracking-tasks-on-github.md) counts as done when the issue is closed, so the files alone can't answer. `mason` asks through `gh`, GitHub's command line tool, and saves the reply. It uses that copy for five minutes, unless the workspace sets another time.
 
 GitHub gets five seconds to reply. After that, or when `gh` fails, `mason` answers from the saved copy and says so. Here a stand-in for `gh` failed:
 

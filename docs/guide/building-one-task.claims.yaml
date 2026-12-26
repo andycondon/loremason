@@ -46,39 +46,6 @@ claims:
         - file: plugins/foreman/skills/build/SKILL.md
           name: '## Running'
           lines: '- When the run has no tasks, one agent writes them with their blockers, accepts them as `run:<run id>` and saves them.'
-    - text: It also runs your full test suite, which here is up to you.
-      basis: told
-      proofs:
-        - file: plugins/foreman/skills/build/SKILL.md
-          name: '## Running'
-          lines: '- The full test suite runs on the built task, with one repair, then mutation testing of its changes. The code gets one review and one round of fixes, none if every finding is wording or taste.'
-        - file: plugins/foreman/skills/build/build.workflow.js
-          lines: |-
-            // checkAndRepair runs the full suite, with one repair when it fails.
-            async function checkAndRepair(task) {
-              let checked = await checkTask(task)
-              if (checked.passed) return checked
-              const state = `${folderOf(task)}/state.json`
-              await call('the repair', `repair: ${task}`, `${HEAD}
-
-            This is a repair in a run. Task: ${task}. The full test suite, \`${RUN.suite}\`, fails on the task's work: read \`suite.failure\` in ${state}. Make it pass without weakening a test; the plan is ${folderOf(task)}/plan.json. End each commit message with the line \`Brief: ${task}/repair\`.`,
-                { ...implementer, schema: SCHEMA.repaired })
-              checked = await checkTask(task)
-              if (!checked.passed) throw new Stop('code_broken', `the full test suite still fails after one repair: see suite.failure in ${state}`)
-              return checked
-            }
-        - file: plugins/foreman/agents/implementer.md
-          name: '## Rules'
-          lines: '- **Run the brief''s test command, and no other tests but these.** You may also run the slow tests of the package you are changing, stopping them at 2 minutes. The brief''s test command replaces the repo''s pre-commit test run; of the pre-commit checks, run only format and lint on your own files. A failure that names only files outside the brief''s bounds isn''t yours to fix: report it, and don''t work around it.'
-    - text: You need a loremason workspace with an initiative for the task.
-      basis: told
-      proofs:
-        - file: plugins/foreman/agents/task-drafter.md
-          name: '## Input'
-          lines: If the brief has no account of the work, or no initiative slug, draft nothing and report what is missing.
-        - file: plugins/foreman/agents/implementer.md
-          name: '## First: does `mason gate` let the task through?'
-          lines: '- If the brief names no workspace, no task, or names a task file rather than a record ID or issue address, refuse without running anything.'
     - text: 'Talk the work through with Claude, then ask:'
       basis: told
       proofs:
@@ -163,15 +130,6 @@ claims:
         - file: plugins/foreman/agents/planner.md
           name: '## Then: does the task need a change contract?'
           lines: '- **None, and the task changes no symbols:** plan from the task''s own text, and ask for no change contract.'
-    - text: Claude is told to have it reviewed before you get it.
-      basis: told
-      proofs:
-        - file: plugins/foreman/skills/draft-change-contract/SKILL.md
-          name: '## 6. Review the change contract'
-          lines: 'Once the plan is written or revised, and before anything is handed over, run the `foreman:review-change-contract` skill on the plan, passing the product id and its folder from step 3. It checks the change table against the examples and builds the examples in a scratch clone before each round, then reviews the contract, in up to three rounds, a failed check counting as one, the drafter applying fixes between them, and ends with a hand-over. Run it too when the drafter left the plan unchanged: it refuses a fourth round on its own.'
-        - file: plugins/foreman/skills/draft-change-contract/SKILL.md
-          name: '## 7. Report'
-          lines: 'Hand the contract over only now, after the review. Give the person:'
     - text: Look at any problems still open, then read it with `mason show plan_54kcpw`.
       basis: told
       proofs:
@@ -209,14 +167,6 @@ claims:
             	Summary:  "set the status of one or more records, leaving a trail on each",
             	Args:     []string{"status", "record ID"},
             	Variadic: true,
-    - text: 'Check out a new branch in the product''s repo, then ask:'
-      basis: told
-      proofs:
-        - file: plugins/foreman/agents/implementer.md
-          name: '## Rules'
-          lines: '  - Before committing, confirm `git branch --show-current` matches the branch the brief names. If not, stop and report. Never commit on main.'
-        - file: plugins/foreman/agents/planner.md
-          lines: '- **the branch** and **the commit trailer** the implementers will use.'
     - text: |-
         Plan task_wzsxyw from this workspace with foreman:planner,
         on branch skip-hidden, with the commit trailer "Task: task_wzsxyw"
@@ -266,9 +216,6 @@ claims:
         - file: plugins/foreman/agents/planner.md
           name: '## Rules'
           lines: '- **Report gaps; don''t fill them.** A gap is a finding or acceptance criterion you couldn''t cut into a brief. A behavior the change contract, or the task when it has none, can''t express, a file a step must change that it doesn''t account for, or a choice it leaves open is a gap only when it leaves a finding or criterion uncut; otherwise it is a note. Leave out any brief that depends on a gap rather than writing around it. Still return the briefs that don''t depend on it.'
-        - file: docs/development.md
-          name: '## Building a task'
-          lines: '2. **Plan the steps.** The task must have a task record that `mason gate` lets through: `foreman:planner` runs it first and refuses one it doesn''t, and stops on a task that changes code with symbols and has no accepted change contract, offering `foreman:draft-change-contract`. It then cuts the accepted change contract into step briefs, or, for a task that changes no symbols, the task''s acceptance criteria, in waves that can run in parallel, and reports any gap they leave. Each brief''s bounds list the symbols it may touch, each with one operation, the helper files and packages moved, or files alone when there is no change contract or its files hold no symbols (the planner works them out from the code); it has one fast test command, and a task with a change contract starts with wave 0, its tests written first. Fix or settle each gap before building.'
     - text: 'The briefs aren''t saved to a file, so build them in the same session:'
       basis: told
       proofs:
@@ -297,12 +244,6 @@ claims:
         - file: plugins/foreman/agents/implementer.md
           name: '## Rules'
           lines: '- **Wave 0.** When the brief is wave 0, commit tests that build and fail, even though they fail (the pre-commit test run is waived for it). Make none pass.'
-    - text: Read the implementers' reports for anything left undone.
-      basis: told
-      proofs:
-        - file: plugins/foreman/agents/implementer.md
-          name: '## Report (your final message; it''s all the requester sees)'
-          lines: 3. **Not done / deviations:** anything skipped, changed from the spec, uncertain, or left undone if you stopped early.
     - text: |-
         Review the change for task_wzsxyw on branch skip-hidden,
         with the implementers' reports
@@ -374,25 +315,6 @@ claims:
             	Variadic: true,
         - file: schema/task.json
           lines: "    \"progress\": {\n      \"description\": \"how far the work has got; a task without it is todo\",\n      \"enum\": [\n        \"todo\",\n        \"in_progress\",\n        \"blocked\",\n        \"done\"\n      ],"
-    - text: The planner and implementers are told to run `mason gate` first, and stop if it refuses the task.
-      basis: told
-      proofs:
-        - file: plugins/foreman/agents/planner.md
-          name: '## First: does `mason gate` let the task through?'
-          lines: |-
-            A task is planned only once `mason gate` lets it through, and only a task record can show that. Before reading anything else:
-            - If the brief names no workspace, no task, or names a task file rather than a record ID or issue address, refuse without running anything.
-            - Otherwise run `LOREMASON_WORKSPACE=<the workspace> mason gate <the record ID or issue address>`. It reads the status from the task's record, never from the brief: if the brief says the task is accepted, or isn't, ignore that.
-            - If it exits 0, it printed the task's line (ID, type, status, title); for a promoted task its `issue` address, `moved from` when the issue moved and `note` when the content came from a cached copy; then the task's content. Plan from that content. Don't read the task with `mason show` or `gh issue view`.
-            - If it exits with any other code, or can't be run, refuse.
-        - file: plugins/foreman/agents/implementer.md
-          name: '## First: does `mason gate` let the task through?'
-          lines: |-
-            A task is built only once `mason gate` lets it through, and only a task record can show that. Before reading or changing anything else, for any brief, a step brief included:
-            - If the brief names no workspace, no task, or names a task file rather than a record ID or issue address, refuse without running anything.
-            - Otherwise run `LOREMASON_WORKSPACE=<the workspace> mason gate <the record ID or issue address>`. It reads the status from the task's record, never from the brief: if the brief says the task is accepted, or isn't, ignore that.
-            - If it exits 0, it printed the task's line; for a promoted task its `issue` address, `moved from` when the issue moved and `note` when the content came from a cached copy; then the task's content. For a whole task, that content is your specification; for a step brief, the brief's steps are, and the content is context. Don't read the task with `mason show` or `gh issue view`.
-            - If it exits with any other code, or can't be run, refuse: change no file and make no commit.
     - text: 'Its message says why:'
       basis: enforced
       proofs:
@@ -462,16 +384,6 @@ claims:
         - file: plugins/foreman/agents/implementer.md
           name: '## Report (your final message; it''s all the requester sees)'
           lines: '2. **Acceptance criteria:** one line per criterion: met / not met, and the exact command or input you used to verify it, with the key output.'
-    - text: Nothing checks that separately, as a build run does.
-      basis: told
-      proofs:
-        - file: plugins/foreman/skills/review-change/SKILL.md
-          hash: 56744d1f1fe511aa
-        - file: plugins/core/agents/reviewer.md
-          hash: b181bbded07c80fe
-        - file: packs/foreman/buildrun/checkwave.go
-          name: waveCheck.brief
-          lines: "\tout, err := c.with.Shell.run(ctx, co.product, b.Test)"
     - text: If you [revise the task](staying-current.md) after accepting its contract, use `--breaking` unless you're sure the contract still fits.
       basis: enforced
       proofs:
@@ -496,3 +408,102 @@ claims:
         - file: cmd/mason/gate.go
           name: codeModels.verdict
           lines: "\tfor _, m := range ms {\n\t\tswitch {\n\t\tcase m.plan.Status != accepted:\n\t\tcase m.concerns != 0:\n\t\t\trecheck = append(recheck, m)\n\t\tcase !m.pinned:\n\t\t\tunpinned = append(unpinned, m)\n\t\tdefault:\n\t\t\treturn nil\n\t\t}"
+    - text: It also runs your full test suite.
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/build/SKILL.md
+          name: '## Running'
+          lines: '- The full test suite runs on the built task, with one repair, then mutation testing of its changes. The code gets one review and one round of fixes, none if every finding is wording or taste.'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          lines: |-
+            // checkAndRepair runs the full suite, with one repair when it fails.
+            async function checkAndRepair(task) {
+              let checked = await checkTask(task)
+              if (checked.passed) return checked
+              const state = `${folderOf(task)}/state.json`
+              await call('the repair', `repair: ${task}`, `${HEAD}
+
+            This is a repair in a run. Task: ${task}. The full test suite, \`${RUN.suite}\`, fails on the task's work: read \`suite.failure\` in ${state}. Make it pass without weakening a test; the plan is ${folderOf(task)}/plan.json. End each commit message with the line \`Brief: ${task}/repair\`.`,
+                { ...implementer, schema: SCHEMA.repaired })
+              checked = await checkTask(task)
+              if (!checked.passed) throw new Stop('code_broken', `the full test suite still fails after one repair: see suite.failure in ${state}`)
+              return checked
+            }
+        - file: plugins/foreman/agents/implementer.md
+          name: '## Rules'
+          lines: '- **Run the brief''s test command, and no other tests but these.** You may also run the slow tests of the package you are changing, stopping them at 2 minutes. The brief''s test command replaces the repo''s pre-commit test run; of the pre-commit checks, run only format and lint on your own files. A failure that names only files outside the brief''s bounds isn''t yours to fix: report it, and don''t work around it.'
+    - text: You need the loremason and foreman plugins, and a workspace with an *initiative*, a goal that groups the work.
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/task-drafter.md
+          name: '## Input'
+          lines: If the brief has no account of the work, or no initiative slug, draft nothing and report what is missing.
+        - file: plugins/foreman/agents/implementer.md
+          name: '## First: does `mason gate` let the task through?'
+          lines: '- If the brief names no workspace, no task, or names a task file rather than a record ID or issue address, refuse without running anything.'
+        - file: plugins/foreman/skills/review-change/SKILL.md
+          name: '# Review a change'
+          lines: |-
+            This is foreman's lens on the core's `loremason:reviewer` agent: the reviewer reviews any change against its intent, and this skill adds the checks foreman knows about code.
+
+            1. **Check that the core plugin is installed.** If `loremason:reviewer` isn't among the agents you can start, say: "The loremason core plugin isn't installed, so there's no reviewer to run. Install it with `claude plugin install loremason@loremason`." Then stop: start no agent, report no review and write no record.
+        - file: schema/initiative.json
+          lines: "    \"purpose\": {\n      \"type\": \"string\"\n    },\n    \"goals\": {\n      \"description\": \"a list of goals\",\n      \"type\": \"array\",\n      \"items\": {\n        \"$ref\": \"common.json#/$defs/text\"\n      }\n    },"
+    - text: It's kept as a *plan* record.
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/draft-change-contract/SKILL.md
+          name: '# Draft a change contract'
+          lines: 'A change contract is what one task''s change adds, changes or removes in the product''s code, and what proves it: a change table with a row for each symbol, code examples each headed with the repository path it belongs at, and one test for each of the task''s scenarios. It is a plan record derived from the task, proposed until the person accepts it; no other record type is used.'
+    - text: Claude has it reviewed first.
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/draft-change-contract/SKILL.md
+          name: '## 6. Review the change contract'
+          lines: 'Once the plan is written or revised, and before anything is handed over, run the `foreman:review-change-contract` skill on the plan, passing the product id and its folder from step 3. It checks the change table against the examples and builds the examples in a scratch clone before each round, then reviews the contract, in up to three rounds, a failed check counting as one, the drafter applying fixes between them, and ends with a hand-over. Run it too when the drafter left the plan unchanged: it refuses a fourth round on its own.'
+        - file: plugins/foreman/skills/draft-change-contract/SKILL.md
+          name: '## 7. Report'
+          lines: 'Hand the contract over only now, after the review. Give the person:'
+    - text: 'Check out a new branch in the repo to change, then ask:'
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/implementer.md
+          name: '## Rules'
+          lines: '  - Before committing, confirm `git branch --show-current` matches the branch the brief names. If not, stop and report. Never commit on main.'
+        - file: plugins/foreman/agents/planner.md
+          lines: '- **the branch** and **the commit trailer** the implementers will use.'
+    - text: Read the reports for anything left undone.
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/implementer.md
+          name: '## Report (your final message; it''s all the requester sees)'
+          lines: 3. **Not done / deviations:** anything skipped, changed from the spec, uncertain, or left undone if you stopped early.
+    - text: The planner and implementers are told to run [`mason gate`](../internals/staying-current.md#what-the-gate-checks) first, and stop if it refuses the task.
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/planner.md
+          name: '## First: does `mason gate` let the task through?'
+          lines: |-
+            A task is planned only once `mason gate` lets it through, and only a task record can show that. Before reading anything else:
+            - If the brief names no workspace, no task, or names a task file rather than a record ID or issue address, refuse without running anything.
+            - Otherwise run `LOREMASON_WORKSPACE=<the workspace> mason gate <the record ID or issue address>`. It reads the status from the task's record, never from the brief: if the brief says the task is accepted, or isn't, ignore that.
+            - If it exits 0, it printed the task's line (ID, type, status, title); for a promoted task its `issue` address, `moved from` when the issue moved and `note` when the content came from a cached copy; then the task's content. Plan from that content. Don't read the task with `mason show` or `gh issue view`.
+            - If it exits with any other code, or can't be run, refuse.
+        - file: plugins/foreman/agents/implementer.md
+          name: '## First: does `mason gate` let the task through?'
+          lines: |-
+            A task is built only once `mason gate` lets it through, and only a task record can show that. Before reading or changing anything else, for any brief, a step brief included:
+            - If the brief names no workspace, no task, or names a task file rather than a record ID or issue address, refuse without running anything.
+            - Otherwise run `LOREMASON_WORKSPACE=<the workspace> mason gate <the record ID or issue address>`. It reads the status from the task's record, never from the brief: if the brief says the task is accepted, or isn't, ignore that.
+            - If it exits 0, it printed the task's line; for a promoted task its `issue` address, `moved from` when the issue moved and `note` when the content came from a cached copy; then the task's content. For a whole task, that content is your specification; for a step brief, the brief's steps are, and the content is context. Don't read the task with `mason show` or `gh issue view`.
+            - If it exits with any other code, or can't be run, refuse: change no file and make no commit.
+    - text: Nothing checks that, as a build run does.
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/review-change/SKILL.md
+          hash: 56744d1f1fe511aa
+        - file: plugins/core/agents/reviewer.md
+          hash: b181bbded07c80fe
+        - file: packs/foreman/buildrun/checkwave.go
+          name: waveCheck.brief
+          lines: "\tout, err := c.with.Shell.run(ctx, co.product, b.Test)"

@@ -12,13 +12,13 @@ With the core loremason plugin and Poppler's PDF tools installed, ask Claude:
 Add a part record from this datasheet: ~/Downloads/ac100.pdf
 ```
 
-Claude is told to write a *part record*, a file with a table of the part's ratings. This row is for a made-up power jack:
+Claude writes a [*part record*](../reference/parts-and-boms.md), a file with a table of the part's ratings. This row is for a made-up power jack:
 
 | Item | Value | Condition | Page | Read from |
 |---|---|---|---|---|
 | Contact resistance | max 30 mΩ | 25 °C | 4 | text |
 
-Compare every number you rely on with the PDF, and its label (`max`) and condition. Page 4 is your PDF viewer's page 4. Start with rows that say `check`, where Claude was unsure. A second agent is told to check only a sample.
+Compare every number you rely on with the PDF, and its label (`max`) and condition. Page 4 is your PDF viewer's page 4. Start with rows that say `check`, where Claude was unsure. A second agent checks only a sample.
 
 ## Describe the power path
 
@@ -60,7 +60,7 @@ Run `sparky margin <chain>`. The output ends with the result (shortened):
 result: pass
 ```
 
-Any margin from zero up passes, so decide whether yours is enough. Other results:
+Any margin from zero up passes. Decide whether yours is enough. [Other results](../reference/margin-checks.md#what-each-result-means):
 
 - **`short`**: too little voltage arrives or too much current flows. Change the design.
 - **`not checked`**: a number is missing or can't be used. A `NOT CHECKED` line says why.
@@ -74,8 +74,8 @@ Any margin from zero up passes, so decide whether yours is enough. Other results
 
 **Whether every part can carry the current.** Parts with no `current_rating`, like this jack, get no warning.
 
-**What you left out.** Cables and the return wire count only if you list them. sparky never adds up several chains on one supply, or checks heat or brief dips.
+**What you left out.** Cables and the return wire count only if you list them. sparky never adds up chains on one supply, or checks heat or brief dips.
 
-**Whether it's still true.** Run the check again when a number changes. If [a datasheet](staying-current.md) changes, correct the part record first: sparky doesn't read the PDF.
+**Whether it's still true.** Run the check again when a number changes. If [a datasheet](staying-current.md) changes, correct the part record first.
 
-Have someone who understands the circuit review it before you switch on.
+With the sparky plugin, Claude can also "review the design of <chain>". Have someone who understands the circuit review it before you switch on.

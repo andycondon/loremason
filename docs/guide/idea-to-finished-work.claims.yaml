@@ -27,9 +27,12 @@ claims:
     - text: A typo needs no task.
       basis: told
       proofs:
-        - file: docs/conventions.md
-          name: '### A fix made without a task'
-          lines: 'A fix is trivial when no behaviour a scenario would describe changes, and no record''s commitment changes: a typo, a broken link, a test fix, a dependency bump. A dependency bump that changes behaviour, or a test fix that hides a bug, is not trivial. A trivial fix gets no task.'
+        - file: docs/reference/records.md
+          name: '## A fix that needs no task'
+          lines: 'A fix is trivial if it changes no behaviour a scenario would describe, and nothing a record commits to: a typo, a broken link, a test fix, a dependency update. A test fix that hides a bug isn''t.'
+        - file: docs/foreman/01-objective.md
+          name: '## Task lifecycle'
+          lines: '- **A trivial fix gets no task.** The session''s activity notes it with its commit, plus a finding if it taught something.'
     - text: You need a [workspace](../../README.md#quick-start) and the loremason and foreman plugins.
       basis: enforced
       proofs:
@@ -44,16 +47,6 @@ claims:
             		if err != nil {
             			return err
             		}
-    - text: An *initiative* groups the records for one body of work.
-      basis: told
-      proofs:
-        - file: plugins/core/skills/new-initiative/SKILL.md
-          lines: 'description: Create an initiative record for a new body of work. Use when the user wants to start, open or set up an initiative, project or workstream in the graph.'
-        - file: schema/types.yaml
-          lines: "  decision:\n    prefix: dec\n    layer: committing\n    closed: [rejected, deprecated, superseded]\n    sealed: {status: [accepted, rejected, deprecated, superseded]}\n    revisable: true\n    revisions_inline: false\n    meaning: [title, criteria, confirmation, body]\n    status_set_field: status_set\n    edges:\n      part_of: {to: [initiative], propagates: false}"
-        - file: schema/types.yaml
-          lines: "    edges:\n      part_of: {to: [initiative], propagates: false}"
-          copies: 7
     - text: An idea commits you to nothing.
       basis: enforced
       proofs:
@@ -61,9 +54,9 @@ claims:
           lines: "    \"status\": {\n      \"enum\": [\n        \"open\",\n        \"dropped\"\n      ]\n    },"
         - file: schema/types.yaml
           lines: "  idea:\n    prefix: idea\n    layer: knowing\n    document: true\n    revisable: true\n    revisions_inline: false\n    meaning: [title, body]\n    closed: [dropped]\n    status_set_field: status_set\n    session_attached: true\n    taken_in_by: {type: prd, edge: draws_on}\n    edges:\n      part_of: {to: [initiative], propagates: false}\n      generated_by: {to: [activity], propagates: false}\n      attributed_to: {to: [actor], propagates: false}"
-        - file: docs/conventions.md
-          name: '### The ideation stage'
-          lines: Ideas, findings and working positions belong to ideation, and none of them commits anyone. Commitment begins when a decision or the PRD is accepted. Write a working position down while it is still forming; once a choice is drafted for the person to accept, write it as a proposed decision, with its options (see "Who decides").
+        - file: plugins/core/skills/capture-idea/SKILL.md
+          name: '# Capture an idea'
+          lines: 'Run this in the main session: it needs the conversation. It writes one idea, `open` and part of one initiative. An idea is a loose thought that may feed a PRD. It is never accepted, and only the person drops it.'
     - text: Start an initiative for my book list
       basis: told
       proofs:
@@ -530,15 +523,6 @@ claims:
       proofs:
         - file: plugins/foreman/skills/group-findings/SKILL.md
           lines: 'description: "Propose how an initiative''s findings that no task covers group into tasks, and draft the groups the person picks. Use when the user wants findings turned into tasks, or asks which findings have no task. Pass the initiative slug."'
-    - text: '`foreman:group-findings` is told to propose groups and draft a task for each one you pick.'
-      basis: told
-      proofs:
-        - file: plugins/foreman/skills/group-findings/SKILL.md
-          name: '# Group findings into tasks'
-          lines: 'Run this in the main session: the person picks the groups. It proposes groups of findings, writes nothing until the person picks, and drafts each picked group as one `proposed` task. Only the person accepts a task.'
-        - file: plugins/foreman/skills/group-findings/SKILL.md
-          name: '## 5. Let the person pick'
-          lines: 'The person picks groups, drops them, merges two, splits one, moves a finding from one group to another, or asks for a task for a finding that fit no group. Apply what they say, show the groups as they now stand, and draft only once they confirm which to draft. Keep the person''s own words about each group: they go into its brief.'
     - text: If there's a PRD, say which requirement each meets.
       basis: told
       proofs:
@@ -642,20 +626,6 @@ claims:
       proofs:
         - file: internal/pinning/status.go
           hash: 280080289dfc3299
-    - text: Claude is told to list what you haven't decided.
-      basis: told
-      proofs:
-        - file: plugins/core/agents/prd-drafter.md
-          name: '## What goes in'
-          lines: '- **Unsettled:** a choice found in the brief, an idea or a finding that no accepted decision settles, including a working position an idea holds. It goes in no requirement and nowhere in the PRD; report it.'
-        - file: plugins/core/skills/draft-prd/SKILL.md
-          name: '## 2. Check what the initiative has'
-          lines: '**No accepted decisions:** say "<slug> has no accepted decisions, so no PRD is drafted: each requirement rests on one. Record these choices first, and accept the ones that stand:" and list the choices the brief and the initiative''s open ideas hold (`mason show <idea>`), each with who weighed it and the options given. Offer to record each one the person agrees to with `loremason:record-decision`, as in step 4. Then stop: write no PRD or requirement and start no agent.'
-        - file: plugins/core/skills/draft-prd/SKILL.md
-          name: '## 4. Record what the person agrees to'
-          lines: |-
-            Show the person, each with its options:
-            - the choices the agent reports that no accepted decision settles, including the working positions ideas hold. None of them is in the PRD.
     - text: It asks you nothing after this.
       basis: told
       proofs:
@@ -738,3 +708,38 @@ claims:
         - file: plugins/core/skills/draft-prd/SKILL.md
           name: '## 4. Record what the person agrees to'
           lines: 'Tell each skill the initiative''s slug. Each files its record under the session''s initiative unless told otherwise, so run `mason session` first: when it prints another initiative, or none, the record must be filed under this one, with `--part-of <slug>`. Leave the PRD and its requirements unchanged: a requirement rests only on an accepted decision, so a newly recorded choice reaches the PRD once the person accepts it and runs this skill again.'
+    - text: An *initiative* is a goal that groups the work.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/new-initiative/SKILL.md
+          lines: 'description: Create an initiative record for a new body of work. Use when the user wants to start, open or set up an initiative, project or workstream in the graph.'
+        - file: schema/types.yaml
+          lines: "  decision:\n    prefix: dec\n    layer: committing\n    closed: [rejected, deprecated, superseded]\n    sealed: {status: [accepted, rejected, deprecated, superseded]}\n    revisable: true\n    revisions_inline: false\n    meaning: [title, criteria, confirmation, body]\n    status_set_field: status_set\n    edges:\n      part_of: {to: [initiative], propagates: false}"
+        - file: schema/types.yaml
+          lines: "    edges:\n      part_of: {to: [initiative], propagates: false}"
+          copies: 7
+        - file: schema/initiative.json
+          lines: "    \"purpose\": {\n      \"type\": \"string\"\n    },\n    \"goals\": {\n      \"description\": \"a list of goals\",\n      \"type\": \"array\",\n      \"items\": {\n        \"$ref\": \"common.json#/$defs/text\"\n      }\n    },"
+    - text: Claude proposes groups and drafts a task for each one you pick.
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/group-findings/SKILL.md
+          name: '# Group findings into tasks'
+          lines: 'Run this in the main session: the person picks the groups. It proposes groups of findings, writes nothing until the person picks, and drafts each picked group as one `proposed` task. Only the person accepts a task.'
+        - file: plugins/foreman/skills/group-findings/SKILL.md
+          name: '## 5. Let the person pick'
+          lines: 'The person picks groups, drops them, merges two, splits one, moves a finding from one group to another, or asks for a task for a finding that fit no group. Apply what they say, show the groups as they now stand, and draft only once they confirm which to draft. Keep the person''s own words about each group: they go into its brief.'
+    - text: Claude lists what you haven't decided.
+      basis: told
+      proofs:
+        - file: plugins/core/agents/prd-drafter.md
+          name: '## What goes in'
+          lines: '- **Unsettled:** a choice found in the brief, an idea or a finding that no accepted decision settles, including a working position an idea holds. It goes in no requirement and nowhere in the PRD; report it.'
+        - file: plugins/core/skills/draft-prd/SKILL.md
+          name: '## 2. Check what the initiative has'
+          lines: '**No accepted decisions:** say "<slug> has no accepted decisions, so no PRD is drafted: each requirement rests on one. Record these choices first, and accept the ones that stand:" and list the choices the brief and the initiative''s open ideas hold (`mason show <idea>`), each with who weighed it and the options given. Offer to record each one the person agrees to with `loremason:record-decision`, as in step 4. Then stop: write no PRD or requirement and start no agent.'
+        - file: plugins/core/skills/draft-prd/SKILL.md
+          name: '## 4. Record what the person agrees to'
+          lines: |-
+            Show the person, each with its options:
+            - the choices the agent reports that no accepted decision settles, including the working positions ideas hold. None of them is in the PRD.
