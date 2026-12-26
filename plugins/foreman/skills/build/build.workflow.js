@@ -340,12 +340,13 @@ async function buildTask(task, was, at, ahead, building) {
 }
 
 // stopTask stops a task. One stopped while planning may not have been begun.
-function stopTask(task, why, planning) {
+// `current` is given for a task planned ahead: see stop.
+function stopTask(task, why, planning, current) {
   const begin = planning ? `${mason('begin-task', task)}\n` : ''
   return run('stop-task', task,
     `${begin}${mason('stop-task', task, ` --reason ${why.reason} --detail ${sh(why.detail)}`)}${feed()}\n${mason('status')}`,
     `status: the \`status\` of ${task} in the last output; next and ahead: its \`next\` and \`ahead\`. An earlier command may refuse; the last output decides.`,
-    SCHEMA.moved, (r) => r.status === 'stopped')
+    SCHEMA.moved, (r) => r.status === 'stopped' || (r.status === 'waiting' && !!current && current.over))
 }
 
 // ---- the run ----
@@ -356,12 +357,15 @@ const saved = new Set()
 const ended = new Set()
 
 // stop stops a task that threw `why`. It gives the step's answer, or `halt`,
-// the problem that ends the run, when the task can't be stopped.
-async function stop(task, why, planning) {
+// the problem that ends the run, when the task can't be stopped. A task planned
+// ahead, given with `current`, may never have begun: once the current task is
+// over, an answer that it is still waiting is a result too, and it is left so.
+async function stop(task, why, planning, current) {
   log(`${task} stops: ${why.message}`)
   try {
-    const end = await stopTask(task, why, planning)
-    ended.add(task)
+    const end = await stopTask(task, why, planning, current)
+    if (end.status === 'stopped') ended.add(task)
+    else log(`${task} never began: it is left waiting`)
     return end
   } catch (again) {
     if (!(again instanceof Stop)) throw again
@@ -370,8 +374,11 @@ async function stop(task, why, planning) {
 }
 
 // planAhead plans a task while `during` is built. One that stops is stopped,
-// and the one then ahead is planned, unless `current` is over: the task being
-// built has finished or begun to stop. It gives `halt` when the run must end.
+// and the one then ahead is planned, but only while `during` is still the task
+// being built: `current` isn't over (finished or begun to stop), and the stop's
+// answer still names `during` next. Otherwise the `ahead` of that answer is
+// behind the next task, which the main loop takes up. One that never began is
+// left waiting. It gives `halt` when the run must end.
 async function planAhead(first, during, current) {
   let task = first
   while (task && !saved.has(task) && !ended.has(task)) {
@@ -381,9 +388,10 @@ async function planAhead(first, during, current) {
       return
     } catch (e) {
       if (!(e instanceof Stop)) throw e
-      const end = await stop(task, e, true)
+      const end = await stop(task, e, true, current)
       if (end.halt) return end
-      task = current.over ? '' : end.ahead
+      const stillDuring = end.status === 'stopped' && end.next === during && !current.over
+      task = stillDuring ? end.ahead : ''
     }
   }
 }

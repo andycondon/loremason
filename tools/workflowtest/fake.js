@@ -2,7 +2,7 @@
 // each task's status and briefs. Each agent is a stub chosen by its label,
 // which does to the world what its prompt asks of it, so a test proves the
 // script's own rules, not the agents' or the commands'.
-var WORLD, CALLS, EVENTS, REPLIES, INFLIGHT, MAXINFLIGHT, LOGS, HOLDS, HELD
+var WORLD, CALLS, EVENTS, REPLIES, INFLIGHT, MAXINFLIGHT, LOGS, HOLDS, LATE, HELD
 
 // spec of a task: id, status, blockedBy, briefs [{id, wave, model}], fixes,
 // planFindings, findings, fails {brief: times}, misfit {brief: {flag, reason}},
@@ -18,11 +18,19 @@ function task(id, spec) {
 function setup(tasks, opts) {
   WORLD = { order: tasks.map(function (t) { return t.task }), tasks: {}, unwritten: !!(opts && opts.unwritten) }
   tasks.forEach(function (t) { WORLD.tasks[t.task] = t })
-  CALLS = []; EVENTS = []; REPLIES = {}; LOGS = []; INFLIGHT = 0; MAXINFLIGHT = 0; HOLDS = {}; HELD = []
+  CALLS = []; EVENTS = []; REPLIES = {}; LOGS = []; INFLIGHT = 0; MAXINFLIGHT = 0; HOLDS = {}; LATE = {}; HELD = []
 }
 
 // hold keeps the agent of a key from answering until the event has happened
 function hold(key, until) { HOLDS[key] = until }
+
+// late keeps the answer of an agent that has done its work from reaching the
+// script until the event has happened and the script has had time to act on it
+function late(key, until) { LATE[key] = until }
+
+function waitFor(event) {
+  if (event && EVENTS.indexOf(event) < 0) return new Promise(function (go) { HELD.push({ until: event, go: go }) })
+}
 
 function happened(event) {
   EVENTS.push(event)
@@ -100,12 +108,29 @@ async function agent(prompt, opts) {
   if (given !== 'ok' && given !== 'lost') return given
   INFLIGHT++; MAXINFLIGHT = Math.max(MAXINFLIGHT, INFLIGHT)
   await null; await null
-  var until = HOLDS[key]
-  if (until && EVENTS.indexOf(until) < 0) await new Promise(function (go) { HELD.push({ until: until, go: go }) })
+  await waitFor(HOLDS[key])
   INFLIGHT--
   happened('end ' + key)
   var result = answerOf(label, step, prompt)
+  if (LATE[key]) {
+    await waitFor(LATE[key])
+    // the tests run without timers: turns of the queue stand for time
+    for (var i = 0; i < 100; i++) await null
+  }
+  happened('answer ' + key)
   return given === 'lost' ? null : result
+}
+
+// begin-task: it takes a waiting task none of whose blockers is unfinished and
+// not being built, and leaves a planning one as it is. It gives its refusal.
+function beginTask(t) {
+  if (t.status === 'planning') return ''
+  var refused = 'cannot begin planning: task ' + t.task + ' is ' + t.status
+  if (t.status !== 'waiting') return refused
+  var free = t.blockedBy.every(function (b) { return ['finished', 'building', 'in_review'].indexOf(WORLD.tasks[b].status) >= 0 })
+  if (!free) return refused + ' and blocked'
+  t.status = 'planning'
+  return ''
 }
 
 function answerOf(label, step, prompt) {
@@ -115,8 +140,13 @@ function answerOf(label, step, prompt) {
   if (label === 'write tasks') { WORLD.unwritten = false; return with_({ next: nextTask() }) }
   var rest = label.slice(part.length + 2).split('/')
   var t = WORLD.tasks[rest[0]]
+  // a planner's draft begins its task before anything else
+  if (part === 'plan') {
+    var no = beginTask(t)
+    if (no) return { ok: false, problem: no }
+  }
   if (t.stop && t.stop.at === part) return { ok: false, problem: '', stop: { reason: t.stop.reason, detail: t.stop.detail }, briefs: [] }
-  if (part === 'plan') { t.status = 'planning'; return yes }
+  if (part === 'plan') return yes
   if (part === 'review plan') return with_({ findings: t.planFindings })
   if (part === 'fix plan') { t.status = 'planned'; t.done = {}; t.briefs = t.fixed || t.briefs; return with_({ briefs: t.briefs.map(briefOf) }) }
   if (part === 'build') return with_({ planMisfit: t.misfit[rest[1]] || NOTHING.planMisfit })
@@ -162,9 +192,12 @@ function answerOf(label, step, prompt) {
     return with_({ status: t.status, next: nextTask(), ahead: aheadTask() })
   }
   if (step === 'stop-task') {
-    t.status = 'stopped'
-    t.reason = prompt.match(/--reason (\S+)/)[1]
-    t.detail = prompt.match(/--detail '([\s\S]*?)' < \/dev\/null\nmason run status/)[1].split("'\\''").join("'")
+    if (prompt.indexOf('mason run begin-task ') >= 0) beginTask(t)
+    if (['planning', 'planned', 'building', 'in_review'].indexOf(t.status) >= 0) {
+      t.status = 'stopped'
+      t.reason = prompt.match(/--reason (\S+)/)[1]
+      t.detail = prompt.match(/--detail '([\s\S]*?)' < \/dev\/null\nmason run status/)[1].split("'\\''").join("'")
+    }
     return with_({ status: t.status, next: nextTask(), ahead: aheadTask() })
   }
   throw new Error('no stub for ' + label)

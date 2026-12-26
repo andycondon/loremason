@@ -696,6 +696,25 @@ test('a current task that can\'t be stopped waits for the planner', async functi
   eq('the plan was saved before the run ended', [EVENTS.indexOf('end save-plan B') >= 0, WORLD.tasks.B.status], [true, 'planned'])
 })
 
+test('a task that never began is left waiting when the current one stops', async function () {
+  setup([task('A', { suite: [false, false] }), task('B', { blockedBy: ['A'] }), task('C')])
+  hold('plan: B', 'end stop-task A')
+  var r = await runScript()
+  eq('ok', [r.ok, r.problem], [true, ''])
+  eq('left waiting, never built', [WORLD.tasks.B.status, calls('begin-build B').length], ['waiting', 0])
+  eq('the free one is built', [WORLD.tasks.A.status, WORLD.tasks.C.status], ['stopped', 'finished'])
+})
+
+test('no task is skipped when a stop crosses the current one\'s finish', async function () {
+  setup([task('A'), task('B', { stop: { at: 'plan', reason: 'past_scope', detail: 'x' } }), task('C'), task('D', { blockedBy: ['C'] })])
+  hold('stop-task B', 'end finish-task A')
+  late('finish-task A', 'answer stop-task B')
+  var r = await runScript()
+  eq('ok', [r.ok, r.problem], [true, ''])
+  eq('planned in order, once each', [labels('plan'), at('start plan: C') < at('start plan: D')], [['plan: A', 'plan: B', 'plan: C', 'plan: D'], true])
+  eq('the others finish', [WORLD.tasks.A.status, WORLD.tasks.C.status, WORLD.tasks.D.status], ['finished', 'finished', 'finished'])
+})
+
 test('answers that cross are settled by asking once', async function () {
   setup([task('A'), task('B', { stop: { at: 'plan', reason: 'past_scope', detail: 'x' } }), task('C')])
   hold('plan: B', 'end finish-task A')
