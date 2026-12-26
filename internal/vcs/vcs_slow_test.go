@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/andycondon/loremason/internal/slowtest"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func setup(t *testing.T) string {
@@ -142,4 +144,37 @@ func TestCommitHoldsAFileAsItIsNow(t *testing.T) {
 	if got := Commit(m, "new"); got != "" {
 		t.Errorf("untracked file: Commit = %q, want none", got)
 	}
+}
+
+func TestFilesListsTrackedAndNewFilesThatMatch(t *testing.T) {
+	m := filepath.Join(setup(t), "m")
+	write := func(rel string) {
+		t.Helper()
+		path := filepath.Join(m, filepath.FromSlash(rel))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, []byte("x"), 0o644))
+	}
+	repo(t, m)
+	write("tracked.md")
+	write("sub/deep.md")
+	write("deleted.md")
+	write("other.txt")
+	slowtest.Git(t, m, "add", ".")
+	slowtest.Git(t, m, "commit", "-q", "-m", "two")
+	require.NoError(t, os.Remove(filepath.Join(m, "deleted.md")))
+	require.NoError(t, os.WriteFile(filepath.Join(m, ".gitignore"), []byte("ignored.md\n"), 0o644))
+	write("ignored.md")
+	write("untracked.md")
+	write("a café page.md")
+
+	got, err := Files(m, "*.md")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a café page.md", "sub/deep.md", "tracked.md", "untracked.md"}, got)
+}
+
+func TestFilesSaysWhatGitSaidWhenItFails(t *testing.T) {
+	_, err := Files(setup(t), "*.md")
+
+	assert.ErrorContains(t, err, "not a git repository")
 }

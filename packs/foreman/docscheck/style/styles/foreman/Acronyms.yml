@@ -1,0 +1,62 @@
+# Its limits: the initials aren't compared with the words, so any other
+# bracketed remark of two or more words after an acronym counts as spelling it
+# out, unless it opens with "see"; and a word in capitals that isn't in
+# exceptions is reported as an acronym.
+extends: conditional
+message: "'%s' is never spelled out."
+level: error
+# By sentence, so that a definition counts from its own sentence on.
+scope: sentence
+first: '\b([A-Z]{3,5})(?=s?\b)'
+# Either order: "product requirements document (PRD)", or
+# "PRD (product requirements document)". "&" between words is part of the name,
+# and a bracket that opens with "see" points elsewhere.
+second: '(?:[\w-]+\s+(?:&\s+)?[\w-]+\s+\(([A-Z]{3,5})s?\)|\b([A-Z]{3,5})s?\s+\((?![Ss]ee[\s,])(?:[\w''-]+,?\s+(?:&\s+)?)+[\w''-]+\))'
+# The ones any reader of a repo's docs knows.
+exceptions:
+  - API
+  - ASCII
+  - CLI
+  - CPU
+  - CSS
+  - CSV
+  - DNS
+  - FAQ
+  - HTML
+  - HTTP
+  - HTTPS
+  - JSON
+  - PDF
+  - RAM
+  - SQL
+  - SSH
+  - URL
+  - USB
+  - UTF
+  - UUID
+  - XML
+  - YAML
+  # GitHub's alerts and code markers.
+  - FIXME
+  - NOTE
+  - TIP
+  - TODO
+  # Words put in capitals for emphasis, not acronyms.
+  - ALL
+  - AND
+  - ANY
+  - ARE
+  - BUT
+  - CAN
+  - DOES
+  - DON
+  - EACH
+  - MAY
+  - MUST
+  - NEVER
+  - NONE
+  - NOT
+  - ONLY
+  - SHALL
+  - VERY
+  - WILL

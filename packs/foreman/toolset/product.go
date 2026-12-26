@@ -11,6 +11,10 @@ import (
 	"github.com/andycondon/loremason/internal/workspace"
 )
 
+// markdownToolset is the name of the toolset for pages, which gives way to
+// any other toolset that covers a file.
+const markdownToolset = "markdown"
+
 // Use is one toolset a product lists, resolved against the catalogue.
 type Use struct {
 	// Toolset is the toolset as foreman ships it.
@@ -52,22 +56,26 @@ func (u Use) Covers(file string) bool {
 
 // Tools returns every tool the build runs for this use: the toolset's tools
 // in order, an overridden one taking the config's command, and the config's
-// own fixers right before the symbol producer. A skipped tool is left out.
+// own fixers after the gate commands and the toolset's fixers, before
+// symbols, lookup and mutate. A skipped tool is left out.
 // A listed measure comes last, as a tool named measure with the measure role.
 func (u Use) Tools() []Tool {
 	out := make([]Tool, 0, len(u.Toolset.Tools)+len(u.Fixers)+1)
+	own := u.Fixers // the config's, until they are placed
 	for _, tl := range u.Toolset.Tools {
 		if slices.Contains(u.Skip, tl.Name) {
 			continue
 		}
-		if tl.Role == RoleSymbols {
-			out = append(out, u.Fixers...)
+		switch tl.Role {
+		case RoleSymbols, RoleLookup, RoleMutate:
+			out, own = append(out, own...), nil
 		}
 		if cmd, ok := u.Overrides[tl.Name]; ok {
 			tl.Command, tl.From = cmd, FromConfig
 		}
 		out = append(out, tl)
 	}
+	out = append(out, own...)
 	if u.Measure != "" {
 		out = append(out, Tool{Name: "measure", Role: RoleMeasure, Command: u.Measure, From: FromConfig})
 	}
@@ -91,7 +99,7 @@ func (e *UnknownError) Error() string {
 }
 
 // OverlapError says more than one of a product's toolsets cover the files
-// given.
+// given. The markdown toolset isn't counted beside another toolset.
 type OverlapError struct {
 	// Product is the product's id.
 	Product string
@@ -126,9 +134,10 @@ type Product struct {
 // Resolve resolves a product's listed toolsets against the catalogue and
 // returns every fault, in the order listed: an unknown toolset (an error
 // wrapping an *UnknownError), an override of a tool the toolset lacks, a skip
-// of any tool but mutate, the only one a build can do without, and a
-// config fixer named like one of the toolset's tools or, when the entry lists
-// a measure, named measure. One entry's fault never
+// of any tool but mutate, the only one of a toolset's tools a config can
+// skip, and a config fixer named like one of the toolset's tools, like a step
+// the toolset leaves out or, when the entry lists a measure, named measure.
+// One entry's fault never
 // hides another's, so the faults don't depend on the order of the entries. An
 // entry with a fault is left out of Uses.
 func Resolve(id string, listed []workspace.ToolsetUse, c Catalogue) (Product, []error) {
@@ -176,6 +185,10 @@ func Resolve(id string, listed []workspace.ToolsetUse, c Catalogue) (Product, []
 					id, i, j, ts.Name, f.Name))
 				continue
 			}
+			if slices.Contains(stepNames, f.Name) {
+				faults = append(faults, fmt.Errorf("toolsets.%s[%d].%w", id, i, stepNameError(j, f.Name)))
+				continue
+			}
 			u.Fixers = append(u.Fixers, Tool{Name: f.Name, Role: RoleFixer, Command: Command(f.Run), From: FromConfig})
 		}
 		if len(faults) == before {
@@ -197,7 +210,9 @@ func ForProduct(id string, listed []workspace.ToolsetUse, c Catalogue) (Product,
 
 // Pick returns the one toolset that covers the files of a brief or change
 // contract. It reports false, with no error, when none covers any file, and
-// an *OverlapError when more than one does. Files no toolset covers may sit
+// an *OverlapError when more than one does. The markdown toolset is picked
+// only when no other toolset covers any of the files: beside another, the
+// result is as if the product didn't list it. Files no toolset covers may sit
 // beside covered ones. A file must be a clean path inside the checkout.
 func (p Product) Pick(files []string) (Use, bool, error) {
 	for _, f := range files {
@@ -218,6 +233,10 @@ func (p Product) Pick(files []string) (Use, bool, error) {
 			hit = append(hit, u)
 			covering[u.Toolset.Name] = append(covering[u.Toolset.Name], covered...)
 		}
+	}
+	if _, pages := covering[markdownToolset]; pages && len(covering) > 1 {
+		delete(covering, markdownToolset)
+		hit = slices.DeleteFunc(hit, func(u Use) bool { return u.Toolset.Name == markdownToolset })
 	}
 	switch len(hit) {
 	case 0:

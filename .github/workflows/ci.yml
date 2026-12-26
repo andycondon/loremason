@@ -5,7 +5,8 @@ name: CI
 # restore. A change that touches only a Markdown file at the root or under
 # docs/ skips the Go jobs. A Markdown file anywhere else (a plugin's skill, a
 # test fixture or golden file) still runs them. Later patterns override
-# earlier ones.
+# earlier ones. docs.yml checks the docs on every pull request, those that skip
+# the Go jobs included.
 #
 # setup-go keeps Go's build and test cache between runs, so the fast suite
 # reruns only what changed; it never runs with -count=1. The slow suite runs
@@ -41,7 +42,8 @@ jobs:
         run: npm install -g @anthropic-ai/claude-code@2.1.352
       - run: make check
 
-  # The slow tests run git and go, so this job needs neither Node nor Claude Code.
+  # The slow tests run git, go, npm and ctags, so this job needs Node but not
+  # Claude Code.
   test-slow:
     runs-on: ubuntu-latest
     steps:
@@ -52,4 +54,8 @@ jobs:
           cache-dependency-path: |
             go.sum
             tools/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sudo apt-get update && sudo apt-get install -y universal-ctags
       - run: make test-slow

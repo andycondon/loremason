@@ -28,7 +28,7 @@ Something.
 Feature: Not a section
 ```
 
-~~~mermaid
+~~~text
 ## Scope
 ~~~
 

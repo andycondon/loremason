@@ -15,8 +15,8 @@ import (
 // installToolsets is `install-toolsets`: it installs each toolset a product
 // in the workspace lists, and fails naming every one it couldn't. It refuses
 // a config the build would refuse (an override of a tool the toolset lacks,
-// a fixer named like a tool) before it installs anything, naming every fault
-// and every unknown toolset.
+// a fixer named like a tool or a step) before it installs anything, naming
+// every fault and every unknown toolset.
 func installToolsets(m Mason) *cli.Command {
 	return &cli.Command{
 		Name:    "install-toolsets",

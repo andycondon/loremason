@@ -69,7 +69,9 @@ func readmeWorkspace(t *testing.T) string {
 
 func TestREADMEGolden(t *testing.T) {
 	got := readmeWorkspace(t)
-	const golden = "testdata/search-redesign.md"
+	// Not named .md: it is expected output whose links only work inside a
+	// workspace, and the docs check would read it as a page.
+	const golden = "testdata/search-redesign.golden"
 	if *update {
 		if err := os.WriteFile(golden, []byte(got), 0o644); err != nil {
 			t.Fatal(err)

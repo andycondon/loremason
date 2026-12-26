@@ -215,6 +215,8 @@ type BriefResult struct {
 	Commits    []Commit `json:"commits,omitempty"`
 	Failure    string   `json:"failure,omitempty"`
 	PlanMisfit string   `json:"planMisfit,omitempty"`
+	// Warning is what a check that only warns found in this try of the brief.
+	Warning string `json:"warning,omitempty"`
 }
 
 // triesAllowed is how many times a brief is built before its failure is

@@ -65,6 +65,74 @@ func TestUseToolsAddsTheConfigsOwnFixers(t *testing.T) {
 	require.Equal(t, toolset.Command("make lint-fix"), added.Command)
 }
 
+// toolsOf is the names of what `mason toolset` prints for a file of the
+// toolset x that the source gives.
+func toolsOf(t *testing.T, src string, use workspace.ToolsetUse) []string {
+	t.Helper()
+	ts, err := toolset.Parse([]byte(src))
+	require.NoError(t, err)
+	use.Toolset, use.Paths = "x", []string{"."}
+	got, covered, err := productOf(t, []workspace.ToolsetUse{use}, ts).Pick([]string{"a.x"})
+	require.NoError(t, err)
+	require.True(t, covered)
+	var names []string
+	for _, tl := range got.Tools() {
+		names = append(names, tl.Name)
+	}
+	return names
+}
+
+func TestAToolsetMayLeaveOutAnyStep(t *testing.T) {
+	full := good + "mutate: m\n"
+	all := []string{"format", "build", "check", "api", "test", "tidy", "symbols", "lookup", "mutate"}
+	for _, row := range []struct{ name, line, tool string }{
+		{"format", "format: f, ", "format"},
+		{"build", "build: b, ", "build"},
+		{"check", "check: c, ", "check"},
+		{"api", "api: a, ", "api"},
+		{"test", ", test: t", "test"},
+		{"fixers", "fixers:\n  - {name: tidy, run: r}\n", "tidy"},
+		{"symbols", "symbols: s\n", "symbols"},
+		{"lookup", "lookup: l\n", "lookup"},
+		{"mutate", "mutate: m\n", "mutate"},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			require.Contains(t, full, row.line)
+			want := slices.DeleteFunc(slices.Clone(all), func(n string) bool { return n == row.tool })
+			require.Equal(t, want, toolsOf(t, strings.Replace(full, row.line, "", 1), workspace.ToolsetUse{}))
+		})
+	}
+}
+
+func TestAConfigsOwnFixerStaysWhateverTheToolsetLeavesOut(t *testing.T) {
+	use := workspace.ToolsetUse{Fixers: []workspace.FixerUse{{Name: "lint-fix", Run: "make lint-fix"}}}
+	noSymbols := strings.Replace(good, "symbols: s\n", "", 1) + "mutate: m\n"
+	require.Equal(t, []string{"format", "build", "check", "api", "test", "tidy", "lint-fix", "lookup", "mutate"}, toolsOf(t, noSymbols, use))
+	onlyCheck := "name: x\nfiles: ['*.x']\ninstall: i\ngate: {check: c}\n"
+	require.Equal(t, []string{"check", "lint-fix"}, toolsOf(t, onlyCheck, use))
+}
+
+func TestAConfigsFixerCantTakeTheNameOfAStepTheToolsetLeavesOut(t *testing.T) {
+	ts, err := toolset.Parse([]byte("name: x\nfiles: ['*.x']\ninstall: i\n"))
+	require.NoError(t, err)
+	c := catalogue(t, ts)
+	for _, step := range []string{"format", "build", "check", "api", "test", "symbols", "lookup", "mutate"} {
+		use := workspace.ToolsetUse{Toolset: "x", Fixers: []workspace.FixerUse{{Name: "lint-fix", Run: "l"}, {Name: step, Run: "r"}}}
+		_, err := toolset.ForProduct("iot", []workspace.ToolsetUse{use}, c)
+		require.EqualError(t, err, "toolsets.iot[0].fixers[1]: "+step+" is the name of a step; give the fixer another name")
+	}
+}
+
+func TestAnOverriddenCheckKeepsItsWarnOnlyMark(t *testing.T) {
+	alpha, err := toolset.Parse([]byte(strings.ReplaceAll(good, "name: x", "name: alpha") + "check_warn_only: true\n"))
+	require.NoError(t, err)
+	p := productOf(t, []workspace.ToolsetUse{{Toolset: "alpha", Paths: []string{"."}, Commands: map[string]string{"check": "mine"}}}, alpha)
+	tools := p.Uses[0].Tools()
+	i := slices.IndexFunc(tools, func(tl toolset.Tool) bool { return tl.Name == "check" })
+	require.GreaterOrEqual(t, i, 0)
+	require.Equal(t, toolset.Tool{Name: "check", Role: toolset.RoleGate, Command: "mine", From: toolset.FromConfig, WarnOnly: true}, tools[i])
+}
+
 func TestToolsEndsWithTheMeasure(t *testing.T) {
 	names := func(u toolset.Use) []string {
 		var out []string
@@ -230,4 +298,62 @@ func TestPickRefusesTwoCoveringToolsetsAndAPathOutsideTheCheckout(t *testing.T) 
 		_, _, err := p.Pick([]string{"a/x.al", file})
 		require.EqualError(t, err, want)
 	}
+}
+
+// goAndMarkdown is a product that lists the shipped toolsets named, each for
+// its whole checkout, in the order given.
+func goAndMarkdown(t *testing.T, names ...string) toolset.Product {
+	t.Helper()
+	shipped, err := toolset.Shipped()
+	require.NoError(t, err)
+	var listed []workspace.ToolsetUse
+	var all []toolset.Toolset
+	for _, n := range names {
+		ts, ok := shipped.Lookup(n)
+		require.True(t, ok)
+		all = append(all, ts)
+		listed = append(listed, workspace.ToolsetUse{Toolset: n, Paths: []string{"."}})
+	}
+	return productOf(t, listed, all...)
+}
+
+func TestPickTakesTheMarkdownToolsetOnlyWhenNoOtherCoversAFile(t *testing.T) {
+	p := goAndMarkdown(t, "go", "markdown")
+	for _, row := range []struct {
+		name  string
+		files []string
+		want  string
+	}{
+		{"a Go file and a Markdown file", []string{"a.go", "notes.md"}, "go"},
+		{"a Markdown file and then a Go file", []string{"notes.md", "a.go"}, "go"},
+		{"a Go file", []string{"a.go"}, "go"},
+		{"a Markdown file", []string{"notes.md"}, "markdown"},
+		{"a Markdown file and a file neither covers", []string{"notes.md", "a.txt"}, "markdown"},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			use, ok, err := p.Pick(row.files)
+			require.NoError(t, err)
+			require.True(t, ok)
+			require.Equal(t, row.want, use.Toolset.Name)
+		})
+	}
+}
+
+func TestPickLetsMarkdownGiveWayWhateverTheConfigsOrder(t *testing.T) {
+	use, ok, err := goAndMarkdown(t, "markdown", "go").Pick([]string{"a.go", "notes.md"})
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, "go", use.Toolset.Name)
+}
+
+func TestPickRefusesTwoCodeToolsetsBesideMarkdown(t *testing.T) {
+	p := productOf(t, []workspace.ToolsetUse{
+		{Toolset: "markdown", Paths: []string{"."}},
+		{Toolset: "alpha", Paths: []string{"."}},
+		{Toolset: "beta", Paths: []string{"."}},
+	}, kit(t, "markdown", "*.md"), kit(t, "alpha", "*.al"), kit(t, "beta", "*.be"))
+	_, _, err := p.Pick([]string{"notes.md", "x.al", "y.be"})
+	var o *toolset.OverlapError
+	require.True(t, errors.As(err, &o))
+	require.Equal(t, map[string][]string{"alpha": {"x.al"}, "beta": {"y.be"}}, o.Covering)
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/andycondon/loremason/internal/workspace"
 	"github.com/andycondon/loremason/packs/foreman/toolset"
 )
 
@@ -39,11 +40,23 @@ func TestAToolsetMayHaveAMutationCommand(t *testing.T) {
 	ts, err := toolset.Parse([]byte(good + "mutate: m\n"))
 	require.NoError(t, err)
 	assert.Equal(t, toolset.Tool{Name: "mutate", Role: toolset.RoleMutate, Command: "m", From: toolset.FromToolset}, ts.Tools[len(ts.Tools)-1])
+}
 
-	ts, err = toolset.Parse([]byte(good))
-	require.NoError(t, err)
-	_, ok := ts.Tool("mutate")
-	assert.False(t, ok)
+func TestAToolsetMayMarkItsCheckAsOnlyWarning(t *testing.T) {
+	warnOnly := func(src string) []string {
+		ts, err := toolset.Parse([]byte(src))
+		require.NoError(t, err)
+		var marked []string
+		for _, tl := range ts.Tools {
+			if tl.WarnOnly {
+				marked = append(marked, tl.Name)
+			}
+		}
+		return marked
+	}
+	assert.Equal(t, []string{"check"}, warnOnly(good+"check_warn_only: true\n"))
+	assert.Empty(t, warnOnly(good+"check_warn_only: false\n"))
+	assert.Empty(t, warnOnly(good))
 }
 
 const good = `name: x
@@ -55,6 +68,31 @@ fixers:
 symbols: s
 lookup: l
 `
+
+func TestABlankStepCountsAsLeftOut(t *testing.T) {
+	src := strings.NewReplacer("api: a", "api: ' '", "symbols: s", "symbols: ''", "lookup: l", "lookup: ' '").Replace(good) + "mutate: ''\n"
+	ts, err := toolset.Parse([]byte(src))
+	require.NoError(t, err)
+	var names []string
+	for _, tl := range ts.Tools {
+		names = append(names, tl.Name)
+	}
+	assert.Equal(t, []string{"format", "build", "check", "test", "tidy"}, names)
+}
+
+func TestAToolsetWithNoStepsParses(t *testing.T) {
+	ts, err := toolset.Parse([]byte("name: x\nfiles: ['*.x']\ninstall: i\ncheck_warn_only: true\n"))
+	require.NoError(t, err)
+	assert.Empty(t, ts.Tools)
+}
+
+func TestAFixerCantTakeTheNameOfAStepTheFileLeavesOut(t *testing.T) {
+	for _, step := range []string{"format", "build", "check", "api", "test", "symbols", "lookup", "mutate"} {
+		src := "name: x\nfiles: ['*.x']\ninstall: i\nfixers: [{name: " + step + ", run: r}]\n"
+		_, err := toolset.Parse([]byte(src))
+		assert.EqualError(t, err, "fixers[0]: "+step+" is the name of a step; give the fixer another name")
+	}
+}
 
 func TestParseRefuses(t *testing.T) {
 	cases := []struct{ name, from, to, want string }{
@@ -68,17 +106,12 @@ func TestParseRefuses(t *testing.T) {
 		{"empty install", "install: i", "install: ''", "install"},
 		{"unknown gate step", "test: t}", "test: t, lint: z}", "gate.lint"},
 		{"first unknown gate step by name", "test: t}", "test: t, zz: z, lint: z, vet: v}", "gate.lint"},
-		{"missing gate step", ", api: a", "", "gate.api is missing"},
-		{"empty gate step", "api: a", "api: ''", "gate.api is missing"},
-		{"empty symbols", "symbols: s", "symbols: ''", "symbols"},
-		{"empty lookup", "lookup: l", "lookup: ''", "lookup"},
 		{"fixer without name", "name: tidy", "name: ''", "fixers[0]"},
 		{"fixer without run", "run: r", "run: ''", "fixers[0]"},
-		{"fixer named like a step", "name: tidy", "name: format", "already has a tool named format"},
-		{"fixer named symbols", "name: tidy", "name: symbols", "already has a tool named symbols"},
-		{"fixer named lookup", "name: tidy", "name: lookup", "already has a tool named lookup"},
-		{"fixer named mutate", "name: tidy", "name: mutate", "already has a tool named mutate"},
-		{"two fixers alike", "  - {name: tidy, run: r}", "  - {name: tidy, run: r}\n  - {name: tidy, run: r2}", "fixers[1]"},
+		{"fixer named like a step", "name: tidy", "name: format", "fixers[0]: format is the name of a step; give the fixer another name"},
+		{"fixer named symbols", "name: tidy", "name: symbols", "fixers[0]: symbols is the name of a step; give the fixer another name"},
+		{"fixer named lookup", "name: tidy", "name: lookup", "fixers[0]: lookup is the name of a step; give the fixer another name"},
+		{"two fixers alike", "  - {name: tidy, run: r}", "  - {name: tidy, run: r}\n  - {name: tidy, run: r2}", "fixers[1]: x already has a tool named tidy"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -157,4 +190,32 @@ func TestShippedGoGivesEachGateStepAndItsFixers(t *testing.T) {
 		assert.Equal(t, toolset.RoleFixer, tl.Role, name)
 		assert.Equal(t, toolset.Command(cmd), tl.Command, name)
 	}
+}
+
+func TestShippedMarkdownHasTheDocsCheckItsFixerAndSymbols(t *testing.T) {
+	c, err := toolset.Shipped()
+	require.NoError(t, err)
+	p, err := toolset.ForProduct("iot", []workspace.ToolsetUse{{Toolset: "markdown", Paths: []string{"."}}}, c)
+	require.NoError(t, err)
+	use, covered, err := p.Pick([]string{"docs/guide.md"})
+	require.NoError(t, err)
+	require.True(t, covered)
+	assert.Equal(t, "markdown", use.Toolset.Name)
+
+	tools := map[string]toolset.Tool{}
+	for _, tl := range use.Tools() {
+		tools[tl.Name] = tl
+	}
+	assert.Equal(t, toolset.Tool{Name: "check", Role: toolset.RoleGate, Command: "foreman docs check", From: toolset.FromToolset, WarnOnly: true}, tools["check"])
+	assert.Equal(t, toolset.Tool{Name: "symbols", Role: toolset.RoleSymbols, Command: "foreman markdown-symbols", From: toolset.FromToolset}, tools["symbols"])
+	require.Contains(t, tools, "rumdl")
+	assert.Equal(t, toolset.RoleFixer, tools["rumdl"].Role)
+	assert.Equal(t, toolset.FromToolset, tools["rumdl"].From)
+	for _, name := range []string{"format", "build", "api", "test", "lookup", "mutate"} {
+		assert.NotContains(t, tools, name)
+	}
+
+	_, covered, err = p.Pick([]string{"main.go"})
+	require.NoError(t, err)
+	assert.False(t, covered)
 }

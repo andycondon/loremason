@@ -1,6 +1,7 @@
 // Package toolset holds what foreman knows of toolsets: the tools a build runs
-// for one language, as data foreman ships. It resolves a product's listed
-// toolsets and installs them through a port. It imports no adapter.
+// for one kind of file, such as Go code or Markdown pages, as data foreman
+// ships. It resolves a product's listed toolsets and installs them through a
+// port. It imports no adapter.
 package toolset
 
 import (
@@ -34,7 +35,7 @@ const (
 	RoleSymbols Role = "symbols"
 	// RoleLookup is the code lookup server.
 	RoleLookup Role = "lookup"
-	// RoleMutate is the optional command that mutation-tests what changed
+	// RoleMutate is the command that mutation-tests what changed
 	// since a commit, which a build run puts in the shell variable base. What
 	// it prints is given to the code review, so it prints little.
 	RoleMutate Role = "mutate"
@@ -52,9 +53,13 @@ const (
 	FromConfig Source = "config"
 )
 
-// GateSteps are the gate's steps. A toolset gives one command for each, and
-// Tools lists them in this order.
+// GateSteps are the gate's steps. A toolset gives a command for each step it
+// has a tool for, and Tools lists them in this order.
 var GateSteps = []string{"format", "build", "check", "api", "test"}
+
+// stepNames are the names of every step a toolset may have a tool for. No
+// fixer can take one, whether or not the toolset has the step.
+var stepNames = append(slices.Clone(GateSteps), string(RoleSymbols), string(RoleLookup), string(RoleMutate))
 
 // Tool is one command a build runs. A gate command is named by its step, the
 // symbol producer `symbols`, the lookup server `lookup`, and a fixer by its
@@ -64,9 +69,13 @@ type Tool struct {
 	Role    Role
 	Command Command
 	From    Source
+	// WarnOnly says what the tool finds is a warning and never fails a brief;
+	// only the check can be marked, by the toolset's check_warn_only key.
+	WarnOnly bool
 }
 
-// Toolset is the tools a build runs for one language.
+// Toolset is the tools a build runs for one kind of file, such as Go code or
+// Markdown pages.
 type Toolset struct {
 	// Name identifies the toolset.
 	Name string
@@ -76,8 +85,8 @@ type Toolset struct {
 	// Install is rerun on every setup, so it is safe to rerun.
 	Install Command
 	// Tools are the gate commands in GateSteps order, the fixers as listed,
-	// then symbols, then lookup, then mutate when the toolset has one, each
-	// FromToolset.
+	// then symbols, lookup and mutate, each FromToolset. A step the toolset
+	// leaves out has no tool.
 	Tools []Tool
 }
 
@@ -103,11 +112,15 @@ type wire struct {
 	Symbols string `yaml:"symbols"`
 	Lookup  string `yaml:"lookup"`
 	Mutate  string `yaml:"mutate"`
+	// CheckWarnOnly marks the check as one that only warns.
+	CheckWarnOnly bool `yaml:"check_warn_only"`
 }
 
 func blank(s string) bool { return strings.TrimSpace(s) == "" }
 
-// Parse reads a toolset file, refusing what is missing, unknown or repeated.
+// Parse reads a toolset file. `name`, `files` and `install` are required, as
+// are a listed fixer's `name` and `run`; a missing or blank step is left out.
+// What is unknown or repeated is refused.
 func Parse(data []byte) (Toolset, error) {
 	var w wire
 	dec := yaml.NewDecoder(bytes.NewReader(data))
@@ -144,24 +157,16 @@ func Parse(data []byte) (Toolset, error) {
 		}
 	}
 	ts := Toolset{Name: w.Name, Files: w.Files, Install: Command(w.Install)}
-	seen := map[string]bool{}
+	seen := map[string]bool{} // the fixers' names
 	add := func(name string, role Role, cmd string) {
-		seen[name] = true
-		ts.Tools = append(ts.Tools, Tool{Name: name, Role: role, Command: Command(cmd), From: FromToolset})
+		warnOnly := w.CheckWarnOnly && role == RoleGate && name == "check"
+		ts.Tools = append(ts.Tools, Tool{Name: name, Role: role, Command: Command(cmd), From: FromToolset, WarnOnly: warnOnly})
 	}
 	for _, step := range GateSteps {
-		if blank(w.Gate[step]) {
-			return Toolset{}, fmt.Errorf("gate.%s is missing", step)
+		if !blank(w.Gate[step]) {
+			add(step, RoleGate, w.Gate[step])
 		}
-		add(step, RoleGate, w.Gate[step])
 	}
-	if blank(w.Symbols) {
-		return Toolset{}, fmt.Errorf("`symbols` is missing")
-	}
-	if blank(w.Lookup) {
-		return Toolset{}, fmt.Errorf("`lookup` is missing")
-	}
-	seen["symbols"], seen["lookup"], seen["mutate"] = true, true, true
 	for i, f := range w.Fixers {
 		if blank(f.Name) {
 			return Toolset{}, fmt.Errorf("fixers[%d]: `name` is missing", i)
@@ -169,17 +174,30 @@ func Parse(data []byte) (Toolset, error) {
 		if blank(f.Run) {
 			return Toolset{}, fmt.Errorf("fixers[%d]: `run` is missing", i)
 		}
+		if slices.Contains(stepNames, f.Name) {
+			return Toolset{}, stepNameError(i, f.Name)
+		}
 		if seen[f.Name] {
 			return Toolset{}, fmt.Errorf("fixers[%d]: %s already has a tool named %s", i, w.Name, f.Name)
 		}
+		seen[f.Name] = true
 		add(f.Name, RoleFixer, f.Run)
 	}
-	add("symbols", RoleSymbols, w.Symbols)
-	add("lookup", RoleLookup, w.Lookup)
+	if !blank(w.Symbols) {
+		add("symbols", RoleSymbols, w.Symbols)
+	}
+	if !blank(w.Lookup) {
+		add("lookup", RoleLookup, w.Lookup)
+	}
 	if !blank(w.Mutate) {
 		add("mutate", RoleMutate, w.Mutate)
 	}
 	return ts, nil
+}
+
+// stepNameError refuses the fixer at index i for taking a step's name.
+func stepNameError(i int, name string) error {
+	return fmt.Errorf("fixers[%d]: %s is the name of a step; give the fixer another name", i, name)
 }
 
 // Catalogue is a set of toolsets by name.
