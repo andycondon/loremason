@@ -2,15 +2,16 @@
 // each task's status and briefs. Each agent is a stub chosen by its label,
 // which does to the world what its prompt asks of it, so a test proves the
 // script's own rules, not the agents' or the commands'.
-var WORLD, CALLS, EVENTS, REPLIES, INFLIGHT, MAXINFLIGHT, LOGS, HOLDS, LATE, HELD
+var WORLD, CALLS, EVENTS, REPLIES, INFLIGHT, MAXINFLIGHT, LOGS, HOLDS, LATE, HELD, WHEN
 
 // spec of a task: id, status, blockedBy, briefs [{id, wave, model}], fixes,
 // planFindings, findings, fails {brief: times}, misfit {brief: {flag, reason}},
 // suite [passed, ...], slow [result, ...], stop {at: label part, reason, detail},
 // refuses (what save-plan prints when it refuses the draft), fixed [briefs the
-// planner saves in place of the draft's]
+// planner saves in place of the draft's], changed [files the saved plan names
+// that have changed], checked [briefs the planner's check leaves]
 function task(id, spec) {
-  var t = { task: id, status: 'waiting', blockedBy: [], briefs: [{ id: 'B1', wave: 1, model: 'sonnet' }], fixes: [], planFindings: [], findings: [], fails: {}, misfit: {}, suite: [], slow: [], tries: {}, done: {} }
+  var t = { task: id, status: 'waiting', blockedBy: [], briefs: [{ id: 'B1', wave: 1, model: 'sonnet' }], fixes: [], planFindings: [], findings: [], fails: {}, misfit: {}, suite: [], slow: [], tries: {}, done: {}, changed: [] }
   for (var k in spec || {}) t[k] = spec[k]
   return t
 }
@@ -18,8 +19,11 @@ function task(id, spec) {
 function setup(tasks, opts) {
   WORLD = { order: tasks.map(function (t) { return t.task }), tasks: {}, unwritten: !!(opts && opts.unwritten) }
   tasks.forEach(function (t) { WORLD.tasks[t.task] = t })
-  CALLS = []; EVENTS = []; REPLIES = {}; LOGS = []; INFLIGHT = 0; MAXINFLIGHT = 0; HOLDS = {}; LATE = {}; HELD = []
+  CALLS = []; EVENTS = []; REPLIES = {}; LOGS = []; INFLIGHT = 0; MAXINFLIGHT = 0; HOLDS = {}; LATE = {}; HELD = []; WHEN = {}
 }
+
+// when changes the world as the event happens
+function when(event, change) { WHEN[event] = change }
 
 // hold keeps the agent of a key from answering until the event has happened
 function hold(key, until) { HOLDS[key] = until }
@@ -34,6 +38,7 @@ function waitFor(event) {
 
 function happened(event) {
   EVENTS.push(event)
+  if (WHEN[event]) WHEN[event]()
   HELD = HELD.filter(function (h) {
     if (h.until !== event) return true
     h.go()
@@ -149,6 +154,7 @@ function answerOf(label, step, prompt) {
   if (part === 'plan') return yes
   if (part === 'review plan') return with_({ findings: t.planFindings })
   if (part === 'fix plan') { t.status = 'planned'; t.done = {}; t.briefs = t.fixed || t.briefs; return with_({ briefs: t.briefs.map(briefOf) }) }
+  if (part === 'check plan') { t.changed = []; t.briefs = t.checked || t.briefs; return with_({ briefs: t.briefs.map(briefOf) }) }
   if (part === 'build') return with_({ planMisfit: t.misfit[rest[1]] || NOTHING.planMisfit })
   if (part === 'repair') return yes
   if (part === 'review code') return with_({ findings: t.findings })
@@ -161,8 +167,8 @@ function answerOf(label, step, prompt) {
     return with_({ status: t.status, briefs: pending(t).map(briefOf), refused: refused })
   }
   if (step === 'begin-build') {
-    if (t.status === 'planned') t.status = 'building'
-    return with_({ status: t.status, briefs: pending(t).map(briefOf), ahead: aheadTask() })
+    if (t.status === 'planned' && !t.changed.length) t.status = 'building'
+    return with_({ status: t.status, briefs: pending(t).map(briefOf), changed: t.status === 'planned' ? t.changed : [], ahead: aheadTask() })
   }
   if (step === 'status') return with_({ next: nextTask(), ahead: aheadTask() })
   if (step === 'check-wave') {

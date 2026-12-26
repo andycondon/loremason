@@ -46,7 +46,7 @@ const SCHEMA = {
   codeReview: answer({ findings: CODE_FINDINGS }),
   briefs: answer({ briefs: BRIEFS }, STOP),
   saved: answer({ status: STR, briefs: BRIEFS, refused: STR }),
-  begun: answer({ status: STR, briefs: BRIEFS, ahead: STR }),
+  begun: answer({ status: STR, briefs: BRIEFS, ahead: STR, changed: list(STR) }),
   built: answer({ planMisfit: shape({ flag: BOOL, reason: STR }) }),
   repaired: answer({}),
   wave: answer({ remaining: list(STR) }),
@@ -193,12 +193,31 @@ ${saved.refused}`)
 
 // beginBuild moves a planned task to building and gives the briefs to build,
 // with the task to plan meanwhile. Running it again on a task that is
-// building changes nothing.
+// building changes nothing. A planned task stays planned when files its plan
+// names have changed: the planner checks the plan first, with no second
+// review, and the step is run again.
 async function beginBuild(task) {
-  const r = await run('begin-build', task, `${mason('begin-build', task)}\n${mason('status')}`,
-    `status: the \`status\` of ${task} in the last output; briefs: its \`remainingBriefs\`; ahead: the \`ahead\` of that output. An earlier command may refuse because it was already done; the last output decides.`,
-    SCHEMA.begun, (b) => b.status === 'building' && b.briefs.length > 0)
-  return r
+  const step = (good) => run('begin-build', task, `${mason('begin-build', task)}\n${mason('status')}`,
+    `status: the \`status\` of ${task} in the last output; briefs: its \`remainingBriefs\`; changed: its \`changed\`, empty when it has none; ahead: the \`ahead\` of that output. An earlier command may refuse because it was already done; the last output decides.`,
+    SCHEMA.begun, good)
+  const building = (b) => b.status === 'building' && b.briefs.length > 0
+  const begun = await step((b) => building(b) || (b.status === 'planned' && b.changed.length > 0))
+  if (building(begun)) return begun
+  await checkPlan(task)
+  return step(building)
+}
+
+// checkPlan has the planner correct a saved plan whose files have changed, and
+// save it again.
+function checkPlan(task) {
+  const F = folderOf(task)
+  return call('checking the plan', `check plan: ${task}`, `${HEAD}
+
+Task: ${task}, its folder ${F}
+Mode: check. Files the saved plan names have changed since it was planned. The plan is ${F}/plan.json, and what changed is \`planCheck\` in ${F}/state.json. Check the plan against the code, and save it with:
+${mason('save-plan', task)} < ${sh(`${F}/plan-draft.json`)}
+Return briefs: each saved brief's id, wave, title and model.`,
+    { ...planner, schema: SCHEMA.briefs }, (r) => r.briefs.length > 0)
 }
 
 // A brief's second try goes to a stronger model than its first.

@@ -404,7 +404,7 @@ test('a begin-build that leaves no building task with briefs is no result', asyn
   var answers = [{ status: 'planned', briefs: [briefOf({ id: 'B1', wave: 1 })] }, { status: 'building', briefs: [] }]
   for (var i = 0; i < answers.length; i++) {
     setup([task('A')])
-    REPLIES['begin-build A'] = [{ ok: true, problem: '', status: answers[i].status, briefs: answers[i].briefs }]
+    REPLIES['begin-build A'] = [{ ok: true, problem: '', status: answers[i].status, briefs: answers[i].briefs, changed: [] }]
     await runScript()
     eq('tried again ' + i, [calls('begin-build A').length, calls('build: A/B1').length, WORLD.tasks.A.status], [2, 1, 'finished'])
   }
@@ -416,6 +416,85 @@ test('a planned task whose build cannot begin is stopped without being begun aga
   await runScript()
   eq('stopped', [WORLD.tasks.A.status, WORLD.tasks.A.reason], ['stopped', 'step_failed_twice'])
   eq('no begin-task', prompt('stop-task A').indexOf('begin-task'), -1)
+})
+
+// ---- checking a plan whose files have changed ----
+
+// no brief of the task had started when its check ended
+function checkedFirst(t) {
+  var first = EVENTS.filter(function (e) { return e.indexOf('start build: ' + t + '/') === 0 })[0]
+  eq('checked before any brief of ' + t, at('end check plan: ' + t) < at(first), true)
+}
+
+test('A file the plan names has changed', async function () {
+  setup([task('A'), task('B', { checked: [{ id: 'C1', wave: 1, model: 'haiku' }] })])
+  hold('build: A/B1', 'end save-plan B')
+  when('end finish-task A', function () { WORLD.tasks.B.changed = ['a'] })
+  var r = await runScript()
+  eq('planned ahead', at('end save-plan B') < at('end build: A/B1'), true)
+  var asked = prompt('check plan: B')
+  ;['This is build run R', 'Task: B, its folder /runs/R/tasks/B', 'Mode: check', '/runs/R/tasks/B/plan.json', '`planCheck` in /runs/R/tasks/B/state.json', "mason run save-plan --run '/runs/R' --task B < '/runs/R/tasks/B/plan-draft.json'", "each saved brief's id, wave, title and model"].forEach(function (f) { has('the planner is told: ' + f, asked, f) })
+  eq('no other task is named', asked.indexOf('is being built'), -1)
+  eq('the planner', [calls('check plan: B')[0].opts.agentType, labels('check plan')], ['foreman:run-planner', ['check plan: B']])
+  checkedFirst('B')
+  eq('begun after the check', keys().filter(function (k) { return k === 'begin-build B' || k === 'check plan: B' }), ['begin-build B', 'check plan: B', 'begin-build B'])
+  eq('built from what the planner left', labels('build').slice(1), ['build: B/C1'])
+  eq('one review of the plan', calls('review plan: B').length, 1)
+  eq('finished', [r.ok, WORLD.tasks.B.status], [true, 'finished'])
+  has('the step asks what changed', prompt('begin-build B'), '`changed`')
+})
+
+test('The change came while the plan was being made', async function () {
+  setup([task('A')])
+  when('end review plan: A', function () { WORLD.tasks.A.changed = ['a'] })
+  await runScript()
+  eq('between the draft and the save', at('end plan: A') < at('end review plan: A') && at('end review plan: A') < at('start save-plan A'), true)
+  eq('checked once', labels('check plan'), ['check plan: A'])
+  checkedFirst('A')
+  eq('finished', WORLD.tasks.A.status, 'finished')
+})
+
+test('No file the plan names has changed', async function () {
+  setup([task('A'), task('B')])
+  hold('build: A/B1', 'end save-plan B')
+  await runScript()
+  eq('no check, one begin-build', [labels('check plan').length, calls('begin-build B').length, labels('fix plan').length], [0, 1, 0])
+  eq('built as saved', [labels('build'), WORLD.tasks.B.status], [['build: A/B1', 'build: B/B1'], 'finished'])
+})
+
+test('A plan kept from before the run was started again', async function () {
+  setup([task('A', { status: 'building' }), task('B', { status: 'planned', blockedBy: ['A'] })])
+  when('end finish-task A', function () { WORLD.tasks.B.changed = ['a'] })
+  await runScript()
+  eq('checked, not planned again', [labels('check plan'), labels('plan').length, labels('review plan').length], [['check plan: B'], 0, 0])
+  checkedFirst('B')
+  eq('both finished', [WORLD.tasks.A.status, WORLD.tasks.B.status], ['finished', 'finished'])
+})
+
+test('a check that fails twice or stops the task builds nothing', async function () {
+  var cases = [{ replies: [null, null], reason: 'step_failed_twice', calls: 2 }, { stop: { at: 'check plan', reason: 'contradicts_accepted', detail: 'x' }, reason: 'contradicts_accepted', calls: 1 }]
+  for (var i = 0; i < cases.length; i++) {
+    setup([task('A', { status: 'planned', changed: ['a'], stop: cases[i].stop }), task('B')])
+    REPLIES['check plan: A'] = cases[i].replies
+    var r = await runScript()
+    eq('stopped ' + i, [r.ok, calls('check plan: A').length, WORLD.tasks.A.reason, WORLD.tasks.B.status], [true, cases[i].calls, cases[i].reason, 'finished'])
+    eq('no brief ' + i, calls('build: A/B1').length, 0)
+    eq('no begin-task ' + i, prompt('stop-task A').indexOf('begin-task'), -1)
+  }
+})
+
+test('a check that saved nothing builds nothing', async function () {
+  setup([task('A', { status: 'planned', changed: ['a'] })])
+  REPLIES['check plan: A'] = [{ ok: true, problem: '', briefs: [briefOf({ id: 'B1', wave: 1 })] }]
+  await runScript()
+  eq('one check, begin-build tried twice more', [calls('check plan: A').length, calls('begin-build A').length], [1, 3])
+  eq('nothing built', [labels('build').length, WORLD.tasks.A.reason], [0, 'step_failed_twice'])
+})
+
+test('a part-built task gets no check', async function () {
+  setup([task('A', { status: 'building', briefs: TWO_WAVES, done: { B1: true }, changed: ['a'] })])
+  await runScript()
+  eq('no check, no begin', [labels('check plan').length, calls('begin-build A').length, WORLD.tasks.A.status], [0, 0, 'finished'])
 })
 
 // ---- the command agent ----
@@ -496,10 +575,10 @@ test('a review that says ok is false keeps its findings', async function () {
 })
 
 test('every call is made once more, then stops its task', async function () {
-  var all = [['plan: A', 'the plan'], ['review plan: A', "the plan's review"], ['fix plan: A', 'fixing and saving the plan'], ['save-plan A', 'save-plan'], ['begin-build A', 'begin-build'], ['build: A/B1', 'brief B1'], ['check-task A', 'check-task'], ['repair: A', 'the repair'], ['review code: A', 'the code review'], ['plan fixes: A', 'the fix briefs'], ['build: A/F1', 'brief F1'], ['finish-task A', 'finish-task']]
+  var all = [['plan: A', 'the plan'], ['review plan: A', "the plan's review"], ['fix plan: A', 'fixing and saving the plan'], ['save-plan A', 'save-plan'], ['begin-build A', 'begin-build'], ['build: A/B1', 'brief B1'], ['check-task A', 'check-task'], ['repair: A', 'the repair'], ['review code: A', 'the code review'], ['plan fixes: A', 'the fix briefs'], ['build: A/F1', 'brief F1'], ['finish-task A', 'finish-task'], ['check plan: A', 'checking the plan']]
   for (var i = 0; i < all.length; i++) {
     var planFindings = all[i][0] === 'save-plan A' ? [] : [FINDING]
-    setup([task('A', { planFindings: planFindings, findings: [FINDING], fixes: [{ id: 'F1', wave: 1 }], suite: [false] }), task('B')])
+    setup([task('A', { planFindings: planFindings, findings: [FINDING], fixes: [{ id: 'F1', wave: 1 }], suite: [false], changed: all[i][0] === 'check plan: A' ? ['a'] : [] }), task('B')])
     REPLIES[all[i][0]] = [null, null]
     var r = await runScript()
     eq('ok ' + all[i][0], [r.ok, calls(all[i][0]).length, WORLD.tasks.A.reason, WORLD.tasks.B.status], [true, 2, 'step_failed_twice', 'finished'])
