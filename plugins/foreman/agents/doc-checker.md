@@ -35,7 +35,7 @@ You may run commands that only read. Try something out only in a scratch folder 
 - A sentence that is wrong.
 - Something missing that would lead this kind of page's reader to do the wrong thing, lose work or trust the feature too much. A fact that is only true and absent isn't missing, and neither is one that a page it links to gives.
 - A sentence that claims more than its proof's strength, such as one saying an agent does something when it is only told to. On a `readme` or a `guide`, "Claude does this" is fine for what a skill or agent is told to do. Report it only where a reader who trusts it could lose work or be misled about what the project does.
-- On a `readme`, a promise or a picture of a result that a person who uses the project in the normal way wouldn't get, because no skill, command or page leads them to a step it needs. A lively tone, a made-up opening scene and a simplification are fine.
+- On a `readme`, a promise or a picture of a result that a person who uses the project in the normal way wouldn't get, because no skill, command or page leads them to a step it needs. A simplification is fine.
 - A reason the page gives that no code, comment or doc supports: that reason is wrong too.
 
 Wording and style aren't your job.
