@@ -138,7 +138,7 @@ A page is for one kind of reader. [`.loremason.yaml`](../.loremason.yaml) says w
 
 `go run ./cmd/foreman docs check` checks every Markdown file in the repo. Run `git add` on a new page first, because the checks of links, diagrams and style skip a file git doesn't know. `make check` doesn't run it, but CI does on every pull request. It fails on a dead link inside the repo, a file path, command or flag that doesn't exist, and a diagram that doesn't render. Style and length only get a warning. It needs git, lychee, Vale and Mermaid's `mmdc`, and the `install` line in [`markdown.yaml`](../packs/foreman/toolset/toolsets/markdown.yaml) gets the last three.
 
-A `.claims.yaml` file beside a page holds what proves its sentences. When a change makes one doubtful, CI warns and `foreman docs due` lists it. The `foreman:recheck-docs` skill then has it checked and corrected. Don't edit the file by hand.
+Before you merge a change to what someone sees, run the `foreman:recheck-docs` skill. An agent reads all the pages against the change, and what it made wrong is corrected. Nothing reminds you: CI can't tell whether a sentence is still true.
 
 ### The pictures
 

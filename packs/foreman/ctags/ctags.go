@@ -27,9 +27,10 @@ import (
 // section below it, in JavaScript a function, class, constant or variable at the
 // top level.
 type Place struct {
-	symbols.Span        // a heading's name is as in "## Title"
-	Kind         string // heading, or what ctags calls it: function, class, constant, ...
-	Text         string // its lines
+	Name        string // a heading's is as in "## Title"
+	Kind        string // heading, or what ctags calls it: function, class, constant, ...
+	First, Last int    // its lines, counted from 1
+	Text        string // those lines
 }
 
 // tag is what is read of one line of ctags' JSON output.
@@ -84,7 +85,7 @@ func Read(ctx context.Context, dir string, names []string) (map[string][]Place, 
 			lines = strings.SplitAfter(string(data), "\n")
 			texts[t.Path] = lines
 		}
-		p := Place{Span: symbols.Span{Name: t.Name, First: t.Line, Last: t.End}, Kind: t.Kind}
+		p := Place{Name: t.Name, First: t.Line, Last: t.End, Kind: t.Kind}
 		switch {
 		case t.Language == "Markdown":
 			level := slices.Index(levels, t.Kind) + 1
@@ -130,22 +131,6 @@ func lastLine(lines []string, all []Place, p Place) int {
 		last--
 	}
 	return last
-}
-
-// Spans returns the names and lines of the places of each of the files, as Read
-// finds them.
-func Spans(ctx context.Context, dir string, names []string) (map[string][]symbols.Span, error) {
-	places, err := Read(ctx, dir, names)
-	if err != nil {
-		return nil, err
-	}
-	spans := map[string][]symbols.Span{}
-	for name, found := range places {
-		for _, p := range found {
-			spans[name] = append(spans[name], p.Span)
-		}
-	}
-	return spans, nil
 }
 
 // Table is the symbol table of the files' places, in the order of names. A

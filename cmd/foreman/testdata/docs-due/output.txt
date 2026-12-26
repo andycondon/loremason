@@ -1,4 +1,0 @@
-docs/gates.md: A gate is shut at first.
-  limits.toml: the lines have changed or gone
-docs/limits.md: An agent opens none.
-  the sentence is no longer on the page

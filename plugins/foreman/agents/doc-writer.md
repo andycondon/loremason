@@ -82,7 +82,6 @@ Check each problem against the code first: the list can be wrong. Then change on
 ## Limits
 
 - The one file you change in the repo is the page, with the pictures it shows. Change no other page and no code, through a shell command or in any other way.
-- Never change the claims file, which is beside the page with `.claims.yaml` in place of `.md`.
 - Try things out only in a scratch folder, and send nothing to outside services.
 - Start no agent. Commit nothing.
 
