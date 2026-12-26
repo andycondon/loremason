@@ -294,8 +294,40 @@ func (r *Run) BeginTask(git Git, blockers Blockers, id RecordID) (*TaskState, er
 	return t, r.store().SaveTask(t)
 }
 
+// BeginBuild moves a planned task to building, from the branch's head, and
+// saves it. It refuses while a task of the run that blocks it isn't finished,
+// and while another task of the run is building or in review. A task already
+// building is left as it is, so the step can be run twice.
+func (r *Run) BeginBuild(git Git, blockers Blockers, id RecordID) (*TaskState, error) {
+	t, err := r.Task(id)
+	if err != nil {
+		return nil, err
+	}
+	if t.Status == Building {
+		return t, nil
+	}
+	if t.Status == Planned {
+		if b := r.unfinishedBlocker(blockers, id); b != nil {
+			return nil, t.refuse("begin building", fmt.Sprintf("it is blocked by %s, which is %s", b.Task, b.Status))
+		}
+		built := func(o *TaskState) bool { return o.Status == Building || o.Status == InReview }
+		if i := slices.IndexFunc(r.Tasks, built); i >= 0 {
+			other := r.Tasks[i]
+			return nil, t.refuse("begin building", fmt.Sprintf("%s is %s", other.Task, other.Status))
+		}
+	}
+	head, err := r.head(git)
+	if err != nil {
+		return nil, err
+	}
+	if err := t.BeginBuilding(head); err != nil {
+		return nil, err
+	}
+	return t, r.store().SaveTask(t)
+}
+
 // SavePlan saves a task's reviewed plan in the run folder and moves it to
-// building. The plan is checked against the scenarios of the task's record,
+// planned. The plan is checked against the scenarios of the task's record,
 // read from records.
 func (r *Run) SavePlan(records *graph.Graph, id RecordID, p *Plan) (*TaskState, error) {
 	t, err := r.Task(id)

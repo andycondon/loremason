@@ -14,6 +14,7 @@ func TestAFinishedTaskCantBeReopened(t *testing.T) {
 	cases := map[string]func(*buildrun.TaskState) error{
 		"plan":         func(ts *buildrun.TaskState) error { return ts.BeginPlanning("c2") },
 		"save a plan":  func(ts *buildrun.TaskState) error { return ts.SavePlan(plan(), scenarios) },
+		"begin":        func(ts *buildrun.TaskState) error { return ts.BeginBuilding("c2") },
 		"build":        func(ts *buildrun.TaskState) error { return ts.RecordBrief(passed("b1")) },
 		"test":         func(ts *buildrun.TaskState) error { return ts.RecordSuite(buildrun.SuiteResult{}) },
 		"review":       func(ts *buildrun.TaskState) error { return ts.SaveReview(buildrun.CodeReview{}) },
@@ -95,6 +96,32 @@ func TestStopRecordsItsReasonAndWhereItStopped(t *testing.T) {
 	assert.ErrorContains(t, ts.Stop(buildrun.PastScope, ""), "task_aaaaaa is stopped: it can't stop")
 	assert.ErrorContains(t, stateIn(t, buildrun.Waiting).Stop(buildrun.PastScope, ""), "is waiting: it can't stop")
 	assert.ErrorContains(t, stateIn(t, buildrun.Planning).Stop("bored", ""), "isn't a stop reason")
+
+	ts = stateIn(t, buildrun.Planned)
+	require.NoError(t, ts.Stop(buildrun.CodeBroken, ""))
+	assert.Equal(t, &buildrun.Halt{Reason: buildrun.CodeBroken, During: buildrun.Planned}, ts.Stopped)
+}
+
+func TestOnlyAPlannedTaskBeginsBuilding(t *testing.T) {
+	for _, status := range []buildrun.Status{buildrun.Waiting, buildrun.Planning, buildrun.Building, buildrun.InReview} {
+		ts := stateIn(t, status)
+		before := ts.BuildCommit
+		assert.ErrorContains(t, ts.BeginBuilding("c2"), "it can't begin building", status)
+		assert.Equal(t, status, ts.Status)
+		assert.Equal(t, before, ts.BuildCommit)
+	}
+	ts := stateIn(t, buildrun.Planned)
+	require.NoError(t, ts.BeginBuilding("c2"))
+	assert.Equal(t, buildrun.Building, ts.Status)
+	assert.Equal(t, buildrun.Commit("c2"), ts.BuildCommit)
+	assert.Equal(t, buildrun.Commit("c0"), ts.StartCommit)
+}
+
+func TestAResumedBuildKeepsWhereItBegan(t *testing.T) {
+	ts := stateIn(t, buildrun.Building)
+	require.NoError(t, ts.Stop(buildrun.CodeBroken, ""))
+	require.NoError(t, ts.Resume())
+	assert.Equal(t, buildrun.Commit("c0b"), ts.BuildCommit)
 }
 
 func TestResume(t *testing.T) {
@@ -119,6 +146,13 @@ func TestResume(t *testing.T) {
 		}
 	}
 	planning := func(t *testing.T) *buildrun.TaskState { return stateIn(t, buildrun.Planning) }
+	planned := func(t *testing.T) *buildrun.TaskState { return stateIn(t, buildrun.Planned) }
+	// the plan was saved and the status wasn't
+	cutOff := func(t *testing.T) *buildrun.TaskState {
+		ts := stateIn(t, buildrun.Planning)
+		ts.Plan = plan()
+		return ts
+	}
 	// b1 failed for good, b2 still to build
 	failed := func(t *testing.T) *buildrun.TaskState {
 		ts := stateIn(t, buildrun.Building)
@@ -140,6 +174,9 @@ func TestResume(t *testing.T) {
 	}{
 		{name: "planning", from: planning, want: buildrun.Planning},
 		{name: "stopped with no plan", from: stopped(planning), want: buildrun.Planning},
+		{name: "planned", from: planned, want: buildrun.Planned, remaining: []buildrun.BriefID{"b1", "b2"}},
+		{name: "stopped while planned", from: stopped(planned), want: buildrun.Planned, remaining: []buildrun.BriefID{"b1", "b2"}},
+		{name: "planning with a plan", from: cutOff, want: buildrun.Planned, remaining: []buildrun.BriefID{"b1", "b2"}},
 		{name: "building", from: half, want: buildrun.Building, results: []buildrun.BriefResult{passed("b1")}, remaining: []buildrun.BriefID{"b2"}},
 		{name: "stopped with a saved plan", from: stopped(half), want: buildrun.Building, results: []buildrun.BriefResult{passed("b1")}, remaining: []buildrun.BriefID{"b2"}},
 		{name: "building after a final failure", from: failed, want: buildrun.Building, remaining: []buildrun.BriefID{"b1", "b2"}},
@@ -172,7 +209,7 @@ func TestResume(t *testing.T) {
 func TestStatusesInWords(t *testing.T) {
 	for status, want := range map[buildrun.Status]string{
 		buildrun.Waiting: "waiting", buildrun.Planning: "planning", buildrun.Building: "building",
-		buildrun.InReview: "built, in review", buildrun.Finished: "finished", buildrun.Stopped: "stopped",
+		buildrun.Planned: "planned, waiting to be built", buildrun.InReview: "built, in review", buildrun.Finished: "finished", buildrun.Stopped: "stopped",
 	} {
 		assert.Equal(t, want, status.String())
 	}

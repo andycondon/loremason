@@ -109,7 +109,7 @@ func (r *Run) mutate(ctx context.Context, shell Shell, tools toolset.Product, t 
 	result := MutationResult{Commit: head}
 	var printed, failures []string
 	for _, c := range commands {
-		out, err := shell.run(limited, dir, Command(fmt.Sprintf("base=%s\n%s", t.StartCommit, c)))
+		out, err := shell.run(limited, dir, Command(fmt.Sprintf("base=%s\n%s", t.workFrom(), c)))
 		if ctx.Err() != nil {
 			return fmt.Errorf("stopped while mutation-testing the task: %w", ctx.Err())
 		}

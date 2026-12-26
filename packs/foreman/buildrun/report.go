@@ -26,6 +26,7 @@ type TaskReport struct {
 	Status          Status      `json:"status"`
 	State           string      `json:"state"` // Status in words
 	StartCommit     Commit      `json:"startCommit,omitempty"`
+	BuildCommit     Commit      `json:"buildCommit,omitempty"`
 	RemainingBriefs []BriefName `json:"remainingBriefs"`
 	Stopped         *Halt       `json:"stop,omitempty"`
 }
@@ -41,6 +42,7 @@ func (t *TaskState) Report() TaskReport {
 		Status:          t.Status,
 		State:           t.Status.String(),
 		StartCommit:     t.StartCommit,
+		BuildCommit:     t.BuildCommit,
 		RemainingBriefs: remaining,
 		Stopped:         t.Stopped,
 	}

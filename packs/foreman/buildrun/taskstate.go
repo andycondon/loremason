@@ -14,8 +14,8 @@ func (t *TaskState) refuse(asked, why string) error {
 	return fmt.Errorf("%s is %s: it can't %s: %s", t.Task, t.Status, asked, why)
 }
 
-// BeginPlanning moves a waiting task to planning, with head the commit its
-// work starts from.
+// BeginPlanning moves a waiting task to planning, with head the commit the
+// planning starts from.
 func (t *TaskState) BeginPlanning(head Commit) error {
 	if t.Status != Waiting {
 		return t.refuse("begin planning", "")
@@ -24,7 +24,7 @@ func (t *TaskState) BeginPlanning(head Commit) error {
 	return nil
 }
 
-// SavePlan gives a planning task its reviewed plan and moves it to building.
+// SavePlan gives a planning task its reviewed plan and moves it to planned.
 // It refuses a plan with problems (Plan.Check, given the task's scenarios),
 // and names each.
 func (t *TaskState) SavePlan(p *Plan, scenarios []string) error {
@@ -34,8 +34,27 @@ func (t *TaskState) SavePlan(p *Plan, scenarios []string) error {
 	if problems := p.Check(scenarios); len(problems) > 0 {
 		return t.refuse("save the plan", list(problems))
 	}
-	t.Status, t.Plan, t.Briefs = Building, p, nil
+	t.Status, t.Plan, t.Briefs = Planned, p, nil
 	return nil
+}
+
+// BeginBuilding moves a planned task to building, with head the commit its
+// own work starts from.
+func (t *TaskState) BeginBuilding(head Commit) error {
+	if t.Status != Planned {
+		return t.refuse("begin building", "")
+	}
+	t.Status, t.BuildCommit = Building, head
+	return nil
+}
+
+// workFrom is the commit the task's own work starts from: where its building
+// began, or where its planning did in a state saved without that.
+func (t *TaskState) workFrom() Commit {
+	if t.BuildCommit != "" {
+		return t.BuildCommit
+	}
+	return t.StartCommit
 }
 
 // RecordBrief records how a brief went: one of the plan's while building, or
@@ -148,10 +167,10 @@ func (t *TaskState) Finish(head Commit) error {
 	return nil
 }
 
-// Stop stops a task that is planning, building or in review, recording why
-// and the status it stopped in.
+// Stop stops a task that is planning, planned, building or in review,
+// recording why and the status it stopped in.
 func (t *TaskState) Stop(reason StopReason, detail string) error {
-	if t.Status != Planning && t.Status != Building && t.Status != InReview {
+	if t.Status != Planned && !t.underWay() {
 		return t.refuse("stop", "")
 	}
 	if !slices.Contains(StopReasons, reason) {
@@ -164,7 +183,10 @@ func (t *TaskState) Stop(reason StopReason, detail string) error {
 
 // Resume takes up a task again when its run is started again, from what it
 // has kept. With no plan it goes back to planning with nothing else kept but
-// its start commit. A task that was building keeps the results of the briefs
+// its start commit. A task whose building hadn't begun stays planned, with its
+// plan: one that was planned, one stopped while it was, and one that was
+// planning and has a plan, cut off while its plan was saved. A task that was
+// building keeps the results of the briefs
 // that passed, so the others, those that failed for good included, are built
 // again; one that was in review keeps every final result of its plan's
 // briefs. It goes to building when a plan brief is left and to in_review
@@ -186,6 +208,10 @@ func (t *TaskState) Resume() error {
 	t.Stopped, t.Review, t.Suite, t.OpenItems = nil, nil, nil, nil
 	if t.Plan == nil {
 		t.Status, t.Briefs, t.Retried = Planning, nil, nil
+		return nil
+	}
+	if was == Planned || was == Planning {
+		t.Status, t.Briefs, t.Retried = Planned, nil, nil
 		return nil
 	}
 	planned := func(id BriefID) bool {
@@ -210,18 +236,19 @@ func (t *TaskState) Resume() error {
 	return nil
 }
 
-// underWay reports whether the task is begun and neither finished nor
-// stopped.
+// underWay reports whether a pass over the task is under way: it is planning,
+// building or in review. A planned task isn't: nothing works on it.
 func (t *TaskState) underWay() bool {
 	return t.Status == Planning || t.Status == Building || t.Status == InReview
 }
 
-// Remaining lists the briefs still to build: the plan's while building, and
+// Remaining lists the briefs still to build: the plan's while planned or
+// building, and
 // the code review's fixes while in review, that have no final result.
 func (t *TaskState) Remaining() []Brief {
 	var briefs []Brief
 	switch {
-	case t.Status == Building && t.Plan != nil:
+	case (t.Status == Planned || t.Status == Building) && t.Plan != nil:
 		briefs = t.Plan.Briefs
 	case t.Status == InReview && t.Review != nil:
 		briefs = t.Review.Fixes

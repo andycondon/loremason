@@ -134,6 +134,9 @@ func (r *Run) CheckWave(ctx context.Context, with Checker, tools toolset.Product
 	if err != nil {
 		return nil, nil, err
 	}
+	if t.Status == Planned {
+		return nil, nil, t.refuse("check a wave", "")
+	}
 	var of []Brief
 	for _, b := range t.planned() {
 		if b.Wave == at.Wave {
@@ -180,7 +183,7 @@ func (r *Run) checkBriefs(ctx context.Context, with Checker, tools toolset.Produ
 	if err != nil {
 		return err
 	}
-	log, err := with.Git.Log(r.Worktree, t.StartCommit)
+	log, err := with.Git.Log(r.Worktree, t.workFrom())
 	if err != nil {
 		return err
 	}

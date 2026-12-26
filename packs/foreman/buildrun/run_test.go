@@ -224,6 +224,7 @@ func TestARunStartedAgainKeepsFinishedWork(t *testing.T) {
 	f.begin(run, taskA)
 	_, err := run.SavePlan(f.ws.Load(), taskA, plan())
 	require.NoError(t, err)
+	f.beginBuild(run, taskA)
 	finished := task(t, run, taskA)
 	require.NoError(t, finished.RecordBrief(passed("b1")))
 	require.NoError(t, finished.RecordBrief(passed("b2")))
@@ -238,6 +239,7 @@ func TestARunStartedAgainKeepsFinishedWork(t *testing.T) {
 	f.begin(run, taskC)
 	_, err = run.SavePlan(f.ws.Load(), taskC, plan())
 	require.NoError(t, err)
+	f.beginBuild(run, taskC)
 	half := task(t, run, taskC)
 	require.NoError(t, half.RecordBrief(passed("b1")))
 	require.NoError(t, buildrun.Store{Folder: string(run.Folder)}.SaveTask(half))
@@ -348,6 +350,7 @@ func TestAStoppedTaskIsTriedAgainFromItsSavedPlan(t *testing.T) {
 	f.begin(run, taskA)
 	_, err := run.SavePlan(f.ws.Load(), taskA, plan())
 	require.NoError(t, err)
+	f.beginBuild(run, taskA)
 	_, err = run.StopTask(f.git, taskA, buildrun.StepFailedTwice, "", nil)
 	require.NoError(t, err)
 
@@ -387,11 +390,17 @@ func TestStartingAgainThrowsAwayOnlyWhatACutOffPassLeft(t *testing.T) {
 	for _, c := range []struct {
 		name    string
 		stopped bool
-	}{{"cut off", false}, {"stopped", true}} {
+		planned bool
+		kept    bool
+	}{{name: "cut off"}, {name: "stopped", stopped: true, kept: true}, {name: "planned", planned: true, kept: true}} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t, nil)
 			run := f.started(taskA)
 			f.begin(run, taskA)
+			if c.planned {
+				_, err := run.SavePlan(f.ws.Load(), taskA, plan())
+				require.NoError(t, err)
+			}
 			if c.stopped {
 				_, err := run.StopTask(f.git, taskA, buildrun.CodeBroken, "", nil)
 				require.NoError(t, err)
@@ -399,9 +408,63 @@ func TestStartingAgainThrowsAwayOnlyWhatACutOffPassLeft(t *testing.T) {
 			f.git.Write(run.Worktree, "left.go", "x")
 			f.start()
 			_, there := f.git.Read(run.Worktree, "left.go")
-			assert.Equal(t, c.stopped, there)
+			assert.Equal(t, c.kept, there)
 		})
 	}
+}
+
+func TestATaskIsntBuiltWhileAnotherIs(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.started(taskA, taskC)
+	f.begin(run, taskA)
+	_, err := run.SavePlan(f.ws.Load(), taskA, plan())
+	require.NoError(t, err)
+	f.beginBuild(run, taskA)
+	f.begin(run, taskC)
+	_, err = run.SavePlan(f.ws.Load(), taskC, plan())
+	require.NoError(t, err)
+
+	refused := func(blockers buildrun.Blockers, why string) {
+		t.Helper()
+		_, err := run.BeginBuild(f.git, blockers, taskC)
+		assert.EqualError(t, err, "task_cccccc is planned, waiting to be built: it can't begin building: "+why)
+		for _, got := range []*buildrun.TaskState{task(t, run, taskC), task(t, f.reload(run), taskC)} {
+			assert.Equal(t, buildrun.Planned, got.Status)
+			assert.Empty(t, got.BuildCommit)
+		}
+	}
+	refused(nil, "task_aaaaaa is building")
+	refused(buildrun.Blockers{taskC: {taskA}}, "it is blocked by task_aaaaaa, which is building")
+
+	ts := task(t, run, taskA)
+	require.NoError(t, ts.RecordBrief(passed("b1")))
+	require.NoError(t, ts.RecordBrief(passed("b2")))
+	refused(nil, "task_aaaaaa is built, in review")
+
+	f.finish(run, taskA, buildrun.CodeReview{})
+	f.beginBuild(run, taskC)
+	assert.Equal(t, buildrun.Building, task(t, f.reload(run), taskC).Status)
+}
+
+func TestBeginningToBuildTwiceKeepsWhereTheTaskBegan(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.started(taskA)
+	f.begin(run, taskA)
+	_, err := run.SavePlan(f.ws.Load(), taskA, plan())
+	require.NoError(t, err)
+	head, err := f.git.Head(run.Worktree)
+	require.NoError(t, err)
+	f.beginBuild(run, taskA)
+
+	f.git.Write(run.Worktree, "a.go", "x")
+	f.git.Commit(run.Worktree, "work")
+	f.beginBuild(run, taskA)
+	got := task(t, f.reload(run), taskA)
+	assert.Equal(t, buildrun.Building, got.Status)
+	assert.Equal(t, head, got.BuildCommit)
+	rep, err := f.reload(run).Report(nil)
+	require.NoError(t, err)
+	assert.Equal(t, head, rep.Tasks[0].BuildCommit)
 }
 
 func TestATaskIsntBegunWhileItsBlockerIsUnfinished(t *testing.T) {
@@ -418,6 +481,7 @@ func TestFinishingThrowsAwayUncommittedChanges(t *testing.T) {
 	f.begin(run, taskA)
 	_, err := run.SavePlan(f.ws.Load(), taskA, plan())
 	require.NoError(t, err)
+	f.beginBuild(run, taskA)
 	ts := task(t, run, taskA)
 	require.NoError(t, ts.RecordBrief(passed("b1")))
 	require.NoError(t, ts.RecordBrief(passed("b2")))

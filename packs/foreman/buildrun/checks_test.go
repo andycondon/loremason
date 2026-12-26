@@ -100,6 +100,7 @@ func newBuilding(t *testing.T, change func(*buildrun.Plan)) *building {
 	}
 	_, err := run.SavePlan(f.ws.Load(), taskA, p)
 	require.NoError(t, err)
+	f.beginBuild(run, taskA)
 	return &building{fixture: f, run: run, shell: &shell{cmds: map[toolset.Command]func(buildrun.Path) (string, error){}}}
 }
 
@@ -601,9 +602,9 @@ func mutating(t *testing.T, command string, use workspace.ToolsetUse) toolset.Pr
 var everywhere = workspace.ToolsetUse{Paths: []string{"."}}
 
 // mutateFrom is the command that is run: the toolset's, told where task A
-// started.
+// began to be built.
 func (b *building) mutateFrom() toolset.Command {
-	return toolset.Command("base=" + string(task(b.t, b.run, taskA).StartCommit) + "\nkit-mutate")
+	return toolset.Command("base=" + string(task(b.t, b.run, taskA).BuildCommit) + "\nkit-mutate")
 }
 
 func (b *building) checkTask(tools toolset.Product, limit buildrun.Limits) *buildrun.TaskState {
@@ -675,4 +676,55 @@ func TestNoMutationTestWithoutACommandForTheTasksFiles(t *testing.T) {
 			assert.Equal(t, []toolset.Command{"suite", "slow"}, b.shell.ran)
 		})
 	}
+}
+
+func TestATaskPlannedAheadIsMutationTestedFromItsFirstBrief(t *testing.T) {
+	b := newBuilding(t, nil)
+	require.NoError(t, b.run.SaveTasks(b.ws.Load(), written(string(taskA), string(taskC))))
+	b.begin(b.run, taskC)
+	p := plan()
+	p.Briefs[0].Files = []buildrun.Path{"c.k"}
+	_, err := b.run.SavePlan(b.ws.Load(), taskC, p)
+	require.NoError(t, err)
+
+	b.commit("b1", map[string]string{"a.k": "a"})
+	ts := task(t, b.run, taskA)
+	require.NoError(t, ts.RecordBrief(passed("b1")))
+	require.NoError(t, ts.RecordBrief(passed("b2")))
+	b.finish(b.run, taskA, buildrun.CodeReview{})
+
+	head, err := b.git.Head(b.run.Worktree)
+	require.NoError(t, err)
+	b.beginBuild(b.run, taskC)
+	require.NotEqual(t, task(t, b.run, taskC).StartCommit, head)
+
+	b.git.Write(b.run.Worktree, "c.k", "c")
+	b.git.Commit(b.run.Worktree, "work")
+	planned := task(t, b.run, taskC)
+	require.NoError(t, planned.RecordBrief(passed("b1")))
+	require.NoError(t, planned.RecordBrief(passed("b2")))
+	_, _, err = b.run.CheckTask(context.Background(), b.checker(), mutating(t, "kit-mutate", everywhere), taskC, limits(time.Minute))
+	require.NoError(t, err)
+	assert.Contains(t, b.shell.ran, toolset.Command("base="+string(head)+"\nkit-mutate"))
+}
+
+func TestAStateWithNoBuildCommitIsReadFromWherePlanningBegan(t *testing.T) {
+	b := built(t)
+	ts := task(t, b.run, taskA)
+	ts.BuildCommit = ""
+	b.checkTask(mutating(t, "kit-mutate", everywhere), limits(time.Minute))
+	assert.Contains(t, b.shell.ran, toolset.Command("base="+string(ts.StartCommit)+"\nkit-mutate"))
+}
+
+func TestAPlannedTasksWaveIsntChecked(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.started(taskA)
+	f.begin(run, taskA)
+	_, err := run.SavePlan(f.ws.Load(), taskA, plan())
+	require.NoError(t, err)
+	sh := &shell{}
+	checker := buildrun.Checker{Git: f.git, Shell: sh.make}
+	_, _, err = run.CheckWave(context.Background(), checker, kitTools(t, "kit"), taskA, buildrun.WaveTry{Wave: 1, Try: 1}, nil)
+	assert.EqualError(t, err, "task_aaaaaa is planned, waiting to be built: it can't check a wave")
+	assert.Empty(t, sh.ran)
 }

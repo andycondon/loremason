@@ -71,16 +71,21 @@ type Status string
 const (
 	Waiting  Status = "waiting"
 	Planning Status = "planning"
+	Planned  Status = "planned"
 	Building Status = "building"
 	InReview Status = "in_review"
 	Finished Status = "finished"
 	Stopped  Status = "stopped"
 )
 
-// String is the status in words for people: in_review reads "built, in
-// review", and the others read as their value.
+// String is the status in words for people: planned reads "planned, waiting
+// to be built", in_review reads "built, in review", and the others read as
+// their value.
 func (s Status) String() string {
-	if s == InReview {
+	switch s {
+	case Planned:
+		return "planned, waiting to be built"
+	case InReview:
 		return "built, in review"
 	}
 	return string(s)
@@ -148,9 +153,12 @@ const (
 // TaskState is where one of a run's tasks stands. Its JSON is state.json,
 // without Plan, which is plan.json. Only its methods change Status.
 type TaskState struct {
-	Task        RecordID      `json:"task"`
-	Status      Status        `json:"status"`
+	Task   RecordID `json:"task"`
+	Status Status   `json:"status"`
+	// StartCommit is where the task's planning began, and BuildCommit where
+	// its building began, which its own work starts from.
 	StartCommit Commit        `json:"startCommit,omitempty"`
+	BuildCommit Commit        `json:"buildCommit,omitempty"`
 	Plan        *Plan         `json:"-"`
 	Briefs      []BriefResult `json:"briefs,omitempty"` // of the plan's briefs and the review's fixes
 	Suite       *SuiteResult  `json:"suite,omitempty"`  // the last full test suite
