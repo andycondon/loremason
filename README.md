@@ -8,13 +8,13 @@ Claude Code writes the files during ordinary conversation and reads them back in
 
 ## An example
 
-Take a password reset feature, where one requirement says that a reset link works for an hour and two tasks are built on it. Later, the requirement changes to a day.
+Take a password reset feature, where one requirement says that a reset link works for an hour and two tasks are built on it. The requirement then changes to a day.
 
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/when-it-changes-dark.svg"><img src="docs/images/when-it-changes-light.svg" alt="A requirement changes from an hour to a day. The two tasks that implement it are marked for another look. Another requirement and its task are not. Below, mason stale lists the two tasks." width="100%"></picture></p>
 
 `mason stale` lists both tasks (shortened here), including the one that's easy to forget: the email says how long the link works.
 
-This works because each task records the version of the requirement it was written for, much as a project pins a library's version. loremason only points at the tasks, and a person decides whether they need work.
+This works because each task records the version of the requirement it was written for, as a project pins a library's version. loremason only points at the tasks, and a person decides whether they need work.
 
 ## Keeping records
 
