@@ -2,7 +2,7 @@
 // each task's status and briefs. Each agent is a stub chosen by its label,
 // which does to the world what its prompt asks of it, so a test proves the
 // script's own rules, not the agents' or the commands'.
-var WORLD, CALLS, EVENTS, REPLIES, INFLIGHT, MAXINFLIGHT, LOGS
+var WORLD, CALLS, EVENTS, REPLIES, INFLIGHT, MAXINFLIGHT, LOGS, HOLDS, HELD
 
 // spec of a task: id, status, blockedBy, briefs [{id, wave, model}], fixes,
 // planFindings, findings, fails {brief: times}, misfit {brief: {flag, reason}},
@@ -18,7 +18,19 @@ function task(id, spec) {
 function setup(tasks, opts) {
   WORLD = { order: tasks.map(function (t) { return t.task }), tasks: {}, unwritten: !!(opts && opts.unwritten) }
   tasks.forEach(function (t) { WORLD.tasks[t.task] = t })
-  CALLS = []; EVENTS = []; REPLIES = {}; LOGS = []; INFLIGHT = 0; MAXINFLIGHT = 0
+  CALLS = []; EVENTS = []; REPLIES = {}; LOGS = []; INFLIGHT = 0; MAXINFLIGHT = 0; HOLDS = {}; HELD = []
+}
+
+// hold keeps the agent of a key from answering until the event has happened
+function hold(key, until) { HOLDS[key] = until }
+
+function happened(event) {
+  EVENTS.push(event)
+  HELD = HELD.filter(function (h) {
+    if (h.until !== event) return true
+    h.go()
+    return false
+  })
 }
 
 function briefOf(b) { return { id: b.id, wave: b.wave, title: 'do ' + b.id, model: b.model || 'sonnet' } }
@@ -27,13 +39,24 @@ function pending(t) {
   return briefs.filter(function (b) { return !t.done[b.id] })
 }
 
-function nextTask() {
-  for (var i = 0; i < WORLD.order.length; i++) {
-    var t = WORLD.tasks[WORLD.order[i]]
-    if (t.status === 'finished' || t.status === 'stopped') continue
-    if (t.blockedBy.every(function (b) { return WORLD.tasks[b].status === 'finished' })) return t.task
-  }
-  return ''
+// the first task that can go on, one being built before any other. `done` is
+// taken to have finished.
+function nextTask(done) {
+  var status = function (id) { return id === done ? 'finished' : WORLD.tasks[id].status }
+  var can = WORLD.order.filter(function (id) {
+    return status(id) !== 'finished' && status(id) !== 'stopped' &&
+      WORLD.tasks[id].blockedBy.every(function (b) { return status(b) === 'finished' })
+  })
+  var built = can.filter(function (id) { return status(id) === 'building' || status(id) === 'in_review' })
+  return built[0] || can[0] || ''
+}
+
+// the task to plan while the next one is built: the one that would be next if
+// that one finished, when it still has no plan
+function aheadTask() {
+  var current = nextTask()
+  var then = current && nextTask(current)
+  return then && ['waiting', 'planning'].indexOf(WORLD.tasks[then].status) >= 0 ? then : ''
 }
 
 // what `mason run start` printed
@@ -42,7 +65,7 @@ function started() {
     var t = WORLD.tasks[id]
     return { task: id, status: t.status, remainingBriefs: pending(t).map(briefOf) }
   })
-  return { id: 'R', prd: 'prd_x', product: 'p', productFolder: '/p', workspace: '/ws', worktree: '/wt', branch: 'R', baseCommit: 'c0', suite: 'make all', runFolder: '/runs/R', tasks: tasks, next: WORLD.unwritten ? '' : nextTask() }
+  return { id: 'R', prd: 'prd_x', product: 'p', productFolder: '/p', workspace: '/ws', worktree: '/wt', branch: 'R', baseCommit: 'c0', suite: 'make all', runFolder: '/runs/R', tasks: tasks, next: WORLD.unwritten ? '' : nextTask(), ahead: WORLD.unwritten ? '' : aheadTask() }
 }
 
 // the JSON a command of the prompt is fed, or undefined
@@ -54,7 +77,9 @@ function fed(prompt, step) {
 function stepOf(label, prompt) {
   if (label.indexOf('mason: ') !== 0) return ''
   var steps = ['stop-task', 'finish-task', 'check-wave', 'check-task', 'save-plan', 'begin-build']
+  // status follows other steps' commands, so it is the step only when alone
   for (var i = 0; i < steps.length; i++) if (prompt.indexOf('mason run ' + steps[i] + ' ') >= 0) return steps[i]
+  if (prompt.indexOf('mason run status ') >= 0) return 'status'
   return 'unknown'
 }
 
@@ -66,7 +91,7 @@ async function agent(prompt, opts) {
   var key = step ? step + ' ' + label.slice(7) : label
   var call = { label: label, key: key, prompt: prompt, opts: opts }
   CALLS.push(call)
-  EVENTS.push('start ' + key)
+  happened('start ' + key)
   // REPLIES[key] are given in order instead of the stub's answer: null,
   // 'throw', an object, 'ok' for the stub's own, or 'lost' for a step that does
   // its work and gives no result
@@ -75,8 +100,10 @@ async function agent(prompt, opts) {
   if (given !== 'ok' && given !== 'lost') return given
   INFLIGHT++; MAXINFLIGHT = Math.max(MAXINFLIGHT, INFLIGHT)
   await null; await null
+  var until = HOLDS[key]
+  if (until && EVENTS.indexOf(until) < 0) await new Promise(function (go) { HELD.push({ until: until, go: go }) })
   INFLIGHT--
-  EVENTS.push('end ' + key)
+  happened('end ' + key)
   var result = answerOf(label, step, prompt)
   return given === 'lost' ? null : result
 }
@@ -105,8 +132,9 @@ function answerOf(label, step, prompt) {
   }
   if (step === 'begin-build') {
     if (t.status === 'planned') t.status = 'building'
-    return with_({ status: t.status, briefs: pending(t).map(briefOf) })
+    return with_({ status: t.status, briefs: pending(t).map(briefOf), ahead: aheadTask() })
   }
+  if (step === 'status') return with_({ next: nextTask(), ahead: aheadTask() })
   if (step === 'check-wave') {
     var left = pending(t)
     var wave = Math.min.apply(null, left.map(function (b) { return b.wave }))
@@ -131,13 +159,13 @@ function answerOf(label, step, prompt) {
     t.status = 'finished'
     t.review = fed(prompt, 'save-review') || t.review
     t.open = fed(prompt, 'finish-task') || []
-    return with_({ status: t.status, next: nextTask() })
+    return with_({ status: t.status, next: nextTask(), ahead: aheadTask() })
   }
   if (step === 'stop-task') {
     t.status = 'stopped'
     t.reason = prompt.match(/--reason (\S+)/)[1]
     t.detail = prompt.match(/--detail '([\s\S]*?)' < \/dev\/null\nmason run status/)[1].split("'\\''").join("'")
-    return with_({ status: t.status, next: nextTask() })
+    return with_({ status: t.status, next: nextTask(), ahead: aheadTask() })
   }
   throw new Error('no stub for ' + label)
 }

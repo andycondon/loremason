@@ -1,9 +1,9 @@
 export const meta = {
   name: 'foreman-build',
-  description: 'Build a product from an accepted PRD: write its tasks, then plan, review, build, check and review each in turn',
+  description: 'Build a product from an accepted PRD: write its tasks, then plan, review, build, check and review each in turn, planning the next while one is built',
   phases: [
     { title: 'Write tasks', detail: 'one agent writes and accepts every task and saves them' },
-    { title: 'Build', detail: 'per task: plan and its review, briefs in waves, the full suite, code review and one round of fixes, none when every finding is wording or taste' },
+    { title: 'Build', detail: 'per task: plan and its review, briefs in waves, the full suite, code review and one round of fixes, none when every finding is wording or taste; the next task is planned while one is built' },
   ],
 }
 
@@ -46,12 +46,13 @@ const SCHEMA = {
   codeReview: answer({ findings: CODE_FINDINGS }),
   briefs: answer({ briefs: BRIEFS }, STOP),
   saved: answer({ status: STR, briefs: BRIEFS, refused: STR }),
-  begun: answer({ status: STR, briefs: BRIEFS }),
+  begun: answer({ status: STR, briefs: BRIEFS, ahead: STR }),
   built: answer({ planMisfit: shape({ flag: BOOL, reason: STR }) }),
   repaired: answer({}),
   wave: answer({ remaining: list(STR) }),
   checked: answer({ suitePassed: BOOL, slow: { type: 'string', enum: ['none', 'passed', 'failed', 'stopped'] } }),
-  moved: answer({ status: STR, next: STR }),
+  moved: answer({ status: STR, next: STR, ahead: STR }),
+  asked: answer({ next: STR, ahead: STR }),
 }
 
 // ---- calling agents ----
@@ -133,17 +134,21 @@ Return next: the \`next\` that command prints.`,
 }
 
 // plan leaves a task with its plan reviewed and saved: it is then planned.
-async function plan(task) {
+// `during` is the task being built meanwhile, when there is one.
+async function plan(task, during) {
   const F = folderOf(task)
   const draft = `${F}/plan-draft.json`
-  const about = `${HEAD}\n\nTask: ${task}, its folder ${F}`
+  const meanwhile = during
+    ? `\n\nTask ${during} is being built in the worktree now, so code there may be half changed or not build. Its plan, ${folderOf(during)}/plan.json, says what is coming. Change nothing in the worktree, by a command either.`
+    : ''
+  const about = `${HEAD}${meanwhile}\n\nTask: ${task}, its folder ${F}`
   await call('the plan', `plan: ${task}`, `${about}
 
 Mode: draft. First run:
 ${mason('begin-task', task)}
 Then design the task and write the plan to ${draft}.`, { ...planner, schema: SCHEMA.planned })
 
-  const review = await call('the plan\'s review', `review plan: ${task}`, `${HEAD}
+  const review = await call('the plan\'s review', `review plan: ${task}`, `${HEAD}${meanwhile}${during ? ' Code that is only half changed is not a fault of the plan: don\'t report it.' : ''}
 
 Review the plan drafted for task ${task}, before anything is built from it. Change nothing.
 - Intent: the task's Intent, Scope and Acceptance criteria (mason show ${task}).
@@ -186,13 +191,14 @@ The save refused:
 ${saved.refused}`)
 }
 
-// beginBuild moves a planned task to building and gives the briefs to build.
-// Running it again on a task that is building changes nothing.
+// beginBuild moves a planned task to building and gives the briefs to build,
+// with the task to plan meanwhile. Running it again on a task that is
+// building changes nothing.
 async function beginBuild(task) {
   const r = await run('begin-build', task, `${mason('begin-build', task)}\n${mason('status')}`,
-    `status: the \`status\` of ${task} in the last output; briefs: its \`remainingBriefs\`. An earlier command may refuse because it was already done; the last output decides.`,
+    `status: the \`status\` of ${task} in the last output; briefs: its \`remainingBriefs\`; ahead: the \`ahead\` of that output. An earlier command may refuse because it was already done; the last output decides.`,
     SCHEMA.begun, (b) => b.status === 'building' && b.briefs.length > 0)
-  return r.briefs
+  return r
 }
 
 // A brief's second try goes to a stronger model than its first.
@@ -266,7 +272,7 @@ function finish(task, open, review) {
   const save = review ? `${mason('save-review', task)}${feed(review)}\n` : ''
   return run('finish-task', task,
     `${save}${mason('finish-task', task)}${feed(open.length ? open : undefined)}\n${mason('status')}`,
-    `status: the \`status\` of ${task} in the last output; next: its \`next\`. An earlier command may refuse because it was already done; the last output decides.`,
+    `status: the \`status\` of ${task} in the last output; next and ahead: its \`next\` and \`ahead\`. An earlier command may refuse because it was already done; the last output decides.`,
     SCHEMA.moved, (r) => r.status === 'finished')
 }
 
@@ -313,17 +319,22 @@ Return briefs: each fix brief's id, wave, title and model; none when nothing is 
   return finish(task, slowOpen(last))
 }
 
-// buildTask takes a task from where it stands to finished.
-async function buildTask(task, was, at) {
+// buildTask takes a task from where it stands to finished. Once the task is
+// being built it calls `building` with the task to plan meanwhile: the one
+// begin-build gives, or else `ahead`, which came with the task's name.
+async function buildTask(task, was, at, ahead, building) {
   const inPlan = (folder, id) => `\`briefs\` of ${folder}/plan.json, the entry with id ${id}`
   if (at.planning) {
     await plan(task)
     at.planning = false
   }
   if (['waiting', 'planning', 'planned'].includes(was.status)) {
-    await build(task, await beginBuild(task), inPlan)
-  } else if (was.status === 'building') {
-    await build(task, was.remainingBriefs, inPlan)
+    const begun = await beginBuild(task)
+    building(begun.ahead)
+    await build(task, begun.briefs, inPlan)
+  } else {
+    building(ahead)
+    if (was.status === 'building') await build(task, was.remainingBriefs, inPlan)
   }
   return reviewAndFix(task, await checkAndRepair(task))
 }
@@ -333,15 +344,68 @@ function stopTask(task, why, planning) {
   const begin = planning ? `${mason('begin-task', task)}\n` : ''
   return run('stop-task', task,
     `${begin}${mason('stop-task', task, ` --reason ${why.reason} --detail ${sh(why.detail)}`)}${feed()}\n${mason('status')}`,
-    `status: the \`status\` of ${task} in the last output; next: its \`next\`. An earlier command may refuse; the last output decides.`,
+    `status: the \`status\` of ${task} in the last output; next and ahead: its \`next\` and \`ahead\`. An earlier command may refuse; the last output decides.`,
     SCHEMA.moved, (r) => r.status === 'stopped')
 }
 
 // ---- the run ----
 
+// What this pass knows: the tasks whose plan it saved, and those that have
+// finished or stopped.
+const saved = new Set()
+const ended = new Set()
+
+// stop stops a task that threw `why`. It gives the step's answer, or `halt`,
+// the problem that ends the run, when the task can't be stopped.
+async function stop(task, why, planning) {
+  log(`${task} stops: ${why.message}`)
+  try {
+    const end = await stopTask(task, why, planning)
+    ended.add(task)
+    return end
+  } catch (again) {
+    if (!(again instanceof Stop)) throw again
+    return { halt: `${task} could not be stopped (${again.detail}); it had stopped for ${why.message}` }
+  }
+}
+
+// planAhead plans a task while `during` is built. One that stops is stopped,
+// and the one then ahead is planned, unless `current` is over: the task being
+// built has finished or begun to stop. It gives `halt` when the run must end.
+async function planAhead(first, during, current) {
+  let task = first
+  while (task && !saved.has(task) && !ended.has(task)) {
+    try {
+      await plan(task, during)
+      saved.add(task)
+      return
+    } catch (e) {
+      if (!(e instanceof Stop)) throw e
+      const end = await stop(task, e, true)
+      if (end.halt) return end
+      task = current.over ? '' : end.ahead
+    }
+  }
+}
+
+// takeUp takes the task being built to its end, finished or stopped.
+async function takeUp(task, was, at, ahead, current, building) {
+  try {
+    const end = await buildTask(task, was, at, ahead, building)
+    current.over = true
+    ended.add(task)
+    return end
+  } catch (e) {
+    current.over = true
+    if (!(e instanceof Stop)) throw e
+    return stop(task, e, at.planning)
+  }
+}
+
 const failed = (problem) => ({ ok: false, problem, runFolder: FOLDER })
 
 let next = RUN.next
+let ahead = RUN.ahead
 if (!RUN.tasks.length) {
   try {
     next = await writeTasks()
@@ -351,27 +415,37 @@ if (!RUN.tasks.length) {
   }
 }
 
-const taken = new Set()
 while (next) {
   const task = next
-  if (taken.has(task)) return failed(`${task} was named next again after the run was done with it`)
-  taken.add(task)
+  if (ended.has(task)) return failed(`${task} was named next again after the run was done with it`)
   // A task this pass hasn't touched stands as it did when the run was started.
-  const was = RUN.tasks.find((t) => t.task === task) || { status: 'waiting' }
+  const was = saved.has(task) ? { status: 'planned' } : RUN.tasks.find((t) => t.task === task) || { status: 'waiting' }
   const at = { planning: was.status === 'waiting' || was.status === 'planning' }
-  let end
-  try {
-    end = await buildTask(task, was, at)
-  } catch (e) {
-    if (!(e instanceof Stop)) throw e
-    log(`${task} stops: ${e.message}`)
+  // Each side gives its problem as a value, so that the other is let end before
+  // the run does, and no promise is left without a handler.
+  const current = { over: false }
+  let beside
+  const building = (other) => { beside = planAhead(other, task, current).catch((thrown) => ({ thrown })) }
+  const mine = await takeUp(task, was, at, ahead, current, building).catch((thrown) => ({ thrown }))
+  const theirs = await beside
+  const bad = [mine, theirs].find((x) => x && ('thrown' in x || x.halt))
+  if (bad) {
+    if ('thrown' in bad) throw bad.thrown
+    return failed(bad.halt)
+  }
+  next = mine.next
+  ahead = mine.ahead
+  // The two sides' last answers may cross: one read before the other side's
+  // task ended still names it.
+  if (ended.has(next) || ended.has(ahead)) {
     try {
-      end = await stopTask(task, e, at.planning)
-    } catch (again) {
-      if (!(again instanceof Stop)) throw again
-      return failed(`${task} could not be stopped (${again.detail}); it had stopped for ${e.message}`)
+      const now = await run('status', task, mason('status'), 'next and ahead: its `next` and `ahead`. ok is true whenever the command printed the run.', SCHEMA.asked)
+      next = now.next
+      ahead = now.ahead
+    } catch (e) {
+      if (!(e instanceof Stop)) throw e
+      return failed(e.detail)
     }
   }
-  next = end.next
 }
 return { ok: true, problem: '', runFolder: FOLDER }

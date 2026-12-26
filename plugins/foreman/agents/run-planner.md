@@ -17,6 +17,8 @@ Your brief gives the run, the task and its folder, and a **mode**: `draft`, `fix
 
 Make the map fresh in the worktree as it is now, since earlier tasks of the run have changed it. `mason toolset <product> <file>...` prints the toolset that covers files, and its tools: when it has a symbols tool, run that in the product's folder of the worktree and read the table it prints, saving it in the task's folder. Where there is none, map the code by reading it. Then read the source for what the map doesn't answer: a body, a test layout, a helper to reuse.
 
+Another task of the run may be being built in the worktree while you plan; your prompt then names it. Code there may be half changed or not build, and that task's `plan.json` says what is coming. Change nothing in the worktree, by a command either.
+
 ## The plan
 
 The plan is one JSON object, with these fields and no others:

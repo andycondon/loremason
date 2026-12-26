@@ -27,7 +27,7 @@ test('tasks are built in their saved order', async function () {
   has('the writer saves them', prompt('write tasks'), "mason run save-tasks --run '/runs/R'")
   has('the writer accepts as the run', prompt('write tasks'), 'accept each as run:R')
   has('the writer saves what blocks what', TASK_WRITER_MD, '--blocked-by <task>')
-  eq('second planned after the first finished', at('end finish-task A') < at('start plan: B'), true)
+  eq('second built after the first finished', at('end finish-task A') < at('start build: B/B1'), true)
 })
 
 test('a plan is fixed before it is built, with no second review', async function () {
@@ -554,7 +554,7 @@ test('a stop that fails twice ends the run, saying so', async function () {
   var r = await runScript()
   eq('not ok', r.ok, false)
   has('says so', r.problem, 'A could not be stopped')
-  eq('nothing more', calls('plan: B').length, 0)
+  eq('nothing more', calls('begin-build B').length, 0)
 })
 
 test('writing the tasks that fails twice ends the run', async function () {
@@ -563,6 +563,158 @@ test('writing the tasks that fails twice ends the run', async function () {
   var r = await runScript()
   eq('ends', [r.ok, keys()], [false, ['write tasks', 'write tasks']])
   has('says so', r.problem, 'writing the tasks failed twice')
+})
+
+// ---- planning the next task while the current one is built ----
+
+// the tasks in the order their building, checking and fixing started
+function writers() {
+  return EVENTS.filter(function (e) { return /^start (build: |repair: |check-wave |check-task |plan fixes: )/.test(e) })
+    .map(function (e) { return e.split(' ').pop().split('/')[0] })
+    .filter(function (t, i, all) { return t !== all[i - 1] })
+}
+
+var BEING_BUILT = 'Task A is being built in the worktree now'
+
+test('The next plan is made while the current task is built', async function () {
+  setup([task('A'), task('B')])
+  hold('build: A/B1', 'end save-plan B')
+  var r = await runScript()
+  eq('planning starts once building has', at('end begin-build A') < at('start plan: B'), true)
+  eq('saved while the brief is under way', at('end save-plan B') < at('end build: A/B1'), true)
+  eq('not begun until the first has finished', at('end finish-task A') < at('start begin-build B'), true)
+  eq('planned once, then built', [labels('plan'), r.ok, WORLD.tasks.B.status], [['plan: A', 'plan: B'], true, 'finished'])
+  var states = ['building', 'in_review']
+  for (var i = 0; i < states.length; i++) {
+    setup([task('A', { status: states[i] }), task('B')])
+    hold('check-task A', 'end save-plan B')
+    await runScript()
+    eq('at once for a task taken up ' + states[i], at('end save-plan B') < at('end finish-task A'), true)
+  }
+})
+
+test('The next task is blocked by the one being built', async function () {
+  setup([task('A'), task('B', { blockedBy: ['A'] })])
+  hold('build: A/B1', 'end save-plan B')
+  await runScript()
+  eq('planned beside it', at('end save-plan B') < at('start finish-task A'), true)
+  eq('built after it', at('end finish-task A') < at('start build: B/B1'), true)
+  eq('both finished', [WORLD.tasks.A.status, WORLD.tasks.B.status], ['finished', 'finished'])
+})
+
+test('Only one task writes code', async function () {
+  var spec = function () { return { briefs: TWO_WAVES, suite: [false, true], findings: [FINDING], fixes: [{ id: 'F1', wave: 1 }] } }
+  setup([task('A', spec()), task('B', spec()), task('C', spec())])
+  await runScript()
+  eq('briefs, repairs, checks and fixes, one task after another', writers(), ['A', 'B', 'C'])
+  eq('each was repaired and fixed', [labels('repair').length, labels('plan fixes').length], [3, 3])
+})
+
+test('No more than one task ahead', async function () {
+  setup([task('A'), task('B'), task('C')])
+  hold('build: A/B1', 'end save-plan B')
+  await runScript()
+  eq('the third waits for the first to finish', at('end finish-task A') < at('start plan: C'), true)
+  eq('and is planned while the second is built', at('end begin-build B') < at('start plan: C'), true)
+})
+
+test('A plan that waits on a stopped task doesn\'t count', async function () {
+  setup([task('A', { suite: [false, false] }), task('B', { blockedBy: ['A'] }), task('C'), task('D')])
+  hold('check-task A', 'end save-plan B')
+  hold('build: C/B1', 'end save-plan D')
+  await runScript()
+  eq('another is planned ahead', at('end save-plan D') < at('start finish-task C'), true)
+  eq('the rest are built', [WORLD.tasks.C.status, WORLD.tasks.D.status], ['finished', 'finished'])
+})
+
+test('A plan that waits on a stopped task is kept', async function () {
+  setup([task('A', { suite: [false, false] }), task('B', { blockedBy: ['A'] }), task('C')])
+  hold('check-task A', 'end save-plan B')
+  var r = await runScript()
+  eq('neither stopped nor begun', [calls('stop-task B').length, calls('begin-build B').length, WORLD.tasks.B.status], [0, 0, 'planned'])
+  eq('planned once', [calls('plan: B').length, r.ok], [1, true])
+})
+
+test('The task planned ahead stops', async function () {
+  setup([task('A'), task('B', { stop: { at: 'plan', reason: 'past_scope', detail: 'x' } }), task('C')])
+  hold('check-task A', 'end save-plan C')
+  var r = await runScript()
+  eq('stopped as any task', [r.ok, WORLD.tasks.B.status, WORLD.tasks.B.reason], [true, 'stopped', 'past_scope'])
+  has('begun so it can be stopped', prompt('stop-task B'), 'mason run begin-task')
+  eq('the one after it is planned while the first is built', at('end save-plan C') < at('start finish-task A'), true)
+  has('told what is being built', prompt('plan: C'), BEING_BUILT)
+  eq('the others finish', [WORLD.tasks.A.status, WORLD.tasks.C.status, calls('plan: C').length], ['finished', 'finished', 1])
+})
+
+test('A run cut off with two tasks under way: reviewed and saved', async function () {
+  setup([task('A', { status: 'building', briefs: TWO_WAVES, done: { B1: true } }), task('B', { status: 'planned' })])
+  await runScript()
+  eq('not planned again', labels('plan').length + labels('review plan').length + labels('fix plan').length + calls('save-plan B').length, 0)
+  eq('built from its plan after the first', at('end finish-task A') < at('start begin-build B'), true)
+  eq('both finished', [WORLD.tasks.A.status, WORLD.tasks.B.status], ['finished', 'finished'])
+})
+
+test('A run cut off with two tasks under way: not yet saved', async function () {
+  setup([task('A', { status: 'building' }), task('B', { status: 'planning' })])
+  await runScript()
+  eq('planned and reviewed from the start', keys().filter(function (k) { return / B$|: B$/.test(k) }).slice(0, 4), ['plan: B', 'review plan: B', 'save-plan B', 'begin-build B'])
+  has('beside the task being built', prompt('plan: B'), BEING_BUILT)
+})
+
+test('A task planned ahead is reviewed on its own commits', async function () {
+  setup([task('A'), task('B')])
+  hold('build: A/B1', 'end save-plan B')
+  await runScript()
+  eq('planned ahead', at('end save-plan B') < at('end build: A/B1'), true)
+  has('its own commits', prompt('review code: B'), "--grep='^Brief: B/' c0..HEAD")
+  eq('not the other\'s', prompt('review code: B').indexOf('Brief: A/'), -1)
+})
+
+test('building waits for a plan that isn\'t ready', async function () {
+  setup([task('A'), task('B')])
+  hold('review plan: B', 'end finish-task A')
+  await runScript()
+  eq('saved, then begun', at('end save-plan B') < at('start begin-build B'), true)
+  eq('not planned twice', [calls('plan: B').length, WORLD.tasks.B.status], [1, 'finished'])
+})
+
+test('a task planned ahead that can\'t be stopped lets the current one finish, then fails the run', async function () {
+  setup([task('A'), task('B', { stop: { at: 'plan', reason: 'past_scope', detail: 'x' } }), task('C')])
+  REPLIES['stop-task B'] = [null, null]
+  var r = await runScript()
+  eq('not ok', r.ok, false)
+  has('says so', r.problem, 'B could not be stopped')
+  eq('the current one finished, nothing new', [WORLD.tasks.A.status, calls('plan: C').length, calls('begin-build C').length], ['finished', 0, 0])
+})
+
+test('a current task that can\'t be stopped waits for the planner', async function () {
+  setup([task('A', { suite: [false, false] }), task('B')])
+  REPLIES['stop-task A'] = [null, null]
+  hold('plan: B', 'start stop-task A')
+  var r = await runScript()
+  eq('not ok', r.ok, false)
+  eq('the plan was saved before the run ended', [EVENTS.indexOf('end save-plan B') >= 0, WORLD.tasks.B.status], [true, 'planned'])
+})
+
+test('answers that cross are settled by asking once', async function () {
+  setup([task('A'), task('B', { stop: { at: 'plan', reason: 'past_scope', detail: 'x' } }), task('C')])
+  hold('plan: B', 'end finish-task A')
+  var r = await runScript()
+  eq('ok', [r.ok, r.problem], [true, ''])
+  eq('asked once', [calls('status A').length, agentOf(calls('status A')[0] || { opts: {} })], [1, [COMMAND_AGENT, 'haiku']])
+  has('only the status', prompt('status A'), "mason run status --run '/runs/R'")
+  eq('the current one is over, so the third is planned as the next', prompt('plan: C').indexOf('is being built'), -1)
+  eq('the others finish', [WORLD.tasks.A.status, WORLD.tasks.B.status, WORLD.tasks.C.status], ['finished', 'stopped', 'finished'])
+})
+
+test('only a plan made ahead is told of the task being built', async function () {
+  setup([task('A', { planFindings: [FINDING] }), task('B', { planFindings: [FINDING] })])
+  await runScript()
+  ;['plan: B', 'review plan: B', 'fix plan: B'].forEach(function (key) {
+    ;[BEING_BUILT, '/runs/R/tasks/A/plan.json', 'Change nothing in the worktree, by a command either'].forEach(function (f) { has(key, prompt(key), f) })
+  })
+  has('half-changed code is no fault', prompt('review plan: B'), 'not a fault of the plan')
+  ;['plan: A', 'review plan: A', 'fix plan: A'].forEach(function (key) { eq(key, prompt(key).indexOf('is being built'), -1) })
 })
 
 ;(async function () {
