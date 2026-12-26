@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Check returns every problem that keeps the plan from being built: no
@@ -66,47 +68,53 @@ func (p *Plan) Names(file Path) bool {
 	return slices.ContainsFunc(entries, func(e string) bool { return entryNames(e, name) })
 }
 
-// filename matches a text that begins with a file's name, and pathInFolder
-// finds a path with a folder, both in an entry of a plan.
-var (
-	filename     = regexp.MustCompile(`^[^/\s,():]+\.\w`)
-	pathInFolder = regexp.MustCompile(`[^\s,()]*/[^\s,()]*\.\w`)
-)
+// filename matches the name a text begins with: up to a slash, a space or a
+// mark that sets one path apart from the next.
+var filename = regexp.MustCompile(`^[^/\s,():;|"\x60“”«»—–]+`)
 
 // entryNames reports whether an entry of a plan names file. The entry holds
 // the whole path, perhaps among other words, such as `a/b.go:12` or
-// `a/b.go: Run`; or its bare name, after a path in the same folder, as in
-// `(a/run.go, order.go)`. Otherwise a bare name is a file at the top.
+// `a/b.go: Run`; for a file at the top that is its bare name, wherever it
+// stands. A file in a folder is also named by its bare name after a path of a
+// file directly in that folder, as in `(a/run.go, order.go)`.
 func entryNames(entry, file string) bool {
-	dir, base := path.Split(file)
-	if dir != "" && len(pathStarts(entry, file)) > 0 {
+	if len(pathStarts(entry, file)) > 0 {
 		return true
+	}
+	dir, base := path.Split(file)
+	if dir == "" {
+		return false
 	}
 	return slices.ContainsFunc(pathStarts(entry, base), func(i int) bool {
 		before := entry[:i]
-		if dir == "" {
-			return strings.HasSuffix(before, "./") || !pathInFolder.MatchString(before)
-		}
 		return slices.ContainsFunc(pathStarts(before, dir), func(j int) bool {
-			return filename.MatchString(before[j+len(dir):])
+			rest := before[j+len(dir):]
+			name := filename.FindString(rest)
+			return name != "" && !strings.HasPrefix(rest[len(name):], "/")
 		})
 	})
 }
 
 // pathStarts lists where name stands in text as a path of its own, or as the
 // start of one when it is a folder: not as the tail of a longer path, and, for
-// a file, not as the head of a longer name. "./" before it is allowed.
+// a file, not as the head of a longer name. A longer name goes on with a
+// character that continues one (continuesName), or with a dot and then such a
+// character. A longer path has such a character or a dot before name; "./"
+// before it is allowed, where "./" itself starts a path.
 func pathStarts(text, name string) []int {
-	const before, after = " \t\n([{<,:;=*`\"'", " \t\n)]}>,:;#*`\"'?!"
-	starts := func(i int) bool { return i == 0 || strings.IndexByte(before, text[i-1]) >= 0 }
+	starts := func(i int) bool {
+		r, size := utf8.DecodeLastRuneInString(text[:i])
+		return size == 0 || r != '.' && !continuesName(r)
+	}
 	ends := func(rest string) bool {
-		switch {
-		case strings.HasSuffix(name, "/"), rest == "":
+		if strings.HasSuffix(name, "/") {
 			return true
-		case rest[0] == '.': // the end of a sentence, not an extension
-			return len(rest) == 1 || strings.IndexByte(after, rest[1]) >= 0
 		}
-		return strings.IndexByte(after, rest[0]) >= 0
+		r, size := utf8.DecodeRuneInString(rest)
+		if r == '.' { // the end of a sentence, unless an extension follows
+			r, size = utf8.DecodeRuneInString(rest[size:])
+		}
+		return size == 0 || !continuesName(r)
 	}
 	var found []int
 	for i := 0; i+len(name) <= len(text); i++ {
@@ -118,6 +126,12 @@ func pathStarts(text, name string) []int {
 		}
 	}
 	return found
+}
+
+// continuesName reports whether r carries a file's name or path on: a letter
+// or digit of any script, with the marks written on them, "_", "-" or "/".
+func continuesName(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r) || strings.ContainsRune("_-/", r)
 }
 
 // itemProblems are the problems of a list of open items: each needs a source
