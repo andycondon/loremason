@@ -69,3 +69,28 @@ func TestTheFirstTasksCutOffAreNotSeen(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, got.Tasks)
 }
+
+// Two commands for different tasks may run at once, each on its own loaded run.
+func TestRunsLoadedFromOneFolderKeepEachOthersTasks(t *testing.T) {
+	s := buildrun.Store{Folder: t.TempDir()}
+	require.NoError(t, s.SaveRun(&buildrun.Run{ID: "r"}))
+	require.NoError(t, s.SaveNewTasks([]*buildrun.TaskState{
+		{Task: taskA, Status: buildrun.Waiting},
+		{Task: taskC, Status: buildrun.Waiting},
+	}))
+	first, err := s.Load()
+	require.NoError(t, err)
+	second, err := s.Load()
+	require.NoError(t, err)
+
+	for run, id := range map[*buildrun.Run]buildrun.RecordID{first: taskA, second: taskC} {
+		ts := task(t, run, id)
+		require.NoError(t, ts.BeginPlanning("c0"))
+		require.NoError(t, s.SaveTask(ts))
+	}
+
+	got, err := s.Load()
+	require.NoError(t, err)
+	assert.Equal(t, buildrun.Planning, task(t, got, taskA).Status)
+	assert.Equal(t, buildrun.Planning, task(t, got, taskC).Status)
+}

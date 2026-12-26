@@ -432,7 +432,7 @@ claims:
             - If it exits 0, it printed the task's line; for a promoted task its `issue` address, `moved from` when the issue moved and `note` when the content came from a cached copy; then the task's content. For a whole task, that content is your specification; for a step brief, the brief's steps are, and the content is context. Don't read the task with `mason show` or `gh issue view`.
             - If it exits with any other code, or can't be run, refuse: change no file and make no commit.
         - file: packs/foreman/runcmd.go
-          hash: dad903761d9bd8e1
+          hash: 288b572b88c66fdc
         - file: plugins/core/hooks/hooks.json
           hash: f5dc25d886267218
     - text: Start with `Concerns` in `internal/graph/graph.go`, which decides whether a link needs another look.

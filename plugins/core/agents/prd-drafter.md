@@ -62,6 +62,7 @@ The PRD's body is short and declarative:
 - a paragraph saying what the initiative is for, or, when it has other PRDs, what this PRD's part of it is for;
 - `## Why`: why it is worth doing;
 - `## Scope`: what is in and what is out, naming another PRD in force, with a link to its file, where it covers something left out here;
+- `## Existing tools`: for each part that needs new code, the existing tools considered (open source programs, libraries, features of a tool already in use, or code the product has), and in a line each why it is or isn't used. Look first at what the product already runs. Prefer a tool to new code when it does what the requirement asks. When you know of none, write that. A tool you couldn't check is marked so. Leave the section out when nothing needs new code;
 - `## Requirements`: the two marker comments `mason new` wrote, and nothing else; leave the list between them to `mason sync`;
 - `## Rollout`: the build steps in order, so each requirement lands at one.
 
@@ -100,6 +101,7 @@ Your final message gives:
 - the open questions: each contradicted point, naming the decision and what contradicts it, and each conflicting point, naming both decisions;
 - the choices no accepted decision settles, each with who weighed it, the options, and each option's cost where it was given, for the person to record as a proposed decision;
 - any warning `mason` printed, such as one about a revision's old text not being committed;
+- each part with no existing tool to use, and each tool you couldn't check;
 - the note, if the brief was only a summary.
 
 ## Rules

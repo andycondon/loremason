@@ -100,6 +100,15 @@ func (f *fixture) begin(run *buildrun.Run, id buildrun.RecordID) {
 	require.NoError(f.t, err)
 }
 
+// beginBuild begins building a planned task that nothing unfinished blocks and
+// that needs no check.
+func (f *fixture) beginBuild(run *buildrun.Run, id buildrun.RecordID) {
+	f.t.Helper()
+	ts, err := run.BeginBuild(f.git, run.BlockersOf(f.ws.Load()), id)
+	require.NoError(f.t, err)
+	require.Equal(f.t, buildrun.Building, ts.Status)
+}
+
 // reload reads the run back from its folder.
 func (f *fixture) reload(run *buildrun.Run) *buildrun.Run {
 	f.t.Helper()
@@ -142,6 +151,7 @@ func stateIn(t *testing.T, status buildrun.Status) *buildrun.TaskState {
 	steps := []func() error{
 		func() error { return ts.BeginPlanning("c0") },
 		func() error { return ts.SavePlan(plan(), scenarios) },
+		func() error { return ts.BeginBuilding("c0b") },
 		func() error {
 			if err := ts.RecordBrief(passed("b1")); err != nil {
 				return err
@@ -158,7 +168,7 @@ func stateIn(t *testing.T, status buildrun.Status) *buildrun.TaskState {
 			return ts.Finish("c1")
 		},
 	}
-	order := []buildrun.Status{buildrun.Waiting, buildrun.Planning, buildrun.Building, buildrun.InReview, buildrun.Finished}
+	order := []buildrun.Status{buildrun.Waiting, buildrun.Planning, buildrun.Planned, buildrun.Building, buildrun.InReview, buildrun.Finished}
 	for i, s := range order {
 		if s == status {
 			return ts

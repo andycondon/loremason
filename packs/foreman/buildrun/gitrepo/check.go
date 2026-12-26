@@ -68,6 +68,20 @@ func (r Repo) Changed(dir buildrun.Path) ([]buildrun.Path, error) {
 	return files, nil
 }
 
+// ChangedSince compares the two trees with diff-tree, which reads none of the
+// settings that shape what git diff shows.
+func (r Repo) ChangedSince(dir buildrun.Path, since buildrun.Commit) ([]buildrun.Path, error) {
+	out, err := r.output(dir, nil, "diff-tree", "-r", "-z", "--name-only", "--no-renames", "--ignore-submodules=none", string(since), "HEAD", "--")
+	if err != nil {
+		return nil, err
+	}
+	var files []buildrun.Path
+	for _, f := range zeroes(out) {
+		files = append(files, buildrun.Path(f))
+	}
+	return files, nil
+}
+
 // Files lists what git ls-files shows under dir.
 func (r Repo) Files(dir buildrun.Path) ([]buildrun.Path, error) {
 	out, err := r.output(dir, nil, "ls-files", "-z")

@@ -270,19 +270,23 @@ func (r *Run) head(git Git) (Commit, error) {
 }
 
 // BeginTask moves a waiting task to planning, from the branch's head, and
-// saves it. It refuses while a task of the run that blocks it isn't finished.
+// saves it. It refuses while a task of the run that blocks it isn't finished,
+// building or in review: a task may be planned while its blocker is built.
 // A task already planning is left as it is, so a planner that died can be
-// started again.
+// started again, unless it was resumed with no plan: it takes the head.
 func (r *Run) BeginTask(git Git, blockers Blockers, id RecordID) (*TaskState, error) {
 	t, err := r.Task(id)
 	if err != nil {
 		return nil, err
 	}
-	if t.Status == Planning {
+	if t.Status == Planning && t.StartCommit != "" {
 		return t, nil
 	}
-	if b := r.unfinishedBlocker(blockers, id); b != nil && t.Status == Waiting {
-		return nil, t.refuse("begin planning", fmt.Sprintf("it is blocked by %s, which is %s", b.Task, b.Status))
+	for _, b := range blockers[id] {
+		o, err := r.Task(b)
+		if err == nil && t.Status == Waiting && o.Status != Finished && !o.beingBuilt() {
+			return nil, t.refuse("begin planning", fmt.Sprintf("it is blocked by %s, which is %s", o.Task, o.Status))
+		}
 	}
 	head, err := r.head(git)
 	if err != nil {
@@ -294,8 +298,83 @@ func (r *Run) BeginTask(git Git, blockers Blockers, id RecordID) (*TaskState, er
 	return t, r.store().SaveTask(t)
 }
 
+// BeginBuild moves a planned task to building, from the branch's head, and
+// saves it. It refuses while a task of the run that blocks it isn't finished,
+// and while another task of the run is building or in review. When a file the
+// plan names has changed since it was last current, the task stays planned,
+// with a check for the planner to do (TaskState.NeedCheck), and there is no
+// error. A task already building is left as it is, so the step can be run
+// twice.
+func (r *Run) BeginBuild(git Git, blockers Blockers, id RecordID) (*TaskState, error) {
+	t, err := r.Task(id)
+	if err != nil {
+		return nil, err
+	}
+	if t.Status == Building {
+		return t, nil
+	}
+	if t.Status == Planned {
+		if b := r.unfinishedBlocker(blockers, id); b != nil {
+			return nil, t.refuse("begin building", fmt.Sprintf("it is blocked by %s, which is %s", b.Task, b.Status))
+		}
+		if i := slices.IndexFunc(r.Tasks, (*TaskState).beingBuilt); i >= 0 {
+			other := r.Tasks[i]
+			return nil, t.refuse("begin building", fmt.Sprintf("%s is %s", other.Task, other.Status))
+		}
+	}
+	head, err := r.head(git)
+	if err != nil {
+		return nil, err
+	}
+	if t.Status == Planned {
+		changed, err := r.changedInPlan(git, t)
+		if err != nil {
+			return nil, err
+		}
+		if len(changed) > 0 {
+			if err := t.NeedCheck(head, changed); err != nil {
+				return nil, err
+			}
+			return t, r.store().SaveTask(t)
+		}
+	}
+	if err := t.BeginBuilding(head); err != nil {
+		return nil, err
+	}
+	return t, r.store().SaveTask(t)
+}
+
+// changedInPlan lists the files the task's plan names that have changed in the
+// run's worktree since the plan was last current, from the product's folder.
+func (r *Run) changedInPlan(git Git, t *TaskState) ([]Path, error) {
+	changed, err := git.ChangedSince(r.Worktree, t.checkFrom())
+	if err != nil {
+		return nil, err
+	}
+	prefix, err := git.Prefix(r.ProductFolder)
+	if err != nil {
+		return nil, err
+	}
+	within := string(prefix)
+	var named []Path
+	for _, f := range changed {
+		if within != "" {
+			rest, ok := strings.CutPrefix(string(f), within+"/")
+			if !ok {
+				continue
+			}
+			f = Path(rest)
+		}
+		if t.Plan.Names(f) {
+			named = append(named, f)
+		}
+	}
+	return named, nil
+}
+
 // SavePlan saves a task's reviewed plan in the run folder and moves it to
-// building. The plan is checked against the scenarios of the task's record,
+// planned. It also takes the corrected plan of a planned task whose check is
+// due (TaskState.SavePlan). The plan is checked against the scenarios of the task's record,
 // read from records.
 func (r *Run) SavePlan(records *graph.Graph, id RecordID, p *Plan) (*TaskState, error) {
 	t, err := r.Task(id)
@@ -364,10 +443,13 @@ func checkItems(items []OpenItem) error {
 	return nil
 }
 
-// StopTask stops a task, adding the items it leaves open, throws away the
-// worktree's uncommitted changes and saves it. Its commits stay on the run's
-// branch. The changes go before the
-// state is saved, so a run cut off between the two stops the task again.
+// StopTask stops a task, adding the items it leaves open, and saves it. Its
+// commits stay on the run's branch. The worktree's uncommitted changes are
+// thrown away when the task was building or in review, whatever the other
+// tasks are doing. A task stopped while planning or planned leaves them when
+// another task is building or in review, since they are that task's, and
+// otherwise throws them away too. They go before the state is saved, so a run
+// cut off between the two stops the task again.
 func (r *Run) StopTask(git Git, id RecordID, reason StopReason, detail string, open []OpenItem) (*TaskState, error) {
 	t, err := r.Task(id)
 	if err != nil {
@@ -379,12 +461,15 @@ func (r *Run) StopTask(git Git, id RecordID, reason StopReason, detail string, o
 	if err := r.onBranch(git); err != nil {
 		return nil, err
 	}
+	wasBuilt := t.beingBuilt()
 	if err := t.Stop(reason, detail); err != nil {
 		return nil, err
 	}
 	t.OpenItems = append(t.OpenItems, open...)
-	if err := git.Discard(r.Worktree); err != nil {
-		return nil, err
+	if wasBuilt || !slices.ContainsFunc(r.Tasks, (*TaskState).beingBuilt) {
+		if err := git.Discard(r.Worktree); err != nil {
+			return nil, err
+		}
 	}
 	return t, r.store().SaveTask(t)
 }

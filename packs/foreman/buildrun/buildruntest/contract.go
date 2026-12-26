@@ -134,6 +134,26 @@ func Contract(t *testing.T, newRepo func(t *testing.T) (repo Repo, root buildrun
 		assert.Empty(t, prefix)
 	})
 
+	t.Run("what changed since a commit is what its files and the head's differ in", func(t *testing.T) {
+		repo, _, worktree := setup(t)
+		repo.Write(worktree, "same", "1")
+		repo.Write(worktree, "edited", "1")
+		repo.Write(worktree, "deleted", "2")
+		repo.Write(worktree, "old", "3")
+		since := repo.Commit(worktree, "one")
+		repo.Write(worktree, "edited", "4")
+		repo.Write(worktree, "dir/added", "5")
+		repo.Remove(worktree, "deleted")
+		repo.Remove(worktree, "old")
+		repo.Write(worktree, "renamed", "3")
+		repo.Commit(worktree, "two")
+		repo.Write(worktree, "same", "uncommitted")
+		repo.Write(worktree, "new", "uncommitted")
+		changed, err := repo.ChangedSince(worktree, since)
+		require.NoError(t, err)
+		assert.ElementsMatch(t, []buildrun.Path{"edited", "dir/added", "deleted", "old", "renamed"}, changed)
+	})
+
 	t.Run("a checkout holds a commit and nothing of the worktree's", func(t *testing.T) {
 		repo, root, worktree := setup(t)
 		repo.Write(worktree, "a", "1")

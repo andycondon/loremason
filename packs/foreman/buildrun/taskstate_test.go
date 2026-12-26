@@ -14,6 +14,7 @@ func TestAFinishedTaskCantBeReopened(t *testing.T) {
 	cases := map[string]func(*buildrun.TaskState) error{
 		"plan":         func(ts *buildrun.TaskState) error { return ts.BeginPlanning("c2") },
 		"save a plan":  func(ts *buildrun.TaskState) error { return ts.SavePlan(plan(), scenarios) },
+		"begin":        func(ts *buildrun.TaskState) error { return ts.BeginBuilding("c2") },
 		"build":        func(ts *buildrun.TaskState) error { return ts.RecordBrief(passed("b1")) },
 		"test":         func(ts *buildrun.TaskState) error { return ts.RecordSuite(buildrun.SuiteResult{}) },
 		"review":       func(ts *buildrun.TaskState) error { return ts.SaveReview(buildrun.CodeReview{}) },
@@ -95,6 +96,115 @@ func TestStopRecordsItsReasonAndWhereItStopped(t *testing.T) {
 	assert.ErrorContains(t, ts.Stop(buildrun.PastScope, ""), "task_aaaaaa is stopped: it can't stop")
 	assert.ErrorContains(t, stateIn(t, buildrun.Waiting).Stop(buildrun.PastScope, ""), "is waiting: it can't stop")
 	assert.ErrorContains(t, stateIn(t, buildrun.Planning).Stop("bored", ""), "isn't a stop reason")
+
+	ts = stateIn(t, buildrun.Planned)
+	require.NoError(t, ts.Stop(buildrun.CodeBroken, ""))
+	assert.Equal(t, &buildrun.Halt{Reason: buildrun.CodeBroken, During: buildrun.Planned}, ts.Stopped)
+}
+
+func TestOnlyAPlannedTaskBeginsBuilding(t *testing.T) {
+	for _, status := range []buildrun.Status{buildrun.Waiting, buildrun.Planning, buildrun.Building, buildrun.InReview} {
+		ts := stateIn(t, status)
+		before := ts.BuildCommit
+		assert.ErrorContains(t, ts.BeginBuilding("c2"), "it can't begin building", status)
+		assert.Equal(t, status, ts.Status)
+		assert.Equal(t, before, ts.BuildCommit)
+	}
+	ts := stateIn(t, buildrun.Planned)
+	require.NoError(t, ts.BeginBuilding("c2"))
+	assert.Equal(t, buildrun.Building, ts.Status)
+	assert.Equal(t, buildrun.Commit("c2"), ts.BuildCommit)
+	assert.Equal(t, buildrun.Commit("c0"), ts.StartCommit)
+}
+
+func TestAPlanThatNeedsACheckIsSavedAgain(t *testing.T) {
+	files := []buildrun.Path{"a.go"}
+	ts := stateIn(t, buildrun.Planned)
+	assert.Error(t, ts.SavePlan(plan(), scenarios), "it needs no check")
+
+	require.NoError(t, ts.NeedCheck("c1", files))
+	assert.Equal(t, buildrun.Planned, ts.Status)
+	assert.Equal(t, &buildrun.PlanCheck{From: "c0", To: "c1", Files: files}, ts.Check)
+
+	next := plan()
+	next.Briefs[0].Test = "go test ./next"
+	require.NoError(t, ts.SavePlan(next, scenarios))
+	assert.Equal(t, buildrun.Planned, ts.Status)
+	assert.Equal(t, next, ts.Plan)
+	assert.True(t, ts.Check.Done)
+	assert.Error(t, ts.SavePlan(plan(), scenarios), "its check is done")
+
+	require.NoError(t, ts.NeedCheck("c2", files))
+	assert.Equal(t, buildrun.Commit("c1"), ts.Check.From, "counted from the check that was done")
+	require.NoError(t, ts.NeedCheck("c3", files))
+	assert.Equal(t, buildrun.Commit("c1"), ts.Check.From, "a check that isn't done counts for nothing")
+}
+
+func TestARefusedPlanLeavesItsCheckToDo(t *testing.T) {
+	ts := stateIn(t, buildrun.Planned)
+	require.NoError(t, ts.NeedCheck("c1", []buildrun.Path{"a.go"}))
+	before := ts.Plan
+	assert.Error(t, ts.SavePlan(&buildrun.Plan{}, scenarios))
+	assert.Same(t, before, ts.Plan)
+	assert.False(t, ts.Check.Done)
+}
+
+func TestOnlyAPlannedTaskNeedsACheck(t *testing.T) {
+	for _, status := range []buildrun.Status{buildrun.Waiting, buildrun.Planning, buildrun.Building, buildrun.InReview} {
+		ts := stateIn(t, status)
+		assert.Error(t, ts.NeedCheck("c1", nil), status)
+		assert.Nil(t, ts.Check, status)
+	}
+}
+
+func TestBeginningToBuildDropsACheckThatIsntDone(t *testing.T) {
+	ts := stateIn(t, buildrun.Planned)
+	require.NoError(t, ts.NeedCheck("c1", []buildrun.Path{"a.go"}))
+	require.NoError(t, ts.BeginBuilding("c2"))
+	assert.Nil(t, ts.Check)
+
+	ts = stateIn(t, buildrun.Planned)
+	require.NoError(t, ts.NeedCheck("c1", []buildrun.Path{"a.go"}))
+	require.NoError(t, ts.SavePlan(plan(), scenarios))
+	require.NoError(t, ts.BeginBuilding("c2"))
+	assert.True(t, ts.Check.Done)
+}
+
+func TestAResumedPlannedTaskKeepsItsCheck(t *testing.T) {
+	ts := stateIn(t, buildrun.Planned)
+	require.NoError(t, ts.NeedCheck("c1", []buildrun.Path{"a.go"}))
+	require.NoError(t, ts.Stop(buildrun.CodeBroken, ""))
+	require.NoError(t, ts.Resume())
+	assert.Equal(t, buildrun.Planned, ts.Status)
+	assert.Equal(t, &buildrun.PlanCheck{From: "c0", To: "c1", Files: []buildrun.Path{"a.go"}}, ts.Check)
+}
+
+func TestATaskResumedWithNoPlanBeginsPlanningAfresh(t *testing.T) {
+	ts := stateIn(t, buildrun.Planning)
+	require.NoError(t, ts.Resume())
+	require.NoError(t, ts.BeginPlanning("c5"))
+	assert.Equal(t, buildrun.Commit("c5"), ts.StartCommit)
+	assert.Error(t, ts.BeginPlanning("c6"))
+}
+
+func TestAPlanIsntSavedBeforePlanningHasBegun(t *testing.T) {
+	ts := stateIn(t, buildrun.Planning)
+	require.NoError(t, ts.Resume())
+
+	assert.ErrorContains(t, ts.SavePlan(plan(), scenarios), "begin-task")
+	assert.Equal(t, buildrun.Planning, ts.Status)
+	assert.Nil(t, ts.Plan)
+
+	require.NoError(t, ts.BeginPlanning("c5"))
+	require.NoError(t, ts.SavePlan(plan(), scenarios))
+	assert.Equal(t, buildrun.Planned, ts.Status)
+}
+
+func TestAResumedBuildKeepsWhereItBegan(t *testing.T) {
+	ts := stateIn(t, buildrun.Building)
+	require.NoError(t, ts.Stop(buildrun.CodeBroken, ""))
+	require.NoError(t, ts.Resume())
+	assert.Equal(t, buildrun.Commit("c0b"), ts.BuildCommit)
 }
 
 func TestResume(t *testing.T) {
@@ -119,6 +229,13 @@ func TestResume(t *testing.T) {
 		}
 	}
 	planning := func(t *testing.T) *buildrun.TaskState { return stateIn(t, buildrun.Planning) }
+	planned := func(t *testing.T) *buildrun.TaskState { return stateIn(t, buildrun.Planned) }
+	// the plan was saved and the status wasn't
+	cutOff := func(t *testing.T) *buildrun.TaskState {
+		ts := stateIn(t, buildrun.Planning)
+		ts.Plan = plan()
+		return ts
+	}
 	// b1 failed for good, b2 still to build
 	failed := func(t *testing.T) *buildrun.TaskState {
 		ts := stateIn(t, buildrun.Building)
@@ -137,9 +254,13 @@ func TestResume(t *testing.T) {
 		want      buildrun.Status
 		results   []buildrun.BriefResult
 		remaining []buildrun.BriefID
+		unstarted bool // planned from the start
 	}{
-		{name: "planning", from: planning, want: buildrun.Planning},
-		{name: "stopped with no plan", from: stopped(planning), want: buildrun.Planning},
+		{name: "planning", from: planning, want: buildrun.Planning, unstarted: true},
+		{name: "stopped with no plan", from: stopped(planning), want: buildrun.Planning, unstarted: true},
+		{name: "planned", from: planned, want: buildrun.Planned, remaining: []buildrun.BriefID{"b1", "b2"}},
+		{name: "stopped while planned", from: stopped(planned), want: buildrun.Planned, remaining: []buildrun.BriefID{"b1", "b2"}},
+		{name: "planning with a plan", from: cutOff, want: buildrun.Planned, remaining: []buildrun.BriefID{"b1", "b2"}},
 		{name: "building", from: half, want: buildrun.Building, results: []buildrun.BriefResult{passed("b1")}, remaining: []buildrun.BriefID{"b2"}},
 		{name: "stopped with a saved plan", from: stopped(half), want: buildrun.Building, results: []buildrun.BriefResult{passed("b1")}, remaining: []buildrun.BriefID{"b2"}},
 		{name: "building after a final failure", from: failed, want: buildrun.Building, remaining: []buildrun.BriefID{"b1", "b2"}},
@@ -163,7 +284,11 @@ func TestResume(t *testing.T) {
 			assert.Nil(t, ts.Stopped)
 			assert.Nil(t, ts.Review)
 			assert.Nil(t, ts.Suite)
-			assert.Equal(t, buildrun.Commit("c0"), ts.StartCommit)
+			start := buildrun.Commit("c0")
+			if c.unstarted {
+				start = ""
+			}
+			assert.Equal(t, start, ts.StartCommit)
 		})
 	}
 	assert.ErrorContains(t, stateIn(t, buildrun.Waiting).Resume(), "is waiting: it can't resume")
@@ -172,7 +297,7 @@ func TestResume(t *testing.T) {
 func TestStatusesInWords(t *testing.T) {
 	for status, want := range map[buildrun.Status]string{
 		buildrun.Waiting: "waiting", buildrun.Planning: "planning", buildrun.Building: "building",
-		buildrun.InReview: "built, in review", buildrun.Finished: "finished", buildrun.Stopped: "stopped",
+		buildrun.Planned: "planned, waiting to be built", buildrun.InReview: "built, in review", buildrun.Finished: "finished", buildrun.Stopped: "stopped",
 	} {
 		assert.Equal(t, want, status.String())
 	}

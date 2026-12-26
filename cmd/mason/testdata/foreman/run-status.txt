@@ -17,30 +17,36 @@ exit 0
   "tasks": [
     {
       "task": "task_aaaaaa",
-      "status": "stopped",
-      "state": "stopped",
+      "status": "building",
+      "state": "building",
       "startCommit": "c0",
-      "remainingBriefs": [],
-      "stop": {
-        "reason": "code_broken",
-        "during": "in_review"
-      }
+      "buildCommit": "c0",
+      "remainingBriefs": [
+        {
+          "id": "b1",
+          "wave": 1,
+          "title": "Do it",
+          "model": "sonnet"
+        }
+      ]
     },
     {
       "task": "task_bbbbbb",
-      "status": "waiting",
-      "state": "waiting",
-      "remainingBriefs": []
-    }
-  ],
-  "next": "",
-  "heldBack": [
-    {
-      "task": "task_bbbbbb",
-      "by": [
-        "task_aaaaaa"
+      "status": "planned",
+      "state": "planned, waiting to be built",
+      "startCommit": "c0",
+      "remainingBriefs": [
+        {
+          "id": "b1",
+          "wave": 1,
+          "title": "Do it",
+          "model": "sonnet"
+        }
       ]
     }
-  ]
+  ],
+  "next": "task_aaaaaa",
+  "ahead": "",
+  "heldBack": []
 }
 --- stderr

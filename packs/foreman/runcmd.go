@@ -36,6 +36,7 @@ var runSteps = []runStep{
 	{"save-tasks", saveTasksStep},
 	{"begin-task", beginTaskStep},
 	{"save-plan", savePlanStep},
+	{"begin-build", beginBuildStep},
 	{"check-wave", checkWaveStep},
 	{"check-task", checkTaskStep},
 	{"save-review", saveReviewStep},
@@ -175,6 +176,16 @@ func savePlanStep(m Mason, fs *flag.FlagSet) func(*cli.Env) error {
 			return nil, err
 		}
 		return run.SavePlan(records, id, plan)
+	})
+}
+
+func beginBuildStep(m Mason, fs *flag.FlagSet) func(*cli.Env) error {
+	return taskStep(fs, "begin-build", func(run *buildrun.Run, id buildrun.RecordID) (*buildrun.TaskState, error) {
+		records, err := run.Records(m.Types())
+		if err != nil {
+			return nil, err
+		}
+		return run.BeginBuild(m.Git, run.BlockersOf(records), id)
 	})
 }
 

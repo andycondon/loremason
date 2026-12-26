@@ -32,6 +32,7 @@ func (f *fixture) build(run *buildrun.Run, id buildrun.RecordID, p *buildrun.Pla
 	f.begin(run, id)
 	_, err := run.SavePlan(f.ws.Load(), id, p)
 	require.NoError(f.t, err)
+	f.beginBuild(run, id)
 	ts := task(f.t, run, id)
 	for _, b := range p.Briefs {
 		require.NoError(f.t, ts.RecordBrief(passed(b.ID)))
@@ -71,12 +72,25 @@ func TestTheListShowsOpenItemsUnderTheirTask(t *testing.T) {
 	assert.FileExists(t, filepath.Join(string(run.Folder), "finished.json"))
 }
 
+func TestTheListShowsOwnCodeInPlaceOfAToolFirst(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.started(taskA)
+	p := plan()
+	p.Open = []buildrun.OpenItem{item(buildrun.FromPlan, "a page"), item(buildrun.FromOwnCode, "lychee can't\nread it")}
+	f.build(run, taskA, p)
+	f.finish(run, taskA, buildrun.CodeReview{})
+	_, list := f.end(run)
+	assert.Contains(t, list, "0 not built.\n\n## Own code in place of a tool the PRD names\n\n- task_aaaaaa (task_aaaaaa): lychee can't read it\n")
+	assert.Contains(t, list, "## Left open\n\n### task_aaaaaa (task_aaaaaa)\n\n- plan, low: a page\n")
+}
+
 func TestTheListShowsAPlanThatDidntFitAndABriefThatFailedTwice(t *testing.T) {
 	f := newFixture(t, nil)
 	run := f.started(taskA)
 	f.begin(run, taskA)
 	_, err := run.SavePlan(f.ws.Load(), taskA, plan())
 	require.NoError(t, err)
+	f.beginBuild(run, taskA)
 	ts := task(t, run, taskA)
 	require.NoError(t, ts.RecordBrief(buildrun.BriefResult{Brief: "b1", Tries: 1, Failure: "no", PlanMisfit: "no such type"}))
 	// The report outlives the run being started again.
@@ -103,8 +117,10 @@ func TestTheListShowsStoppedTasksAndWhatTheyHoldBack(t *testing.T) {
 	// Started again and finished, it isn't shown as stopped.
 	again := f.start()
 	require.Equal(t, run.ID, again.ID)
+	f.begin(again, taskA)
 	_, err = again.SavePlan(f.ws.Load(), taskA, plan())
 	require.NoError(t, err)
+	f.beginBuild(again, taskA)
 	require.NoError(t, task(t, again, taskA).RecordBrief(passed("b1")))
 	require.NoError(t, task(t, again, taskA).RecordBrief(passed("b2")))
 	f.finish(again, taskA, buildrun.CodeReview{})
@@ -113,6 +129,24 @@ func TestTheListShowsStoppedTasksAndWhatTheyHoldBack(t *testing.T) {
 	assert.NotContains(t, list, "Held back")
 	assert.Equal(t, 1, got.Stats.Stops, "the stop is still counted")
 	assert.Equal(t, buildrun.StatsTasks{Finished: 1, NotBuilt: 1}, got.Stats.Tasks)
+}
+
+func TestTheListShowsAWaitingPlanAsHeldBack(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.started(taskA, taskB)
+	f.planned(run, taskA)
+	f.beginBuild(run, taskA)
+	f.planned(run, taskB)
+	_, err := run.StopTask(f.git, taskA, buildrun.CodeBroken, "", nil)
+	require.NoError(t, err)
+
+	_, list := f.end(run)
+	assert.Contains(t, list, "## Held back\n\n- task_bbbbbb (task_bbbbbb): waiting on task_aaaaaa (task_aaaaaa)\n")
+
+	_, err = run.StopTask(f.git, taskB, buildrun.CodeBroken, "", nil)
+	require.NoError(t, err)
+	_, list = f.end(run)
+	assert.Contains(t, list, "task_bbbbbb (task_bbbbbb): the code is broken, while waiting to be built.")
 }
 
 func TestTheListSaysWhenNothingWasLeftOpen(t *testing.T) {
@@ -262,6 +296,7 @@ func TestARunLeavesOneLineOfStats(t *testing.T) {
 	f.begin(run, taskA)
 	_, err := run.SavePlan(f.ws.Load(), taskA, p)
 	require.NoError(t, err)
+	f.beginBuild(run, taskA)
 	ts := task(t, run, taskA)
 	require.NoError(t, ts.RecordBrief(buildrun.BriefResult{Brief: "b1", Tries: 1}))
 	require.NoError(t, ts.RecordBrief(buildrun.BriefResult{Brief: "b1", Tries: 2, Passed: true}))
@@ -299,8 +334,10 @@ func TestARunLeavesOneLineOfStats(t *testing.T) {
 	// Taken up again and ended again, it still has one line, with the later
 	// numbers.
 	again := f.start()
+	f.begin(again, taskC)
 	_, err = again.SavePlan(f.ws.Load(), taskC, plan())
 	require.NoError(t, err)
+	f.beginBuild(again, taskC)
 	require.NoError(t, task(t, again, taskC).RecordBrief(passed("b1")))
 	f.end(again)
 	lines = statsFile(t, f)

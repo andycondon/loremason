@@ -12,7 +12,7 @@ claims:
           lines: "\tif err := git.AddWorktree(productFolder, run.Worktree, run.Branch, base); err != nil {\n\t\treturn nil, err\n\t}"
         - file: packs/foreman/buildrun/checkwave.go
           name: Run.checkBriefs
-          lines: "\t\tif len(result.Commits) == 0 {\n\t\t\tresult.Failure = fmt.Sprintf(\"it left no commit: none since %s has the line %q\", t.StartCommit, briefLine(id, b.ID))"
+          lines: "\t\tif len(result.Commits) == 0 {\n\t\t\tresult.Failure = fmt.Sprintf(\"it left no commit: none since %s has the line %q\", from, briefLine(id, b.ID))"
         - file: plugins/foreman/skills/build/SKILL.md
           name: '## Reporting'
           lines: Name the run's `branch`, `worktree` and `workspace` (its records), from what `start` printed. Merging the branch is the person's.
@@ -45,7 +45,7 @@ claims:
       proofs:
         - file: docs/build/03-run-model.md
           name: '## The idea'
-          lines: '**Agents think; one command does the bookkeeping.** A workflow script can''t read a file or run a command, so today it starts an agent for each one: save this file, run this check, append this line. In five measured passes, 617 of the 709 agents (87%) were bookkeeping, and 39 (6%) wrote code.'
+          lines: '**Agents think; one command does the bookkeeping.** A workflow script can''t read a file or run a command, so it needs an agent for each. In five measured passes of the earlier run, 617 of the 709 agents (87%) were bookkeeping, and 39 (6%) wrote code.'
         - file: plugins/foreman/skills/build/build.workflow.js
           name: meta
           lines: |-
@@ -223,9 +223,10 @@ claims:
         - file: packs/foreman/buildrun/records.go
           hash: c0ab2520e93f9bbc
         - file: plugins/foreman/skills/build/build.workflow.js
-          hash: 0554ab7bb57c4b30
+          hash: 0af9121946a716d9
         - file: plugins/foreman/agents/task-writer.md
-          lines: You write all the tasks a build run builds, in one pass, and save them in the run. No one reviews them after you, so check your own work. You design no code.
+          lines: '---'
+          copies: 2
     - text: The task writer also notes which tasks need another one first, and they're built one at a time in that order.
       basis: told
       proofs:
@@ -240,64 +241,48 @@ claims:
             	if err != nil {
             		return nil, err
             	}
+            	var next *TaskState
             	for _, t := range tasks {
-            		if t.Status == Finished || t.Status == Stopped {
+            		if t.Status == Finished || t.Status == Stopped || r.unfinishedBlocker(blockers, t.Task) != nil {
             			continue
             		}
-            		if r.unfinishedBlocker(blockers, t.Task) == nil {
+            		// A run started again can hold a half-built task that comes after
+            		// one still to plan, and only the half-built one can be built.
+            		if t.beingBuilt() {
             			return t, nil
             		}
+            		if next == nil {
+            			next = t
+            		}
             	}
-            	return nil, nil
-        - file: plugins/foreman/skills/build/build.workflow.js
-          name: taken
-          lines: |-
-            while (next) {
-              const task = next
-              if (taken.has(task)) return failed(`${task} was named next again after the run was done with it`)
-              taken.add(task)
-              // A task this pass hasn't touched stands as it did when the run was started.
-              const was = RUN.tasks.find((t) => t.task === task) || { status: 'waiting' }
-              const at = { planning: was.status === 'waiting' || was.status === 'planning' }
-              let end
-              try {
-                end = await buildTask(task, was, at)
-              } catch (e) {
-                if (!(e instanceof Stop)) throw e
-                log(`${task} stops: ${e.message}`)
-                try {
-                  end = await stopTask(task, e, at.planning)
-                } catch (again) {
-                  if (!(again instanceof Stop)) throw again
-                  return failed(`${task} could not be stopped (${again.detail}); it had stopped for ${e.message}`)
-                }
-              }
-              next = end.next
-    - text: A task is planned only when its turn comes, so its planner sees the code the earlier ones left.
-      basis: enforced
-      proofs:
-        - file: plugins/foreman/skills/build/build.workflow.js
-          name: taken
-          lines: |-
-            while (next) {
-              const task = next
-              if (taken.has(task)) return failed(`${task} was named next again after the run was done with it`)
-              taken.add(task)
-              // A task this pass hasn't touched stands as it did when the run was started.
-              const was = RUN.tasks.find((t) => t.task === task) || { status: 'waiting' }
-              const at = { planning: was.status === 'waiting' || was.status === 'planning' }
-              let end
-              try {
-                end = await buildTask(task, was, at)
-        - file: plugins/foreman/skills/build/build.workflow.js
-          name: buildTask
-          lines: "  if (at.planning) {\n    const briefs = await plan(task)"
+            	return next, nil
+            }
         - file: packs/foreman/buildrun/run.go
-          name: Run.BeginTask
-          lines: "\tif b := r.unfinishedBlocker(blockers, id); b != nil && t.Status == Waiting {\n\t\treturn nil, t.refuse(\"begin planning\", fmt.Sprintf(\"it is blocked by %s, which is %s\", b.Task, b.Status))\n\t}"
-        - file: plugins/foreman/agents/run-planner.md
-          name: '## Map the code'
-          lines: 'Make the map fresh in the worktree as it is now, since earlier tasks of the run have changed it. `mason toolset <product> <file>...` prints the toolset that covers files, and its tools: when it has a symbols tool, run that in the product''s folder of the worktree and read the table it prints, saving it in the task''s folder. Where there is none, map the code by reading it. Then read the source for what the map doesn''t answer: a body, a test layout, a helper to reuse.'
+          name: Run.BeginBuild
+          lines: "\tif t.Status == Planned {\n\t\tif b := r.unfinishedBlocker(blockers, id); b != nil {\n\t\t\treturn nil, t.refuse(\"begin building\", fmt.Sprintf(\"it is blocked by %s, which is %s\", b.Task, b.Status))\n\t\t}\n\t\tif i := slices.IndexFunc(r.Tasks, (*TaskState).beingBuilt); i >= 0 {\n\t\t\tother := r.Tasks[i]\n\t\t\treturn nil, t.refuse(\"begin building\", fmt.Sprintf(\"%s is %s\", other.Task, other.Status))\n\t\t}"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: ahead
+          lines: |-
+            while (next) {
+              const task = next
+              if (ended.has(task)) return failed(`${task} was named next again after the run was done with it`)
+              // A task this pass hasn't touched stands as it did when the run was started.
+              const was = saved.has(task) ? { status: 'planned' } : RUN.tasks.find((t) => t.task === task) || { status: 'waiting' }
+              const at = { planning: was.status === 'waiting' || was.status === 'planning' }
+              // Each side gives its problem as a value, so that the other is let end before
+              // the run does, and no promise is left without a handler.
+              const current = { over: false }
+              let beside
+              const building = (other) => { beside = planAhead(other, task, current).catch((thrown) => ({ thrown })) }
+              const mine = await takeUp(task, was, at, ahead, current, building).catch((thrown) => ({ thrown }))
+              const theirs = await beside
+              const bad = [mine, theirs].find((x) => x && ('thrown' in x || x.halt))
+              if (bad) {
+                if ('thrown' in bad) throw bad.thrown
+                return failed(bad.halt)
+              }
+              next = mine.next
+              ahead = mine.ahead
     - text: An agent called the planner decides what will change in the code, and cuts the work into *briefs*.
       basis: told
       proofs:
@@ -404,7 +389,7 @@ claims:
           name: '## In a build run'
           lines: '- **Commit** on the branch the run names, in its worktree. End each commit message with the `Brief:` line your brief gives; no other trailer is needed. Other briefs commit in the same worktree at once, so commit only your files: `git add <your files>` (git doesn''t know a new file until then), then `git commit --only -- <your files>`. When git says `index.lock` exists, another brief is committing: wait a moment and try again, and never delete the lock.'
         - file: packs/foreman/buildrun/checkwave.go
-          hash: 44be4f04669f9364
+          hash: f281c20dba66f415
     - text: Once the suite passes, a Go task gets one *mutation test*.
       basis: enforced
       proofs:
@@ -420,24 +405,19 @@ claims:
           lines: 'mutate: gremlins unleash --diff "$base" --workers 4 -S l .'
         - file: packs/foreman/buildrun/checktask.go
           name: Run.mutate
-          lines: "\t\tout, err := shell.run(limited, dir, Command(fmt.Sprintf(\"base=%s\\n%s\", t.StartCommit, c)))"
+          lines: "\t\tout, err := shell.run(limited, dir, Command(fmt.Sprintf(\"base=%s\\n%s\", t.workFrom(), c)))"
         - file: packs/foreman/buildrun/checktask.go
           name: Run.mutate
-          lines: "\tresult.Uncaught = tail(strings.Join(printed, \"\\n\"))\n\tresult.Failure = strings.Join(failures, \"\\n\")\n\tif err := t.RecordMutation(result); err != nil {\n\t\treturn err\n\t}\n\treturn r.store().SaveTask(t)"
+          lines: "\tresult.Failure = strings.Join(failures, \"\\n\")\n\tif err := t.RecordMutation(result); err != nil {\n\t\treturn err\n\t}\n\treturn r.store().SaveTask(t)\n}"
         - file: plugins/foreman/skills/build/build.workflow.js
           name: reviewAndFix
           lines: '- Mutation test: \`mutation\` in ${F}/state.json, when it is there. A tool made small changes to the task''s lines, and \`uncaught\` is what it printed: the changes no fast test noticed. Report one only when it matters, because wrong behaviour could go in unnoticed; most don''t. Its "Not covered" count takes in code that only slow tests reach. When \`stopped\` is true the list is partial, and with a \`failure\` there may be none: go on without it, and don''t run the tool yourself.'
-    - text: A reviewer then compares the commits with the task and the plan.
-      basis: told
-      proofs:
-        - file: plugins/foreman/skills/build/build.workflow.js
-          name: reviewAndFix
-          lines: "  const review = await call('the code review', `review code: ${task}`, `${HEAD}\n\nReview the code of task ${task}, once. Change nothing.\n- Intent: the task's Intent and Acceptance criteria (mason show ${task}).\n- Change: the commits \\`git -C ${RUN.worktree} log --reverse -p --grep='^Brief: ${task}/' ${RUN.baseCommit}..HEAD\\` shows.\n- The approved plan: ${F}/plan.json. Compare the change with it."
     - text: Nobody reviews the fixes.
       basis: enforced
       proofs:
         - file: plugins/foreman/skills/build/build.workflow.js
-          hash: 0554ab7bb57c4b30
+          name: reviewAndFix
+          lines: "  if (!fixes.briefs.length) return finish(task, slowOpen(checked))\n  await build(task, fixes.briefs, (folder, id) => `\\`review.fixes\\` of ${folder}/state.json, the entry with id ${id}`)\n\n  const last = await checkAndRepair(task)\n  return finish(task, slowOpen(last))"
     - text: 'The planner can stop a task for three reasons: it would contradict a decision or requirement you''ve accepted, it goes beyond the PRD, or it changes a public interface that the PRD doesn''t mention.'
       basis: enforced
       proofs:
@@ -460,29 +440,35 @@ claims:
       proofs:
         - file: packs/foreman/buildrun/order.go
           name: Run.Next
-          lines: "\tfor _, t := range tasks {\n\t\tif t.Status == Finished || t.Status == Stopped {\n\t\t\tcontinue\n\t\t}\n\t\tif r.unfinishedBlocker(blockers, t.Task) == nil {\n\t\t\treturn t, nil\n\t\t}\n\t}\n\treturn nil, nil"
+          lines: "\tfor _, t := range tasks {\n\t\tif t.Status == Finished || t.Status == Stopped || r.unfinishedBlocker(blockers, t.Task) != nil {\n\t\t\tcontinue\n\t\t}"
         - file: packs/foreman/buildrun/run.go
-          name: Run.BeginTask
-          lines: "\tif b := r.unfinishedBlocker(blockers, id); b != nil && t.Status == Waiting {\n\t\treturn nil, t.refuse(\"begin planning\", fmt.Sprintf(\"it is blocked by %s, which is %s\", b.Task, b.Status))\n\t}"
+          name: Run.BeginBuild
+          lines: "\tif t.Status == Planned {\n\t\tif b := r.unfinishedBlocker(blockers, id); b != nil {\n\t\t\treturn nil, t.refuse(\"begin building\", fmt.Sprintf(\"it is blocked by %s, which is %s\", b.Task, b.Status))\n\t\t}"
     - text: The others are.
       basis: enforced
       proofs:
         - file: packs/foreman/buildrun/order.go
           name: Run.Next
-          lines: "\tfor _, t := range tasks {\n\t\tif t.Status == Finished || t.Status == Stopped {\n\t\t\tcontinue\n\t\t}\n\t\tif r.unfinishedBlocker(blockers, t.Task) == nil {\n\t\t\treturn t, nil\n\t\t}\n\t}\n\treturn nil, nil"
+          lines: "\tfor _, t := range tasks {\n\t\tif t.Status == Finished || t.Status == Stopped || r.unfinishedBlocker(blockers, t.Task) != nil {\n\t\t\tcontinue\n\t\t}\n\t\t// A run started again can hold a half-built task that comes after\n\t\t// one still to plan, and only the half-built one can be built.\n\t\tif t.beingBuilt() {\n\t\t\treturn t, nil\n\t\t}\n\t\tif next == nil {\n\t\t\tnext = t\n\t\t}\n\t}\n\treturn next, nil"
         - file: plugins/foreman/skills/build/build.workflow.js
-          name: taken
-          lines: "    log(`${task} stops: ${e.message}`)\n    try {\n      end = await stopTask(task, e, at.planning)\n    } catch (again) {\n      if (!(again instanceof Stop)) throw again\n      return failed(`${task} could not be stopped (${again.detail}); it had stopped for ${e.message}`)\n    }\n  }\n  next = end.next"
+          name: takeUp
+          lines: "  } catch (e) {\n    current.over = true\n    if (!(e instanceof Stop)) throw e\n    return stop(task, e, at.planning)\n  }"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: ahead
+          lines: '  next = mine.next'
     - text: The stopped task's commits stay on the branch, so if they broke the tests, the next task runs into that failure.
       basis: enforced
       proofs:
         - file: packs/foreman/buildrun/run.go
           name: Run.StopTask
           lines: |-
-            // StopTask stops a task, adding the items it leaves open, throws away the
-            // worktree's uncommitted changes and saves it. Its commits stay on the run's
-            // branch. The changes go before the
-            // state is saved, so a run cut off between the two stops the task again.
+            // StopTask stops a task, adding the items it leaves open, and saves it. Its
+            // commits stay on the run's branch. The worktree's uncommitted changes are
+            // thrown away when the task was building or in review, whatever the other
+            // tasks are doing. A task stopped while planning or planned leaves them when
+            // another task is building or in review, since they are that task's, and
+            // otherwise throws them away too. They go before the state is saved, so a run
+            // cut off between the two stops the task again.
             func (r *Run) StopTask(git Git, id RecordID, reason StopReason, detail string, open []OpenItem) (*TaskState, error) {
             	t, err := r.Task(id)
             	if err != nil {
@@ -494,14 +480,18 @@ claims:
             	if err := r.onBranch(git); err != nil {
             		return nil, err
             	}
+            	wasBuilt := t.beingBuilt()
             	if err := t.Stop(reason, detail); err != nil {
             		return nil, err
             	}
             	t.OpenItems = append(t.OpenItems, open...)
-            	if err := git.Discard(r.Worktree); err != nil {
-            		return nil, err
+            	if wasBuilt || !slices.ContainsFunc(r.Tasks, (*TaskState).beingBuilt) {
+            		if err := git.Discard(r.Worktree); err != nil {
+            			return nil, err
+            		}
             	}
             	return t, r.store().SaveTask(t)
+            }
         - file: packs/foreman/buildrun/checktask.go
           name: Run.CheckTask
           lines: "\thead, err := r.head(with.Git)\n\tif err != nil {\n\t\treturn nil, slow, err\n\t}\n\tco, err := r.newCheckout(with.Git, head)\n\tif err != nil {\n\t\treturn nil, slow, err\n\t}\n\tdefer co.remove()\n\n\tsuiteCtx, cancelSuite := context.WithTimeout(ctx, limit.Suite)\n\tdefer cancelSuite()\n\tout, err := with.Shell.run(suiteCtx, co.product, r.Suite)"
@@ -541,8 +531,8 @@ claims:
         - file: packs/foreman/buildrun/taskstate.go
           name: TaskState.underWay
           lines: |-
-            // underWay reports whether the task is begun and neither finished nor
-            // stopped.
+            // underWay reports whether a pass over the task is under way: it is planning,
+            // building or in review. A planned task isn't: nothing works on it.
             func (t *TaskState) underWay() bool {
             	return t.Status == Planning || t.Status == Building || t.Status == InReview
             }
@@ -562,14 +552,19 @@ claims:
         - file: plugins/foreman/skills/build/build.workflow.js
           name: buildTask
           lines: |-
-            async function buildTask(task, was, at) {
+            async function buildTask(task, was, at, ahead, building) {
               const inPlan = (folder, id) => `\`briefs\` of ${folder}/plan.json, the entry with id ${id}`
               if (at.planning) {
-                const briefs = await plan(task)
+                await plan(task)
                 at.planning = false
-                await build(task, briefs, inPlan)
-              } else if (was.status === 'building') {
-                await build(task, was.remainingBriefs, inPlan)
+              }
+              if (['waiting', 'planning', 'planned'].includes(was.status)) {
+                const begun = await beginBuild(task)
+                building(begun.ahead)
+                await build(task, begun.briefs, inPlan)
+              } else {
+                building(ahead)
+                if (was.status === 'building') await build(task, was.remainingBriefs, inPlan)
               }
               return reviewAndFix(task, await checkAndRepair(task))
             }
@@ -637,7 +632,7 @@ claims:
               const long = opts && opts.long
               return call(step, `mason: ${task}`,
                 `Run this command exactly as written, and no other command${long ? ' but the wait below' : ''}. ${long ? LONG : 'Run it with Bash.'}\n\n${command}${long ? `\necho "${ENDED} $?"` : ''}\n\nThen return ${ask}`,
-                { phase: 'Build', model: 'sonnet', effort: 'low', schema }, good)
+                { phase: 'Build', agentType: 'foreman:command-runner', model: 'haiku', effort: 'low', schema }, good)
             }
         - file: plugins/foreman/skills/build/build.workflow.js
           name: planner
@@ -670,41 +665,45 @@ claims:
         - file: plugins/foreman/skills/build/build.workflow.js
           name: buildTask
           lines: |-
-            async function buildTask(task, was, at) {
+            async function buildTask(task, was, at, ahead, building) {
               const inPlan = (folder, id) => `\`briefs\` of ${folder}/plan.json, the entry with id ${id}`
               if (at.planning) {
-                const briefs = await plan(task)
+                await plan(task)
                 at.planning = false
-                await build(task, briefs, inPlan)
-              } else if (was.status === 'building') {
-                await build(task, was.remainingBriefs, inPlan)
+              }
+              if (['waiting', 'planning', 'planned'].includes(was.status)) {
+                const begun = await beginBuild(task)
+                building(begun.ahead)
+                await build(task, begun.briefs, inPlan)
+              } else {
+                building(ahead)
+                if (was.status === 'building') await build(task, was.remainingBriefs, inPlan)
               }
               return reviewAndFix(task, await checkAndRepair(task))
             }
         - file: plugins/foreman/skills/build/build.workflow.js
-          name: taken
+          name: ahead
           lines: |-
             while (next) {
               const task = next
-              if (taken.has(task)) return failed(`${task} was named next again after the run was done with it`)
-              taken.add(task)
+              if (ended.has(task)) return failed(`${task} was named next again after the run was done with it`)
               // A task this pass hasn't touched stands as it did when the run was started.
-              const was = RUN.tasks.find((t) => t.task === task) || { status: 'waiting' }
+              const was = saved.has(task) ? { status: 'planned' } : RUN.tasks.find((t) => t.task === task) || { status: 'waiting' }
               const at = { planning: was.status === 'waiting' || was.status === 'planning' }
-              let end
-              try {
-                end = await buildTask(task, was, at)
-              } catch (e) {
-                if (!(e instanceof Stop)) throw e
-                log(`${task} stops: ${e.message}`)
-                try {
-                  end = await stopTask(task, e, at.planning)
-                } catch (again) {
-                  if (!(again instanceof Stop)) throw again
-                  return failed(`${task} could not be stopped (${again.detail}); it had stopped for ${e.message}`)
-                }
+              // Each side gives its problem as a value, so that the other is let end before
+              // the run does, and no promise is left without a handler.
+              const current = { over: false }
+              let beside
+              const building = (other) => { beside = planAhead(other, task, current).catch((thrown) => ({ thrown })) }
+              const mine = await takeUp(task, was, at, ahead, current, building).catch((thrown) => ({ thrown }))
+              const theirs = await beside
+              const bad = [mine, theirs].find((x) => x && ('thrown' in x || x.halt))
+              if (bad) {
+                if ('thrown' in bad) throw bad.thrown
+                return failed(bad.halt)
               }
-              next = end.next
+              next = mine.next
+              ahead = mine.ahead
     - text: agents["<b>Agents</b><br/>plan, write code<br/>and review it"]:::agent
       basis: enforced
       proofs:
@@ -716,7 +715,7 @@ claims:
             const reviewer = { phase: 'Build', agentType: 'loremason:reviewer', model: 'opus', schema: SCHEMA.review }
             const implementer = { phase: 'Build', agentType: 'foreman:implementer' }
     - text: small["<b>Small agent</b><br/>runs a command"]:::agent
-      basis: enforced
+      basis: told
       proofs:
         - file: plugins/foreman/skills/build/build.workflow.js
           name: run
@@ -725,8 +724,10 @@ claims:
               const long = opts && opts.long
               return call(step, `mason: ${task}`,
                 `Run this command exactly as written, and no other command${long ? ' but the wait below' : ''}. ${long ? LONG : 'Run it with Bash.'}\n\n${command}${long ? `\necho "${ENDED} $?"` : ''}\n\nThen return ${ask}`,
-                { phase: 'Build', model: 'sonnet', effort: 'low', schema }, good)
+                { phase: 'Build', agentType: 'foreman:command-runner', model: 'haiku', effort: 'low', schema }, good)
             }
+        - file: plugins/foreman/agents/command-runner.md
+          lines: '- Run the commands you are given exactly as written, their input included, and no others, except a wait your prompt gives.'
     - text: mason["<b>mason run</b><br/>tests the work,<br/>keeps records"]:::mason
       basis: enforced
       proofs:
@@ -759,12 +760,10 @@ claims:
       proofs:
         - file: plugins/foreman/skills/build/build.workflow.js
           name: plan
-          lines: |-
-            Mode: fix. The plan in ${draft} was reviewed once. Apply the fixes, put what you leave unfixed in the plan's \`open\`, and save it with:
-            ${mason('save-plan', task)} < ${sh(draft)}
+          lines: "  const save = `${mason('save-plan', task)} < ${sh(draft)}`\n  const fix = (job) => call('fixing and saving the plan', `fix plan: ${task}`, `${about}\n\nMode: fix. ${job}\nReturn briefs: each saved brief's id, wave, title and model.`,\n    { ...planner, schema: SCHEMA.briefs }, (r) => r.briefs.length > 0)\n\n  if (review.findings.length) {\n    return fix(`The plan in ${draft} was reviewed once. Apply the fixes, put what you leave unfixed in the plan's \\`open\\`, and save it with:\n${save}\nFindings:\n${JSON.stringify(review.findings)}`)\n  }"
         - file: plugins/foreman/agents/run-planner.md
           name: '## Mode fix'
-          lines: 'The draft had its one review. Apply each finding that is right to the draft; put each you leave in `open`, `from` `plan_review`. Save it with the `save-plan` command. When it refuses, correct what it names and run it again. If it refuses because the task is already building, an earlier try saved it: answer from `mason run status`. There is no second review. Return `ok` true and `briefs`: each brief''s id, wave, title and model.'
+          lines: 'The draft had its one review. Your brief gives the review''s findings or, when the review found nothing and saving the draft was refused, what the save refused. With findings, apply each that is right to the draft; put each you leave in `open`, `from` `plan_review`. With a refusal, correct only what the save refused. Either way, save it with the `save-plan` command. When it refuses, correct what it names and run it again. If it refuses because the task already has its saved plan (it is `planned`), an earlier try saved it: answer from `mason run status`. There is no second review. Return `ok` true and `briefs`: each brief''s id, wave, title and model.'
     - text: script -->|starts| small -->|runs| mason
       basis: told
       proofs:
@@ -775,8 +774,10 @@ claims:
               const long = opts && opts.long
               return call(step, `mason: ${task}`,
                 `Run this command exactly as written, and no other command${long ? ' but the wait below' : ''}. ${long ? LONG : 'Run it with Bash.'}\n\n${command}${long ? `\necho "${ENDED} $?"` : ''}\n\nThen return ${ask}`,
-                { phase: 'Build', model: 'sonnet', effort: 'low', schema }, good)
+                { phase: 'Build', agentType: 'foreman:command-runner', model: 'haiku', effort: 'low', schema }, good)
             }
+        - file: plugins/foreman/agents/command-runner.md
+          lines: '- Run the commands you are given exactly as written, their input included, and no others, except a wait your prompt gives.'
     - text: mason -->|"tests a<br/>copy of"| branch
       basis: enforced
       proofs:
@@ -804,7 +805,7 @@ claims:
             		return checkout{}, err
             	}
     - text: small -.->|"passes back<br/>the result"| script
-      basis: enforced
+      basis: told
       proofs:
         - file: plugins/foreman/skills/build/build.workflow.js
           name: run
@@ -813,11 +814,13 @@ claims:
               const long = opts && opts.long
               return call(step, `mason: ${task}`,
                 `Run this command exactly as written, and no other command${long ? ' but the wait below' : ''}. ${long ? LONG : 'Run it with Bash.'}\n\n${command}${long ? `\necho "${ENDED} $?"` : ''}\n\nThen return ${ask}`,
-                { phase: 'Build', model: 'sonnet', effort: 'low', schema }, good)
+                { phase: 'Build', agentType: 'foreman:command-runner', model: 'haiku', effort: 'low', schema }, good)
             }
         - file: plugins/foreman/skills/build/build.workflow.js
           name: SCHEMA
-          lines: "  wave: answer({ remaining: list(STR) }),\n  checked: answer({ suitePassed: BOOL, slow: { type: 'string', enum: ['none', 'passed', 'failed', 'stopped'] } }),\n  moved: answer({ status: STR, next: STR }),"
+          lines: "  saved: answer({ status: STR, briefs: BRIEFS, refused: STR }),\n  begun: answer({ status: STR, briefs: BRIEFS, ahead: STR, changed: list(STR) }),\n  built: answer({ planMisfit: shape({ flag: BOOL, reason: STR }) }),\n  repaired: answer({}),\n  wave: answer({ remaining: list(STR) }),\n  checked: answer({ suitePassed: BOOL, slow: { type: 'string', enum: ['none', 'passed', 'failed', 'stopped'] } }),\n  moved: answer({ status: STR, next: STR, ahead: STR }),\n  asked: answer({ next: STR, ahead: STR }),"
+        - file: plugins/foreman/agents/command-runner.md
+          lines: '- Return the fields asked for, under exactly the names asked for, with values taken from what the commands printed. When a command fails so that they can''t be given, `ok` is false and `problem` holds what it printed. Where your prompt says how to read a refusal or a failed result, the prompt decides.'
     - text: That's why a small one stands between it and `mason run`.
       basis: enforced
       proofs:
@@ -828,35 +831,14 @@ claims:
               const long = opts && opts.long
               return call(step, `mason: ${task}`,
                 `Run this command exactly as written, and no other command${long ? ' but the wait below' : ''}. ${long ? LONG : 'Run it with Bash.'}\n\n${command}${long ? `\necho "${ENDED} $?"` : ''}\n\nThen return ${ask}`,
-                { phase: 'Build', model: 'sonnet', effort: 'low', schema }, good)
+                { phase: 'Build', agentType: 'foreman:command-runner', model: 'haiku', effort: 'low', schema }, good)
             }
         - file: docs/build/03-run-model.md
           name: '## The idea'
-          lines: '**Agents think; one command does the bookkeeping.** A workflow script can''t read a file or run a command, so today it starts an agent for each one: save this file, run this check, append this line. In five measured passes, 617 of the 709 agents (87%) were bookkeeping, and 39 (6%) wrote code.'
+          lines: '**Agents think; one command does the bookkeeping.** A workflow script can''t read a file or run a command, so it needs an agent for each. In five measured passes of the earlier run, 617 of the 709 agents (87%) were bookkeeping, and 39 (6%) wrote code.'
         - file: docs/build/03-run-model.md
           name: '## The commands'
-          lines: Each reads and writes the state itself, and prints JSON. The session that starts the workflow runs `start`, `log-pass` and `end`; the planner saves its own plan and fix briefs; a small agent runs each of the others. Agents read plans, briefs and failures from the run folder, so the script passes only names between them. Each writes a file whole or not at all, so a run cut off midway leaves the last good state.
-    - text: In this diagram and the next, a rectangle with no colour takes both agents and `mason run`.
-      basis: enforced
-      proofs:
-        - file: plugins/foreman/skills/build/build.workflow.js
-          name: build
-          lines: "    const ended = await Promise.all(now.map((b) => {\n      const second = tries[b.id]\n        ? `\\nThis is the brief's second try. Its commits are on the branch; read why it failed in ${state}, under \\`briefs\\`, its \\`failure\\`.${misfit[b.id] ? ' The last try flagged that the plan does not fit the code: read its reason there, under `planMisfit`.' : ''}`\n        : ''\n      tries[b.id] = (tries[b.id] || 0) + 1\n      const first = b.model || 'sonnet'\n      const model = second ? STRONGER[first] || first : first\n      return call(`brief ${b.id}`, `build: ${task}/${b.id}`, `${HEAD}\n\nThis is a run brief. Task: ${task}. Brief: ${b.id} (${b.title}).\nRead the brief in ${where(F, b.id)}. End each commit message with the line \\`Brief: ${task}/${b.id}\\`.${second}`,\n        { ...implementer, model, schema: SCHEMA.built })\n        .then((r) => ({ id: b.id, r }), (e) => ({ e }))\n    }))\n    // Every implementer has ended before anything else touches the worktree.\n    const failed = ended.find((x) => x.e)\n    if (failed) throw failed.e\n\n    const said = ended.filter((x) => x.r.planMisfit.flag)\n      .map((x) => ({ brief: x.id, planMisfit: x.r.planMisfit.reason || 'no reason given' }))\n    for (const s of said) misfit[s.brief] = true\n    // The wave and the try let the command be run again without counting twice.\n    const which = ` --wave ${wave} --try ${Math.max(...now.map((b) => tries[b.id]))}`\n    const checked = await run(`check-wave, wave ${wave}`, task, mason('check-wave', task, which) + feed(said.length ? said : undefined),\n      'remaining: the id of each brief in `remainingBriefs`.', SCHEMA.wave, null, { long: true })\n    left = left.filter((b) => checked.remaining.includes(b.id) && !(tries[b.id] >= 2))"
-        - file: plugins/foreman/skills/build/build.workflow.js
-          name: reviewAndFix
-          lines: "  await build(task, fixes.briefs, (folder, id) => `\\`review.fixes\\` of ${folder}/state.json, the entry with id ${id}`)\n\n  const last = await checkAndRepair(task)"
-    - text: draft["Draft a plan"]:::agent --> planreview["Review<br/>the plan"]:::agent --> save["Fix and save<br/>the plan"]:::agent
-      basis: enforced
-      proofs:
-        - file: plugins/foreman/skills/build/build.workflow.js
-          name: plan
-          lines: "  await call('the plan', `plan: ${task}`, `${about}\n\nMode: draft. First run:\n${mason('begin-task', task)}\nThen design the task and write the plan to ${draft}.`, { ...planner, schema: SCHEMA.planned })"
-        - file: plugins/foreman/skills/build/build.workflow.js
-          name: plan
-          lines: "  const review = await call('the plan\\'s review', `review plan: ${task}`, `${HEAD}\n\nReview the plan drafted for task ${task}, before anything is built from it. Change nothing.\n- Intent: the task's Intent, Scope and Acceptance criteria (mason show ${task}).\n- Work: the plan in ${draft}, against the code in the worktree.\n- Report only these four faults, and nothing else:\n  1. a scenario of the task that no brief builds or no test proves;\n  2. two briefs of one wave that change the same file, or one that needs the other's code;\n  3. a contradiction of an accepted decision or requirement;\n  4. something that would lose the user's data.\n- The plan leaves the code to its builders on purpose. A choice it leaves open is not a fault, and neither is a corner case the task doesn't name. Faults in how the code behaves are for the code review, which comes later.\nReturn findings, each with severity, text (the problem and its fix) and file; none when there are none. ${REVIEW_OK}`, reviewer)"
-        - file: plugins/foreman/skills/build/build.workflow.js
-          name: plan
-          lines: "  const fixed = await call('fixing and saving the plan', `fix plan: ${task}`, `${about}\n\nMode: fix. The plan in ${draft} was reviewed once. Apply the fixes, put what you leave unfixed in the plan's \\`open\\`, and save it with:\n${mason('save-plan', task)} < ${sh(draft)}\nFindings:\n${JSON.stringify(review.findings)}\nReturn briefs: each saved brief's id, wave, title and model.`,\n    { ...planner, schema: SCHEMA.briefs }, (r) => r.briefs.length > 0)"
+          lines: Each reads and writes the state itself, and prints JSON. The session that starts the workflow runs `start`, `log-pass` and `end`, and `status` when asked how the run is going. The task writer runs `save-tasks`. The planner runs `begin-task`, and saves each plan it corrects and its fix briefs. The command runner runs the rest, and `begin-task` before stopping a task that was being planned. It also saves a plan or code review that leaves the planner nothing to do. Agents read plans, briefs and failures from the run folder, so the script passes little but names and findings between them. Each writes a file whole or not at all, so a run cut off midway leaves the last good state.
     - text: build["Write and check<br/>the code, part<br/>by part"]
       basis: enforced
       proofs:
@@ -904,12 +886,6 @@ claims:
         - file: plugins/foreman/skills/build/build.workflow.js
           name: reviewAndFix
           lines: "  await build(task, fixes.briefs, (folder, id) => `\\`review.fixes\\` of ${folder}/state.json, the entry with id ${id}`)\n\n  const last = await checkAndRepair(task)"
-    - text: planning --> build --> testing
-      basis: enforced
-      proofs:
-        - file: plugins/foreman/skills/build/build.workflow.js
-          name: buildTask
-          lines: "  if (at.planning) {\n    const briefs = await plan(task)\n    at.planning = false\n    await build(task, briefs, inPlan)\n  } else if (was.status === 'building') {\n    await build(task, was.remainingBriefs, inPlan)\n  }\n  return reviewAndFix(task, await checkAndRepair(task))"
     - text: testing -->|passes| reviewing
       basis: enforced
       proofs:
@@ -929,26 +905,17 @@ claims:
           name: checkAndRepair
           lines: "  checked = await checkTask(task)\n  if (!checked.passed) throw new Stop('code_broken', `the full test suite still fails after one repair: see suite.failure in ${state}`)"
         - file: plugins/foreman/skills/build/build.workflow.js
-          name: taken
-          lines: "  } catch (e) {\n    if (!(e instanceof Stop)) throw e\n    log(`${task} stops: ${e.message}`)\n    try {\n      end = await stopTask(task, e, at.planning)"
+          name: takeUp
+          lines: "  } catch (e) {\n    current.over = true\n    if (!(e instanceof Stop)) throw e\n    return stop(task, e, at.planning)"
     - text: reviewing -->|"something to fix"| fixes
       basis: enforced
       proofs:
         - file: plugins/foreman/skills/build/build.workflow.js
           name: reviewAndFix
-          lines: "  const findings = checked.slow ? [...review.findings, checked.slow] : review.findings\n  if (!findings.length) return finish(task, [], { findings: 0, fixes: [], open: [] })"
+          lines: "  if (!checked.slow && review.findings.every((f) => f.kind === 'wording')) {\n    const open = review.findings.map((f) => ({ from: 'code_review', severity: f.severity, text: `${f.text} (${f.file})` }))\n    return finish(task, [], { findings: open.length, fixes: [], open })\n  }\n  const findings = checked.slow ? [...review.findings, checked.slow] : review.findings\n\n  const fixes = await call('the fix briefs', `plan fixes: ${task}`, `${HEAD}"
         - file: plugins/foreman/skills/build/build.workflow.js
           name: reviewAndFix
           lines: "  if (!fixes.briefs.length) return finish(task, slowOpen(checked))\n  await build(task, fixes.briefs, (folder, id) => `\\`review.fixes\\` of ${folder}/state.json, the entry with id ${id}`)"
-    - text: reviewing -->|"nothing to fix"| done
-      basis: enforced
-      proofs:
-        - file: plugins/foreman/skills/build/build.workflow.js
-          name: reviewAndFix
-          lines: "  const findings = checked.slow ? [...review.findings, checked.slow] : review.findings\n  if (!findings.length) return finish(task, [], { findings: 0, fixes: [], open: [] })"
-        - file: plugins/foreman/skills/build/build.workflow.js
-          name: reviewAndFix
-          lines: '  if (!fixes.briefs.length) return finish(task, slowOpen(checked))'
     - text: fixes -->|passes| done
       basis: enforced
       proofs:
@@ -965,8 +932,8 @@ claims:
           name: checkAndRepair
           lines: "  checked = await checkTask(task)\n  if (!checked.passed) throw new Stop('code_broken', `the full test suite still fails after one repair: see suite.failure in ${state}`)"
         - file: plugins/foreman/skills/build/build.workflow.js
-          name: taken
-          lines: "  } catch (e) {\n    if (!(e instanceof Stop)) throw e\n    log(`${task} stops: ${e.message}`)\n    try {\n      end = await stopTask(task, e, at.planning)"
+          name: takeUp
+          lines: "  } catch (e) {\n    current.over = true\n    if (!(e instanceof Stop)) throw e\n    return stop(task, e, at.planning)"
     - text: The plan's reviewer is told to report only serious faults, such as a scenario that no brief builds or no test proves.
       basis: told
       proofs:
@@ -1235,54 +1202,100 @@ claims:
       proofs:
         - file: plugins/foreman/skills/build/build.workflow.js
           name: reviewAndFix
-          lines: "  const findings = checked.slow ? [...review.findings, checked.slow] : review.findings\n  if (!findings.length) return finish(task, [], { findings: 0, fixes: [], open: [] })\n\n  const fixes = await call('the fix briefs', `plan fixes: ${task}`, `${HEAD}\n\nTask: ${task}, its folder ${F}\nMode: fixes. The code review is over. Cut fix briefs for these findings, put what you won't fix in \\`open\\`, and save the review with:\n${mason('save-review', task)}\nFindings, ${findings.length}:\n${JSON.stringify(findings)}"
+          lines: "  if (!checked.slow && review.findings.every((f) => f.kind === 'wording')) {\n    const open = review.findings.map((f) => ({ from: 'code_review', severity: f.severity, text: `${f.text} (${f.file})` }))\n    return finish(task, [], { findings: open.length, fixes: [], open })\n  }\n  const findings = checked.slow ? [...review.findings, checked.slow] : review.findings\n\n  const fixes = await call('the fix briefs', `plan fixes: ${task}`, `${HEAD}\n\nTask: ${task}, its folder ${F}\nMode: fixes. The code review is over. Cut fix briefs for these findings, put what you won't fix in \\`open\\`, and save the review with:\n${mason('save-review', task)}\nFindings, ${findings.length}:\n${JSON.stringify(findings)}\nReturn briefs: each fix brief's id, wave, title and model; none when nothing is to be fixed.`,\n    { ...planner, schema: SCHEMA.briefs })"
         - file: plugins/foreman/skills/build/build.workflow.js
           name: reviewAndFix
           lines: "  // With nothing to fix, the check the review followed still stands. mason\n  // lists a slow-test failure once, though the planner may have left it open.\n  const slowOpen = (c) => (c.slow ? [{ from: 'slow_tests', severity: c.slow.severity, text: c.slow.text }] : [])\n  if (!fixes.briefs.length) return finish(task, slowOpen(checked))\n  await build(task, fixes.briefs, (folder, id) => `\\`review.fixes\\` of ${folder}/state.json, the entry with id ${id}`)\n\n  const last = await checkAndRepair(task)\n  return finish(task, slowOpen(last))"
         - file: packs/foreman/buildrun/endlist.go
           name: TaskState.leftOpen
           lines: "\tif t.Review != nil {\n\t\titems(t.Review.Open)\n\t}\n\titems(t.OpenItems)"
-    - text: The planner decides which findings to fix.
-      basis: told
-      proofs:
-        - file: plugins/foreman/agents/run-planner.md
-          name: '## Mode fixes'
-          lines: 'The code review is over. Read the plan and the code, then cut fix briefs for the findings by the rules above, ids F1, F2 and so on, waves from 1. What you won''t fix goes in `open`, `from` `code_review`, or `slow_tests` for the slow tests. Feed the `save-review` command on standard input:'
-        - file: plugins/foreman/skills/build/build.workflow.js
-          name: reviewAndFix
-          lines: |-
-            Task: ${task}, its folder ${F}
-            Mode: fixes. The code review is over. Cut fix briefs for these findings, put what you won't fix in \`open\`, and save the review with:
-            ${mason('save-review', task)}
-            Findings, ${findings.length}:
-            ${JSON.stringify(findings)}
     - text: The run itself also stops a task if an agent gives no usable answer twice in a row.
       basis: enforced
       proofs:
         - file: plugins/foreman/skills/build/build.workflow.js
           name: call
-          lines: "  for (let tries = 1; tries <= 2; tries++) {\n    let r = null\n    try {\n      r = await agent(tries === 1 ? prompt : `${prompt}\\n\\n${AGAIN}`, { label, ...opts })\n      problem = r ? r.problem || (r.ok ? 'its answer did not hold what was asked' : 'it was not ok') : 'it returned nothing'\n    } catch (e) {\n      problem = e.message\n    }\n    const reason = r && r.stop && r.stop.reason\n    if (reason && PLANNER_STOPS.includes(reason)) throw new Stop(reason, r.stop.detail)\n    const found = r && r.findings && r.findings.length > 0\n    if (r && (r.ok || found) && !reason && (!good || good(r))) return r\n    if (reason) problem = `\"${reason}\" is not a reason a planner may stop for`\n    log(`${label}: no result from ${step}: ${problem}`)\n  }\n  throw new Stop('step_failed_twice', `${step} failed twice: ${problem}`)"
+          lines: |-
+            async function call(step, label, prompt, opts, good) {
+              let problem = ''
+              for (let tries = 1; tries <= 2; tries++) {
+                let r = null
+                try {
+                  r = await agent(tries === 1 ? prompt : `${prompt}\n\n${AGAIN}`, { label, ...opts })
+                  problem = r ? r.problem || (r.ok ? 'its answer did not hold what was asked' : 'it was not ok') : 'it returned nothing'
+                } catch (e) {
+                  problem = e.message
+                }
+                const reason = r && r.stop && r.stop.reason
+                if (reason && PLANNER_STOPS.includes(reason)) throw new Stop(reason, r.stop.detail)
+                const found = r && r.findings && r.findings.length > 0
+                if (r && (r.ok || found) && !reason && (!good || good(r))) return r
+                if (reason) problem = `"${reason}" is not a reason a planner may stop for`
+                log(`${label}: no result from ${step}: ${problem}`)
+              }
+              throw new Stop('step_failed_twice', `${step} failed twice: ${problem}`)
+            }
         - file: plugins/foreman/skills/build/build.workflow.js
-          name: taken
-          lines: "  } catch (e) {\n    if (!(e instanceof Stop)) throw e\n    log(`${task} stops: ${e.message}`)\n    try {\n      end = await stopTask(task, e, at.planning)"
+          name: takeUp
+          lines: "  } catch (e) {\n    current.over = true\n    if (!(e instanceof Stop)) throw e\n    return stop(task, e, at.planning)"
     - text: What a task keeps depends on how far it had got.
       basis: enforced
       proofs:
         - file: packs/foreman/buildrun/taskstate.go
           name: TaskState.Resume
-          lines: "\twas := t.Status\n\tif t.Stopped != nil {\n\t\twas = t.Stopped.During\n\t}\n\t// Open items are added as a task finishes or stops, so those here are of\n\t// the stop that is being taken up.\n\tt.Stopped, t.Review, t.Suite, t.OpenItems = nil, nil, nil, nil\n\tif t.Plan == nil {\n\t\tt.Status, t.Briefs, t.Retried = Planning, nil, nil\n\t\treturn nil\n\t}\n\tplanned := func(id BriefID) bool {\n\t\treturn slices.ContainsFunc(t.Plan.Briefs, func(b Brief) bool { return b.ID == id })\n\t}\n\tvar kept []BriefResult\n\tfor _, r := range t.Briefs {\n\t\tswitch {\n\t\tcase !planned(r.Brief):\n\t\tcase r.Final() && (r.Passed || was != Building):\n\t\t\tkept = append(kept, r)\n\t\tcase r.PlanMisfit != \"\":\n\t\t\tkept = append(kept, BriefResult{Brief: r.Brief, PlanMisfit: r.PlanMisfit})\n\t\t}\n\t}\n\tt.Briefs = kept\n\tt.Retried = slices.DeleteFunc(t.Retried, func(id BriefID) bool { return !planned(id) })\n\tt.Status = InReview\n\tif !t.allFinal(t.Plan.Briefs) {\n\t\tt.Status = Building\n\t}"
+          lines: |-
+            func (t *TaskState) Resume() error {
+            	if t.Status == Waiting || t.Status == Finished {
+            		return t.refuse("resume", "")
+            	}
+            	was := t.Status
+            	if t.Stopped != nil {
+            		was = t.Stopped.During
+            	}
+            	// Open items are added as a task finishes or stops, so those here are of
+            	// the stop that is being taken up.
+            	t.Stopped, t.Review, t.Suite, t.OpenItems = nil, nil, nil, nil
+            	if t.Plan == nil {
+            		t.Status, t.Briefs, t.Retried = Planning, nil, nil
+            		t.StartCommit, t.Check = "", nil
+            		return nil
+            	}
+            	if was == Planned || was == Planning {
+            		t.Status, t.Briefs, t.Retried = Planned, nil, nil
+            		return nil
+            	}
+            	planned := func(id BriefID) bool {
+            		return slices.ContainsFunc(t.Plan.Briefs, func(b Brief) bool { return b.ID == id })
+            	}
+            	var kept []BriefResult
+            	for _, r := range t.Briefs {
+            		switch {
+            		case !planned(r.Brief):
+            		case r.Final() && (r.Passed || was != Building):
+            			kept = append(kept, r)
+            		case r.PlanMisfit != "":
+            			kept = append(kept, BriefResult{Brief: r.Brief, PlanMisfit: r.PlanMisfit})
+            		}
+            	}
+            	t.Briefs = kept
+            	t.Retried = slices.DeleteFunc(t.Retried, func(id BriefID) bool { return !planned(id) })
+            	t.Status = InReview
+            	if !t.allFinal(t.Plan.Briefs) {
+            		t.Status = Building
+            	}
+            	return nil
+            }
     - text: planning(["Being planned"]) --> over(["Starts over"])
       basis: enforced
       proofs:
         - file: packs/foreman/buildrun/taskstate.go
           name: TaskState.Resume
-          lines: "\tif t.Plan == nil {\n\t\tt.Status, t.Briefs, t.Retried = Planning, nil, nil\n\t\treturn nil\n\t}"
+          lines: "\tif t.Plan == nil {\n\t\tt.Status, t.Briefs, t.Retried = Planning, nil, nil\n\t\tt.StartCommit, t.Check = \"\", nil\n\t\treturn nil\n\t}"
         - file: plugins/foreman/skills/build/build.workflow.js
-          name: taken
-          lines: '  const at = { planning: was.status === ''waiting'' || was.status === ''planning'' }'
+          name: ahead
+          lines: "  const was = saved.has(task) ? { status: 'planned' } : RUN.tasks.find((t) => t.task === task) || { status: 'waiting' }\n  const at = { planning: was.status === 'waiting' || was.status === 'planning' }"
         - file: plugins/foreman/skills/build/build.workflow.js
           name: buildTask
-          lines: "  if (at.planning) {\n    const briefs = await plan(task)"
+          lines: "  if (at.planning) {\n    await plan(task)\n    at.planning = false\n  }"
     - text: building(["Being built"]) --> keeps(["Keeps its plan<br/>and the briefs<br/>that passed"])
       basis: enforced
       proofs:
@@ -1291,7 +1304,7 @@ claims:
           lines: "\tvar kept []BriefResult\n\tfor _, r := range t.Briefs {\n\t\tswitch {\n\t\tcase !planned(r.Brief):\n\t\tcase r.Final() && (r.Passed || was != Building):\n\t\t\tkept = append(kept, r)\n\t\tcase r.PlanMisfit != \"\":\n\t\t\tkept = append(kept, BriefResult{Brief: r.Brief, PlanMisfit: r.PlanMisfit})\n\t\t}\n\t}\n\tt.Briefs = kept\n\tt.Retried = slices.DeleteFunc(t.Retried, func(id BriefID) bool { return !planned(id) })\n\tt.Status = InReview\n\tif !t.allFinal(t.Plan.Briefs) {\n\t\tt.Status = Building\n\t}"
         - file: plugins/foreman/skills/build/build.workflow.js
           name: buildTask
-          lines: "  } else if (was.status === 'building') {\n    await build(task, was.remainingBriefs, inPlan)"
+          lines: '    if (was.status === ''building'') await build(task, was.remainingBriefs, inPlan)'
     - text: review(["In review"]) --> code(["Keeps its code,<br/>is tested and<br/>reviewed again"])
       basis: enforced
       proofs:
@@ -1303,4 +1316,496 @@ claims:
           lines: "\tt.Status = InReview\n\tif !t.allFinal(t.Plan.Briefs) {\n\t\tt.Status = Building\n\t}"
         - file: plugins/foreman/skills/build/build.workflow.js
           name: buildTask
-          lines: "  if (at.planning) {\n    const briefs = await plan(task)\n    at.planning = false\n    await build(task, briefs, inPlan)\n  } else if (was.status === 'building') {\n    await build(task, was.remainingBriefs, inPlan)\n  }\n  return reviewAndFix(task, await checkAndRepair(task))"
+          lines: "  } else {\n    building(ahead)\n    if (was.status === 'building') await build(task, was.remainingBriefs, inPlan)\n  }\n  return reviewAndFix(task, await checkAndRepair(task))"
+    - text: Here and below, a rectangle with no colour takes both agents and `mason run`.
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: beginBuild
+          lines: |-
+            async function beginBuild(task) {
+              const step = (good) => run('begin-build', task, `${mason('begin-build', task)}\n${mason('status')}`,
+                `status: the \`status\` of ${task} in the last output; briefs: its \`remainingBriefs\`; changed: its \`changed\`, empty when it has none; ahead: the \`ahead\` of that output. An earlier command may refuse because it was already done; the last output decides.`,
+                SCHEMA.begun, good)
+              const building = (b) => b.status === 'building' && b.briefs.length > 0
+              const begun = await step((b) => building(b) || (b.status === 'planned' && b.changed.length > 0))
+              if (building(begun)) return begun
+              await checkPlan(task)
+              return step(building)
+            }
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: "    const ended = await Promise.all(now.map((b) => {\n      const second = tries[b.id]\n        ? `\\nThis is the brief's second try. Its commits are on the branch; read why it failed in ${state}, under \\`briefs\\`, its \\`failure\\`.${misfit[b.id] ? ' The last try flagged that the plan does not fit the code: read its reason there, under `planMisfit`.' : ''}`\n        : ''\n      tries[b.id] = (tries[b.id] || 0) + 1\n      const first = b.model || 'sonnet'\n      const model = second ? STRONGER[first] || first : first\n      return call(`brief ${b.id}`, `build: ${task}/${b.id}`, `${HEAD}\n\nThis is a run brief. Task: ${task}. Brief: ${b.id} (${b.title}).\nRead the brief in ${where(F, b.id)}. End each commit message with the line \\`Brief: ${task}/${b.id}\\`.${second}`,\n        { ...implementer, model, schema: SCHEMA.built })\n        .then((r) => ({ id: b.id, r }), (e) => ({ e }))\n    }))\n    // Every implementer has ended before anything else touches the worktree.\n    const failed = ended.find((x) => x.e)\n    if (failed) throw failed.e\n\n    const said = ended.filter((x) => x.r.planMisfit.flag)\n      .map((x) => ({ brief: x.id, planMisfit: x.r.planMisfit.reason || 'no reason given' }))\n    for (const s of said) misfit[s.brief] = true\n    // The wave and the try let the command be run again without counting twice.\n    const which = ` --wave ${wave} --try ${Math.max(...now.map((b) => tries[b.id]))}`\n    const checked = await run(`check-wave, wave ${wave}`, task, mason('check-wave', task, which) + feed(said.length ? said : undefined),\n      'remaining: the id of each brief in `remainingBriefs`.', SCHEMA.wave, null, { long: true })\n    left = left.filter((b) => checked.remaining.includes(b.id) && !(tries[b.id] >= 2))"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: checkAndRepair
+          lines: |-
+            async function checkAndRepair(task) {
+              let checked = await checkTask(task)
+              if (checked.passed) return checked
+              const state = `${folderOf(task)}/state.json`
+              await call('the repair', `repair: ${task}`, `${HEAD}
+
+            This is a repair in a run. Task: ${task}. The full test suite, \`${RUN.suite}\`, fails on the task's work: read \`suite.failure\` in ${state}. Make it pass without weakening a test; the plan is ${folderOf(task)}/plan.json. End each commit message with the line \`Brief: ${task}/repair\`.`,
+                { ...implementer, schema: SCHEMA.repaired })
+              checked = await checkTask(task)
+              if (!checked.passed) throw new Stop('code_broken', `the full test suite still fails after one repair: see suite.failure in ${state}`)
+              return checked
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: reviewAndFix
+          lines: "  await build(task, fixes.briefs, (folder, id) => `\\`review.fixes\\` of ${folder}/state.json, the entry with id ${id}`)\n\n  const last = await checkAndRepair(task)\n  return finish(task, slowOpen(last))"
+    - text: draft["Draft a plan"]:::agent --> planreview["Review<br/>the plan"]:::agent --> fixplan["Fix the plan,<br/>if needed"]:::agent --> save["Save<br/>the plan"]:::mason
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: plan
+          lines: "  await call('the plan', `plan: ${task}`, `${about}\n\nMode: draft. First run:\n${mason('begin-task', task)}\nThen design the task and write the plan to ${draft}.`, { ...planner, schema: SCHEMA.planned })\n\n  const review = await call('the plan\\'s review', `review plan: ${task}`, `${HEAD}${meanwhile}${during ? ' Code that is only half changed is not a fault of the plan: don\\'t report it.' : ''}\n\nReview the plan drafted for task ${task}, before anything is built from it. Change nothing.\n- Intent: the task's Intent, Scope and Acceptance criteria (mason show ${task}).\n- Work: the plan in ${draft}, against the code in the worktree.\n- Report only these four faults, and nothing else:\n  1. a scenario of the task that no brief builds or no test proves;\n  2. two briefs of one wave that change the same file, or one that needs the other's code;\n  3. a contradiction of an accepted decision or requirement;\n  4. something that would lose the user's data.\n- The plan leaves the code to its builders on purpose. A choice it leaves open is not a fault, and neither is a corner case the task doesn't name. Faults in how the code behaves are for the code review, which comes later.\nReturn findings, each with severity, text (the problem and its fix) and file; none when there are none. ${REVIEW_OK}`, reviewer)\n\n  // fix starts the planner to correct the draft and save it.\n  const save = `${mason('save-plan', task)} < ${sh(draft)}`\n  const fix = (job) => call('fixing and saving the plan', `fix plan: ${task}`, `${about}\n\nMode: fix. ${job}\nReturn briefs: each saved brief's id, wave, title and model.`,\n    { ...planner, schema: SCHEMA.briefs }, (r) => r.briefs.length > 0)\n\n  if (review.findings.length) {\n    return fix(`The plan in ${draft} was reviewed once. Apply the fixes, put what you leave unfixed in the plan's \\`open\\`, and save it with:\n${save}\nFindings:\n${JSON.stringify(review.findings)}`)\n  }"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: plan
+          lines: "  const planned = (r) => r.status === 'planned' && r.briefs.length > 0\n  const refused = (r) => r.status === 'planning' && r.refused.trim() !== ''\n  const saved = await run('save-plan', task, `${save}\\n${mason('status')}`,\n    `status: the \\`status\\` of ${task} in the last output; briefs: its \\`remainingBriefs\\`; refused: what save-plan printed when it refused, whole, and empty when it saved. ok is true whenever the last command printed the run, a refused save included.`,\n    SCHEMA.saved, (r) => planned(r) || refused(r))\n  if (planned(saved)) return\n  return fix(`The review of the plan in ${draft} found nothing, but saving it was refused. Correct only what the save refused, and save the plan with:\n${save}\nThe save refused:\n${saved.refused}`)"
+        - file: packs/foreman/runcmd.go
+          name: savePlanStep
+          lines: |-
+            func savePlanStep(m Mason, fs *flag.FlagSet) func(*cli.Env) error {
+            	return taskStep(fs, "save-plan", func(run *buildrun.Run, id buildrun.RecordID) (*buildrun.TaskState, error) {
+            		plan := &buildrun.Plan{}
+            		if err := input(m, "a plan", plan); err != nil {
+            			return nil, err
+            		}
+            		records, err := run.Records(m.Types())
+            		if err != nil {
+            			return nil, err
+            		}
+            		return run.SavePlan(records, id, plan)
+            	})
+            }
+    - text: recheck["Check the plan,<br/>if files it names<br/>have changed"]
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/run.go
+          name: Run.BeginBuild
+          lines: "\tif t.Status == Planned {\n\t\tchanged, err := r.changedInPlan(git, t)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tif len(changed) > 0 {\n\t\t\tif err := t.NeedCheck(head, changed); err != nil {\n\t\t\t\treturn nil, err\n\t\t\t}\n\t\t\treturn t, r.store().SaveTask(t)\n\t\t}"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: beginBuild
+          lines: |-
+            async function beginBuild(task) {
+              const step = (good) => run('begin-build', task, `${mason('begin-build', task)}\n${mason('status')}`,
+                `status: the \`status\` of ${task} in the last output; briefs: its \`remainingBriefs\`; changed: its \`changed\`, empty when it has none; ahead: the \`ahead\` of that output. An earlier command may refuse because it was already done; the last output decides.`,
+                SCHEMA.begun, good)
+              const building = (b) => b.status === 'building' && b.briefs.length > 0
+              const begun = await step((b) => building(b) || (b.status === 'planned' && b.changed.length > 0))
+              if (building(begun)) return begun
+              await checkPlan(task)
+              return step(building)
+            }
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: checkPlan
+          lines: |-
+            function checkPlan(task) {
+              const F = folderOf(task)
+              return call('checking the plan', `check plan: ${task}`, `${HEAD}
+
+            Task: ${task}, its folder ${F}
+            Mode: check. Files the saved plan names have changed since it was planned. The plan is ${F}/plan.json, and what changed is \`planCheck\` in ${F}/state.json. Check the plan against the code, and save it with:
+            ${mason('save-plan', task)} < ${sh(`${F}/plan-draft.json`)}
+            Return briefs: each saved brief's id, wave, title and model.`,
+                { ...planner, schema: SCHEMA.briefs }, (r) => r.briefs.length > 0)
+    - text: planning --> recheck --> build --> testing
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: buildTask
+          lines: "  if (at.planning) {\n    await plan(task)\n    at.planning = false\n  }\n  if (['waiting', 'planning', 'planned'].includes(was.status)) {\n    const begun = await beginBuild(task)\n    building(begun.ahead)\n    await build(task, begun.briefs, inPlan)\n  } else {\n    building(ahead)\n    if (was.status === 'building') await build(task, was.remainingBriefs, inPlan)\n  }\n  return reviewAndFix(task, await checkAndRepair(task))"
+    - text: reviewing -->|"nothing to fix,<br/>or only wording"| done
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: reviewAndFix
+          lines: "  if (!checked.slow && review.findings.every((f) => f.kind === 'wording')) {\n    const open = review.findings.map((f) => ({ from: 'code_review', severity: f.severity, text: `${f.text} (${f.file})` }))\n    return finish(task, [], { findings: open.length, fixes: [], open })\n  }"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: reviewAndFix
+          lines: '  if (!fixes.briefs.length) return finish(task, slowOpen(checked))'
+    - text: While one task is built, the next is planned, even if it needs the first.
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: buildTask
+          lines: "  if (['waiting', 'planning', 'planned'].includes(was.status)) {\n    const begun = await beginBuild(task)\n    building(begun.ahead)\n    await build(task, begun.briefs, inPlan)\n  } else {\n    building(ahead)\n    if (was.status === 'building') await build(task, was.remainingBriefs, inPlan)\n  }"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: planAhead
+          lines: |-
+            async function planAhead(first, during, current) {
+              let task = first
+              while (task && !saved.has(task) && !ended.has(task)) {
+                try {
+                  await plan(task, during)
+                  saved.add(task)
+                  return
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: ahead
+          lines: '  const building = (other) => { beside = planAhead(other, task, current).catch((thrown) => ({ thrown })) }'
+        - file: packs/foreman/buildrun/order.go
+          name: Run.Ahead
+          lines: |-
+            func (r *Run) Ahead(blockers Blockers) (*TaskState, error) {
+            	next, err := r.Next(blockers)
+            	if err != nil || next == nil {
+            		return nil, err
+            	}
+            	done := *next
+            	done.Status = Finished
+            	after := *r
+            	after.Tasks = slices.Clone(r.Tasks)
+            	after.Tasks[slices.Index(r.Tasks, next)] = &done
+            	ahead, err := after.Next(blockers)
+            	if err != nil || ahead == nil || (ahead.Status != Waiting && ahead.Status != Planning) {
+            		return nil, err
+            	}
+            	return ahead, nil
+            }
+        - file: packs/foreman/buildrun/run.go
+          name: Run.BeginTask
+          lines: "\tfor _, b := range blockers[id] {\n\t\to, err := r.Task(b)\n\t\tif err == nil && t.Status == Waiting && o.Status != Finished && !o.beingBuilt() {\n\t\t\treturn nil, t.refuse(\"begin planning\", fmt.Sprintf(\"it is blocked by %s, which is %s\", o.Task, o.Status))\n\t\t}\n\t}"
+    - text: plan["Next task<br/>is planned, its<br/>plan reviewed"]:::agent
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: plan
+          lines: "  await call('the plan', `plan: ${task}`, `${about}\n\nMode: draft. First run:\n${mason('begin-task', task)}\nThen design the task and write the plan to ${draft}.`, { ...planner, schema: SCHEMA.planned })\n\n  const review = await call('the plan\\'s review', `review plan: ${task}`, `${HEAD}${meanwhile}${during ? ' Code that is only half changed is not a fault of the plan: don\\'t report it.' : ''}\n\nReview the plan drafted for task ${task}, before anything is built from it. Change nothing.\n- Intent: the task's Intent, Scope and Acceptance criteria (mason show ${task}).\n- Work: the plan in ${draft}, against the code in the worktree.\n- Report only these four faults, and nothing else:\n  1. a scenario of the task that no brief builds or no test proves;\n  2. two briefs of one wave that change the same file, or one that needs the other's code;\n  3. a contradiction of an accepted decision or requirement;\n  4. something that would lose the user's data.\n- The plan leaves the code to its builders on purpose. A choice it leaves open is not a fault, and neither is a corner case the task doesn't name. Faults in how the code behaves are for the code review, which comes later.\nReturn findings, each with severity, text (the problem and its fix) and file; none when there are none. ${REVIEW_OK}`, reviewer)"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: planAhead
+          lines: |-
+            async function planAhead(first, during, current) {
+              let task = first
+              while (task && !saved.has(task) && !ended.has(task)) {
+                try {
+                  await plan(task, during)
+                  saved.add(task)
+                  return
+    - text: changed["Did a commit<br/>change a file the<br/>plan names since<br/>planning began?"]:::mason
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/run.go
+          name: Run.BeginBuild
+          lines: "\tif t.Status == Planned {\n\t\tchanged, err := r.changedInPlan(git, t)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tif len(changed) > 0 {\n\t\t\tif err := t.NeedCheck(head, changed); err != nil {\n\t\t\t\treturn nil, err\n\t\t\t}\n\t\t\treturn t, r.store().SaveTask(t)\n\t\t}"
+        - file: packs/foreman/buildrun/run.go
+          name: Run.changedInPlan
+          lines: |-
+            func (r *Run) changedInPlan(git Git, t *TaskState) ([]Path, error) {
+            	changed, err := git.ChangedSince(r.Worktree, t.checkFrom())
+            	if err != nil {
+            		return nil, err
+            	}
+            	prefix, err := git.Prefix(r.ProductFolder)
+            	if err != nil {
+            		return nil, err
+            	}
+            	within := string(prefix)
+            	var named []Path
+            	for _, f := range changed {
+            		if within != "" {
+            			rest, ok := strings.CutPrefix(string(f), within+"/")
+            			if !ok {
+            				continue
+            			}
+            			f = Path(rest)
+            		}
+            		if t.Plan.Names(f) {
+            			named = append(named, f)
+            		}
+            	}
+            	return named, nil
+            }
+        - file: packs/foreman/buildrun/taskstate.go
+          name: TaskState.checkFrom
+          lines: |-
+            func (t *TaskState) checkFrom() Commit {
+            	switch {
+            	case t.Check == nil:
+            		return t.StartCommit
+            	case t.Check.Done:
+            		return t.Check.To
+            	}
+            	return t.Check.From
+            }
+        - file: packs/foreman/buildrun/plan.go
+          name: Plan.Names
+          lines: |-
+            func (p *Plan) Names(file Path) bool {
+            	var entries []string
+            	paths := func(all ...Path) {
+            		for _, e := range all {
+            			entries = append(entries, string(e))
+            		}
+            	}
+            	for _, s := range p.Symbols {
+            		paths(s.File)
+            		paths(s.Callers...)
+            	}
+            	for _, b := range p.Briefs {
+            		paths(b.Files...)
+            		paths(b.Callers...)
+            		entries = append(append(entries, b.ReadFirst...), b.Reuse...)
+            	}
+            	name := path.Clean(string(file))
+            	return slices.ContainsFunc(entries, func(e string) bool { return entryNames(e, name) })
+            }
+    - text: check["Planner checks<br/>the plan against<br/>the code"]:::agent
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: checkPlan
+          lines: |-
+            function checkPlan(task) {
+              const F = folderOf(task)
+              return call('checking the plan', `check plan: ${task}`, `${HEAD}
+
+            Task: ${task}, its folder ${F}
+            Mode: check. Files the saved plan names have changed since it was planned. The plan is ${F}/plan.json, and what changed is \`planCheck\` in ${F}/state.json. Check the plan against the code, and save it with:
+            ${mason('save-plan', task)} < ${sh(`${F}/plan-draft.json`)}
+            Return briefs: each saved brief's id, wave, title and model.`,
+                { ...planner, schema: SCHEMA.briefs }, (r) => r.briefs.length > 0)
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## Mode check'
+          lines: 3. Compare the plan with the code as it is now, and correct in the draft only what no longer fits. Don't plan again from the start.
+    - text: start --> build -->|"when it<br/>has ended"| changed
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: buildTask
+          lines: "  if (['waiting', 'planning', 'planned'].includes(was.status)) {\n    const begun = await beginBuild(task)\n    building(begun.ahead)\n    await build(task, begun.briefs, inPlan)\n  } else {\n    building(ahead)\n    if (was.status === 'building') await build(task, was.remainingBriefs, inPlan)\n  }\n  return reviewAndFix(task, await checkAndRepair(task))"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: ahead
+          lines: '  const was = saved.has(task) ? { status: ''planned'' } : RUN.tasks.find((t) => t.task === task) || { status: ''waiting'' }'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: ahead
+          lines: "  const mine = await takeUp(task, was, at, ahead, current, building).catch((thrown) => ({ thrown }))\n  const theirs = await beside"
+    - text: start -->|"at the<br/>same time"| plan --> changed
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: buildTask
+          lines: "  if (['waiting', 'planning', 'planned'].includes(was.status)) {\n    const begun = await beginBuild(task)\n    building(begun.ahead)\n    await build(task, begun.briefs, inPlan)\n  } else {\n    building(ahead)\n    if (was.status === 'building') await build(task, was.remainingBriefs, inPlan)\n  }"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: ahead
+          lines: "  const building = (other) => { beside = planAhead(other, task, current).catch((thrown) => ({ thrown })) }\n  const mine = await takeUp(task, was, at, ahead, current, building).catch((thrown) => ({ thrown }))\n  const theirs = await beside"
+        - file: packs/foreman/buildrun/run.go
+          name: Run.BeginBuild
+          lines: "\tif t.Status == Planned {\n\t\tchanged, err := r.changedInPlan(git, t)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tif len(changed) > 0 {\n\t\t\tif err := t.NeedCheck(head, changed); err != nil {\n\t\t\t\treturn nil, err\n\t\t\t}\n\t\t\treturn t, r.store().SaveTask(t)\n\t\t}"
+    - text: changed -->|yes| check --> next
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: beginBuild
+          lines: "  const building = (b) => b.status === 'building' && b.briefs.length > 0\n  const begun = await step((b) => building(b) || (b.status === 'planned' && b.changed.length > 0))\n  if (building(begun)) return begun\n  await checkPlan(task)\n  return step(building)"
+        - file: packs/foreman/buildrun/run.go
+          name: Run.BeginBuild
+          lines: "\tif t.Status == Planned {\n\t\tchanged, err := r.changedInPlan(git, t)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tif len(changed) > 0 {\n\t\t\tif err := t.NeedCheck(head, changed); err != nil {\n\t\t\t\treturn nil, err\n\t\t\t}\n\t\t\treturn t, r.store().SaveTask(t)\n\t\t}"
+    - text: changed -->|no| next
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: beginBuild
+          lines: "  const building = (b) => b.status === 'building' && b.briefs.length > 0\n  const begun = await step((b) => building(b) || (b.status === 'planned' && b.changed.length > 0))\n  if (building(begun)) return begun"
+        - file: packs/foreman/buildrun/run.go
+          name: Run.BeginBuild
+          lines: "\tif t.Status == Planned {\n\t\tchanged, err := r.changedInPlan(git, t)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tif len(changed) > 0 {\n\t\t\tif err := t.NeedCheck(head, changed); err != nil {\n\t\t\t\treturn nil, err\n\t\t\t}\n\t\t\treturn t, r.store().SaveTask(t)\n\t\t}\n\t}\n\tif err := t.BeginBuilding(head); err != nil {\n\t\treturn nil, err\n\t}\n\treturn t, r.store().SaveTask(t)"
+    - text: The next task's planner and reviewer may see half-changed code.
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: plan
+          lines: "  const meanwhile = during\n    ? `\\n\\nTask ${during} is being built in the worktree now, so code there may be half changed or not build. Its plan, ${folderOf(during)}/plan.json, says what is coming. Change nothing in the worktree, by a command either.`\n    : ''\n  const about = `${HEAD}${meanwhile}\\n\\nTask: ${task}, its folder ${F}`"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: plan
+          lines: '  const review = await call(''the plan\''s review'', `review plan: ${task}`, `${HEAD}${meanwhile}${during ? '' Code that is only half changed is not a fault of the plan: don\''t report it.'' : ''''}'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: ahead
+          lines: '  const building = (other) => { beside = planAhead(other, task, current).catch((thrown) => ({ thrown })) }'
+    - text: They're told to read the other task's plan and change nothing, but no command enforces that.
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: plan
+          lines: "  const meanwhile = during\n    ? `\\n\\nTask ${during} is being built in the worktree now, so code there may be half changed or not build. Its plan, ${folderOf(during)}/plan.json, says what is coming. Change nothing in the worktree, by a command either.`\n    : ''\n  const about = `${HEAD}${meanwhile}\\n\\nTask: ${task}, its folder ${F}`"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: plan
+          lines: "  const review = await call('the plan\\'s review', `review plan: ${task}`, `${HEAD}${meanwhile}${during ? ' Code that is only half changed is not a fault of the plan: don\\'t report it.' : ''}\n\nReview the plan drafted for task ${task}, before anything is built from it. Change nothing."
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## Map the code'
+          lines: Another task of the run may be being built in the worktree while you plan; your prompt then names it. Code there may be half changed or not build, and that task's `plan.json` says what is coming. Change nothing in the worktree, by a command either.
+        - file: packs/foreman/buildrun/run.go
+          hash: 2dbec4ff021e4710
+    - text: In the check, the planner is told to correct only what no longer fits.
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## Mode check'
+          lines: 3. Compare the plan with the code as it is now, and correct in the draft only what no longer fits. Don't plan again from the start.
+    - text: It can also [stop the task](#when-a-task-stops).
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: checkPlan
+          lines: "  return call('checking the plan', `check plan: ${task}`, `${HEAD}\n\nTask: ${task}, its folder ${F}\nMode: check. Files the saved plan names have changed since it was planned. The plan is ${F}/plan.json, and what changed is \\`planCheck\\` in ${F}/state.json. Check the plan against the code, and save it with:\n${mason('save-plan', task)} < ${sh(`${F}/plan-draft.json`)}\nReturn briefs: each saved brief's id, wave, title and model.`,\n    { ...planner, schema: SCHEMA.briefs }, (r) => r.briefs.length > 0)"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: SCHEMA
+          lines: '  briefs: answer({ briefs: BRIEFS }, STOP),'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: call
+          lines: "    const reason = r && r.stop && r.stop.reason\n    if (reason && PLANNER_STOPS.includes(reason)) throw new Stop(reason, r.stop.detail)"
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## Mode check'
+          lines: 'You may stop the task for the same three reasons as in the other modes. Return `ok` true and `briefs`: each saved brief''s id, wave, title and model.'
+    - text: Nobody reviews the plan again.
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          lines: |-
+            async function beginBuild(task) {
+              const step = (good) => run('begin-build', task, `${mason('begin-build', task)}\n${mason('status')}`,
+                `status: the \`status\` of ${task} in the last output; briefs: its \`remainingBriefs\`; changed: its \`changed\`, empty when it has none; ahead: the \`ahead\` of that output. An earlier command may refuse because it was already done; the last output decides.`,
+                SCHEMA.begun, good)
+              const building = (b) => b.status === 'building' && b.briefs.length > 0
+              const begun = await step((b) => building(b) || (b.status === 'planned' && b.changed.length > 0))
+              if (building(begun)) return begun
+              await checkPlan(task)
+              return step(building)
+            }
+
+            // checkPlan has the planner correct a saved plan whose files have changed, and
+            // save it again.
+            function checkPlan(task) {
+              const F = folderOf(task)
+              return call('checking the plan', `check plan: ${task}`, `${HEAD}
+
+            Task: ${task}, its folder ${F}
+            Mode: check. Files the saved plan names have changed since it was planned. The plan is ${F}/plan.json, and what changed is \`planCheck\` in ${F}/state.json. Check the plan against the code, and save it with:
+            ${mason('save-plan', task)} < ${sh(`${F}/plan-draft.json`)}
+            Return briefs: each saved brief's id, wave, title and model.`,
+                { ...planner, schema: SCHEMA.briefs }, (r) => r.briefs.length > 0)
+            }
+    - text: '`mason run` goes by file names alone, so it misses a change in a file the plan doesn''t name, such as a new caller of a function the plan changes.'
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/run.go
+          name: Run.changedInPlan
+          lines: |-
+            func (r *Run) changedInPlan(git Git, t *TaskState) ([]Path, error) {
+            	changed, err := git.ChangedSince(r.Worktree, t.checkFrom())
+            	if err != nil {
+            		return nil, err
+            	}
+            	prefix, err := git.Prefix(r.ProductFolder)
+            	if err != nil {
+            		return nil, err
+            	}
+            	within := string(prefix)
+            	var named []Path
+            	for _, f := range changed {
+            		if within != "" {
+            			rest, ok := strings.CutPrefix(string(f), within+"/")
+            			if !ok {
+            				continue
+            			}
+            			f = Path(rest)
+            		}
+            		if t.Plan.Names(f) {
+            			named = append(named, f)
+            		}
+            	}
+            	return named, nil
+            }
+        - file: packs/foreman/buildrun/plan.go
+          name: Plan.Names
+          lines: |-
+            func (p *Plan) Names(file Path) bool {
+            	var entries []string
+            	paths := func(all ...Path) {
+            		for _, e := range all {
+            			entries = append(entries, string(e))
+            		}
+            	}
+            	for _, s := range p.Symbols {
+            		paths(s.File)
+            		paths(s.Callers...)
+            	}
+            	for _, b := range p.Briefs {
+            		paths(b.Files...)
+            		paths(b.Callers...)
+            		entries = append(append(entries, b.ReadFirst...), b.Reuse...)
+            	}
+            	name := path.Clean(string(file))
+            	return slices.ContainsFunc(entries, func(e string) bool { return entryNames(e, name) })
+            }
+        - file: packs/foreman/buildrun/gitrepo/check.go
+          name: Repo.ChangedSince
+          lines: |-
+            func (r Repo) ChangedSince(dir buildrun.Path, since buildrun.Commit) ([]buildrun.Path, error) {
+            	out, err := r.output(dir, nil, "diff-tree", "-r", "-z", "--name-only", "--no-renames", "--ignore-submodules=none", string(since), "HEAD", "--")
+            	if err != nil {
+            		return nil, err
+            	}
+            	var files []buildrun.Path
+            	for _, f := range zeroes(out) {
+            		files = append(files, buildrun.Path(f))
+            	}
+            	return files, nil
+    - text: A reviewer then compares the commits with the task and the plan, and marks each finding as a fault, a test gap or wording, which includes taste.
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: reviewAndFix
+          lines: "  const review = await call('the code review', `review code: ${task}`, `${HEAD}\n\nReview the code of task ${task}, once. Change nothing.\n- Intent: the task's Intent and Acceptance criteria (mason show ${task}).\n- Change: the commits \\`git -C ${RUN.worktree} log --reverse -p --grep='^Brief: ${task}/' ${RUN.baseCommit}..HEAD\\` shows.\n- The approved plan: ${F}/plan.json. Compare the change with it.\n- Mutation test: \\`mutation\\` in ${F}/state.json, when it is there. A tool made small changes to the task's lines, and \\`uncaught\\` is what it printed: the changes no fast test noticed. Report one only when it matters, because wrong behaviour could go in unnoticed; most don't. Its \"Not covered\" count takes in code that only slow tests reach. When \\`stopped\\` is true the list is partial, and with a \\`failure\\` there may be none: go on without it, and don't run the tool yourself.\n- Checklist: the one under step 2 of ${skillFile('review-change')}; the testing method it names is ${skillFile('testing-method')}.\nReturn findings, each with severity, text (the problem and its fix), file and kind; none when there are none. ${REVIEW_OK}\nThe kind is \\`fault\\`, \\`test_gap\\` (a gap in the tests) or \\`wording\\` (wording or taste). Judge it by what the finding is about, never by its severity. A comment or message that says something untrue is a \\`fault\\`. \\`wording\\` is only a point about how something is put, or a preference.`,\n    { ...reviewer, schema: SCHEMA.codeReview })"
+    - text: If they're all wording, and no slow test failed or ran out of time, nothing is fixed and they go on the list at the end.
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: checkTask
+          lines: "  const why = r.slow === 'failed' ? 'failed' : r.slow === 'stopped' ? 'were stopped at their time limit' : ''\n  return { passed: r.suitePassed, slow: why && { severity: 'high', text: `the slow tests ${why}: their output is in ${out}, under slowTests.output`, file: out } }"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: reviewAndFix
+          lines: "  // A failed or stopped slow test is never wording. With nothing but wording,\n  // or nothing at all, every finding is left open and there are no fixes.\n  if (!checked.slow && review.findings.every((f) => f.kind === 'wording')) {\n    const open = review.findings.map((f) => ({ from: 'code_review', severity: f.severity, text: `${f.text} (${f.file})` }))\n    return finish(task, [], { findings: open.length, fixes: [], open })\n  }"
+        - file: packs/foreman/buildrun/endlist.go
+          name: TaskState.leftOpen
+          lines: "\tif t.Review != nil {\n\t\titems(t.Review.Open)\n\t}"
+    - text: Otherwise the planner decides which to fix.
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: reviewAndFix
+          lines: "  const findings = checked.slow ? [...review.findings, checked.slow] : review.findings\n\n  const fixes = await call('the fix briefs', `plan fixes: ${task}`, `${HEAD}\n\nTask: ${task}, its folder ${F}\nMode: fixes. The code review is over. Cut fix briefs for these findings, put what you won't fix in \\`open\\`, and save the review with:\n${mason('save-review', task)}\nFindings, ${findings.length}:\n${JSON.stringify(findings)}\nReturn briefs: each fix brief's id, wave, title and model; none when nothing is to be fixed.`,\n    { ...planner, schema: SCHEMA.briefs })"
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## Mode fixes'
+          lines: 'The code review is over. Read the plan and the code, then cut fix briefs for the findings by the rules above, ids F1, F2 and so on, waves from 1. What you won''t fix goes in `open`, `from` `code_review`, or `slow_tests` for the slow tests. Feed the `save-review` command on standard input:'
+    - text: planned(["Planned, waiting<br/>to be built"]) --> waits(["Keeps its plan,<br/>isn't planned again"])
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/taskstate.go
+          name: TaskState.Resume
+          lines: "\tif was == Planned || was == Planning {\n\t\tt.Status, t.Briefs, t.Retried = Planned, nil, nil\n\t\treturn nil\n\t}"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: ahead
+          lines: "  const was = saved.has(task) ? { status: 'planned' } : RUN.tasks.find((t) => t.task === task) || { status: 'waiting' }\n  const at = { planning: was.status === 'waiting' || was.status === 'planning' }"
+        - file: packs/foreman/buildrun/order.go
+          name: Run.Ahead
+          lines: "\tahead, err := after.Next(blockers)\n\tif err != nil || ahead == nil || (ahead.Status != Waiting && ahead.Status != Planning) {\n\t\treturn nil, err\n\t}"
+    - text: A check of a waiting plan that was done still counts, and one that was due is still due.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/taskstate.go
+          name: TaskState.Resume
+          lines: "\twas := t.Status\n\tif t.Stopped != nil {\n\t\twas = t.Stopped.During\n\t}\n\t// Open items are added as a task finishes or stops, so those here are of\n\t// the stop that is being taken up.\n\tt.Stopped, t.Review, t.Suite, t.OpenItems = nil, nil, nil, nil\n\tif t.Plan == nil {\n\t\tt.Status, t.Briefs, t.Retried = Planning, nil, nil\n\t\tt.StartCommit, t.Check = \"\", nil\n\t\treturn nil\n\t}\n\tif was == Planned || was == Planning {\n\t\tt.Status, t.Briefs, t.Retried = Planned, nil, nil\n\t\treturn nil\n\t}"
+        - file: packs/foreman/buildrun/taskstate.go
+          lines: |-
+            func (t *TaskState) checkFrom() Commit {
+            	switch {
+            	case t.Check == nil:
+            		return t.StartCommit
+            	case t.Check.Done:
+            		return t.Check.To
+            	}
+            	return t.Check.From
+            }
+
+            // checkDue reports whether a check of the plan was needed and isn't done.
+            func (t *TaskState) checkDue() bool { return t.Check != nil && !t.Check.Done }

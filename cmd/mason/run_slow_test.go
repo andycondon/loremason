@@ -31,16 +31,16 @@ type runChecked struct {
 // runPRD and runTask are the records startBuild's run builds.
 const runPRD, runTask = "prd_aaaaaa", "task_aaaaaa"
 
-// startedRun is a run whose one task has a saved plan, ready for its briefs'
-// commits.
+// startedRun is a run whose one task is building its saved plan, ready for its
+// briefs' commits.
 type startedRun struct{ RunFolder, Worktree string }
 
 // on names the run's task to mason run.
 func (r startedRun) on() []string { return []string{"--run", r.RunFolder, "--task", runTask} }
 
 // startBuild commits files, the workspace's config among them, in a new
-// workspace's repository, then starts a run of the product "app" and saves the
-// plan of its one task. checks are the suite members of save-tasks' input, and
+// workspace's repository, then starts a run of the product "app", saves the
+// plan of its one task and begins building it. checks are the suite members of save-tasks' input, and
 // briefs the plan's list of briefs.
 func startBuild(t *testing.T, files map[string]string, checks, briefs string) startedRun {
 	t.Helper()
@@ -65,6 +65,7 @@ func startBuild(t *testing.T, files map[string]string, checks, briefs string) st
 	runMason(t, "", append([]string{"begin-task"}, run.on()...)...)
 	runMason(t, `{"tests": [{"scenario": "One", "test": "T", "layer": "domain"}], "briefs": `+briefs+`}`,
 		append([]string{"save-plan"}, run.on()...)...)
+	runMason(t, "", append([]string{"begin-build"}, run.on()...)...)
 	return run
 }
 

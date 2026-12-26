@@ -76,23 +76,57 @@ func (r *Run) InOrder(blockers Blockers) ([]*TaskState, error) {
 }
 
 // Next returns the next task to build: the first in build order that is
-// neither finished nor stopped and whose blockers in the run are all
-// finished. It is nil when there is none. A blocker outside the run was done
-// when the tasks were saved.
+// building or in review and whose blockers in the run are all finished, and
+// with none, the first that is neither finished nor stopped and whose blockers
+// are. It is nil when there is none. A blocker outside the run was done when
+// the tasks were saved.
 func (r *Run) Next(blockers Blockers) (*TaskState, error) {
 	tasks, err := r.InOrder(blockers)
 	if err != nil {
 		return nil, err
 	}
+	var next *TaskState
 	for _, t := range tasks {
-		if t.Status == Finished || t.Status == Stopped {
+		if t.Status == Finished || t.Status == Stopped || r.unfinishedBlocker(blockers, t.Task) != nil {
 			continue
 		}
-		if r.unfinishedBlocker(blockers, t.Task) == nil {
+		// A run started again can hold a half-built task that comes after
+		// one still to plan, and only the half-built one can be built.
+		if t.beingBuilt() {
 			return t, nil
 		}
+		if next == nil {
+			next = t
+		}
 	}
-	return nil, nil
+	return next, nil
+}
+
+// Ahead returns the task to plan while the one Next names is built: the task
+// Next would name if that one were finished, when it is waiting or planning.
+// It is nil when that task has its plan already, or there is none. It changes
+// nothing.
+func (r *Run) Ahead(blockers Blockers) (*TaskState, error) {
+	next, err := r.Next(blockers)
+	if err != nil || next == nil {
+		return nil, err
+	}
+	done := *next
+	done.Status = Finished
+	after := *r
+	after.Tasks = slices.Clone(r.Tasks)
+	after.Tasks[slices.Index(r.Tasks, next)] = &done
+	ahead, err := after.Next(blockers)
+	if err != nil || ahead == nil || (ahead.Status != Waiting && ahead.Status != Planning) {
+		return nil, err
+	}
+	return ahead, nil
+}
+
+// beingBuilt reports whether the task's code is being written: it is building
+// or in review.
+func (t *TaskState) beingBuilt() bool {
+	return t.Status == Building || t.Status == InReview
 }
 
 // unfinishedBlocker returns a task of the run that blocks id and isn't
@@ -106,14 +140,14 @@ func (r *Run) unfinishedBlocker(blockers Blockers, id RecordID) *TaskState {
 	return nil
 }
 
-// Held is a waiting task that a stopped one holds back.
+// Held is a task not yet being built that a stopped one holds back.
 type Held struct {
 	Task RecordID   `json:"task"`
 	By   []RecordID `json:"by"` // the stopped tasks it waits on, directly or through others
 }
 
-// HeldBack lists the waiting tasks that a stopped task holds back, directly
-// or through another, in build order.
+// HeldBack lists the waiting, planning and planned tasks that a stopped task
+// holds back, directly or through another, in build order.
 func (r *Run) HeldBack(blockers Blockers) ([]Held, error) {
 	tasks, err := r.InOrder(blockers)
 	if err != nil {
@@ -126,7 +160,7 @@ func (r *Run) HeldBack(blockers Blockers) ([]Held, error) {
 			by[t.Task] = []RecordID{t.Task}
 			continue
 		}
-		if t.Status != Waiting {
+		if t.Status != Waiting && t.Status != Planning && t.Status != Planned {
 			continue
 		}
 		var behind []RecordID

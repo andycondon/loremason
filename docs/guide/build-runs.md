@@ -28,9 +28,9 @@ In Claude Code, in your workspace:
 /foreman:build prd_3ynd38 myapp
 ```
 
-You can ask Claude how the run is going. It's told to say where each task stands, such as `building` or `finished`.
+You can ask Claude where each task stands.
 
-If the run is interrupted, give the same command again. It continues from what it saved.
+If the run is interrupted, give the same command again to continue it.
 
 ## Read the final list
 
@@ -50,21 +50,23 @@ Claude is told to sum up `end-of-run.md`, which is in the run's folder under `.l
 - A folder with no files is not an error (dec_2709z7)
 ```
 
-**Stopped.** If the code is broken, fix it in the run's own copy of it, under `.worktrees/`, and commit the fix. If the task conflicts with something you accepted, or goes past the PRD, change one of them. A PRD you revise has to be accepted again. Then give the build command again.
+**Own code in place of a tool the PRD names.** This comes first, if present. The tasks it names depart from the PRD you accepted, so check them before you merge. Planners are only told to report this, so a case can go unlisted.
 
-**Left open.** A brief is one part of a task. If one failed twice, that part may be missing even though the task finished. Building again won't retry it, so ask Claude to finish it on the branch. Do the same for slow tests that failed. Other entries, such as review findings that weren't fixed, are for you to judge.
+**Stopped.** Fix broken code in the run's own copy, under `.worktrees/`, and commit the fix. If the task conflicts with something you accepted, or goes past the PRD, change one of them. Accept a revised PRD again. After any fix, give the build command again.
 
-**Decisions to make.** Where the PRD can be read two ways, the run is told to pick one, build it and propose the decision. Accept it with `mason status accepted dec_2709z7`. If you reject it, the code has to change.
+**Left open.** A brief is one part of a task. If one failed twice, that part may be missing even though the task finished. Building again won't retry it, so ask Claude to finish it on the branch. Do the same for slow tests that failed. Judge other entries yourself, such as unfixed review findings.
 
-## Check before you merge
+**Decisions to make.** Where the PRD can be read two ways, the run is told to build one and propose the decision. Accept it with `mason status accepted dec_2709z7`. If you reject it, the code has to change.
+
+## Check before merging
 
 **Missing work.** `mason where <initiative>` lists requirements that no task implements. Nothing checks that the tasks cover all of the others, so compare those with what you got.
 
 **Late fixes.** Fixes made after the code review are tested but not reviewed, so read them.
 
-**Stopped tasks.** Their code is on the branch too, and merging brings it in.
+**Stopped tasks.** Merging brings in their code too.
 
-**Other repositories.** A run builds in one repository. If a requirement needs another one, you still have to get that part built. Claude is told to name the task.
+**Other repositories.** A run builds in one repository. Claude is told to name any task for another one, which you still have to get built.
 
 ## Merge
 

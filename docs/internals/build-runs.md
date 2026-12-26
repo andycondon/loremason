@@ -39,18 +39,19 @@ Scenario: A promoted task whose issue is open
 
 The run accepts the tasks without waiting for you. Nothing checks that together they cover the whole PRD.
 
-The task writer also notes which tasks need another one first, and they're built one at a time in that order. A task is planned only when its turn comes, so its planner sees the code the earlier ones left.
+The task writer also notes which tasks need another one first, and they're built one at a time in that order.
 
 ### The steps of a task
 
-In this diagram and the next, a rectangle with no colour takes both agents and `mason run`.
+Here and below, a rectangle with no colour takes both agents and `mason run`.
 
 ```mermaid
 flowchart TD
   subgraph planning["Planning"]
     direction LR
-    draft["Draft a plan"]:::agent --> planreview["Review<br/>the plan"]:::agent --> save["Fix and save<br/>the plan"]:::agent
+    draft["Draft a plan"]:::agent --> planreview["Review<br/>the plan"]:::agent --> fixplan["Fix the plan,<br/>if needed"]:::agent --> save["Save<br/>the plan"]:::mason
   end
+  recheck["Check the plan,<br/>if files it names<br/>have changed"]
   build["Write and check<br/>the code, part<br/>by part"]
   subgraph testing["Testing"]
     direction LR
@@ -63,11 +64,11 @@ flowchart TD
   fixes["Build and check<br/>fixes, then test<br/>as before"]
   done(["Finished"])
   stopped(["Stopped"])
-  planning --> build --> testing
+  planning --> recheck --> build --> testing
   testing -->|passes| reviewing
   testing -->|"still fails"| stopped
   reviewing -->|"something to fix"| fixes
-  reviewing -->|"nothing to fix"| done
+  reviewing -->|"nothing to fix,<br/>or only wording"| done
   fixes -->|passes| done
   fixes -->|"still fails"| stopped
   classDef agent fill:#ffe9bf,stroke:#b37400,color:#111
@@ -84,6 +85,30 @@ An agent called the planner decides what will change in the code, and cuts the w
 The plan's reviewer is told to report only serious faults, such as a scenario that no brief builds or no test proves.
 
 `mason run` refuses a plan that names no test for a scenario. Whether the test is any good is left to the reviewers.
+
+### Planning ahead
+
+While one task is built, the next is planned, even if it needs the first.
+
+```mermaid
+flowchart LR
+  start(["This task<br/>is planned"])
+  build["This task<br/>is built, tested<br/>and reviewed"]
+  plan["Next task<br/>is planned, its<br/>plan reviewed"]:::agent
+  changed["Did a commit<br/>change a file the<br/>plan names since<br/>planning began?"]:::mason
+  check["Planner checks<br/>the plan against<br/>the code"]:::agent
+  next["Next task<br/>is built"]
+  start --> build -->|"when it<br/>has ended"| changed
+  start -->|"at the<br/>same time"| plan --> changed
+  changed -->|yes| check --> next
+  changed -->|no| next
+  classDef agent fill:#ffe9bf,stroke:#b37400,color:#111
+  classDef mason fill:#cfe3ff,stroke:#2f6db5,color:#111
+```
+
+The next task's planner and reviewer may see half-changed code. They're told to read the other task's plan and change nothing, but no command enforces that.
+
+In the check, the planner is told to correct only what no longer fits. It can also [stop the task](#when-a-task-stops). Nobody reviews the plan again. `mason run` goes by file names alone, so it misses a change in a file the plan doesn't name, such as a new caller of a function the plan changes.
 
 ### Building and checking a wave
 
@@ -125,7 +150,7 @@ Once the suite passes, a Go task gets one *mutation test*. A tool makes small ch
 
 Some products have a separate command for their slow tests. A failure there doesn't start a repair or stop the task. The planner gets it along with the review's findings, and the task can finish with it on the list at the end.
 
-A reviewer then compares the commits with the task and the plan. The planner decides which findings to fix. Nobody reviews the fixes.
+A reviewer then compares the commits with the task and the plan, and marks each finding as a fault, a test gap or wording, which includes taste. If they're all wording, and no slow test failed or ran out of time, nothing is fixed and they go on the list at the end. Otherwise the planner decides which to fix. Nobody reviews the fixes.
 
 ### When a task stops
 
@@ -142,9 +167,12 @@ What a task keeps depends on how far it had got.
 ```mermaid
 flowchart LR
   planning(["Being planned"]) --> over(["Starts over"])
+  planned(["Planned, waiting<br/>to be built"]) --> waits(["Keeps its plan,<br/>isn't planned again"])
   building(["Being built"]) --> keeps(["Keeps its plan<br/>and the briefs<br/>that passed"])
   review(["In review"]) --> code(["Keeps its code,<br/>is tested and<br/>reviewed again"])
 ```
+
+A check of a waiting plan that was done still counts, and one that was due is still due.
 
 A stopped task continues by the same rules. If the run was cut off during a task, uncommitted changes are thrown away.
 

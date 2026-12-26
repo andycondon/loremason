@@ -224,6 +224,7 @@ func TestARunStartedAgainKeepsFinishedWork(t *testing.T) {
 	f.begin(run, taskA)
 	_, err := run.SavePlan(f.ws.Load(), taskA, plan())
 	require.NoError(t, err)
+	f.beginBuild(run, taskA)
 	finished := task(t, run, taskA)
 	require.NoError(t, finished.RecordBrief(passed("b1")))
 	require.NoError(t, finished.RecordBrief(passed("b2")))
@@ -238,6 +239,7 @@ func TestARunStartedAgainKeepsFinishedWork(t *testing.T) {
 	f.begin(run, taskC)
 	_, err = run.SavePlan(f.ws.Load(), taskC, plan())
 	require.NoError(t, err)
+	f.beginBuild(run, taskC)
 	half := task(t, run, taskC)
 	require.NoError(t, half.RecordBrief(passed("b1")))
 	require.NoError(t, buildrun.Store{Folder: string(run.Folder)}.SaveTask(half))
@@ -348,6 +350,7 @@ func TestAStoppedTaskIsTriedAgainFromItsSavedPlan(t *testing.T) {
 	f.begin(run, taskA)
 	_, err := run.SavePlan(f.ws.Load(), taskA, plan())
 	require.NoError(t, err)
+	f.beginBuild(run, taskA)
 	_, err = run.StopTask(f.git, taskA, buildrun.StepFailedTwice, "", nil)
 	require.NoError(t, err)
 
@@ -387,11 +390,17 @@ func TestStartingAgainThrowsAwayOnlyWhatACutOffPassLeft(t *testing.T) {
 	for _, c := range []struct {
 		name    string
 		stopped bool
-	}{{"cut off", false}, {"stopped", true}} {
+		planned bool
+		kept    bool
+	}{{name: "cut off"}, {name: "stopped", stopped: true, kept: true}, {name: "planned", planned: true, kept: true}} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newFixture(t, nil)
 			run := f.started(taskA)
 			f.begin(run, taskA)
+			if c.planned {
+				_, err := run.SavePlan(f.ws.Load(), taskA, plan())
+				require.NoError(t, err)
+			}
 			if c.stopped {
 				_, err := run.StopTask(f.git, taskA, buildrun.CodeBroken, "", nil)
 				require.NoError(t, err)
@@ -399,9 +408,63 @@ func TestStartingAgainThrowsAwayOnlyWhatACutOffPassLeft(t *testing.T) {
 			f.git.Write(run.Worktree, "left.go", "x")
 			f.start()
 			_, there := f.git.Read(run.Worktree, "left.go")
-			assert.Equal(t, c.stopped, there)
+			assert.Equal(t, c.kept, there)
 		})
 	}
+}
+
+func TestATaskIsntBuiltWhileAnotherIs(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.started(taskA, taskC)
+	f.begin(run, taskA)
+	_, err := run.SavePlan(f.ws.Load(), taskA, plan())
+	require.NoError(t, err)
+	f.beginBuild(run, taskA)
+	f.begin(run, taskC)
+	_, err = run.SavePlan(f.ws.Load(), taskC, plan())
+	require.NoError(t, err)
+
+	refused := func(blockers buildrun.Blockers, why string) {
+		t.Helper()
+		_, err := run.BeginBuild(f.git, blockers, taskC)
+		assert.EqualError(t, err, "task_cccccc is planned, waiting to be built: it can't begin building: "+why)
+		for _, got := range []*buildrun.TaskState{task(t, run, taskC), task(t, f.reload(run), taskC)} {
+			assert.Equal(t, buildrun.Planned, got.Status)
+			assert.Empty(t, got.BuildCommit)
+		}
+	}
+	refused(nil, "task_aaaaaa is building")
+	refused(buildrun.Blockers{taskC: {taskA}}, "it is blocked by task_aaaaaa, which is building")
+
+	ts := task(t, run, taskA)
+	require.NoError(t, ts.RecordBrief(passed("b1")))
+	require.NoError(t, ts.RecordBrief(passed("b2")))
+	refused(nil, "task_aaaaaa is built, in review")
+
+	f.finish(run, taskA, buildrun.CodeReview{})
+	f.beginBuild(run, taskC)
+	assert.Equal(t, buildrun.Building, task(t, f.reload(run), taskC).Status)
+}
+
+func TestBeginningToBuildTwiceKeepsWhereTheTaskBegan(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.started(taskA)
+	f.begin(run, taskA)
+	_, err := run.SavePlan(f.ws.Load(), taskA, plan())
+	require.NoError(t, err)
+	head, err := f.git.Head(run.Worktree)
+	require.NoError(t, err)
+	f.beginBuild(run, taskA)
+
+	f.git.Write(run.Worktree, "a.go", "x")
+	f.git.Commit(run.Worktree, "work")
+	f.beginBuild(run, taskA)
+	got := task(t, f.reload(run), taskA)
+	assert.Equal(t, buildrun.Building, got.Status)
+	assert.Equal(t, head, got.BuildCommit)
+	rep, err := f.reload(run).Report(nil)
+	require.NoError(t, err)
+	assert.Equal(t, head, rep.Tasks[0].BuildCommit)
 }
 
 func TestATaskIsntBegunWhileItsBlockerIsUnfinished(t *testing.T) {
@@ -418,6 +481,7 @@ func TestFinishingThrowsAwayUncommittedChanges(t *testing.T) {
 	f.begin(run, taskA)
 	_, err := run.SavePlan(f.ws.Load(), taskA, plan())
 	require.NoError(t, err)
+	f.beginBuild(run, taskA)
 	ts := task(t, run, taskA)
 	require.NoError(t, ts.RecordBrief(passed("b1")))
 	require.NoError(t, ts.RecordBrief(passed("b2")))
@@ -487,4 +551,299 @@ func TestOpenItemsAreChecked(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, left, task(t, f.reload(run), taskA).OpenItems)
 	assert.Empty(t, task(t, f.start(), taskA).OpenItems, "the task is taken up again")
+}
+
+// ---- two tasks under way ----
+
+// planned takes a waiting task to planned.
+func (f *fixture) planned(run *buildrun.Run, id buildrun.RecordID) {
+	f.t.Helper()
+	f.begin(run, id)
+	_, err := run.SavePlan(f.ws.Load(), id, plan())
+	require.NoError(f.t, err)
+}
+
+func TestATaskIsPlannedWhileItsBlockerIsBuilt(t *testing.T) {
+	for _, inReview := range []bool{false, true} {
+		f := newFixture(t, nil)
+		run := f.started(taskA, taskB)
+		blockers := run.BlockersOf(f.ws.Load())
+		f.planned(run, taskA)
+		f.beginBuild(run, taskA)
+		if inReview {
+			require.NoError(t, task(t, run, taskA).RecordBrief(passed("b1")))
+			require.NoError(t, task(t, run, taskA).RecordBrief(passed("b2")))
+		}
+
+		f.planned(run, taskB)
+		assert.Equal(t, buildrun.Planned, task(t, f.reload(run), taskB).Status)
+		_, err := run.BeginBuild(f.git, blockers, taskB)
+		assert.ErrorContains(t, err, "it is blocked by task_aaaaaa")
+
+		if !inReview {
+			require.NoError(t, task(t, run, taskA).RecordBrief(passed("b1")))
+			require.NoError(t, task(t, run, taskA).RecordBrief(passed("b2")))
+		}
+		f.finish(run, taskA, buildrun.CodeReview{})
+		f.beginBuild(run, taskB)
+	}
+}
+
+func TestStoppingATaskPlannedAheadKeepsTheOthersChanges(t *testing.T) {
+	for _, planned := range []bool{false, true} {
+		f := newFixture(t, nil)
+		run := f.started(taskA, taskC)
+		f.planned(run, taskA)
+		f.beginBuild(run, taskA)
+		f.git.Write(run.Worktree, "done.go", "committed")
+		f.git.Commit(run.Worktree, "work")
+		if planned {
+			f.planned(run, taskC)
+		} else {
+			f.begin(run, taskC)
+		}
+		f.git.Write(run.Worktree, "done.go", "changed")
+		f.git.Write(run.Worktree, "new.go", "new")
+
+		_, err := run.StopTask(f.git, taskC, buildrun.CodeBroken, "", nil)
+		require.NoError(t, err)
+
+		content, _ := f.git.Read(run.Worktree, "done.go")
+		assert.Equal(t, "changed", content)
+		_, there := f.git.Read(run.Worktree, "new.go")
+		assert.True(t, there)
+		assert.Equal(t, buildrun.Building, task(t, f.reload(run), taskA).Status)
+	}
+}
+
+func TestStoppingTheTaskBeingBuiltClearsItsChanges(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.started(taskA, taskB)
+	f.planned(run, taskA)
+	f.beginBuild(run, taskA)
+	f.begin(run, taskB)
+	f.git.Write(run.Worktree, "new.go", "new")
+
+	_, err := run.StopTask(f.git, taskA, buildrun.CodeBroken, "", nil)
+	require.NoError(t, err)
+
+	_, there := f.git.Read(run.Worktree, "new.go")
+	assert.False(t, there)
+	assert.Equal(t, buildrun.Planning, task(t, f.reload(run), taskB).Status)
+}
+
+func TestStoppingOneOfTwoPartBuiltTasksLeavesACleanWorktree(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.started(taskA, taskC)
+	for _, id := range []buildrun.RecordID{taskA, taskC} {
+		f.planned(run, id)
+		f.beginBuild(run, id)
+		_, err := run.StopTask(f.git, id, buildrun.StepFailedTwice, "", nil)
+		require.NoError(t, err)
+	}
+	again := f.start()
+	require.Equal(t, buildrun.Building, task(t, again, taskA).Status)
+	require.Equal(t, buildrun.Building, task(t, again, taskC).Status)
+	f.git.Write(again.Worktree, "done.go", "committed")
+	f.git.Commit(again.Worktree, "work")
+	f.git.Write(again.Worktree, "done.go", "changed")
+	f.git.Write(again.Worktree, "new.go", "new")
+
+	_, err := again.StopTask(f.git, taskA, buildrun.CodeBroken, "", nil)
+	require.NoError(t, err)
+
+	content, _ := f.git.Read(again.Worktree, "done.go")
+	assert.Equal(t, "committed", content)
+	_, there := f.git.Read(again.Worktree, "new.go")
+	assert.False(t, there)
+	assert.Equal(t, buildrun.Building, task(t, f.reload(again), taskC).Status)
+}
+
+func TestAWaitingPlanIsKeptWhenTheRunIsStartedAgain(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.started(taskA, taskB)
+	f.planned(run, taskA)
+	f.beginBuild(run, taskA)
+	f.planned(run, taskB)
+	_, err := run.StopTask(f.git, taskA, buildrun.StepFailedTwice, "", nil)
+	require.NoError(t, err)
+
+	again := f.start()
+	require.NoError(t, task(t, again, taskA).RecordBrief(passed("b1")))
+	require.NoError(t, task(t, again, taskA).RecordBrief(passed("b2")))
+	f.finish(again, taskA, buildrun.CodeReview{})
+
+	rep, err := again.Report(again.BlockersOf(f.ws.Load()))
+	require.NoError(t, err)
+	assert.Equal(t, taskB, rep.Next)
+	assert.Equal(t, buildrun.Planned, task(t, again, taskB).Status)
+	assert.Equal(t, plan(), task(t, again, taskB).Plan)
+	f.beginBuild(again, taskB)
+}
+
+// ---- a plan whose files have changed ----
+
+// commit writes the files in the run's worktree and commits them.
+func (f *fixture) commit(run *buildrun.Run, files ...string) buildrun.Commit {
+	f.t.Helper()
+	for _, name := range files {
+		f.git.Write(run.Worktree, name, f.t.Name()+name+string(f.head(run)))
+	}
+	return f.git.Commit(run.Worktree, "work")
+}
+
+func (f *fixture) head(run *buildrun.Run) buildrun.Commit {
+	f.t.Helper()
+	head, err := f.git.Head(run.Worktree)
+	require.NoError(f.t, err)
+	return head
+}
+
+// tryBuild asks to begin building, and returns the task as it was saved.
+func (f *fixture) tryBuild(run *buildrun.Run, id buildrun.RecordID) *buildrun.TaskState {
+	f.t.Helper()
+	_, err := run.BeginBuild(f.git, run.BlockersOf(f.ws.Load()), id)
+	require.NoError(f.t, err)
+	return task(f.t, f.reload(run), id)
+}
+
+func TestAPlanWhoseFilesChangedWaitsForItsCheck(t *testing.T) {
+	cases := []struct {
+		name string
+		read []string // what b1 reads
+		file string
+	}{
+		{name: "as one to change", file: "a.go"},
+		{name: "only as one to read", read: []string{"c.go: Run"}, file: "c.go"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t, nil)
+			run := f.started(taskA)
+			f.begin(run, taskA)
+			p := plan()
+			p.Briefs[0].ReadFirst = c.read
+			_, err := run.SavePlan(f.ws.Load(), taskA, p)
+			require.NoError(t, err)
+			from := f.head(run)
+			to := f.commit(run, c.file)
+
+			got := f.tryBuild(run, taskA)
+			assert.Equal(t, buildrun.Planned, got.Status)
+			assert.Empty(t, got.BuildCommit)
+			assert.Equal(t, &buildrun.PlanCheck{From: from, To: to, Files: []buildrun.Path{buildrun.Path(c.file)}}, got.Check)
+			assert.Equal(t, buildrun.Planned, f.tryBuild(run, taskA).Status, "asked again")
+			assert.Equal(t, got.Check.Files, got.Report().Changed)
+
+			next := plan()
+			next.Briefs[0].Test = "go test ./next"
+			_, err = run.SavePlan(f.ws.Load(), taskA, next)
+			require.NoError(t, err)
+			assert.Empty(t, task(t, run, taskA).Report().Changed)
+			f.beginBuild(run, taskA)
+			assert.Equal(t, buildrun.Command("go test ./next"), task(t, f.reload(run), taskA).Plan.Briefs[0].Test)
+		})
+	}
+}
+
+func TestAChangeMadeWhileThePlanWasWrittenCounts(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.started(taskA, taskB)
+	f.planned(run, taskA)
+	f.beginBuild(run, taskA)
+	f.git.Write(run.Worktree, "a.go", "not committed yet")
+	f.begin(run, taskB)
+	f.git.Commit(run.Worktree, "work")
+	require.NoError(t, task(t, run, taskA).RecordBrief(passed("b1")))
+	require.NoError(t, task(t, run, taskA).RecordBrief(passed("b2")))
+	f.finish(run, taskA, buildrun.CodeReview{})
+	_, err := run.SavePlan(f.ws.Load(), taskB, plan())
+	require.NoError(t, err)
+
+	got := f.tryBuild(run, taskB)
+	assert.Equal(t, buildrun.Planned, got.Status)
+	assert.Equal(t, []buildrun.Path{"a.go"}, got.Check.Files)
+}
+
+func TestAPlanWhoseFilesStandIsBuiltAsSaved(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.started(taskA)
+	f.planned(run, taskA)
+	f.commit(run, "other.go", "x/a.go")
+	f.git.Write(run.Worktree, "a.go", "not committed")
+	f.beginBuild(run, taskA)
+	assert.Nil(t, task(t, f.reload(run), taskA).Check)
+}
+
+func TestAPlanKeptOverARestartIsChecked(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.started(taskA, taskB)
+	f.planned(run, taskA)
+	f.beginBuild(run, taskA)
+	f.planned(run, taskB)
+	_, err := run.StopTask(f.git, taskA, buildrun.CodeBroken, "", nil)
+	require.NoError(t, err)
+
+	again := f.start()
+	require.Equal(t, run.ID, again.ID)
+	f.commit(again, "b.go")
+	require.NoError(t, task(t, again, taskA).RecordBrief(passed("b1")))
+	require.NoError(t, task(t, again, taskA).RecordBrief(passed("b2")))
+	f.finish(again, taskA, buildrun.CodeReview{})
+
+	got := f.tryBuild(again, taskB)
+	assert.Equal(t, buildrun.Planned, got.Status)
+	assert.Equal(t, []buildrun.Path{"b.go"}, got.Check.Files)
+}
+
+func TestATaskStoppedWhilePlanningCountsChangesFromItsNewStart(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.started(taskA)
+	f.begin(run, taskA)
+	_, err := run.StopTask(f.git, taskA, buildrun.CodeBroken, "", nil)
+	require.NoError(t, err)
+	again := f.start()
+	head := f.commit(again, "a.go")
+	f.planned(again, taskA)
+	assert.Equal(t, head, task(t, again, taskA).StartCommit)
+	f.beginBuild(again, taskA)
+}
+
+func TestAPartBuiltTaskIsntChecked(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.started(taskA)
+	f.planned(run, taskA)
+	f.beginBuild(run, taskA)
+	f.commit(run, "a.go")
+	f.beginBuild(run, taskA)
+	again := f.start()
+	f.beginBuild(again, taskA)
+	assert.Nil(t, task(t, again, taskA).Check)
+}
+
+func TestASecondChangeIsCheckedFromTheLastCheck(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.started(taskA)
+	f.planned(run, taskA)
+	first := f.commit(run, "a.go")
+	f.tryBuild(run, taskA)
+	_, err := run.SavePlan(f.ws.Load(), taskA, plan())
+	require.NoError(t, err)
+	second := f.commit(run, "b.go")
+
+	got := f.tryBuild(run, taskA)
+	assert.Equal(t, buildrun.Planned, got.Status)
+	assert.Equal(t, &buildrun.PlanCheck{From: first, To: second, Files: []buildrun.Path{"b.go"}}, got.Check)
+}
+
+func TestAPlanOfAProductBelowTheRootIsChecked(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.started(taskA)
+	f.git.Within = "app"
+	f.planned(run, taskA)
+	f.commit(run, "a.go", "other/b.go")
+	f.commit(run, "app/b.go")
+
+	got := f.tryBuild(run, taskA)
+	assert.Equal(t, []buildrun.Path{"b.go"}, got.Check.Files)
 }
