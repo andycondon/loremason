@@ -33,7 +33,7 @@ You may run commands that only read. Try something out only in a scratch folder 
 ## What to report
 
 - A sentence that is wrong.
-- Something missing that the page's reader needs.
+- Something missing that would lead this kind of page's reader to do the wrong thing, lose work or trust the feature too much. A fact that is only true and absent isn't missing, and neither is one that a page it links to gives.
 - A sentence that claims more than its proof's strength, such as one saying an agent does something when it is only told to.
 - A reason the page gives that no code, comment or doc supports: that reason is wrong too.
 

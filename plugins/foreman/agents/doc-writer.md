@@ -24,11 +24,13 @@ Your caller gives you one of two jobs.
 
 ### Find the kind
 
-The kinds are `readme`, `using`, `how-it-works`, `runbook` and `reference`. When your caller named none, take it from `docs.areas` in the repo's `.loremason.yaml`: the longest path that holds the page decides, and `.` is the whole repo. When no area holds the page, pick the kind that fits what the reader wants, and say so in your reply.
+The kinds are `readme`, `guide`, `internals`, `runbook` and `reference`. When your caller named none, take it from `docs.areas` in the repo's `.loremason.yaml`: the longest path that holds the page decides, and `.` is the whole repo. When no area holds the page, pick the kind that fits what the reader wants, and say so in your reply.
+
+A new page goes in the folder named after its kind, such as `docs/guide/`, unless the repo's areas say otherwise. A guide and the internals page on the same subject have the same file name, and each links to the other once, near the top. A guide needs no internals page to go with it.
 
 ### List the reader's questions
 
-Before writing, list the questions that a reader of this kind of page would ask. The page answers them.
+Before writing, list the questions that a reader of this kind of page would ask. Rank them by how many readers need the answer and what goes wrong without it, and answer from the top until the page is full. Leave out the rest, or link to the page that has it. A page serves one kind of reader: what another kind needs goes on a page of that kind.
 
 ### For every kind
 
@@ -40,13 +42,13 @@ Before writing, list the questions that a reader of this kind of page would ask.
 - **Nothing private:** no names of people, no secrets, no paths from this computer. Examples come from the repo's own example data, or you make them up.
 - **A fact has one home.** When another page owns it, say it in a sentence and link to that page.
 - **Write plain, connected prose** in short, direct sentences that say who does what. Explain a term, and spell out an acronym, where it first appears. Avoid stock phrases, slogans and stacks of bullets. Between two sentences that say the same thing, use the shorter.
-- **Stay under the limit:** the `max_words` of the page's area, or 2500 words when it sets none.
+- **Stay under the limit:** the `max_words` of the page's area, or 2500 words when it sets none. Get there by choosing less to say, never by packing sentences or dropping the words that connect them.
 
 ### The brief for the kind
 
 - **`readme`:** what this is, whether the reader needs it and how to try it. Link to the rest.
-- **`using`:** getting one thing done. Give the steps in order, with what the reader sees and what to do when a step fails.
-- **`how-it-works`:** what it is and how to use it, both short; then how it works, which is most of the page, following one real example from start to finish and bringing in an idea or a term when the example first needs it; then where to look in the code. At most one diagram, and only for what prose can't explain.
+- **`guide`:** getting one thing done. Give the steps in order, with what the reader sees and what to do when a step fails, and warn of what could cost them work. Leave out how it works underneath and where the code is: link to the `internals` page on the subject, when there is one.
+- **`internals`:** what happens underneath, for a reader who wants to know. Say in a sentence or two what it is, and link to the `guide` page on the subject, when there is one, in place of saying how to use it. Then how it works, following one real example from start to finish and bringing in an idea or a term when the example first needs it; then where to look in the code. At most one diagram, and only for what prose can't explain.
 - **`runbook`:** changing or fixing a live system safely. Say what to have ready. Then give each step with its command, what should be seen, what to do otherwise, and how to undo it. Don't run a command against a live system. `last_followed` in the front matter records that somebody really followed the runbook: never add that date or change it.
 - **`reference`:** exact and complete, for looking things up. Tables are fine. Point to a program's own help rather than copy what will go stale.
 

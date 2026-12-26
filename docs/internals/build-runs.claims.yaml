@@ -1,5 +1,5 @@
 # foreman docs save writes this file; don't edit it by hand.
-page: docs/how-it-works/build-runs.md
+page: docs/internals/build-runs.md
 claims:
     - text: A build run takes a PRD (product requirements document) you've accepted and leaves the code for it on a branch for you to merge.
       basis: enforced
