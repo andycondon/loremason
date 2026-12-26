@@ -1,9 +1,10 @@
 export const meta = {
   name: 'foreman-build',
-  description: 'Build a product from an accepted PRD: write its tasks, then plan, review, build, check and review each in turn, planning the next while one is built',
+  description: 'Build a product from an accepted PRD: write its tasks, then plan, review, build, check and review each in turn, planning the next while one is built; then correct the docs those changes made wrong',
   phases: [
     { title: 'Write tasks', detail: 'one agent writes and accepts every task and saves them' },
     { title: 'Build', detail: 'per task: plan and its review, briefs in waves, the full suite, code review and one round of fixes, none when every finding is wording or taste; the next task is planned while one is built' },
+    { title: 'Docs', detail: 'one agent reads all the docs against the run\'s changes; what they made wrong is corrected, read again and committed' },
   ],
 }
 
@@ -14,6 +15,9 @@ export const meta = {
 const { run: RUN, pluginRoot: PLUGIN } = args
 const FOLDER = RUN.runFolder
 const ACTOR = `run:${RUN.id}`
+// The product's full test suite. A run whose tasks aren't written yet has none:
+// writing them finds it.
+let suite = RUN.suite
 const folderOf = (task) => `${FOLDER}/tasks/${task}`
 const skillFile = (name) => `${PLUGIN}/skills/${name}/SKILL.md`
 
@@ -40,7 +44,7 @@ const FINDINGS = list(shape(FINDING))
 // The code review also says what kind each finding is.
 const CODE_FINDINGS = list(shape({ ...FINDING, kind: { type: 'string', enum: ['fault', 'test_gap', 'wording'] } }))
 const SCHEMA = {
-  written: answer({ next: STR }),
+  written: answer({ next: STR, suite: STR }),
   planned: answer({}, STOP),
   review: answer({ findings: FINDINGS }),
   codeReview: answer({ findings: CODE_FINDINGS }),
@@ -53,6 +57,9 @@ const SCHEMA = {
   checked: answer({ suitePassed: BOOL, slow: { type: 'string', enum: ['none', 'passed', 'failed', 'stopped'] } }),
   moved: answer({ status: STR, next: STR, ahead: STR }),
   asked: answer({ next: STR, ahead: STR }),
+  docsRead: answer({ seen: STR, reports: list(shape({ page: STR, text: STR })), notes: STR }),
+  corrected: answer({ left: STR }),
+  committed: answer({ suitePassed: BOOL }),
 }
 
 // ---- calling agents ----
@@ -110,9 +117,9 @@ const LONG = `Run it with one foreground Bash call, with the longest timeout Bas
 until grep -q '^${ENDED}' FILE; do sleep 2; done; cat FILE`
 function run(step, task, command, ask, schema, good, opts) {
   const long = opts && opts.long
-  return call(step, `mason: ${task}`,
+  return call(step, task ? `mason: ${task}` : 'mason',
     `Run this command exactly as written, and no other command${long ? ' but the wait below' : ''}. ${long ? LONG : 'Run it with Bash.'}\n\n${command}${long ? `\necho "${ENDED} $?"` : ''}\n\nThen return ${ask}`,
-    { phase: 'Build', agentType: 'foreman:command-runner', model: 'haiku', effort: 'low', schema }, good)
+    { phase: (opts && opts.phase) || 'Build', agentType: 'foreman:command-runner', model: 'haiku', effort: 'low', schema }, good)
 }
 
 const planner = { phase: 'Build', agentType: 'foreman:run-planner' }
@@ -128,9 +135,9 @@ async function writeTasks() {
 
 Write every task of the PRD, accept each as ${ACTOR}, and save them with:
 ${mason('save-tasks')}
-Return next: the \`next\` that command prints.`,
+Return next and suite: the \`next\` and \`suite\` that command prints.`,
     { phase: 'Write tasks', agentType: 'foreman:task-writer', schema: SCHEMA.written }, (w) => w.next)
-  return r.next
+  return r
 }
 
 // plan leaves a task with its plan reviewed and saved: it is then planned.
@@ -279,7 +286,7 @@ async function checkAndRepair(task) {
   const state = `${folderOf(task)}/state.json`
   await call('the repair', `repair: ${task}`, `${HEAD}
 
-This is a repair in a run. Task: ${task}. The full test suite, \`${RUN.suite}\`, fails on the task's work: read \`suite.failure\` in ${state}. Make it pass without weakening a test; the plan is ${folderOf(task)}/plan.json. End each commit message with the line \`Brief: ${task}/repair\`.`,
+This is a repair in a run. Task: ${task}. The full test suite, \`${suite}\`, fails on the task's work: read \`suite.failure\` in ${state}. Make it pass without weakening a test; the plan is ${folderOf(task)}/plan.json. End each commit message with the line \`Brief: ${task}/repair\`.`,
     { ...implementer, schema: SCHEMA.repaired })
   checked = await checkTask(task)
   if (!checked.passed) throw new Stop('code_broken', `the full test suite still fails after one repair: see suite.failure in ${state}`)
@@ -368,6 +375,86 @@ function stopTask(task, why, planning, current) {
     SCHEMA.moved, (r) => r.status === 'stopped' || (r.status === 'waiting' && !!current && current.over))
 }
 
+// ---- the docs ----
+
+const docs = { phase: 'Docs', agentType: 'foreman:doc-checker', model: 'sonnet', schema: SCHEMA.docsRead }
+const DOCS_ROUNDS = 2
+
+// recheckDocs has all the docs read against what the run changed, and what is
+// wrong corrected, read again and committed. A problem here never fails the
+// run, whose code is done: it is returned for the person, with every report
+// that is left.
+async function recheckDocs() {
+  const out = { seen: '', corrected: [], left: [], notes: '', problem: '' }
+  try {
+    const REPORTS = 'reports: your numbered list, each with page (its path from the top of the worktree) and text (the sentence quoted, or what is missing, what is true and where that is shown); empty when you have none. ok is true when you could do the read, whatever you found.'
+    const read = await call('the read of the docs', 'read docs', `${HEAD}
+
+The run's code is written. Your job is the read against a change.
+- The repo's folder: ${RUN.worktree}
+- The change: ${RUN.baseCommit}..HEAD, all that this run changed. Take a commit whose task stopped as it is: the docs describe the code that is there.
+- The pages: README.md, every .md file that git lists under docs/, and any other in an area of \`docs.areas\` in .loremason.yaml. Leave out pages that say how things were or were meant to be, such as design documents and records of decisions. Where the product is below the top of the worktree, take its own README.md and docs/ too. With no pages, return no reports. When they hold over 100,000 words, read none and return ok false, saying how many.
+Return seen: what someone would now see differently, in one to three sentences; notes: doubts you couldn't settle, what you didn't read and other text gone stale, such as a command's help, empty when there is none; and ${REPORTS}`, docs)
+    out.seen = read.seen
+    out.notes = read.notes
+    out.left = read.reports
+
+    for (let round = 1; round <= DOCS_ROUNDS && out.left.length; round++) {
+      const pages = [...new Set(out.left.map((r) => r.page))]
+      const ended = await Promise.all(pages.map((page) => call('correcting a page', `correct ${page}`, `${HEAD}
+
+Your job is to correct a page, not to write one.
+- The repo's folder: ${RUN.worktree}
+- The page: ${page}. Other pages may be being corrected now: leave them alone.
+- The problems:
+${out.left.filter((r) => r.page === page).map((r, i) => `${i + 1}. ${r.text}`).join('\n')}
+Commit nothing. Return left: each problem you left as it was and why, empty when there is none.`,
+        { phase: 'Docs', agentType: 'foreman:doc-writer', schema: SCHEMA.corrected }).then(() => null, (e) => e)))
+      // Every writer has ended before anything else touches the worktree.
+      out.corrected = [...new Set([...out.corrected, ...pages])]
+      const failed = ended.find((e) => e)
+      if (failed) throw failed
+
+      const again = await call('the read of the corrected sentences', 'read corrections', `${HEAD}
+
+Your job is the read of corrected sentences.
+- The repo's folder: ${RUN.worktree}
+- The sentences: those \`git -C ${RUN.worktree} diff HEAD\` shows as added or changed. Nothing is committed yet.
+- These were reported before the correction. Report again each that still stands:
+${JSON.stringify(out.left)}
+Return seen and notes, both empty unless there is something the person must know; and ${REPORTS}`, docs)
+      out.left = again.reports
+      if (again.notes) out.notes = [out.notes, again.notes].filter(Boolean).join('\n')
+    }
+  } catch (e) {
+    if (!(e instanceof Stop)) throw e
+    out.problem = e.detail
+  }
+  if (!out.corrected.length) return out
+
+  // The corrections are committed even when a report is left or a step failed:
+  // the person gets both. Uncommitted, they would be lost to a run taken up
+  // again. Anything else a docs agent changed is thrown away. Tests can read
+  // docs, so the suite runs once more.
+  try {
+    const tested = await run('committing the docs', '', `cd ${sh(RUN.worktree)} || exit 1
+git ls-files -z -mo --exclude-standard -- '*.md' '*.svg' '*.png' | git add --pathspec-from-file=- --pathspec-file-nul
+git diff --cached --quiet || git commit -q -m 'Correct the docs that this run made wrong' -m ${sh(`Run: ${RUN.id}`)}
+git reset -q --hard
+cd "$(git -C ${sh(RUN.productFolder)} rev-parse --show-prefix | sed 's,^$,.,')" || exit 1
+if (
+${suite}
+); then echo 'the suite passed'; else echo 'the suite failed'; fi`,
+      'suitePassed: true when the output says "the suite passed", false when it says "the suite failed". ok is true whenever it says either, a failed suite included.',
+      SCHEMA.committed, null, { long: true, phase: 'Docs' })
+    if (!tested.suitePassed) out.problem = [out.problem, `the full test suite, \`${suite}\`, fails with the docs corrected: see the last commit on ${RUN.branch}`].filter(Boolean).join('; ')
+  } catch (e) {
+    if (!(e instanceof Stop)) throw e
+    out.problem = [out.problem, e.detail].filter(Boolean).join('; ')
+  }
+  return out
+}
+
 // ---- the run ----
 
 // What this pass knows: the tasks whose plan it saved, and those that have
@@ -433,9 +520,12 @@ const failed = (problem) => ({ ok: false, problem, runFolder: FOLDER })
 
 let next = RUN.next
 let ahead = RUN.ahead
+let anyFinished = RUN.tasks.some((t) => t.status === 'finished')
 if (!RUN.tasks.length) {
   try {
-    next = await writeTasks()
+    const written = await writeTasks()
+    next = written.next
+    suite = written.suite
   } catch (e) {
     if (!(e instanceof Stop)) throw e
     return failed(e.detail)
@@ -460,6 +550,7 @@ while (next) {
     if ('thrown' in bad) throw bad.thrown
     return failed(bad.halt)
   }
+  if (mine.status === 'finished') anyFinished = true
   next = mine.next
   ahead = mine.ahead
   // The two sides' last answers may cross: one read before the other side's
@@ -475,4 +566,4 @@ while (next) {
     }
   }
 }
-return { ok: true, problem: '', runFolder: FOLDER }
+return { ok: true, problem: '', runFolder: FOLDER, docs: anyFinished ? await recheckDocs() : null }

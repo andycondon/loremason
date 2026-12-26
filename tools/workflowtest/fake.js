@@ -1,8 +1,10 @@
 // A fake run for the build workflow. The world holds what `mason run` would:
 // each task's status and briefs. Each agent is a stub chosen by its label,
 // which does to the world what its prompt asks of it, so a test proves the
-// script's own rules, not the agents' or the commands'.
-var WORLD, CALLS, EVENTS, REPLIES, INFLIGHT, MAXINFLIGHT, LOGS, HOLDS, LATE, HELD, WHEN
+// script's own rules, not the agents' or the commands'. DOCS holds what the
+// docs' agents answer: reads, the reports of each read in turn, and suite,
+// whether the suite passes with the docs corrected.
+var WORLD, DOCS, CALLS, EVENTS, REPLIES, INFLIGHT, MAXINFLIGHT, LOGS, HOLDS, LATE, HELD, WHEN
 
 // spec of a task: id, status, blockedBy, briefs [{id, wave, model}], fixes,
 // planFindings, findings, fails {brief: times}, misfit {brief: {flag, reason}},
@@ -19,6 +21,7 @@ function task(id, spec) {
 function setup(tasks, opts) {
   WORLD = { order: tasks.map(function (t) { return t.task }), tasks: {}, unwritten: !!(opts && opts.unwritten) }
   tasks.forEach(function (t) { WORLD.tasks[t.task] = t })
+  DOCS = { reads: [], suite: true }
   CALLS = []; EVENTS = []; REPLIES = {}; LOGS = []; INFLIGHT = 0; MAXINFLIGHT = 0; HOLDS = {}; LATE = {}; HELD = []; WHEN = {}
 }
 
@@ -78,7 +81,7 @@ function started() {
     var t = WORLD.tasks[id]
     return { task: id, status: t.status, remainingBriefs: pending(t).map(briefOf) }
   })
-  return { id: 'R', prd: 'prd_x', product: 'p', productFolder: '/p', workspace: '/ws', worktree: '/wt', branch: 'R', baseCommit: 'c0', suite: 'make all', runFolder: '/runs/R', tasks: tasks, next: WORLD.unwritten ? '' : nextTask(), ahead: WORLD.unwritten ? '' : aheadTask() }
+  return { id: 'R', prd: 'prd_x', product: 'p', productFolder: '/p', workspace: '/ws', worktree: '/wt', branch: 'R', baseCommit: 'c0', suite: WORLD.unwritten ? '' : 'make all', runFolder: '/runs/R', tasks: tasks, next: WORLD.unwritten ? '' : nextTask(), ahead: WORLD.unwritten ? '' : aheadTask() }
 }
 
 // the JSON a command of the prompt is fed, or undefined
@@ -88,6 +91,7 @@ function fed(prompt, step) {
 }
 
 function stepOf(label, prompt) {
+  if (label === 'mason') return 'commit-docs'
   if (label.indexOf('mason: ') !== 0) return ''
   var steps = ['stop-task', 'finish-task', 'check-wave', 'check-task', 'save-plan', 'begin-build']
   // status follows other steps' commands, so it is the step only when alone
@@ -101,7 +105,7 @@ var NOTHING = { planMisfit: { flag: false, reason: '' } }
 async function agent(prompt, opts) {
   var label = opts.label
   var step = stepOf(label, prompt)
-  var key = step ? step + ' ' + label.slice(7) : label
+  var key = step ? (step + ' ' + label.slice(7)).trim() : label
   var call = { label: label, key: key, prompt: prompt, opts: opts }
   CALLS.push(call)
   happened('start ' + key)
@@ -142,7 +146,10 @@ function answerOf(label, step, prompt) {
   var yes = { ok: true, problem: '' }
   var with_ = function (more) { for (var k in more) yes[k] = more[k]; return yes }
   var part = label.split(': ')[0]
-  if (label === 'write tasks') { WORLD.unwritten = false; return with_({ next: nextTask() }) }
+  if (label === 'write tasks') { WORLD.unwritten = false; return with_({ next: nextTask(), suite: 'make all' }) }
+  if (label === 'read docs' || label === 'read corrections') return with_({ seen: 'a flag is gone', notes: '', reports: DOCS.reads.shift() || [] })
+  if (label.indexOf('correct ') === 0) return with_({ left: '' })
+  if (step === 'commit-docs') return with_({ suitePassed: DOCS.suite })
   var rest = label.slice(part.length + 2).split('/')
   var t = WORLD.tasks[rest[0]]
   // a planner's draft begins its task before anything else

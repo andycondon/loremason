@@ -54,7 +54,7 @@ This writes the tasks and builds them on a branch. Read [Building from a PRD](bu
 
 ## 5. Check, merge and mark it done
 
-Before you merge, read `end-of-run.md`, the run's final list. It says what to look into and decide. Then try each requirement: nothing checks the result against the whole PRD.
+Before you merge, read `end-of-run.md`, the run's final list. It says what to look into and decide, except in the docs: Claude reports those. Then try each requirement: nothing checks the result against the whole PRD.
 
 Merge the branch, then mark the finished tasks done:
 

@@ -22,13 +22,13 @@ flowchart LR
   classDef mason fill:#cfe3ff,stroke:#2f6db5,color:#111
 ```
 
-Agents do say how their work went, but the run doesn't go by that. `mason run` tests the code itself, and it refuses to mark a task finished unless its own records show that the tests passed.
+The run doesn't go by what agents say of their work. `mason run` tests the code itself, and refuses to mark a task finished unless its own records show that the tests passed.
 
-The script can only start agents. That's why a small one stands between it and `mason run`.
+The script can only start agents, so a small one stands between it and `mason run`.
 
 ### From a PRD to tasks
 
-The task writer, an agent, splits the PRD by outcome, so a task is something that will be true for somebody once it's done. It describes that in a few concrete situations, called *scenarios*. This is one from a real task:
+The task writer, an agent, splits the PRD by outcome, so a task is something that will be true for somebody once it's done. It describes that in a few concrete situations, called *scenarios*. One from a real task:
 
 ```gherkin
 Scenario: A promoted task whose issue is open
@@ -37,13 +37,13 @@ Scenario: A promoted task whose issue is open
   Then the task's line under Tasks ends with "open", followed by a link to the issue
 ```
 
-The run accepts the tasks without waiting for you. Nothing checks that together they cover the whole PRD.
+The run accepts the tasks without waiting for you. Nothing checks that they cover the whole PRD.
 
 The task writer also notes which tasks need another one first, and they're built one at a time in that order.
 
 ### The steps of a task
 
-Here and below, a rectangle with no colour takes both agents and `mason run`.
+A rectangle with no colour takes both.
 
 ```mermaid
 flowchart TD
@@ -84,7 +84,7 @@ An agent called the planner (`foreman:run-planner`) decides what will change in 
 
 The plan's reviewer is told to report only serious faults, such as a scenario that no brief builds or no test proves.
 
-The plan is a file in the run's folder, not a plan record. `mason run` refuses one that names no test for a scenario. Whether the test is any good is left to the reviewers.
+`mason run` refuses a plan that names no test for a scenario. Reviewers judge whether the test is any good.
 
 ### Planning ahead
 
@@ -138,7 +138,7 @@ flowchart TD
   style copy fill:none,stroke:#888
 ```
 
-The implementers in a wave share one folder, so `mason run` refuses a plan that gives two of them the same file. They're told to keep to their own files, but nothing stops them from going further.
+The implementers in a wave share one folder, so `mason run` refuses a plan that gives two of them the same file. They're told to keep to their own files, but nothing enforces it.
 
 The fresh copy has only what was committed, so a brief can fail there because its code or its test needs a file that nobody committed. For Go, a brief also fails when its test command runs no test at all, such as when the test was never committed.
 
@@ -152,9 +152,24 @@ Some products have a separate command for their slow tests. A failure there does
 
 A reviewer then compares the commits with the task and the plan, and marks each finding as a fault, a test gap or wording, which includes taste. If they're all wording, and no slow test failed or ran out of time, nothing is fixed and they go on the list at the end. Otherwise the planner decides which to fix. Nobody reviews the fixes.
 
+### Correcting the docs
+
+At the end, if a task has finished, the docs are read against everything the run changed.
+
+```mermaid
+flowchart LR
+  read["Read all<br/>the docs"]:::agent -->|"something<br/>wrong"| correct["Correct<br/>each page"]:::agent --> again["Read what<br/>was corrected"]:::agent --> commit["Commit, then<br/>full test suite"]:::agent
+  again -->|"still wrong,<br/>once more"| correct
+  read -->|"nothing wrong"| over(["Run ends"])
+  commit --> over
+  classDef agent fill:#ffe9bf,stroke:#b37400,color:#111
+```
+
+After two rounds, the rest is left for you.
+
 ### When a task stops
 
-The planner can stop a task for three reasons: it would contradict a decision or requirement you've accepted, it goes beyond the PRD, or it changes a public interface that the PRD doesn't mention. The run itself also stops a task if an agent gives no usable answer twice in a row.
+The planner can stop a task for three reasons: it would contradict a decision or requirement you've accepted, it goes beyond the PRD, or it changes a public interface that the PRD doesn't mention. The run also stops a task if an agent twice gives no usable answer.
 
 Tasks that depend on the stopped one aren't built. The others are. The stopped task's commits stay on the branch, so if they broke the tests, the next task runs into that failure.
 
