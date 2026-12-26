@@ -30,7 +30,7 @@ A run's records go to the same checkout, wherever you start it again.
 
 ## Running
 
-1. **Copy the script.** Copy `build.workflow.js` from this skill's base directory into the run folder, replacing any earlier copy. The workflow tool won't run it from the plugin's install folder.
+1. **Copy the script.** Copy `build.workflow.js` from this skill's base directory into the run folder, replacing any earlier copy.
 2. **Start the workflow** on that copy with the session's workflow tool. Its args object: `run`, the JSON `mason run start` printed, as an object; and `pluginRoot`, the foreman plugin's root, two levels above this skill's base directory.
 3. **Record the pass.** As soon as the tool reports where it keeps the agents' transcripts, run `mason run log-pass --run <run folder> --transcripts <that folder>`.
 
@@ -48,7 +48,7 @@ What the workflow does:
 The workflow returns `ok`, `problem` and `runFolder`. When it returns, or ends without a result:
 
 1. Run `mason run end --run <run folder>`. It writes `<run folder>/end-of-run.md` and the run's line of stats, and marks the run finished only when every task is, so the others can still be taken up.
-2. Read `end-of-run.md` and tell the person from it what stopped and why, what that holds back, what was left open, and the decisions to make: every proposed decision on the PRD's requirements. Those are theirs to accept or reject.
+2. Read `end-of-run.md` and tell the person from it, in its order, where own code replaced a tool the PRD names, what stopped and why, what that holds back, what was left open, and the decisions to make: every proposed decision on the PRD's requirements. Those are theirs to accept or reject.
 3. When `ok` is false, or there was no result, give the problem too.
 4. When a task isn't finished, say that running the build again takes up the same run.
 5. Run `mason show <prd>`. For each of its requirements, name any task that implements it and isn't in the run: it is for another repository, and still to build.

@@ -137,7 +137,7 @@ func continuesName(r rune) bool {
 // itemProblems are the problems of a list of open items: each needs a source
 // and a severity there are, and text.
 func itemProblems(items []OpenItem) []string {
-	sources := []Source{FromPlan, FromPlanReview, FromBrief, FromPlanMisfit, FromCodeReview, FromSlowTests}
+	sources := []Source{FromPlan, FromPlanReview, FromOwnCode, FromBrief, FromPlanMisfit, FromCodeReview, FromSlowTests}
 	severities := []Severity{High, Medium, Low}
 	var problems []string
 	for _, o := range items {

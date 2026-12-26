@@ -198,7 +198,7 @@ classDiagram
 | Status | waiting, planning, building, in_review, finished, stopped |
 | StopReason | contradicts_accepted, past_scope, public_interface, code_broken, step_failed_twice |
 | Op | add, change_body, change_signature, remove |
-| Source | plan, plan_review, brief, plan_misfit, code_review, slow_tests |
+| Source | plan, plan_review, own_code (code planned in place of an existing tool the PRD names, listed first at the end of the run), brief, plan_misfit, code_review, slow_tests |
 | Layer | domain, command, user_journey |
 
 The task order isn't here: it is read from the tasks' `blocked_by` links.

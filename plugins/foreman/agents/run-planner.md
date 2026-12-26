@@ -51,6 +51,7 @@ Every path is relative to the product's folder. Write each file with its whole p
 - **Tests come with the code.** Each brief writes its tests and the code that passes them. Write no brief, and no first wave, of failing tests: the run checks each brief by building it and running its test, so a test left failing fails its brief.
 - **Waves** number from 1. Briefs of a wave are built at the same time in one worktree, so no two share a file, and each builds and passes without the others of its wave. A brief that needs another's code goes in a later wave. A change that breaks callers takes those callers in the same brief.
 - **Every scenario is built** by some brief, where `tests` says it is proven.
+- **Use the tools the PRD names.** Read the PRD (`mason show <prd>`). Where it names an existing tool for something the task needs, plan on that tool. Plan code of your own in its place only when the tool can't do what a requirement asks, and then add an `open` item, `from` `own_code`, naming the tool and what it can't do: the end-of-run report lists these first. When the PRD names no tool and the code would do what a known tool does, say so in `open`.
 - **Stay inside the task.** Add no type, rename or widening it doesn't need. Point at existing patterns and helpers.
 
 ## Choices and stops

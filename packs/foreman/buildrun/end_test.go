@@ -72,6 +72,18 @@ func TestTheListShowsOpenItemsUnderTheirTask(t *testing.T) {
 	assert.FileExists(t, filepath.Join(string(run.Folder), "finished.json"))
 }
 
+func TestTheListShowsOwnCodeInPlaceOfAToolFirst(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.started(taskA)
+	p := plan()
+	p.Open = []buildrun.OpenItem{item(buildrun.FromPlan, "a page"), item(buildrun.FromOwnCode, "lychee can't\nread it")}
+	f.build(run, taskA, p)
+	f.finish(run, taskA, buildrun.CodeReview{})
+	_, list := f.end(run)
+	assert.Contains(t, list, "0 not built.\n\n## Own code in place of a tool the PRD names\n\n- task_aaaaaa (task_aaaaaa): lychee can't read it\n")
+	assert.Contains(t, list, "## Left open\n\n### task_aaaaaa (task_aaaaaa)\n\n- plan, low: a page\n")
+}
+
 func TestTheListShowsAPlanThatDidntFitAndABriefThatFailedTwice(t *testing.T) {
 	f := newFixture(t, nil)
 	run := f.started(taskA)

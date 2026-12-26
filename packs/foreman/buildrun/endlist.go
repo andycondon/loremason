@@ -17,13 +17,15 @@ var words = map[string]string{
 	string(StepFailedTwice):     "a step failed twice",
 	string(FromPlan):            "plan",
 	string(FromPlanReview):      "plan review",
+	string(FromOwnCode):         "own code",
 	string(FromBrief):           "brief",
 	string(FromPlanMisfit):      "plan misfit",
 	string(FromCodeReview):      "code review",
 	string(FromSlowTests):       "slow tests",
 }
 
-// endList writes, as Markdown for a person, how the run's tasks stand, which
+// endList writes, as Markdown for a person, how the run's tasks stand, where
+// the run wrote its own code in place of a tool the PRD names, which tasks
 // stopped and why, what they hold back, what each task left open, and the
 // decisions still to make.
 func (r *Run) endList(records *graph.Graph) (string, error) {
@@ -48,6 +50,21 @@ func (r *Run) endList(records *graph.Graph) (string, error) {
 	finished, stopped, notBuilt := r.count()
 	var b strings.Builder
 	fmt.Fprintf(&b, "# End of run %s\n\n%d of %d tasks finished, %d stopped, %d not built.\n", r.ID, finished, len(r.Tasks), stopped, notBuilt)
+
+	var own []string
+	for _, t := range tasks {
+		if t.Plan == nil {
+			continue
+		}
+		for _, o := range t.Plan.Open {
+			if o.From == FromOwnCode {
+				own = append(own, fmt.Sprintf("- %s: %s\n", name(t.Task), oneLine(o.Text)))
+			}
+		}
+	}
+	if len(own) > 0 {
+		b.WriteString("\n## Own code in place of a tool the PRD names\n\n" + strings.Join(own, ""))
+	}
 
 	if stopped > 0 {
 		b.WriteString("\n## Stopped\n\n")
@@ -92,7 +109,7 @@ func (r *Run) endList(records *graph.Graph) (string, error) {
 			fmt.Fprintf(&b, "- %s\n", name(id))
 		}
 	}
-	if stopped == 0 && open.Len() == 0 && len(decisions) == 0 {
+	if stopped == 0 && len(own) == 0 && open.Len() == 0 && len(decisions) == 0 {
 		b.WriteString("\nNothing was left open.\n")
 	}
 	return b.String(), nil
@@ -142,7 +159,8 @@ func (t *TaskState) leftOpen() []string {
 		}
 	}
 	if t.Plan != nil {
-		items(t.Plan.Open)
+		// Own code in place of a tool has a list of its own.
+		items(slices.DeleteFunc(slices.Clone(t.Plan.Open), func(o OpenItem) bool { return o.From == FromOwnCode }))
 	}
 	for _, r := range t.Briefs {
 		if r.Final() && !r.Passed {

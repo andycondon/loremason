@@ -124,6 +124,7 @@ type Source string
 const (
 	FromPlan       Source = "plan"
 	FromPlanReview Source = "plan_review"
+	FromOwnCode    Source = "own_code" // code planned in place of an existing tool the PRD names
 	FromBrief      Source = "brief"
 	FromPlanMisfit Source = "plan_misfit"
 	FromCodeReview Source = "code_review"
