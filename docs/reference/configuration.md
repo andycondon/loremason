@@ -139,7 +139,7 @@ Only `docs` is required, and `docs: {}` is enough. An unknown key is refused.
 | `areas` | The kind of page in some folders. Agents that write docs are told to go by it |
 | `areas[].paths` | Folders or pages from the repo's top level, or `.` for all of it. Required. The longest path that holds a page decides. A path listed twice, or outside the repo, is refused |
 | `areas[].kind` | `readme`, `guide`, `internals`, `runbook` or `reference`. Required |
-| `areas[].max_words` | A whole number of 1 or more. Default 2500, also for a page in no area |
+| `areas[].max_words` | A whole number of 1 or more. Default by kind: `guide` 600, `readme` and `internals` 1000, `reference` 1500. A `runbook` or a page in no area has 2500 |
 | `linters` | Commands to run from the repo's top level. One that exits with anything but 0 fails the check |
 | `linters[].name`, `linters[].run` | The linter's name, used once, and its shell command. Both required |
 | `linters[].warn_only` | `true` to only warn. Default `false` |

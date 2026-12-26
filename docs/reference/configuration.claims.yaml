@@ -1103,7 +1103,7 @@ claims:
         - file: cmd/foreman/main.go
           hash: fd8cd5c01a5b9fa4
         - file: cmd/foreman/docs.go
-          hash: 56c0f76f9404f9ba
+          hash: 3fa3a90daccd2b2b
         - file: cmd/foreman/lookup.go
           hash: f42105e8504caeb0
     - text: '| `LOREMASON_WORKSPACE` | The workspace to use. Refused when the folder has no `.loremason` folder. `mason init` ignores it, with a warning | The nearest workspace in this folder or above |'
@@ -1383,33 +1383,6 @@ claims:
         - file: packs/foreman/repoprofile/repoprofile.go
           name: checkAreas
           lines: "\t\tif !slices.Contains(kinds, a.Kind) {\n\t\t\tnames := make([]string, len(kinds))\n\t\t\tfor k, kind := range kinds {\n\t\t\t\tnames[k] = string(kind)\n\t\t\t}\n\t\t\tfault := \"is missing\"\n\t\t\tif !blank(string(a.Kind)) {\n\t\t\t\tfault = fmt.Sprintf(\"is %q\", a.Kind)\n\t\t\t}\n\t\t\treturn fmt.Errorf(\"docs.areas[%d].kind %s; give one of %s\", i, fault, strings.Join(names, \", \"))\n\t\t}"
-    - text: '| `areas[].max_words` | A whole number of 1 or more. Default 2500, also for a page in no area |'
-      basis: enforced
-      proofs:
-        - file: packs/foreman/repoprofile/repoprofile.go
-          lines: |-
-            // defaultWordLimit is the word limit of a page whose area sets none.
-            const defaultWordLimit = 2500
-
-            // KindOf is the kind of page, a path relative to the top level: that of the
-            // area whose path is the page or a folder above it, the longest such path
-            // deciding. It is "" when no area holds the page.
-            func (d Docs) KindOf(page string) Kind {
-            	return d.areaOf(page).Kind
-            }
-
-            // WordLimit is the most words page, a path relative to the top level, may
-            // have: the limit of the area that decides its kind, or 2500 when that area
-            // sets none or no area holds the page. A wider area's limit isn't taken.
-            func (d Docs) WordLimit(page string) int {
-            	if limit := d.areaOf(page).MaxWords; limit != nil {
-            		return *limit
-            	}
-            	return defaultWordLimit
-            }
-        - file: packs/foreman/repoprofile/repoprofile.go
-          name: checkAreas
-          lines: "\t\tif written, ok := fraction(limits[i]); ok {\n\t\t\treturn fmt.Errorf(\"docs.areas[%d].max_words is %s; give a whole number of 1 or more\", i, written)\n\t\t}\n\t\tif a.MaxWords != nil && *a.MaxWords < 1 {\n\t\t\treturn fmt.Errorf(\"docs.areas[%d].max_words is %d; give a number of 1 or more\", i, *a.MaxWords)\n\t\t}"
     - text: '| `linters` | Commands to run from the repo''s top level. One that exits with anything but 0 fails the check |'
       basis: enforced
       proofs:
@@ -1910,7 +1883,7 @@ claims:
         - file: cmd/mason/environment.go
           hash: 2c86d0796df7bcb5
         - file: packs/foreman/repoprofile/repoprofile.go
-          hash: d0bd82f552466c5c
+          hash: f67dc6c2c6fdab38
     - text: Nothing checks more than that.
       basis: enforced
       proofs:
@@ -1918,3 +1891,31 @@ claims:
           hash: 05d4eed7211d0d52
         - file: packs/foreman/toolset/product.go
           hash: 11f34458c933982b
+    - text: '| `areas[].max_words` | A whole number of 1 or more. Default by kind: `guide` 600, `readme` and `internals` 1000, `reference` 1500. A `runbook` or a page in no area has 2500 |'
+      basis: enforced
+      proofs:
+        - file: packs/foreman/repoprofile/repoprofile.go
+          lines: |-
+            // kindWordLimits are the word limits of the kinds that have one of their own,
+            // for a page whose area sets none.
+            var kindWordLimits = map[Kind]int{"readme": 1000, "guide": 600, "internals": 1000, "reference": 1500}
+
+            // defaultWordLimit is the word limit of any other page: a runbook, which must
+            // give every step, or a page no area holds.
+            const defaultWordLimit = 2500
+        - file: packs/foreman/repoprofile/repoprofile.go
+          name: Docs.WordLimit
+          lines: |-
+            func (d Docs) WordLimit(page string) int {
+            	area := d.areaOf(page)
+            	if area.MaxWords != nil {
+            		return *area.MaxWords
+            	}
+            	if limit, ok := kindWordLimits[area.Kind]; ok {
+            		return limit
+            	}
+            	return defaultWordLimit
+            }
+        - file: packs/foreman/repoprofile/repoprofile.go
+          name: checkAreas
+          lines: "\t\tif written, ok := fraction(limits[i]); ok {\n\t\t\treturn fmt.Errorf(\"docs.areas[%d].max_words is %s; give a whole number of 1 or more\", i, written)\n\t\t}\n\t\tif a.MaxWords != nil && *a.MaxWords < 1 {\n\t\t\treturn fmt.Errorf(\"docs.areas[%d].max_words is %d; give a number of 1 or more\", i, *a.MaxWords)\n\t\t}"

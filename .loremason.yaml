@@ -2,12 +2,13 @@
 docs:
   # A page is for one kind of reader. guide/ says how to get something done;
   # internals/ says what happens underneath, for whoever wants to know;
-  # reference/ is for looking something up.
+  # reference/ is for looking something up. Each kind has its own word limit,
+  # which `foreman docs --help` gives.
   areas:
-    - {paths: [docs/guide], kind: guide, max_words: 600}
-    - {paths: [docs/internals], kind: internals, max_words: 1000}
-    - {paths: [docs/reference], kind: reference, max_words: 1500}
-    - {paths: [README.md], kind: readme, max_words: 1000}
+    - {paths: [docs/guide], kind: guide}
+    - {paths: [docs/internals], kind: internals}
+    - {paths: [docs/reference], kind: reference}
+    - {paths: [README.md], kind: readme}
   # Each program has to be on the PATH: the markdown toolset's install line gets
   # them. Links to the web aren't followed.
   linters:
@@ -31,9 +32,8 @@ docs:
     - {name: sparky, run: go run ./cmd/sparky}
     - {name: foreman, run: go run ./cmd/foreman}
   # docs/context-graph/03-implementation.md names this flag on purpose, to say
-  # it is refused. Write each entry as the
-  # check prints it, not as the page writes it: the pages write
-  # `mason new task --tracked-in`, which the check prints as
+  # it is refused. Write each entry as the check prints it, not as the page
+  # writes it: the page writes `mason new task --tracked-in`, which it prints as
   # `mason new --tracked-in`, and only that entry takes effect.
   pass_over:
     - mason new --tracked-in

@@ -1180,19 +1180,6 @@ claims:
         - file: plugins/foreman/skills/recheck-docs/SKILL.md
           name: '## 3. Correct what it reports'
           lines: '2. Start `foreman:doc-writer` with its correct job: the repo''s folder, the page''s path and the checker''s numbered list as it stands.'
-    - text: '| `foreman:doc-checker` | Checks a docs page against the code, and saves its claims | `foreman:write-doc`, `foreman:recheck-docs` |'
-      basis: told
-      proofs:
-        - file: plugins/foreman/agents/doc-checker.md
-          lines: |-
-            name: doc-checker
-            description: Checks what a docs page says against the code, without having written it, and saves the claims that hold. It does a full check of the page, a recheck of the claims a change made doubtful, or a read of corrected sentences only, and reports what is wrong, missing, misleading or claimed too strongly. It has no tool for editing files and is told never to change the page.
-        - file: plugins/foreman/skills/write-doc/SKILL.md
-          name: '## 3. Check the page'
-          lines: 'Start one `foreman:doc-checker`, on Opus, for a full check, however long the page is. Give it the repo''s folder, the page''s path and nothing the writer said: no notes, questions, doubts or reasons.'
-        - file: plugins/foreman/skills/recheck-docs/SKILL.md
-          name: '## 2. Recheck the page'
-          lines: 'Start one `foreman:doc-checker`, on Sonnet: name the model, because the agent''s own default is another. Ask for its recheck and give it:'
     - text: '`foreman:build`, `foreman:draft-change-contract` and the review skills of foreman and sparky, except `foreman:review-task`, also need the `loremason` plugin, because they use its reviewer.'
       basis: told
       proofs:
@@ -1259,3 +1246,19 @@ claims:
             ```sh
             foreman docs rechecked <page> --listed <n> --changed <n> --tokens <n>
             ```
+    - text: '| `foreman:doc-checker` | Checks a docs page against the code and saves its claims, or reads several pages together | `foreman:write-doc`, `foreman:recheck-docs` |'
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/doc-checker.md
+          lines: |-
+            name: doc-checker
+            description: Checks what a docs page says against the code, without having written it, and saves the claims that hold. It does a full check of the page, a recheck of the claims a change made doubtful, a read of corrected sentences only, or one read of several pages together, and reports what is wrong, missing, misleading or claimed too strongly. It has no tool for editing files and is told never to change the page.
+        - file: plugins/foreman/skills/write-doc/SKILL.md
+          name: '## 3. Check the page'
+          lines: 'Start one `foreman:doc-checker`, on Opus, for a full check, however long the page is. Give it the repo''s folder, the page''s path and nothing the writer said: no notes, questions, doubts or reasons.'
+        - file: plugins/foreman/skills/write-doc/SKILL.md
+          name: '## Several pages'
+          lines: 1. When every page has been corrected, start one new `foreman:doc-checker`, on Opus, to read the set. Give it the repo's folder and the paths of the README, the pages written and the pages of the same kinds they link to or that link to them.
+        - file: plugins/foreman/skills/recheck-docs/SKILL.md
+          name: '## 2. Recheck the page'
+          lines: 'Start one `foreman:doc-checker`, on Sonnet: name the model, because the agent''s own default is another. Ask for its recheck and give it:'

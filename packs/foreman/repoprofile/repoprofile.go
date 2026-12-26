@@ -56,7 +56,12 @@ type Area struct {
 	MaxWords *int     `yaml:"max_words"` // the word limit of each page it holds; nil when none is given
 }
 
-// defaultWordLimit is the word limit of a page whose area sets none.
+// kindWordLimits are the word limits of the kinds that have one of their own,
+// for a page whose area sets none.
+var kindWordLimits = map[Kind]int{"readme": 1000, "guide": 600, "internals": 1000, "reference": 1500}
+
+// defaultWordLimit is the word limit of any other page: a runbook, which must
+// give every step, or a page no area holds.
 const defaultWordLimit = 2500
 
 // KindOf is the kind of page, a path relative to the top level: that of the
@@ -67,11 +72,15 @@ func (d Docs) KindOf(page string) Kind {
 }
 
 // WordLimit is the most words page, a path relative to the top level, may
-// have: the limit of the area that decides its kind, or 2500 when that area
-// sets none or no area holds the page. A wider area's limit isn't taken.
+// have: the limit of the area that decides its kind or, when that area sets
+// none, its kind's own. A wider area's limit isn't taken.
 func (d Docs) WordLimit(page string) int {
-	if limit := d.areaOf(page).MaxWords; limit != nil {
-		return *limit
+	area := d.areaOf(page)
+	if area.MaxWords != nil {
+		return *area.MaxWords
+	}
+	if limit, ok := kindWordLimits[area.Kind]; ok {
+		return limit
 	}
 	return defaultWordLimit
 }

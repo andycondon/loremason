@@ -1431,7 +1431,7 @@ claims:
         - file: cmd/foreman/main.go
           hash: fd8cd5c01a5b9fa4
         - file: cmd/foreman/docs.go
-          hash: 56c0f76f9404f9ba
+          hash: 3fa3a90daccd2b2b
         - file: cmd/foreman/docssave.go
           hash: 1a01d7f042d2d59c
         - file: cmd/foreman/docsdue.go
@@ -1929,7 +1929,46 @@ claims:
             	return commit, nil
             }
         - file: cmd/foreman/docs.go
-          hash: 56c0f76f9404f9ba
+          name: runDocsCheck
+          lines: |-
+            func runDocsCheck(env *cli.Env) error {
+            	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+            	defer stop()
+            	top, profile, err := repoprofile.Find(".")
+            	if err != nil {
+            		return err
+            	}
+            	docs := profile.Docs
+            	pages, err := readPages(top)
+            	if err != nil {
+            		return err
+            	}
+            	files, err := docsFiles(top)
+            	if err != nil {
+            		return err
+            	}
+            	report, err := docscheck.Check(ctx, top, docs, docsShell)
+            	if err != nil {
+            		return err
+            	}
+            	commands, err := docscheck.Commands(ctx, top, pages, docs.Programs, docs.PassOver, docsShell)
+            	if err != nil {
+            		return err
+            	}
+            	report.Findings = slices.Concat(report.Findings, docscheck.Paths(pages, files, docs.PassOver), commands,
+            		docscheck.Runbooks(pages, docs), docscheck.Length(pages, docs))
+            	for _, f := range report.Findings {
+            		kind := "failed"
+            		if f.Warning {
+            			kind = "warning"
+            		}
+            		fmt.Fprintf(env.Stdout, "%s: %s\n%s\n", f.From, kind, strings.TrimSuffix(f.Text, "\n"))
+            	}
+            	if report.Failed() {
+            		return cli.ErrFailed
+            	}
+            	return nil
+            }
     - text: '[How the code is organised](code-layout.md) describes the packages.'
       basis: enforced
       proofs:

@@ -18,6 +18,7 @@ At every start of `foreman:doc-writer` and `foreman:doc-checker`, pass the repo'
 
 - **Full check alone:** `check <page>`, or words such as "fully check <page>". A page that exists, named with no request to change it, is treated the same way. Do steps 3 to 5, and start no writer unless the check finds something wrong.
 - **A page to write:** anything else. Do steps 2 to 5.
+- **Several pages:** do steps 2 to 4 for each, then [read them together](#several-pages) before step 5.
 - **No page can be told from the request, or it leaves open which repo is meant:** ask which page, in which repo, and wait for the answer.
 
 ## 2. Write the page
@@ -45,6 +46,14 @@ A round is one correction and one read of it.
 
 When its reply gives a new claims list, that is the one to keep. If it still reports something, do one more round. After two rounds, what is left goes to the person.
 
+## Several pages
+
+Pages that are each right can still contradict each other, use one word for two things or promise what another page doesn't say. A check of one page can't see that.
+
+1. When every page has been corrected, start one new `foreman:doc-checker`, on Opus, to read the set. Give it the repo's folder and the paths of the README, the pages written and the pages of the same kinds they link to or that link to them.
+2. Pass each report to `foreman:doc-writer`, with its correct job, for the page that needs the change. When a report is a choice between two names or two setups, choose the one the README uses, and give every writer the same one.
+3. Have the sentences that changed read as in step 4, one round for each page.
+
 ## 5. End
 
 Run `foreman docs due`. It should list none of this page's claims; when it lists one, the claims aren't saved for the page as it now is.
@@ -57,6 +66,7 @@ Tell the person:
 - what the checker couldn't settle or didn't reach;
 - whether the claims were saved;
 - the findings of `foreman docs check` left on this page or others, or why it couldn't run;
+- for several pages, what reading them together found, and what was left;
 - for a page that was written, the kind the writer gave it, the claims it was least sure of and the mistakes it saw elsewhere.
 
 Never call a page fully checked when a checker stopped early or the claims weren't saved. Say which it was, and offer another full check.
