@@ -144,8 +144,8 @@ Before you merge a change to what someone sees, run the `foreman:recheck-docs` s
 
 The README's pictures are drawn by [`tools/pictures.py`](../tools/pictures.py), in a light and a dark version each. Change the script, never an SVG, and run `python3 tools/pictures.py`. It writes nothing when a text colour on its list is too faint to read, so add any new colour to that list.
 
-- **The theme is masonry,** after the mascot: records are stones, and what holds the rest up sits below it or is the keystone.
-- **Amber marks what is yours or needs you:** a decision, or work to look at again. Blue is for the other records and the agents' work.
+- **The theme is masonry,** after the name: records are stones, and what holds the rest up sits below it or is the keystone.
+- **Amber marks what a person decides or has to look at:** a decision, or work to look at again. Blue is for the other records and the agents' work.
 - **Few words.** Someone should get the point in five seconds, on a phone too.
 - **Output is real,** and may be shortened. Show what a person gets by just talking to Claude.
 
