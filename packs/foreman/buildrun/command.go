@@ -35,6 +35,10 @@ func tail(s string) string {
 	return s[i:]
 }
 
+// noTestRan ends the failure of a brief whose test command passed without
+// running a test.
+const noTestRan = "No test ran, so nothing is proven. Is the test committed, under the name the command gives?"
+
 // failureOf says how a command failed: what failed, then the end of its
 // output, or the runner's error when it printed nothing.
 func failureOf(what, output string, err error) string {

@@ -1,0 +1,153 @@
+# How a build run works
+
+A build run takes a PRD (product requirements document) you've accepted and leaves the code for it on a branch for you to merge. To use one, read [Building from a PRD](../guide/build-runs.md).
+
+## How it works
+
+A script, a set of *agents* and a command called `mason run` share the work. Yellow is for agents and blue for `mason run`, here and below.
+
+```mermaid
+flowchart LR
+  script["<b>Script</b><br/>sets the order<br/>of the steps"]
+  agents["<b>Agents</b><br/>plan, write code<br/>and review it"]:::agent
+  small["<b>Small agent</b><br/>runs a command"]:::agent
+  mason["<b>mason run</b><br/>tests the work,<br/>keeps records"]:::mason
+  branch[("Branch<br/>with the code")]
+  script -->|starts| agents -->|commit to| branch
+  agents -->|"save plans<br/>with"| mason
+  script -->|starts| small -->|runs| mason
+  mason -->|"tests a<br/>copy of"| branch
+  small -.->|"passes back<br/>the result"| script
+  classDef agent fill:#ffe9bf,stroke:#b37400,color:#111
+  classDef mason fill:#cfe3ff,stroke:#2f6db5,color:#111
+```
+
+Agents do say how their work went, but the run doesn't go by that. `mason run` tests the code itself, and it refuses to mark a task finished unless its own records show that the tests passed.
+
+The script can only start agents. That's why a small one stands between it and `mason run`.
+
+### From a PRD to tasks
+
+The task writer, an agent, splits the PRD by outcome, so a task is something that will be true for somebody once it's done. It describes that in a few concrete situations, called *scenarios*. This is one from a real task:
+
+```gherkin
+Scenario: A promoted task whose issue is open
+  Given a promoted task whose issue is open
+  When mason pages runs
+  Then the task's line under Tasks ends with "open", followed by a link to the issue
+```
+
+The run accepts the tasks without waiting for you. Nothing checks that together they cover the whole PRD.
+
+The task writer also notes which tasks need another one first, and they're built one at a time in that order. A task is planned only when its turn comes, so its planner sees the code the earlier ones left.
+
+### The steps of a task
+
+In this diagram and the next, a rectangle with no colour takes both agents and `mason run`.
+
+```mermaid
+flowchart TD
+  subgraph planning["Planning"]
+    direction LR
+    draft["Draft a plan"]:::agent --> planreview["Review<br/>the plan"]:::agent --> save["Fix and save<br/>the plan"]:::agent
+  end
+  build["Write and check<br/>the code, part<br/>by part"]
+  subgraph testing["Testing"]
+    direction LR
+    suite["Full test suite"]:::mason -->|fails| repair["One repair"]:::agent --> again["Full test suite<br/>again"]:::mason
+  end
+  subgraph reviewing["Reviewing"]
+    direction LR
+    mutation["Mutation test,<br/>for Go"]:::mason --> slow["Slow tests,<br/>if separate"]:::mason --> review["Review<br/>the code"]:::agent
+  end
+  fixes["Build and check<br/>fixes, then test<br/>as before"]
+  done(["Finished"])
+  stopped(["Stopped"])
+  planning --> build --> testing
+  testing -->|passes| reviewing
+  testing -->|"still fails"| stopped
+  reviewing -->|"something to fix"| fixes
+  reviewing -->|"nothing to fix"| done
+  fixes -->|passes| done
+  fixes -->|"still fails"| stopped
+  classDef agent fill:#ffe9bf,stroke:#b37400,color:#111
+  classDef mason fill:#cfe3ff,stroke:#2f6db5,color:#111
+  style planning fill:none,stroke:#888
+  style testing fill:none,stroke:#888
+  style reviewing fill:none,stroke:#888
+```
+
+### Planning
+
+An agent called the planner decides what will change in the code, and cuts the work into *briefs*. A brief is a set of instructions for one implementer, the agent that writes the code. It says what to build and where, which scenarios to prove and which test command to run.
+
+The plan's reviewer is told to report only serious faults, such as a scenario that no brief builds or no test proves.
+
+`mason run` refuses a plan that names no test for a scenario. Whether the test is any good is left to the reviewers.
+
+### Building and checking a wave
+
+A *wave* is a set of briefs that implementers build at the same time. A brief that needs another's code goes in a later wave. The task above had three briefs.
+
+```mermaid
+flowchart TD
+  first["Wave 1: brief 1,<br/>built and<br/>checked alone"]
+  subgraph folder["Wave 2, in one shared folder"]
+    direction LR
+    two["Implementer<br/>of brief 2"]:::agent ~~~ three["Implementer<br/>of brief 3"]:::agent
+  end
+  subgraph copy["Each brief, on a fresh copy of the branch"]
+    direction LR
+    compile["Does it compile?<br/>(for Go)"]:::mason --> test["Does its own<br/>test pass?"]:::mason
+  end
+  again["New implementer,<br/>stronger model"]:::agent
+  built(["Brief is built"])
+  failed(["Brief has failed,<br/>task goes on"])
+  first --> folder -->|"when both have finished"| copy
+  copy -->|passes| built
+  copy -->|"fails once"| again -->|"checked again"| copy
+  copy -->|"fails twice"| failed
+  classDef agent fill:#ffe9bf,stroke:#b37400,color:#111
+  classDef mason fill:#cfe3ff,stroke:#2f6db5,color:#111
+  style folder fill:none,stroke:#888
+  style copy fill:none,stroke:#888
+```
+
+The implementers in a wave share one folder, so `mason run` refuses a plan that gives two of them the same file. They're told to keep to their own files, but nothing stops them from going further.
+
+The fresh copy has only what was committed, so a brief can fail there because its code or its test needs a file that nobody committed. For Go, a brief also fails when its test command runs no test at all, such as when the test was never committed.
+
+If a brief fails twice, its commits stay on the branch. The task can still finish if the full test suite passes, and the failed brief goes on the list you get at the end.
+
+### Testing and reviewing the whole task
+
+Once the suite passes, a Go task gets one *mutation test*. A tool makes small changes to the task's lines and lists those that no fast test noticed, for the reviewer to read.
+
+Some products have a separate command for their slow tests. A failure there doesn't start a repair or stop the task. The planner gets it along with the review's findings, and the task can finish with it on the list at the end.
+
+A reviewer then compares the commits with the task and the plan. The planner decides which findings to fix. Nobody reviews the fixes.
+
+### When a task stops
+
+The planner can stop a task for three reasons: it would contradict a decision or requirement you've accepted, it goes beyond the PRD, or it changes a public interface that the PRD doesn't mention. The run itself also stops a task if an agent gives no usable answer twice in a row.
+
+Tasks that depend on the stopped one aren't built. The others are. The stopped task's commits stay on the branch, so if they broke the tests, the next task runs into that failure.
+
+### Starting again
+
+`mason run` saves the result of each check in a small file for the task, and reads those files when you start the run again.
+
+What a task keeps depends on how far it had got.
+
+```mermaid
+flowchart LR
+  planning(["Being planned"]) --> over(["Starts over"])
+  building(["Being built"]) --> keeps(["Keeps its plan<br/>and the briefs<br/>that passed"])
+  review(["In review"]) --> code(["Keeps its code,<br/>is tested and<br/>reviewed again"])
+```
+
+A stopped task continues by the same rules. If the run was cut off during a task, uncommitted changes are thrown away.
+
+## Where to look in the code
+
+Start with `plugins/foreman/skills/build/build.workflow.js`, which has the order of the steps and what the agents are asked. The agents' standing instructions are in `plugins/foreman/agents/`, except the reviewer's, in `plugins/core/agents/reviewer.md`. `packs/foreman/buildrun/` has the checking and the saved state.

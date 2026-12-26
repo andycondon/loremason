@@ -50,6 +50,10 @@ func fails(output string) func(buildrun.Path) (string, error) {
 	return func(buildrun.Path) (string, error) { return output, errors.New("exited: exit status 1") }
 }
 
+func prints(output string) func(buildrun.Path) (string, error) {
+	return func(buildrun.Path) (string, error) { return output, nil }
+}
+
 const kit = `name: kit
 files: ["*.k"]
 install: kit-install
@@ -345,6 +349,27 @@ func TestACheckThatOnlyWarnsAndCantBeRunIsAWarning(t *testing.T) {
 	_, got := b.check(warningKit(t))
 	assert.True(t, got["b1"].Passed, got["b1"].Failure)
 	assert.Equal(t, "check failed:\nexited: exit status 1", got["b1"].Warning)
+}
+
+// A brief's test command passes, but the test it names isn't in the code.
+func TestABriefWhoseTestCommandRunsNoTestFails(t *testing.T) {
+	ts, err := toolset.Parse([]byte(kit + "no_tests: {none: '^none', some: '^ran'}\n"))
+	require.NoError(t, err)
+	c, err := toolset.NewCatalogue(ts)
+	require.NoError(t, err)
+	tools, err := toolset.ForProduct("app", []workspace.ToolsetUse{{Toolset: "kit", Paths: []string{"."}}}, c)
+	require.NoError(t, err)
+	b := newBuilding(t, nil)
+	b.commit("b1", map[string]string{"a.k": "1"})
+	b.commit("b2", map[string]string{"b.k": "1"})
+	b.shell.cmds["test a"] = prints("none in a\n")
+	b.shell.cmds["test b"] = prints("none in a\nran 1 in b\n")
+
+	_, got := b.check(tools)
+
+	assert.False(t, got["b1"].Passed)
+	assert.Equal(t, "test failed:\nnone in a\nNo test ran, so nothing is proven. Is the test committed, under the name the command gives?", got["b1"].Failure)
+	assert.True(t, got["b2"].Passed, got["b2"].Failure)
 }
 
 func TestOnlyABriefsOwnTestRunsWhereNoToolsetCoversItsFiles(t *testing.T) {

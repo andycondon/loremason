@@ -111,6 +111,9 @@ func TestParseRefuses(t *testing.T) {
 		{"fixer named like a step", "name: tidy", "name: format", "fixers[0]: format is the name of a step; give the fixer another name"},
 		{"fixer named symbols", "name: tidy", "name: symbols", "fixers[0]: symbols is the name of a step; give the fixer another name"},
 		{"fixer named lookup", "name: tidy", "name: lookup", "fixers[0]: lookup is the name of a step; give the fixer another name"},
+		{"no_tests without some", "install: i", "install: i\nno_tests: {none: a}", "no_tests: `some` is missing"},
+		{"no_tests without none", "install: i", "install: i\nno_tests: {some: a}", "no_tests: `none` is missing"},
+		{"bad no_tests pattern", "install: i", "install: i\nno_tests: {none: '(', some: a}", "no_tests.none: "},
 		{"two fixers alike", "  - {name: tidy, run: r}", "  - {name: tidy, run: r}\n  - {name: tidy, run: r2}", "fixers[1]: x already has a tool named tidy"},
 	}
 	for _, c := range cases {
@@ -190,6 +193,37 @@ func TestShippedGoGivesEachGateStepAndItsFixers(t *testing.T) {
 		assert.Equal(t, toolset.RoleFixer, tl.Role, name)
 		assert.Equal(t, toolset.Command(cmd), tl.Command, name)
 	}
+}
+
+func TestShippedGoTellsWhenNoTestRan(t *testing.T) {
+	c, err := toolset.Shipped()
+	require.NoError(t, err)
+	golang, ok := c.Lookup("go")
+	require.True(t, ok)
+
+	for name, tc := range map[string]struct {
+		output string // as go test prints it
+		want   bool
+	}{
+		"no test of that name":       {"ok  \tx/a\t0.005s [no tests to run]\n", true},
+		"the same, cached":           {"ok  \tx/a\t(cached) [no tests to run]\n", true},
+		"the same, verbose":          {"testing: warning: no tests to run\nPASS\nok  \tx/a\t0.003s [no tests to run]\n", true},
+		"a package with no tests":    {"?   \tx/c\t[no test files]\n", true},
+		"none in any package":        {"ok  \tx/a\t0.005s [no tests to run]\n?   \tx/c\t[no test files]\n", true},
+		"some in one package":        {"ok  \tx/a\t0.005s\nok  \tx/b\t0.008s [no tests to run]\n?   \tx/c\t[no test files]\n", false},
+		"some, listed last":          {"?   \tx/c\t[no test files]\nok  \tx/d\t0.005s\n", false},
+		"some, with coverage":        {"ok  \tx/a\t0.004s\tcoverage: [no statements]\n", false},
+		"nothing about any test run": {"checked 3 scripts\n", false},
+		"nothing printed":            {"", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.want, golang.RanNoTest(tc.output))
+		})
+	}
+}
+
+func TestAToolsetWithoutNoTestsNeverTellsThatNoneRan(t *testing.T) {
+	assert.False(t, kit(t, "alpha").RanNoTest("ok  \tx/a\t0.005s [no tests to run]\n"))
 }
 
 func TestShippedMarkdownHasTheDocsCheckItsFixerAndSymbols(t *testing.T) {

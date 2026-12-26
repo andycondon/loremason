@@ -1,5 +1,10 @@
 # How this repo is checked: `foreman docs check` goes by it.
 docs:
+  # A page is for one kind of reader. guide/ says how to get something done;
+  # internals/ says what happens underneath, for whoever wants to know.
+  areas:
+    - {paths: [docs/guide], kind: guide, max_words: 600}
+    - {paths: [docs/internals], kind: internals, max_words: 1000}
   # Each program has to be on the PATH: the markdown toolset's install line gets
   # them. Links to the web aren't followed.
   linters:
@@ -29,7 +34,3 @@ docs:
   # `mason new --tracked-in`, and only that entry takes effect.
   pass_over:
     - mason new --tracked-in
-    # Pages that only the doc checker's eval has.
-    - docs/how-it-works/build-runs.md
-    - docs/how-it-works/build-runs.claims.yaml
-    - docs/how-it-works/staying-current.md

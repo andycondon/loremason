@@ -45,7 +45,7 @@ flowchart TD
   classDef think fill:#ffe9bf,stroke:#b37400,color:#111
 ```
 
-Each brief writes its own tests with its code: there is no first wave of failing tests. When the review's findings lead to no fix brief, the task finishes on the check it already had.
+Each brief writes its own tests with its code: there is no first wave of failing tests. A brief whose test command passes without running a single test fails its check, when the toolset gives the lines to tell by (`no_tests`; only `go` does). When the review's findings lead to no fix brief, the task finishes on the check it already had.
 
 A brief's one retry goes to a stronger model than its first try. A brief that fails its retry doesn't stop the task by itself. Its commits stay, and `check-task` decides: broken code stops the task, and anything less goes on the end-of-run list.
 

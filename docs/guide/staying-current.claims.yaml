@@ -1,0 +1,567 @@
+# foreman docs save writes this file; don't edit it by hand.
+page: docs/guide/staying-current.md
+claims:
+    - text: When a requirement changes, the tasks and plans built on it may be wrong.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '      implements: {to: [requirement], propagates: true}'
+        - file: schema/types.yaml
+          lines: '      derived_from: {to: [task], propagates: true, one_in_force: true}'
+        - file: schema/types.yaml
+          lines: '#                   propagates: a change in the target means this record needs a re-check,'
+    - text: loremason can list them for you, so that you or Claude can look at them again.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/query.go
+          name: staleCmd
+          lines: |-
+            var staleCmd = &cli.Command{
+            	Name:    "stale",
+            	Summary: "list the links that need a re-check, grouped by the record that changed: stale pins, reopened or orphaned commitments, doubted beliefs, sources acknowledged again",
+            	Setup: func(*flag.FlagSet) cli.Action {
+            		return query(func(x *index.Index, _ []string, w io.Writer) error {
+            			changes, err := x.Stale()
+            			printRechecks(w, recordFormat{}, changes, "")
+            			return err
+            		})
+            	},
+            }
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: "\tif e.State.Pin != nil && e.Target.Current() != nil &&\n\t\t(e.State.Pin.Rev != e.Target.Current().Rev || e.State.Pin.FP != e.Target.Fingerprint()) {\n\t\tc |= Stale\n\t}"
+    - text: The examples come from a project about `validate`, a program that checks the files in a folder.
+      basis: enforced
+      proofs:
+        - file: testdata/worked-example/graph/requirement/req_5txk3a.md
+          lines: |-
+            id: req_5txk3a
+            title: Unreadable files are reported clearly
+            statement: validate reports unreadable files clearly
+        - file: testdata/worked-example/graph/prd/prd_4e8gam.md
+          lines: People run validate on folders they don't control. It should always finish.
+    - text: 'Ask Claude what is out of date, or run this in your workspace:'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/recheck/SKILL.md
+          lines: 'description: Re-check a record whose link target changed, ending in a drop, a retarget, a quiet "still holds", or a revision. Use when `mason stale` or `mason where` lists a link needing a re-check.'
+        - file: cmd/mason/query.go
+          name: staleCmd
+          lines: |-
+            var staleCmd = &cli.Command{
+            	Name:    "stale",
+            	Summary: "list the links that need a re-check, grouped by the record that changed: stale pins, reopened or orphaned commitments, doubted beliefs, sources acknowledged again",
+            	Setup: func(*flag.FlagSet) cli.Action {
+            		return query(func(x *index.Index, _ []string, w io.Writer) error {
+            			changes, err := x.Stale()
+            			printRechecks(w, recordFormat{}, changes, "")
+            			return err
+            		})
+            	},
+            }
+    - text: Each entry starts with the record that changed.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/query.go
+          name: printRechecks
+          lines: "\tfor _, c := range changes {\n\t\trev := \"\"\n\t\tif c.Revision > 0 {\n\t\t\trev = fmt.Sprintf(\"  r%d\", c.Revision)\n\t\t}\n\t\tfmt.Fprintf(w, \"%s%s%s\\n\", indent, f.line(c.Target), rev)"
+        - file: internal/index/query.go
+          name: Index.recheck
+          lines: "\t\tif n := len(out); n == 0 || out[n-1].Target.ID != t.ID {\n\t\t\tout = append(out, Change{Target: t, Revision: rev})\n\t\t}"
+    - text: 'Indented below it is the work that needs another look (shortened here):'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/query.go
+          name: printRechecks
+          lines: "\t\tfor _, l := range c.Links {\n\t\t\tfmt.Fprintf(w, \"%s  %s  %s  (%s)\\n\", indent, l.Field, f.linkLine(l.Link), concernReasons(l.Concerns, c.Target))\n\t\t}"
+    - text: req_5txk3a  requirement  accepted  Unreadable files are reported clearly  r2
+      basis: enforced
+      proofs:
+        - file: cmd/mason/query.go
+          name: printRechecks
+          lines: "\t\trev := \"\"\n\t\tif c.Revision > 0 {\n\t\t\trev = fmt.Sprintf(\"  r%d\", c.Revision)\n\t\t}\n\t\tfmt.Fprintf(w, \"%s%s%s\\n\", indent, f.line(c.Target), rev)"
+        - file: internal/words/words.go
+          name: RecordLine
+          lines: |-
+            func RecordLine(id, typ, status, title string) string {
+            	return fmt.Sprintf("%s  %s  %s  %s", id, typ, OrDash(status), title)
+            }
+        - file: testdata/worked-example/graph/requirement/req_5txk3a.md
+          lines: |-
+            id: req_5txk3a
+            title: Unreadable files are reported clearly
+    - text: implements  task_9w4hzd  task  accepted  Report unreadable files clearly  (stale)
+      basis: enforced
+      proofs:
+        - file: cmd/mason/query.go
+          name: printRechecks
+          lines: "\t\tfor _, l := range c.Links {\n\t\t\tfmt.Fprintf(w, \"%s  %s  %s  (%s)\\n\", indent, l.Field, f.linkLine(l.Link), concernReasons(l.Concerns, c.Target))\n\t\t}"
+        - file: cmd/mason/query.go
+          name: concernReasons
+          lines: "\t\tdefault:\n\t\t\twhy = append(why, f.String())"
+        - file: testdata/worked-example/graph/task/task_9w4hzd.md
+          lines: |-
+            id: task_9w4hzd
+            title: Report unreadable files clearly
+            status: accepted
+            part_of: ini_2m8vqe
+            implements: [req_5txk3a]
+    - text: '`mason where <initiative>` shows the same list for one initiative, under "needs a re-check".'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/where.go
+          name: printView
+          lines: "\tsection(w, registry.FixedWhereHeadings.Recheck, len(v.Recheck), func() {\n\t\tprintRechecks(w, f, v.Recheck, \"  \")\n\t})"
+        - file: internal/index/query.go
+          lines: |-
+            func (x *Index) Stale() ([]Change, error) { return x.recheck("") }
+
+            // recheck returns the links with a concern, grouped by their target, whose
+            // source is a member of the initiative; an empty ini means every link.
+            func (x *Index) recheck(ini string) ([]Change, error) {
+            	rows, err := x.db.Query(`SELECT t.id, t.type, `+titleCol("t")+`, t.status, t.path, COALESCE(t.revision, 0),
+            		e.name, e.pinned_rev, e.pinned_fp, e.concerns, s.id, s.type, `+titleCol("s")+`, s.status, s.path
+            		FROM edges e JOIN nodes t ON t.id = e.dst JOIN nodes s ON s.id = e.src
+            		WHERE e.concerns != 0 AND (? = '' OR e.src IN (SELECT id FROM members WHERE initiative = ?))
+            		ORDER BY t.id, s.id, e.name`, ini, ini)
+        - file: internal/registry/registry.go
+          name: FixedWhereHeadings
+          lines: var FixedWhereHeadings = WhereHeadings{"stage", "loose ideas", "in progress", "next up", "blocked", "promoted", "open questions", "needs a re-check", "notes"}
+    - text: You have to ask.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/sync.go
+          hash: b057273ae78aa9d8
+        - file: cmd/mason/validate.go
+          hash: c5fea09fb6d8a36b
+        - file: plugins/core/hooks/session-start
+          hash: 30a4566b02dc7567
+    - text: The everyday commands, `mason sync` and `mason validate`, don't show this list.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/sync.go
+          hash: b057273ae78aa9d8
+        - file: cmd/mason/validate.go
+          hash: c5fea09fb6d8a36b
+    - text: Ask Claude to "re-check what `mason stale` lists".
+      basis: told
+      proofs:
+        - file: plugins/core/skills/recheck/SKILL.md
+          lines: 'description: Re-check a record whose link target changed, ending in a drop, a retarget, a quiet "still holds", or a revision. Use when `mason stale` or `mason where` lists a link needing a re-check.'
+    - text: Its skill for this, `loremason:recheck`, tells it to read each piece of work against the change, then either record why the work is still right or revise it.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/recheck/SKILL.md
+          name: '# Re-check a stale link'
+          lines: '1. Read the change: `mason recheck <record> <target>`. The record is the one holding the link; the target is the one that changed (`mason stale` groups its lines under the target). It prints what the target''s claim was when the record pinned it and what it is now, and writes nothing. Read the record against it.'
+        - file: plugins/core/skills/recheck/SKILL.md
+          name: '# Re-check a stale link'
+          lines: |-
+            3. **Still holds:** run `mason recheck <record> <target> -m "<why>"`. The reason says why the record is unaffected by the change. It is written as evidence and every link from the record to the target is re-pinned to it. The record gets no new revision. Run `mason sync` afterwards to record the new evidence's fingerprint.
+            4. **Needs to change:** run `mason revise <record> --breaking` or `--non-breaking`, edit the record, then run `mason sync`. The record's own link to the target is still pinned at the old revision, so close it with `mason recheck <record> <target> -m "revised in rN against the change"` (naming the record's new revision) and run `mason sync` again. Whatever is built on the record is now stale, so re-check that next, one step down.
+    - text: It's told to leave changes to accepted decisions to you.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/recheck/SKILL.md
+          name: '## Rules'
+          lines: '- If the record is an accepted decision, never write a drop, retarget or revision. Draft it and show it to the person who decided. A "still holds" on it stays quiet: write it with step 3.'
+    - text: Revising a task can put its plan on the list next, so run `mason stale` again at the end.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '      derived_from: {to: [task], propagates: true, one_in_force: true}'
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: "\tif e.State.Pin != nil && e.Target.Current() != nil &&\n\t\t(e.State.Pin.Rev != e.Target.Current().Rev || e.State.Pin.FP != e.Target.Fingerprint()) {\n\t\tc |= Stale\n\t}"
+    - text: Read the reasons Claude gives, because loremason doesn't judge them.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/recheck.go
+          hash: 2fbbfc65bff757b5
+    - text: Tell Claude what should change and that you want the requirement revised.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/recheck/SKILL.md
+          name: '## Rules'
+          lines: '- An accepted PRD is locked, with its requirements: `mason revise` on either refuses without `--reopen`, which puts the PRD back to proposed. Pass it only when the person asked for that change; otherwise say what needs changing, and leave it to them.'
+    - text: 'To do it yourself, open a new revision before you edit:'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/sync.go
+          name: reviseCmd
+          lines: |-
+            var reviseCmd = &cli.Command{
+            	Name:    "revise",
+            	Summary: "open a new revision before changing a record's meaning",
+            	Args:    []string{"record ID"},
+        - file: internal/pinning/pinning.go
+          name: openRevision
+          lines: "\tcase !cur.FP.IsZero() && cur.FP != fp:\n\t\treturn nil, 0, fmt.Errorf(\"the meaning of %s already changed after revision %d was pinned; undo the change first, so the old wording can be kept\", n.ID, cur.Rev)"
+    - text: mason revise req_5txk3a --breaking --reopen
+      basis: enforced
+      proofs:
+        - file: cmd/mason/sync.go
+          name: reviseCmd
+          lines: |-
+            var reviseCmd = &cli.Command{
+            	Name:    "revise",
+            	Summary: "open a new revision before changing a record's meaning",
+            	Args:    []string{"record ID"},
+            	Setup: func(fs *flag.FlagSet) cli.Action {
+            		breaking := fs.Bool("breaking", false, "the new revision removes or narrows something")
+            		nonBreaking := fs.Bool("non-breaking", false, "the new revision only adds or clarifies")
+            		reopen := fs.Bool("reopen", false, "change an accepted PRD or one of its requirements, putting the PRD back to proposed")
+            		return func(env *cli.Env, args []string) error {
+            			if *breaking == *nonBreaking {
+            				return cli.Usagef("say whether the change is --breaking (it removes or narrows something) or --non-breaking (it only adds or clarifies)")
+            			}
+        - file: cmd/mason/sync.go
+          name: reviseCmd
+          lines: "\t\t\tif !*reopen {\n\t\t\t\tif err := pinning.CheckLocked(n); err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t}"
+        - file: testdata/worked-example/graph/requirement/req_5txk3a.md
+          lines: |-
+            id: req_5txk3a
+            title: Unreadable files are reported clearly
+            statement: validate reports unreadable files clearly
+            part_of: prd_4e8gam
+    - text: Now edit the `statement` in the requirement's file and run `mason sync`.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '    meaning: [statement]'
+        - file: internal/pinning/pinning.go
+          name: Revise
+          lines: "\t\tp.say(n.File, \"open revision %d (%s); make the edit now, then run `mason sync`\", rev, revisionKind(breaking))"
+        - file: internal/pinning/pinning.go
+          name: Plan.recordRevision
+          lines: "\tcase cur.FP.IsZero():\n\t\tcur.FP = fp\n\t\tp.say(f, \"record the fingerprint of revision %d\", cur.Rev)"
+    - text: If you edit first, `mason validate` reports an error once work is built on the requirement.
+      basis: enforced
+      proofs:
+        - file: internal/check/revisions.go
+          name: checker.sealed
+          lines: "\tcase cur.FP != n.Fingerprint():\n\t\tc.ds.Errorf(f.At(meaningLine(f)), \"the meaning changed, but revision %d is sealed (%s): undo the change, run `mason revise %s --breaking` (or `--non-breaking`), then make it again\", cur.Rev, andList(n.SealedBy(cur.Rev)), n.ID)"
+        - file: internal/graph/graph.go
+          name: Node.Seals
+          lines: |-
+            func (n *Node) Seals(rev int) (active, pending []Seal) {
+            	var seen []string
+            	for _, e := range n.Incoming {
+            		if id := e.From.Record().ID; e.Seals() && e.State.Pin.Rev == rev && !slices.Contains(seen, id) {
+            			seen = append(seen, id)
+            			active = append(active, Seal{By: e})
+            		}
+            	}
+        - file: schema/types.yaml
+          lines: '      implements: {to: [requirement], propagates: true}'
+    - text: Undo the edit, run `mason revise`, and make the edit again.
+      basis: enforced
+      proofs:
+        - file: internal/check/revisions.go
+          name: checker.sealed
+          lines: "\t\tc.ds.Errorf(f.At(meaningLine(f)), \"the meaning changed, but revision %d is sealed (%s): undo the change, run `mason revise %s --breaking` (or `--non-breaking`), then make it again\", cur.Rev, andList(n.SealedBy(cur.Rev)), n.ID)"
+        - file: internal/pinning/pinning.go
+          name: openRevision
+          lines: "\tcase !cur.FP.IsZero() && cur.FP != fp:\n\t\treturn nil, 0, fmt.Errorf(\"the meaning of %s already changed after revision %d was pinned; undo the change first, so the old wording can be kept\", n.ID, cur.Rev)"
+    - text: Tasks and plans are revised the same way, without `--reopen`.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: "    revisable: true\n    revisions_inline: false\n    meaning: [title, body]"
+          copies: 5
+        - file: schema/types.yaml
+          lines: "    revisable: true\n    revisions_inline: false\n    meaning: [title, body]"
+          copies: 5
+        - file: internal/graph/heldstatus.go
+          name: Node.Reopens
+          lines: |-
+            func (n *Node) Reopens() *Node {
+            	if n.Locked() {
+            		return n.Record()
+            	}
+            	from := n.Type().StatusFrom
+            	if from == nil || from.Reopens == nil {
+            		return nil
+            	}
+        - file: internal/pinning/status.go
+          name: CheckLocked
+          lines: |-
+            func CheckLocked(n *graph.Node) error {
+            	h := n.Reopens()
+            	if h == nil {
+            		return nil
+            	}
+            	return &LockedError{ID: h.ID, Status: h.Status(), To: h.Type().Locked.To}
+            }
+    - text: Commit them first, because only git keeps their old wording.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '    revisions_inline: false'
+          copies: 8
+        - file: schema/types.yaml
+          lines: '    revisions_inline: false'
+          copies: 8
+        - file: internal/pinning/pinning.go
+          name: openRevision
+          lines: "\tswitch {\n\tcase n.KeepsWordingInline():\n\t\tcur.Kept = n.Wording()\n\tcase commit != \"\":\n\t\tcur.Commit = commit\n\tdefault:\n\t\tp.warn(f, \"no commit holds revision %d's text, since the file has changes not yet committed (or isn't in git), so its old wording won't be recoverable; commit before revising to keep it\", cur.Rev)\n\t}"
+    - text: Use `--breaking` when work built on the old wording needs another look.
+      basis: enforced
+      proofs:
+        - file: internal/pinning/pinning.go
+          name: Plan.pin
+          lines: "\tif e.Seals() && e.State.Pin.Rev < cur.Rev && allNonBreaking(target, e.State.Pin.Rev) {"
+        - file: internal/pinning/pinning.go
+          name: allNonBreaking
+          lines: |-
+            func allNonBreaking(revs []graph.Revision, after int) bool {
+            	for _, r := range revs {
+            		if r.Rev > after && r.Breaking {
+            			return false
+            		}
+            	}
+            	return true
+            }
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: "\tif e.State.Pin != nil && e.Target.Current() != nil &&\n\t\t(e.State.Pin.Rev != e.Target.Current().Rev || e.State.Pin.FP != e.Target.Fingerprint()) {\n\t\tc |= Stale\n\t}"
+    - text: Use `--non-breaking` when you only added or clarified something, and that work won't be listed.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/sync.go
+          name: reviseCmd
+          lines: "\t\tnonBreaking := fs.Bool(\"non-breaking\", false, \"the new revision only adds or clarifies\")"
+        - file: internal/pinning/pinning.go
+          name: Plan.pin
+          lines: "\tif e.Seals() && e.State.Pin.Rev < cur.Rev && allNonBreaking(target, e.State.Pin.Rev) {\n\t\t// A via is kept: it is the evidence for an earlier re-check, and a\n\t\t// non-breaking change says nothing against it. The revisions' own\n\t\t// change values say why the pin moved.\n\t\tfe := p.edit(f)\n\t\tls := fe.link(e)\n\t\tls.Pin = &graph.Pin{Rev: cur.Rev, FP: cur.FP}\n\t\tfe.links[e] = ls\n\t\tp.say(f, \"re-pin `%s` to %s@r%d: every revision since r%d is non-breaking\", at, e.Target.ID, cur.Rev, e.State.Pin.Rev)\n\t}"
+    - text: loremason doesn't check your choice, so use `--breaking` if you aren't sure.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/sync.go
+          hash: b057273ae78aa9d8
+        - file: internal/pinning/pinning.go
+          name: openRevision
+          lines: "\trs = append(rs, graph.Revision{Rev: cur.Rev + 1, Date: today, Breaking: breaking})"
+        - file: docs/conventions.md
+          name: '## Revising a record'
+          lines: '- **Breaking:** what was built on it needs a re-check. Removing or narrowing something is breaking. When unsure, choose breaking.'
+    - text: '`--reopen` is for a requirement in a PRD (product requirements document) that you''ve already accepted.'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/sync.go
+          name: reviseCmd
+          lines: "\t\treopen := fs.Bool(\"reopen\", false, \"change an accepted PRD or one of its requirements, putting the PRD back to proposed\")"
+        - file: cmd/mason/sync.go
+          name: reviseCmd
+          lines: "\t\t\tif !*reopen {\n\t\t\t\tif err := pinning.CheckLocked(n); err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t}"
+        - file: schema/types.yaml
+          lines: '    status_from: {edge: part_of, to: [prd], otherwise: proposed, reopens: {at: [accepted], to: proposed}}'
+    - text: It puts the PRD back to proposed.
+      basis: enforced
+      proofs:
+        - file: internal/pinning/status.go
+          name: Plan.reopen
+          lines: "\tto := h.Type().Locked.To\n\tp.setStatus(h, graph.StatusSet{Status: to, By: by, Changed: graph.Ref{Name: n.ID}, Session: trail.Session, Actor: trail.Actor})"
+        - file: schema/types.yaml
+          lines: '    status_from: {edge: part_of, to: [prd], otherwise: proposed, reopens: {at: [accepted], to: proposed}}'
+    - text: 'Read the new wording, then accept the PRD again:'
+      basis: enforced
+      proofs:
+        - file: internal/pinning/status.go
+          name: Plan.reopen
+          lines: "\tp.say(h.File, \"status %s -> %s, since %s; accept it again with `mason status %s %s`\", h.Status(), to, why, h.Status(), h.ID)"
+    - text: mason status accepted prd_4e8gam
+      basis: enforced
+      proofs:
+        - file: cmd/mason/status.go
+          name: statusCmd
+          lines: |-
+            var statusCmd = &cli.Command{
+            	Name:     "status",
+            	Summary:  "set the status of one or more records, leaving a trail on each",
+            	Args:     []string{"status", "record ID"},
+            	Variadic: true,
+        - file: schema/types.yaml
+          lines: '    status_set_field: status_set'
+          copies: 7
+        - file: testdata/worked-example/graph/prd/prd_4e8gam.md
+          lines: 'id: prd_4e8gam'
+    - text: '**A finished task stays finished.**'
+      basis: enforced
+      proofs:
+        - file: internal/pinning/pinning.go
+          name: openRevision
+          lines: "\trs = append(rs, graph.Revision{Rev: cur.Rev + 1, Date: today, Breaking: breaking})\n\tp.edit(f).revisions = rs\n\treturn p, cur.Rev + 1, nil"
+        - file: internal/graph/work.go
+          name: Node.Work
+          lines: "\tif slices.Contains(spec.Done, n.Progress()) {\n\t\treturn WorkFinished\n\t}"
+    - text: If a `done` task is revised, it's still marked `done`, and once the list is clear nothing shows that the change was never built.
+      basis: enforced
+      proofs:
+        - file: internal/pinning/pinning.go
+          name: openRevision
+          lines: "\trs = append(rs, graph.Revision{Rev: cur.Rev + 1, Date: today, Breaking: breaking})\n\tp.edit(f).revisions = rs\n\treturn p, cur.Rev + 1, nil"
+        - file: internal/graph/work.go
+          hash: 53f543a5a5d75a69
+    - text: Set it back with `mason progress todo task_9w4hzd`.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/progress.go
+          name: progressCmd
+          lines: |-
+            var progressCmd = &cli.Command{
+            	Name:     "progress",
+            	Summary:  "set the progress of one or more records whose type has progress (tasks)",
+            	Args:     []string{"progress", "record ID"},
+            	Variadic: true,
+            	Setup: func(fs *flag.FlagSet) cli.Action {
+            		return func(env *cli.Env, args []string) error {
+            			return setRecords(env, func(reg *registry.Registry, before *check.Result, judge pinning.Judge) (*pinning.StatusPlan, error) {
+            				return pinning.SetProgress(before.Graph, args[1:], args[0], reg.ProgressTypes(), before.Broken(), judge)
+            			})
+        - file: internal/pinning/status.go
+          name: SetProgress
+          lines: "\t\twrite: func(p *Plan, n *graph.Node, from string) bool {\n\t\t\tp.setProgress(n, to)\n\t\t\tp.say(n.File, \"progress %s -> %s\", from, to)\n\t\t\treturn false"
+    - text: '**Revised work stays accepted.**'
+      basis: enforced
+      proofs:
+        - file: internal/pinning/status.go
+          name: Plan.reopen
+          lines: "\th := n.Reopens()\n\tif h == nil {\n\t\treturn nil\n\t}"
+        - file: internal/graph/heldstatus.go
+          name: Node.Reopens
+          lines: |-
+            func (n *Node) Reopens() *Node {
+            	if n.Locked() {
+            		return n.Record()
+            	}
+            	from := n.Type().StatusFrom
+            	if from == nil || from.Reopens == nil {
+            		return nil
+            	}
+    - text: A revised task or plan keeps its `accepted` status, even if you haven't seen the new text.
+      basis: enforced
+      proofs:
+        - file: internal/pinning/status.go
+          name: Plan.reopen
+          lines: "\th := n.Reopens()\n\tif h == nil {\n\t\treturn nil\n\t}"
+        - file: internal/graph/heldstatus.go
+          name: Node.Reopens
+          lines: |-
+            func (n *Node) Reopens() *Node {
+            	if n.Locked() {
+            		return n.Record()
+            	}
+            	from := n.Type().StatusFrom
+            	if from == nil || from.Reopens == nil {
+            		return nil
+            	}
+        - file: internal/pinning/pinning.go
+          name: openRevision
+          lines: "\trs = append(rs, graph.Revision{Rev: cur.Rev + 1, Date: today, Breaking: breaking})\n\tp.edit(f).revisions = rs\n\treturn p, cur.Rev + 1, nil"
+    - text: loremason only follows links between records.
+      basis: enforced
+      proofs:
+        - file: internal/index/query.go
+          name: Index.recheck
+          lines: "\trows, err := x.db.Query(`SELECT t.id, t.type, `+titleCol(\"t\")+`, t.status, t.path, COALESCE(t.revision, 0),\n\t\te.name, e.pinned_rev, e.pinned_fp, e.concerns, s.id, s.type, `+titleCol(\"s\")+`, s.status, s.path\n\t\tFROM edges e JOIN nodes t ON t.id = e.dst JOIN nodes s ON s.id = e.src\n\t\tWHERE e.concerns != 0 AND (? = '' OR e.src IN (SELECT id FROM members WHERE initiative = ?))\n\t\tORDER BY t.id, s.id, e.name`, ini, ini)"
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: "\tif !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {\n\t\treturn reack\n\t}"
+    - text: If a task depends on a requirement but doesn't link to it, the task won't be listed.
+      basis: enforced
+      proofs:
+        - file: internal/index/query.go
+          name: Index.recheck
+          lines: "\trows, err := x.db.Query(`SELECT t.id, t.type, `+titleCol(\"t\")+`, t.status, t.path, COALESCE(t.revision, 0),\n\t\te.name, e.pinned_rev, e.pinned_fp, e.concerns, s.id, s.type, `+titleCol(\"s\")+`, s.status, s.path\n\t\tFROM edges e JOIN nodes t ON t.id = e.dst JOIN nodes s ON s.id = e.src\n\t\tWHERE e.concerns != 0 AND (? = '' OR e.src IN (SELECT id FROM members WHERE initiative = ?))\n\t\tORDER BY t.id, s.id, e.name`, ini, ini)"
+    - text: A `mentions` link doesn't count.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '  mentions: {to: [any], propagates: false}'
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: "\tif !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {\n\t\treturn reack\n\t}"
+    - text: Revising a decision puts nothing on the list.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          hash: 03131f396bf9df86
+        - file: packs/sparky/schema/types.yaml
+          hash: ea693ea2069c069d
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: "\tif !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {\n\t\treturn reack\n\t}"
+    - text: When a datasheet file or a task's GitHub issue changes, `mason validate` warns about the file, and `mason where` shows the issue.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/validate.go
+          name: validate
+          lines: "\tall = append(all, check.HeldFilesOnDisk(disk, res.Graph)...)"
+        - file: internal/check/heldfiles.go
+          name: heldFilesOnDisk
+          lines: "\t\tcase now != h.SHA256:\n\t\t\t// A fixed record never changes, so re-reading it is pointless.\n\t\t\tvar ids []string\n\t\t\tfor _, n := range h.Node.LinkedFrom() {\n\t\t\t\tif !n.File.Type.Fixed {\n\t\t\t\t\tids = append(ids, n.ID)\n\t\t\t\t}\n\t\t\t}\n\t\t\treread := \"the records that cite it\"\n\t\t\tif len(ids) > 0 {\n\t\t\t\treread = strings.Join(ids, \", \")\n\t\t\t}\n\t\t\tds.Warnf(h.SumAt, \"%s has changed since its checksum was recorded (recorded %s…, now %s…); re-read %s, then %s\", h.Path, h.SHA256[:12], now[:12], reread, rehashHint(h))"
+        - file: cmd/mason/where.go
+          name: printView
+          lines: "\t\t\tif l.Changed {\n\t\t\t\tfmt.Fprintf(w, \"    its issue changed since it was last acknowledged; acknowledge it with mason rehash %s\\n\", l.Artifact)\n\t\t\t}"
+    - text: Once you've looked at it, confirm the change with `mason rehash <artifact> -m "<why>"`, where the artifact is the record that points to it.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/rehash.go
+          name: rehashCmd
+          lines: |-
+            var rehashCmd = &cli.Command{
+            	Name:    "rehash",
+            	Summary: "show how the source an artifact names changed since it was acknowledged, or with -m acknowledge the change, with the reason as evidence: a held file or an issue",
+            	Args:    []string{"artifact"},
+            	Setup: func(fs *flag.FlagSet) cli.Action {
+            		reason := fs.String("m", "", "why the change to the source (a held file or an issue) is acknowledged; writes the evidence and records the new checksum or fingerprint on the artifact. A blank reason is an error")
+        - file: cmd/mason/rehash.go
+          name: rehashCmd
+          lines: "\t\t\to, ok := n.Outside()\n\t\t\tif !ok || o.Artifact != n {\n\t\t\t\tif ok {\n\t\t\t\t\treturn fmt.Errorf(\"%s follows %s's outside source; run mason rehash %s\", n.ID, o.Artifact.ID, o.Artifact.ID)\n\t\t\t\t}\n\t\t\t\treturn fmt.Errorf(\"%s names no outside source: it holds no file and no tracking link leads to it\", n.ID)\n\t\t\t}\n\t\t\tif o.Kind == graph.TrackedSource {\n\t\t\t\treturn rehashTracked(env, w, n, o, res.Broken(), *reason, reasonSet)\n\t\t\t}"
+        - file: schema/types.yaml
+          lines: "    meaning: [title, kind, url, commit, path, sha256]\n    identity: [url]\n    held_file: {path: path, sha256: sha256}\n    ack_field: acked_fp\n    ack_via_field: acked_via"
+    - text: Only then does `mason stale` list the part or the plan.
+      basis: enforced
+      proofs:
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: "\tvar reack Concern\n\tif e.Watches() && e.From.InForce() && !e.State.Acked.IsZero() {\n\t\tif o, ok := e.Target.Outside(); ok && !o.Acked.IsZero() && e.State.Acked != o.Acked {\n\t\t\treack = Reacknowledged\n\t\t}\n\t}\n\tif !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {\n\t\treturn reack\n\t}"
+        - file: internal/graph/outside.go
+          name: Edge.Watches
+          lines: |-
+            func (e *Edge) Watches() bool {
+            	if e.From.Type().Fixed || e.Target == nil {
+            		return false
+            	}
+            	if _, ok := e.Target.Outside(); !ok {
+            		return false
+            	}
+            	return e.Def.Watches || (e.Def.Propagates && e.Target.Tracked())
+            }
+        - file: schema/types.yaml
+          lines: '      datasheets: {to: [artifact], propagates: false, watches: true}'
+        - file: schema/types.yaml
+          lines: '      derived_from: {to: [task], propagates: true, one_in_force: true}'
+    - text: It never lists the designs that use the part, so check those yourself.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          hash: 03131f396bf9df86
+        - file: packs/sparky/schema/types.yaml
+          hash: ea693ea2069c069d
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: "\tvar reack Concern\n\tif e.Watches() && e.From.InForce() && !e.State.Acked.IsZero() {\n\t\tif o, ok := e.Target.Outside(); ok && !o.Acked.IsZero() && e.State.Acked != o.Acked {\n\t\t\treack = Reacknowledged\n\t\t}\n\t}\n\tif !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {\n\t\treturn reack\n\t}"
+        - file: internal/graph/outside.go
+          name: Edge.Watches
+          lines: |-
+            func (e *Edge) Watches() bool {
+            	if e.From.Type().Fixed || e.Target == nil {
+            		return false
+            	}
+            	if _, ok := e.Target.Outside(); !ok {
+            		return false
+            	}
+            	return e.Def.Watches || (e.Def.Propagates && e.Target.Tracked())
+            }

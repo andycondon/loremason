@@ -88,8 +88,8 @@ func TestParseRefuses(t *testing.T) {
 		"two programs of one name":    {"docs:\n  programs:\n    - {name: a, run: b}\n    - {name: a, run: c}\n", "docs.programs[1].name: two programs are named a"},
 		"a blank text to pass over":   {"docs:\n  pass_over: [a, ' ']\n", "docs.pass_over[1] is blank"},
 		"an unknown area key":         {"docs:\n  areas:\n    - {kind: runbook, paths: [a], when: c}\n", "line 3: the profile has no key when"},
-		"an area with no kind":        {"docs:\n  areas:\n    - {paths: [a]}\n", "docs.areas[0].kind is missing; give one of readme, using, how-it-works, runbook, reference"},
-		"an area of another kind":     {"docs:\n  areas:\n    - {kind: runbok, paths: [a]}\n", `docs.areas[0].kind is "runbok"; give one of readme, using, how-it-works, runbook, reference`},
+		"an area with no kind":        {"docs:\n  areas:\n    - {paths: [a]}\n", "docs.areas[0].kind is missing; give one of readme, guide, internals, runbook, reference"},
+		"an area of another kind":     {"docs:\n  areas:\n    - {kind: runbok, paths: [a]}\n", `docs.areas[0].kind is "runbok"; give one of readme, guide, internals, runbook, reference`},
 		"an area with no paths":       {"docs:\n  areas:\n    - {kind: runbook}\n", "docs.areas[0].paths is missing"},
 		"an area with empty paths":    {"docs:\n  areas:\n    - {kind: runbook, paths: []}\n", "docs.areas[0].paths is missing"},
 		"a blank path":                {"docs:\n  areas:\n    - {kind: runbook, paths: [a, ' ']}\n", "docs.areas[0].paths[1] is blank"},
@@ -125,10 +125,10 @@ func TestParseReadsTheAreas(t *testing.T) {
       paths: [docs/runbooks/, ./ops.md]
     - kind: readme
       paths: [.]
-    - kind: using
-      paths: [docs/using]
-    - kind: how-it-works
-      paths: [docs/how]
+    - kind: guide
+      paths: [docs/guide]
+    - kind: internals
+      paths: [docs/internals]
     - kind: reference
       paths: [docs/reference]
 `))
@@ -136,8 +136,8 @@ func TestParseReadsTheAreas(t *testing.T) {
 	assert.Equal(t, []repoprofile.Area{
 		{Kind: repoprofile.Runbook, Paths: []string{"docs/runbooks", "ops.md"}},
 		{Kind: "readme", Paths: []string{"."}},
-		{Kind: "using", Paths: []string{"docs/using"}},
-		{Kind: "how-it-works", Paths: []string{"docs/how"}},
+		{Kind: "guide", Paths: []string{"docs/guide"}},
+		{Kind: "internals", Paths: []string{"docs/internals"}},
 		{Kind: "reference", Paths: []string{"docs/reference"}},
 	}, p.Docs.Areas)
 }
@@ -145,13 +145,13 @@ func TestParseReadsTheAreas(t *testing.T) {
 func TestParseReadsTheWordLimits(t *testing.T) {
 	p, err := repoprofile.Parse([]byte(`docs:
   areas:
-    - kind: how-it-works
+    - kind: internals
       paths: [docs/design]
       max_words: 3000
     - kind: readme
       paths: [a]
       max_words:
-    - kind: using
+    - kind: guide
       paths: [b]
       max_words: 1
     - kind: reference
@@ -166,7 +166,7 @@ func TestParseReadsTheWordLimits(t *testing.T) {
 }
 
 func TestParseReadsAWholeWordLimitWrittenWithAPoint(t *testing.T) {
-	p, err := repoprofile.Parse([]byte("docs:\n  areas:\n    - {kind: using, paths: [a], max_words: 3000.0}\n"))
+	p, err := repoprofile.Parse([]byte("docs:\n  areas:\n    - {kind: guide, paths: [a], max_words: 3000.0}\n"))
 	require.NoError(t, err)
 	require.Len(t, p.Docs.Areas, 1)
 	assert.Equal(t, new(3000), p.Docs.Areas[0].MaxWords)
@@ -176,7 +176,7 @@ func TestParseReadsAWholeWordLimitWrittenWithAPoint(t *testing.T) {
 
 func TestWordLimit(t *testing.T) {
 	wide := repoprofile.Area{Kind: "reference", Paths: []string{"."}, MaxWords: new(100)}
-	docs := repoprofile.Area{Kind: "using", Paths: []string{"docs"}, MaxWords: new(200)}
+	docs := repoprofile.Area{Kind: "guide", Paths: []string{"docs"}, MaxWords: new(200)}
 	unset := repoprofile.Area{Kind: "readme", Paths: []string{"docs/unset"}}
 	page := repoprofile.Area{Kind: "readme", Paths: []string{"docs/long.md"}, MaxWords: new(9000)}
 	for _, areas := range [][]repoprofile.Area{{wide, docs, unset, page}, {page, unset, docs, wide}} {
@@ -201,7 +201,7 @@ func TestKindOf(t *testing.T) {
 	runbooks := repoprofile.Area{Kind: repoprofile.Runbook, Paths: []string{"docs/runbooks", "ops.md"}}
 	readmes := repoprofile.Area{Kind: "readme", Paths: []string{"docs/runbooks/README.md"}}
 	rest := repoprofile.Area{Kind: "reference", Paths: []string{"."}}
-	short := repoprofile.Area{Kind: "using", Paths: []string{"a"}}
+	short := repoprofile.Area{Kind: "guide", Paths: []string{"a"}}
 	for _, areas := range [][]repoprofile.Area{{runbooks, readmes, rest, short}, {short, rest, readmes, runbooks}} {
 		d := repoprofile.Docs{Areas: areas}
 		for page, want := range map[string]repoprofile.Kind{
@@ -210,7 +210,7 @@ func TestKindOf(t *testing.T) {
 			"ops.md":                  repoprofile.Runbook,
 			"docs/runbooks/README.md": "readme",
 			"docs/runbooks-old/a.md":  "reference",
-			"a/b.md":                  "using",
+			"a/b.md":                  "guide",
 		} {
 			assert.Equal(t, want, d.KindOf(page), page)
 		}

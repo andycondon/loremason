@@ -46,7 +46,7 @@ type Kind string
 const Runbook Kind = "runbook"
 
 // kinds are the kinds of page a profile can list.
-var kinds = []Kind{"readme", "using", "how-it-works", Runbook, "reference"}
+var kinds = []Kind{"readme", "guide", "internals", Runbook, "reference"}
 
 // Area gives the kind of the pages some folders and pages hold and, when set,
 // their word limit.
