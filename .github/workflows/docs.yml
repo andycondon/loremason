@@ -5,9 +5,9 @@ name: Docs
 # hold for that whole workflow and skip changes to docs. This one has no filter:
 # a change to code alone can also break a page, by removing a command it names.
 #
-# The markdown toolset's install command and internal/slowtest pin the same
-# versions of lychee, Vale and Mermaid's command, and ci.yml of lychee: change
-# them together, and lychee's SHA-256 with its version.
+# The markdown toolset's install command pins the same versions of lychee, Vale
+# and Mermaid's command, and internal/slowtest of Vale: change them together,
+# and lychee's SHA-256 with its version.
 on:
   push:
     branches: [main]

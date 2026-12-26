@@ -17,7 +17,7 @@ const help = "foreman holds the go toolset's symbol producer and code lookup fil
 	"\n" +
 	"Commands:\n" +
 	"  go-symbols         write the symbol table of the Go packages the patterns match to stdout, as JSON\n" +
-	"  markdown-symbols   write the symbol table of the Markdown pages below the current folder to stdout, as JSON\n" +
+	"  markdown-symbols   write the headings of the Markdown pages below the current folder to stdout, as a JSON symbol table\n" +
 	"  lookup             run an MCP server on stdio, offering only the tools --allow names\n" +
 	"  docs               check a repo's docs as its .loremason.yaml says\n" +
 	"\n" +

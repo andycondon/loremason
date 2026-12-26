@@ -142,12 +142,6 @@ func pathIn(word string) (written string, ok bool) {
 	return written, !strings.Contains(written, "?")
 }
 
-// PathsNotChecked is the finding that the paths couldn't be checked, with the
-// whole of why. It fails the check.
-func PathsNotChecked(why error) []Finding {
-	return pathsFinding("the paths weren't checked: " + why.Error())
-}
-
 func pathsFinding(text string) []Finding {
 	return []Finding{{From: "paths", Text: text}}
 }

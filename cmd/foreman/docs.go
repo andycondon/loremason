@@ -26,10 +26,8 @@ var docsShell docscheck.Shell = func(dir string, output io.Writer) toolset.Runne
 	return shell.Runner{Dir: dir, Stdout: output, Stderr: output}
 }
 
-// docsPages lists the pages below the folder top, their names relative to it:
-// for the docs check, the pages of a repo that every check but the linters
-// reads, from its top level; for markdown-symbols, those below the current
-// folder. A test replaces it.
+// docsPages lists the pages below the folder top, their names relative to it. A
+// test replaces it.
 var docsPages = func(top string) ([]string, error) {
 	return vcs.Files(top, "*.md")
 }
@@ -45,15 +43,10 @@ var docsCmd = &cli.Command{
 	Summary: "check a repo's docs as its .loremason.yaml says",
 	Detail: "`check` runs each linter the profile's docs section lists, in the repo's top\n" +
 		"level, and exits 1 when one that isn't marked warn_only finds something.\n" +
-		"It also exits 1 when a page's Mermaid diagram doesn't render, which mmdc\n" +
-		"decides.\n" +
-		"It also fails on a link to a page or a heading that doesn't exist, which\n" +
-		"lychee decides. Links to the web aren't followed.\n" +
+		"Links, diagrams and style are for such linters to check.\n" +
 		"It also fails on a file path a page names that doesn't exist, and on a\n" +
 		"command or flag that a program's `--help` doesn't show, for the programs\n" +
 		"the profile lists. The profile can list text to pass over.\n" +
-		"It also warns when a page breaks one of foreman's style rules, which Vale\n" +
-		"checks.\n" +
 		"It also warns about a runbook, as the profile lists them, that nobody has\n" +
 		"recorded following.\n" +
 		"It also warns about a page over its word limit: 2500 words, or the\n" +
@@ -70,11 +63,8 @@ var docsCmd = &cli.Command{
 }
 
 // runDocsCheck checks the docs of the repo that holds the current folder and
-// prints what it found. An interrupt or SIGTERM stops the linter, the link
-// check, the diagram check, the program asked for its help or the style check
-// that is running, with the processes it started. The checks of the runbooks
-// and of the pages' lengths, which run last, start only the git that lists the
-// pages.
+// prints what it found. An interrupt or SIGTERM stops the linter or the program
+// asked for its help that is running, with the processes it started.
 func runDocsCheck(env *cli.Env) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -82,40 +72,25 @@ func runDocsCheck(env *cli.Env) error {
 	if err != nil {
 		return err
 	}
-	report, err := docscheck.Check(ctx, top, profile.Docs, docsShell)
+	docs := profile.Docs
+	pages, err := readPages(top)
 	if err != nil {
 		return err
 	}
-	links, err := checkLinks(ctx, top)
+	files, err := docsFiles(top)
 	if err != nil {
 		return err
 	}
-	report.Findings = append(report.Findings, links...)
-	diagrams, err := checkDiagrams(ctx, top)
+	report, err := docscheck.Check(ctx, top, docs, docsShell)
 	if err != nil {
 		return err
 	}
-	report.Findings = append(report.Findings, diagrams...)
-	names, err := checkNames(ctx, top, profile.Docs)
+	commands, err := docscheck.Commands(ctx, top, pages, docs.Programs, docs.PassOver, docsShell)
 	if err != nil {
 		return err
 	}
-	report.Findings = append(report.Findings, names...)
-	style, err := checkStyle(ctx, top)
-	if err != nil {
-		return err
-	}
-	report.Findings = append(report.Findings, style...)
-	runbooks, err := checkRunbooks(ctx, top, profile.Docs)
-	if err != nil {
-		return err
-	}
-	report.Findings = append(report.Findings, runbooks...)
-	length, err := checkLength(ctx, top, profile.Docs)
-	if err != nil {
-		return err
-	}
-	report.Findings = append(report.Findings, length...)
+	report.Findings = slices.Concat(report.Findings, docscheck.Paths(pages, files, docs.PassOver), commands,
+		docscheck.Runbooks(pages, docs), docscheck.Length(pages, docs))
 	for _, f := range report.Findings {
 		kind := "failed"
 		if f.Warning {
@@ -127,43 +102,6 @@ func runDocsCheck(env *cli.Env) error {
 		return cli.ErrFailed
 	}
 	return nil
-}
-
-// checkLinks checks the links on the pages of the repo whose top level is top.
-// When the pages can't be listed, it gives a finding that the links weren't
-// checked, and no error. When ctx has ended by then, it returns an error
-// wrapping ctx.Err() instead.
-func checkLinks(ctx context.Context, top string) ([]docscheck.Finding, error) {
-	pages, err := docsPages(top)
-	if err != nil {
-		// An interrupt also reaches the git being waited for, so an ended ctx
-		// stays an error.
-		if cut := ctx.Err(); cut != nil {
-			return nil, fmt.Errorf("the link check was cut short: %w", cut)
-		}
-		return docscheck.LinksNotChecked(err), nil
-	}
-	return docscheck.Links(ctx, top, pages, docsShell)
-}
-
-// checkDiagrams renders the Mermaid diagrams on the pages of the repo whose top
-// level is top. When the pages can't be listed or one can't be read, it gives a
-// finding that the diagrams weren't checked, and no error. When ctx has ended by
-// then, it returns an error wrapping ctx.Err() instead.
-func checkDiagrams(ctx context.Context, top string) ([]docscheck.Finding, error) {
-	// notChecked turns a failure to read into a finding. An interrupt also
-	// reaches the git being waited for, so an ended ctx stays an error.
-	notChecked := func(why error) ([]docscheck.Finding, error) {
-		if err := ctx.Err(); err != nil {
-			return nil, fmt.Errorf("the diagram check was cut short: %w", err)
-		}
-		return docscheck.DiagramsNotChecked(why), nil
-	}
-	pages, err := readPages(top)
-	if err != nil {
-		return notChecked(err)
-	}
-	return docscheck.Diagrams(ctx, top, pages, docsShell)
 }
 
 // readPages lists and reads the pages below the folder top.
@@ -181,114 +119,4 @@ func readPages(top string) ([]docscheck.Page, error) {
 		pages = append(pages, docscheck.Page{Name: name, Text: string(text)})
 	}
 	return pages, nil
-}
-
-// checkNames checks the file paths, and then the commands and flags, that the
-// pages of the repo whose top level is top name. When the pages or the files
-// can't be read, each check that needed them gives a finding that it wasn't
-// made, and no error; the commands' one only when docs lists a program. When
-// ctx has ended by then, it returns an error wrapping ctx.Err() instead.
-func checkNames(ctx context.Context, top string, docs repoprofile.Docs) ([]docscheck.Finding, error) {
-	// interrupted is checked after a failure to read: an interrupt also reaches
-	// the git being waited for.
-	interrupted := func() error {
-		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("the check of paths and commands was cut short: %w", err)
-		}
-		return nil
-	}
-	pages, err := readPages(top)
-	if err != nil {
-		if cut := interrupted(); cut != nil {
-			return nil, cut
-		}
-		findings := docscheck.PathsNotChecked(err)
-		if len(docs.Programs) > 0 {
-			findings = append(findings, docscheck.CommandsNotChecked(err)...)
-		}
-		return findings, nil
-	}
-	var findings []docscheck.Finding
-	files, err := docsFiles(top)
-	if err != nil {
-		if cut := interrupted(); cut != nil {
-			return nil, cut
-		}
-		findings = docscheck.PathsNotChecked(err)
-	} else {
-		findings = docscheck.Paths(pages, files, docs.PassOver)
-	}
-	commands, err := docscheck.Commands(ctx, top, pages, docs.Programs, docs.PassOver, docsShell)
-	if err != nil {
-		return nil, err
-	}
-	return append(findings, commands...), nil
-}
-
-// checkStyle runs foreman's style rules on the pages of the repo whose top
-// level is top, from a copy of the rules that is removed when it returns. When
-// the pages can't be listed or the copy can't be made, it gives a warning that
-// the rules weren't checked, and no error. When ctx has ended by then, it
-// returns an error wrapping ctx.Err() instead.
-func checkStyle(ctx context.Context, top string) ([]docscheck.Finding, error) {
-	// notChecked turns a failure to start into a warning. An interrupt also
-	// reaches the git being waited for, so an ended ctx stays an error.
-	notChecked := func(why error) ([]docscheck.Finding, error) {
-		if err := ctx.Err(); err != nil {
-			return nil, fmt.Errorf("the style check was cut short: %w", err)
-		}
-		return docscheck.StyleNotChecked(why), nil
-	}
-	pages, err := docsPages(top)
-	if err != nil {
-		return notChecked(err)
-	}
-	rules, err := os.MkdirTemp("", "foreman-style-*")
-	if err != nil {
-		return notChecked(err)
-	}
-	defer func() { _ = os.RemoveAll(rules) }()
-	if err := os.CopyFS(rules, docscheck.StyleRules()); err != nil {
-		return notChecked(err)
-	}
-	return docscheck.Style(ctx, top, pages, rules, docsShell)
-}
-
-// checkRunbooks warns about the runbooks, among the pages of the repo whose top
-// level is top, that nobody has recorded following. When the pages can't be
-// read, it gives a warning that the runbooks weren't checked, and no error;
-// nothing when docs lists no runbooks. When ctx has ended by then, it returns
-// an error wrapping ctx.Err() instead.
-func checkRunbooks(ctx context.Context, top string, docs repoprofile.Docs) ([]docscheck.Finding, error) {
-	pages, err := readPages(top)
-	if err != nil {
-		// An interrupt also reaches the git being waited for, so an ended ctx
-		// stays an error.
-		if cut := ctx.Err(); cut != nil {
-			return nil, fmt.Errorf("the check of the runbooks was cut short: %w", cut)
-		}
-		isRunbooks := func(a repoprofile.Area) bool { return a.Kind == repoprofile.Runbook }
-		if !slices.ContainsFunc(docs.Areas, isRunbooks) {
-			return nil, nil
-		}
-		return docscheck.RunbooksNotChecked(err), nil
-	}
-	return docscheck.Runbooks(pages, docs), nil
-}
-
-// checkLength warns about the pages of the repo whose top level is top that are
-// over their word limit. When the pages can't be read, it gives a warning that
-// their lengths weren't checked, and no error. When ctx has ended by then, it
-// returns an error wrapping ctx.Err() instead.
-func checkLength(ctx context.Context, top string, docs repoprofile.Docs) ([]docscheck.Finding, error) {
-	pages, err := readPages(top)
-	if err != nil {
-		// An interrupt also reaches the git being waited for, so an ended ctx
-		// stays an error.
-		if cut := ctx.Err(); cut != nil {
-			return nil, fmt.Errorf("the check of the pages' lengths was cut short: %w", cut)
-		}
-		return docscheck.LengthNotChecked(err), nil
-	}
-	return docscheck.Length(pages, docs), nil
 }

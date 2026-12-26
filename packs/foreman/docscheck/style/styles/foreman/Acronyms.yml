@@ -4,7 +4,7 @@
 # exceptions is reported as an acronym.
 extends: conditional
 message: "'%s' is never spelled out."
-level: warning
+level: error
 # By sentence, so that a definition counts from its own sentence on.
 scope: sentence
 first: '\b([A-Z]{3,5})(?=s?\b)'

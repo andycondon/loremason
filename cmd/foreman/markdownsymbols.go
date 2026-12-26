@@ -1,25 +1,29 @@
 package main
 
 import (
+	"context"
 	"flag"
 
 	"github.com/andycondon/loremason/internal/cli"
-	"github.com/andycondon/loremason/packs/foreman/mdsymbols"
+	"github.com/andycondon/loremason/packs/foreman/ctags"
 )
 
 var markdownSymbolsCmd = &cli.Command{
 	Name:    "markdown-symbols",
-	Summary: "write the symbol table of the Markdown pages below the current folder to stdout, as JSON",
+	Summary: "write the headings of the Markdown pages below the current folder to stdout, as a JSON symbol table",
 	Setup:   func(*flag.FlagSet) cli.Action { return runMarkdownSymbols },
 }
 
-// runMarkdownSymbols reads every page below the current folder and writes their
-// symbol table. It doesn't look for the repo's top level, so the table's names
-// are relative to the current folder.
+// runMarkdownSymbols writes the table of the pages below the current folder,
+// whose names in it are relative to that folder.
 func runMarkdownSymbols(env *cli.Env, _ []string) error {
-	pages, err := readPages(".")
+	pages, err := docsPages(".")
 	if err != nil {
 		return err
 	}
-	return mdsymbols.Build(pages).Write(env.Stdout)
+	places, err := ctags.Read(context.Background(), ".", pages)
+	if err != nil {
+		return err
+	}
+	return ctags.Table("markdown", pages, places).Write(env.Stdout)
 }

@@ -2,7 +2,6 @@ package docscheck_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	"github.com/andycondon/loremason/packs/foreman/docscheck"
@@ -51,13 +50,13 @@ var programs = []repoprofile.Program{{Name: "tool", Run: "go run ./cmd/tool"}, {
 
 func helps() *shell {
 	return &shell{results: map[toolset.Command]result{
-		"go run ./cmd/tool --help":              {output: cliHelp},
-		"go run ./cmd/tool 'new' --help":        {output: newHelp},
-		"go run ./cmd/tool 'new' --help 'task'": {output: taskHelp},
-		"go run ./cmd/tool 'where' --help":      {output: whereHelp},
-		"go run ./cmd/tool 'wipe' --help":       {output: whereHelp},
-		"kube --help":                           {output: cobraHelp},
-		"kube 'get' --help":                     {output: cobraGetHelp},
+		"go run ./cmd/tool --help":          {output: cliHelp},
+		"go run ./cmd/tool new --help":      {output: newHelp},
+		"go run ./cmd/tool new --help task": {output: taskHelp},
+		"go run ./cmd/tool where --help":    {output: whereHelp},
+		"go run ./cmd/tool wipe --help":     {output: whereHelp},
+		"kube --help":                       {output: cobraHelp},
+		"kube get --help":                   {output: cobraGetHelp},
 	}}
 }
 
@@ -94,7 +93,6 @@ func TestCommandsAndFlagsThatHelpShowsPass(t *testing.T) {
 		"tool --version > out.txt 2>&1",
 		"tool where && echo tool bogus",
 		"tool <command> --bogus",
-		"tool [pack] && tool bogus",
 		"tool … bogus",
 		"(cd x; tool where)",
 		"kube -n bogus get pods -o wide",
@@ -141,27 +139,10 @@ func TestALoneAmpersandEndsACommand(t *testing.T) {
 	}
 }
 
-func TestARedirectionEndsTheWordBeforeIt(t *testing.T) {
-	assert.Equal(t, faults("docs/a.md:2: `tool where --nope` isn't a flag `tool where --help` shows\n"),
-		commands(t, helps(), code("tool where>out --nope")))
-}
-
-func TestAFlagThatNeitherHelpShowsNamesBoth(t *testing.T) {
+func TestAFlagThatNeitherHelpShowsIsReported(t *testing.T) {
 	assert.Equal(t,
-		faults("docs/a.md:2: `tool new --nope` isn't a flag `tool new --help` or `tool new --help task` shows\n"),
+		faults("docs/a.md:2: `tool new --nope` isn't a flag `tool new --help` shows\n"),
 		commands(t, helps(), code("tool new task --nope")))
-}
-
-func TestAFlagWhoseSecondHelpFailsNamesTheFirst(t *testing.T) {
-	s := helps()
-	s.results["go run ./cmd/tool 'new' --help 'task'"] = result{err: errExit}
-	assert.Equal(t, faults("docs/a.md:2: `tool new --nope` isn't a flag `tool new --help` shows\n"),
-		commands(t, s, code("tool new task --nope")))
-}
-
-func TestAnApostropheOpensNoQuote(t *testing.T) {
-	assert.Equal(t, faults("docs/a.md:1: `tool can't` isn't a command `tool --help` shows\n"),
-		commands(t, helps(), "`tool can't reach it`"))
 }
 
 func TestOnlyEntriesAreCommands(t *testing.T) {
@@ -175,24 +156,16 @@ func TestAFlagThatHelpDoesntShowIsReportedInPageOrder(t *testing.T) {
 		"docs/a.md:3: `tool --colour` isn't a flag `tool --help` shows\n"+
 		"docs/a.md:4: `kube get -x` isn't a flag `kube get --help` shows\n"+
 		"docs/a.md:5: `tool new --part` isn't a flag `tool new --help` shows\n"), found)
-	assert.Equal(t, faults("docs/a.md:2: `tool new --bogus` isn't a flag `tool new --help` shows\n"),
-		commands(t, helps(), code("tool new [--title | --bogus]")))
 }
 
 func TestAFlagShownOnceTheCommandHasAnArgumentPasses(t *testing.T) {
-	s := helps()
-	assert.Empty(t, commands(t, s, code("tool new --title x task --blocked-by y")))
-	assert.Equal(t, []toolset.Command{
-		"go run ./cmd/tool --help",
-		"go run ./cmd/tool 'new' --help",
-		"go run ./cmd/tool 'new' --help 'task'",
-	}, ran(s))
+	assert.Empty(t, commands(t, helps(), code("tool new --title x task --blocked-by y")))
 }
 
 func TestEachHelpIsAskedForOnce(t *testing.T) {
 	s := helps()
 	assert.Empty(t, commands(t, s, "`tool where --help` `tool where y` `tool --help` `tool`"))
-	assert.Equal(t, []toolset.Command{"go run ./cmd/tool --help", "go run ./cmd/tool 'where' --help"}, ran(s))
+	assert.Equal(t, []toolset.Command{"go run ./cmd/tool --help", "go run ./cmd/tool where --help"}, ran(s))
 }
 
 func TestAProgramNoPageNamesIsntRun(t *testing.T) {
@@ -203,13 +176,12 @@ func TestAProgramNoPageNamesIsntRun(t *testing.T) {
 
 func TestAHelpThatFailsLeavesItsNamesUnchecked(t *testing.T) {
 	s := helps()
-	s.results["go run ./cmd/tool 'where' --help"] = result{"boom\nbang\n", errExit}
+	s.results["go run ./cmd/tool where --help"] = result{"boom\nbang\n", errExit}
 	s.results["kube --help"] = result{}
 	found := commands(t, s, code("tool where --a\ntool where --b\nkube bogus\ntool bogus"))
-	assert.Equal(t, faults(
-		"the commands and flags of `tool where` weren't checked: `tool where --help` printed boom bang\n"+
-			"the commands and flags of `kube` weren't checked: `kube --help` printed nothing\n"+
-			"docs/a.md:5: `tool bogus` isn't a command `tool --help` shows\n"), found)
+	assert.Equal(t, faults("docs/a.md:5: `tool bogus` isn't a command `tool --help` shows\n"+
+		"the commands and flags of `tool where` weren't checked: its --help failed or printed nothing: boom bang\n"+
+		"the commands and flags of `kube` weren't checked: its --help failed or printed nothing: \n"), found)
 }
 
 func TestTextThatIsPassedOverIsntReported(t *testing.T) {
@@ -226,9 +198,4 @@ func TestACancelledContextGivesNoCommandFinding(t *testing.T) {
 		[]docscheck.Page{{Name: "a.md", Text: "`tool bogus`"}}, programs, nil, s.make)
 	require.ErrorIs(t, err, context.Canceled)
 	assert.Empty(t, found)
-}
-
-func TestCommandsNotCheckedSaysWhy(t *testing.T) {
-	assert.Equal(t, faults("the commands and flags weren't checked: no profile"),
-		docscheck.CommandsNotChecked(errors.New("no profile")))
 }
