@@ -191,6 +191,26 @@ func TestABriefWithNoCommit(t *testing.T) {
 	assert.Empty(t, b.shell.ran)
 }
 
+func TestABriefWithNoCommitNamesTheCommitItsLogIsReadFrom(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.started(taskA)
+	f.begin(run, taskA)
+	_, err := run.SavePlan(f.ws.Load(), taskA, plan())
+	require.NoError(t, err)
+	f.git.Write(run.Worktree, "other.k", "committed after the planning began")
+	f.git.Commit(run.Worktree, "work")
+	f.beginBuild(run, taskA)
+	ts := task(t, run, taskA)
+	require.NotEqual(t, ts.StartCommit, ts.BuildCommit)
+
+	checker := buildrun.Checker{Git: f.git, Shell: (&shell{}).make}
+	_, got, err := run.CheckWave(context.Background(), checker, kitTools(t, "kit"), taskA, buildrun.WaveTry{Wave: 1, Try: 1}, nil)
+	require.NoError(t, err)
+	require.NotEmpty(t, got)
+	assert.Contains(t, got[0].Failure, "none since "+string(ts.BuildCommit)+" ")
+	assert.NotContains(t, got[0].Failure, string(ts.StartCommit))
+}
+
 func TestAFixersChangesToABriefsOwnFilesAreCommitted(t *testing.T) {
 	b := newBuilding(t, nil)
 	b.commit("b1", map[string]string{"a.k": "messy"})

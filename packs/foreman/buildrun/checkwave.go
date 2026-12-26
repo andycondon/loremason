@@ -183,7 +183,8 @@ func (r *Run) checkBriefs(ctx context.Context, with Checker, tools toolset.Produ
 	if err != nil {
 		return err
 	}
-	log, err := with.Git.Log(r.Worktree, t.workFrom())
+	from := t.workFrom()
+	log, err := with.Git.Log(r.Worktree, from)
 	if err != nil {
 		return err
 	}
@@ -203,7 +204,7 @@ func (r *Run) checkBriefs(ctx context.Context, with Checker, tools toolset.Produ
 			result.PlanMisfit = said
 		}
 		if len(result.Commits) == 0 {
-			result.Failure = fmt.Sprintf("it left no commit: none since %s has the line %q", t.StartCommit, briefLine(id, b.ID))
+			result.Failure = fmt.Sprintf("it left no commit: none since %s has the line %q", from, briefLine(id, b.ID))
 		} else {
 			fixed, failure, warning, err := check.brief(ctx, head, b)
 			if err != nil {

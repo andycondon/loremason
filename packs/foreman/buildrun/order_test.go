@@ -40,6 +40,13 @@ func TestNextAndHeldBack(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []buildrun.Held{{Task: taskB, By: []buildrun.RecordID{taskA}}, {Task: taskC, By: []buildrun.RecordID{taskA}}}, held)
 
+	run.Tasks[1].Status = buildrun.Planning
+	assert.Equal(t, d, next())
+	held, err = run.HeldBack(blockers)
+	require.NoError(t, err)
+	assert.Equal(t, []buildrun.Held{{Task: taskB, By: []buildrun.RecordID{taskA}}, {Task: taskC, By: []buildrun.RecordID{taskA}}}, held)
+	run.Tasks[1].Status = buildrun.Waiting
+
 	run.Tasks[0].Status, run.Tasks[3].Status = buildrun.Finished, buildrun.Finished
 	assert.Equal(t, taskB, next())
 	held, err = run.HeldBack(blockers)
