@@ -11,8 +11,9 @@ import (
 	"syscall"
 
 	"github.com/andycondon/loremason/internal/cli"
+	"github.com/andycondon/loremason/internal/symbols"
 	"github.com/andycondon/loremason/packs/foreman/claims"
-	"github.com/andycondon/loremason/packs/foreman/jssymbols/tsread"
+	"github.com/andycondon/loremason/packs/foreman/ctags"
 	"github.com/andycondon/loremason/packs/foreman/repoprofile"
 	"github.com/andycondon/loremason/packs/foreman/toolset"
 )
@@ -22,7 +23,7 @@ import (
 // gives a change to the claims the page has: only the claims it gives are
 // proved, and the others stay as they were. It reads no file through a symlink
 // that leads out of the repo. It writes nothing when it fails. An interrupt or
-// SIGTERM stops the reading of JavaScript files.
+// SIGTERM stops ctags.
 func runDocsSave(env *cli.Env, page string, keep bool) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -54,7 +55,7 @@ func runDocsSave(env *cli.Env, page string, keep bool) error {
 		return err
 	}
 	defer root.Close()
-	saved, err := claims.Prove(ctx, page, given, root.FS(), toolsets, tsread.Read)
+	saved, err := claims.Prove(ctx, page, given, root.FS(), toolsets, placesIn(top))
 	if err != nil {
 		return err
 	}
@@ -73,6 +74,13 @@ func runDocsSave(env *cli.Env, page string, keep bool) error {
 	}
 	fmt.Fprintf(env.Stdout, "%s: %d %s\n", file, len(saved.Claims), noun)
 	return nil
+}
+
+// placesIn reads the named places of files of the repo whose top level is top.
+func placesIn(top string) claims.ReadPlaces {
+	return func(ctx context.Context, names []string) (map[string][]symbols.Span, error) {
+		return ctags.Spans(ctx, top, names)
+	}
 }
 
 // updateSaved is the claims file of fresh's page, with the claims of the

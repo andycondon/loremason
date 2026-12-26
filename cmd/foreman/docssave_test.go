@@ -46,7 +46,7 @@ const guideClaims = `claims:
     proofs:
       - file: gate.go
         lines: 4
-      - file: docs/rules.md
+      - file: docs/rules.txt
         lines: 5
   - text: An agent opens no gate.
     basis: told
@@ -61,11 +61,11 @@ const guideClaims = `claims:
 `
 
 var saveFiles = map[string]string{
-	"docs/guide.md": "# Guide\n",
-	"docs/other.md": "# Other\n",
-	"docs/rules.md": "# Rules\n\n## Gates\n\nAn agent opens no gate.\n",
-	"gate.go":       "package gate\n\nfunc Open() bool {\n\treturn false\n}\n",
-	"limits.toml":   "[gate]\nopen = false\n",
+	"docs/guide.md":  "# Guide\n",
+	"docs/other.md":  "# Other\n",
+	"docs/rules.txt": "Rules\n\nGates\n\nAn agent opens no gate.\n",
+	"gate.go":        "package gate\n\nfunc Open() bool {\n\treturn false\n}\n",
+	"limits.toml":    "[gate]\nopen = false\n",
 }
 
 const oneClaim = "claims:\n  - text: The limits say so.\n    basis: told\n    proofs:\n      - file: limits.toml\n        lines: 2\n"
@@ -131,9 +131,9 @@ func TestDocsSaveLeavesTheClaimsFileWhenAClaimIsRefused(t *testing.T) {
 		{scenario: "no strength", given: claim + proofs, says: []string{`claim 1 ("It holds.")`, strengths}},
 		{scenario: "an unknown strength", given: claim + "    basis: guessed\n" + proofs, says: []string{`claim 1 ("It holds.")`, strengths}},
 		{
-			scenario:   "no compiler for a JavaScript proof",
+			scenario:   "no ctags for a JavaScript proof",
 			given:      claim + "    basis: told\n    proofs:\n      - file: app.js\n        lines: 1\n",
-			says:       []string{"the TypeScript compiler is missing"},
+			says:       []string{"ctags isn't installed"},
 			noPrograms: true,
 		},
 	} {

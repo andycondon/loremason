@@ -3,45 +3,28 @@ package main
 import (
 	"context"
 	"flag"
-	"os"
-	"path/filepath"
 
 	"github.com/andycondon/loremason/internal/cli"
 	"github.com/andycondon/loremason/internal/vcs"
-	"github.com/andycondon/loremason/packs/foreman/jssymbols"
-	"github.com/andycondon/loremason/packs/foreman/jssymbols/tsread"
+	"github.com/andycondon/loremason/packs/foreman/ctags"
 )
-
-// javascriptFiles lists the JavaScript files below the folder top, their names
-// relative to it, leaving out what git ignores. A test replaces it.
-var javascriptFiles = func(top string) ([]string, error) {
-	return vcs.Files(top, "*.js", "*.mjs")
-}
 
 var javascriptSymbolsCmd = &cli.Command{
 	Name:    "javascript-symbols",
-	Summary: "write the symbol table of the JavaScript files below the current folder to stdout, as JSON",
+	Summary: "write the top-level names of the JavaScript files below the current folder to stdout, as a JSON symbol table",
 	Setup:   func(*flag.FlagSet) cli.Action { return runJavaScriptSymbols },
 }
 
-// runJavaScriptSymbols reads every JavaScript file below the current folder and
-// writes their symbol table, its names relative to the current folder.
+// runJavaScriptSymbols writes the table of the JavaScript files below the
+// current folder, whose names in it are relative to that folder.
 func runJavaScriptSymbols(env *cli.Env, _ []string) error {
-	names, err := javascriptFiles(".")
+	names, err := vcs.Files(".", "*.js", "*.mjs")
 	if err != nil {
 		return err
 	}
-	sources := make([]jssymbols.Source, 0, len(names))
-	for _, name := range names {
-		text, err := os.ReadFile(filepath.FromSlash(name))
-		if err != nil {
-			return err
-		}
-		sources = append(sources, jssymbols.Source{Name: name, Text: string(text)})
-	}
-	files, err := tsread.Read(context.Background(), sources)
+	places, err := ctags.Read(context.Background(), ".", names)
 	if err != nil {
 		return err
 	}
-	return jssymbols.Build(files).Write(env.Stdout)
+	return ctags.Table("javascript", names, places).Write(env.Stdout)
 }

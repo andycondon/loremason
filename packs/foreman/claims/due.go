@@ -27,9 +27,10 @@ type Doubtful struct {
 // as the same text under the same name, wherever in the file that is, and no
 // fewer such runs than its Copies. A proof
 // by a whole file holds when the file's hash is the same. A page or file that
-// can't be read makes its claims doubtful and is no error. readJS is called
-// once, with the JavaScript files that hold a proof's lines, or not at all.
-func Due(ctx context.Context, saved []Saved, repo fs.FS, toolsets toolset.Catalogue, readJS ReadJavaScript) ([]Doubtful, error) {
+// can't be read makes its claims doubtful and is no error. readPlaces is called
+// once, with the pages and JavaScript files that hold a proof's lines, or not at
+// all.
+func Due(ctx context.Context, saved []Saved, repo fs.FS, toolsets toolset.Catalogue, readPlaces ReadPlaces) ([]Doubtful, error) {
 	p := prover{repo: repo, files: map[string]file{}}
 	var all []checked
 	var toName []run
@@ -52,7 +53,7 @@ func Due(ctx context.Context, saved []Saved, repo fs.FS, toolsets toolset.Catalo
 		}
 	}
 
-	spans, err := p.spans(ctx, toName, toolsets, readJS)
+	spans, err := p.spans(ctx, toName, toolsets, readPlaces)
 	if err != nil {
 		return nil, err
 	}

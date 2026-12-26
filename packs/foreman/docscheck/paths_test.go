@@ -1,7 +1,6 @@
 package docscheck_test
 
 import (
-	"errors"
 	"slices"
 	"testing"
 
@@ -116,9 +115,4 @@ func TestPathsReportsAMissingPathWithoutItsAnchor(t *testing.T) {
 	want := []docscheck.Finding{{From: "paths", Text: "docs/a.md:1: `docs/gone.md` doesn't exist\n"}}
 	assert.Equal(t, want, pathsOn("`docs/gone.md#ids`\n"))
 	assert.Empty(t, pathsOn("`docs/gone.md#ids`\n", "docs/gone.md"))
-}
-
-func TestPathsNotChecked(t *testing.T) {
-	want := []docscheck.Finding{{From: "paths", Text: "the paths weren't checked: git failed"}}
-	assert.Equal(t, want, docscheck.PathsNotChecked(errors.New("git failed")))
 }

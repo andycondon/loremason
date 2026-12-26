@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/andycondon/loremason/internal/symbols"
 	"github.com/andycondon/loremason/packs/foreman/claims"
-	"github.com/andycondon/loremason/packs/foreman/jssymbols"
 	"github.com/andycondon/loremason/packs/foreman/toolset"
 )
 
@@ -34,7 +34,7 @@ func saveClaims(t *testing.T, files map[string]string, places ...claims.Place) c
 	return s
 }
 
-func dueJS(t *testing.T, files map[string]string, readJS claims.ReadJavaScript, saved ...claims.Saved) ([]claims.Doubtful, error) {
+func dueWith(t *testing.T, files map[string]string, readPlaces claims.ReadPlaces, saved ...claims.Saved) ([]claims.Doubtful, error) {
 	t.Helper()
 	repo := fstest.MapFS{}
 	for name, text := range files {
@@ -42,17 +42,13 @@ func dueJS(t *testing.T, files map[string]string, readJS claims.ReadJavaScript, 
 	}
 	shipped, err := toolset.Shipped()
 	require.NoError(t, err)
-	return claims.Due(t.Context(), saved, repo, shipped, readJS)
+	return claims.Due(t.Context(), saved, repo, shipped, readPlaces)
 }
 
-// due finds the doubtful claims in a repo of the given files. A JavaScript file
-// read is a failure.
+// due finds the doubtful claims in a repo of the given files.
 func due(t *testing.T, files map[string]string, saved ...claims.Saved) []claims.Doubtful {
 	t.Helper()
-	got, err := dueJS(t, files, func(context.Context, []jssymbols.Source) ([]jssymbols.File, error) {
-		t.Error("JavaScript was read")
-		return nil, nil
-	}, saved...)
+	got, err := dueWith(t, files, sections(files), saved...)
 	require.NoError(t, err)
 	return got
 }
@@ -242,13 +238,13 @@ func TestDueDoesNotListIdenticalPlacesThatAreAllStillThere(t *testing.T) {
 	}
 }
 
-func TestDueReadsJavaScriptOnce(t *testing.T) {
-	var calls [][]jssymbols.Source
-	readJS := func(_ context.Context, sources []jssymbols.Source) ([]jssymbols.File, error) {
-		calls = append(calls, sources)
-		return []jssymbols.File{
-			{Name: "a.js", Decls: []jssymbols.Decl{{Name: "other", First: 1, Last: 3}}},
-			{Name: "b.js", Decls: []jssymbols.Decl{{Name: "b", First: 1, Last: 3}}},
+func TestDueReadsPlacesOnce(t *testing.T) {
+	var calls [][]string
+	readPlaces := func(_ context.Context, names []string) (map[string][]symbols.Span, error) {
+		calls = append(calls, names)
+		return map[string][]symbols.Span{
+			"a.js": {{Name: "other", First: 1, Last: 3}},
+			"b.js": {{Name: "b", First: 1, Last: 3}},
 		}, nil
 	}
 	saved := func(page, file, name, text string) claims.Saved {
@@ -260,7 +256,7 @@ func TestDueReadsJavaScriptOnce(t *testing.T) {
 		"b.js": "function b() {\n  stop()\n}\n",
 		"c.js": "x\n",
 	}
-	got, err := dueJS(t, files, readJS,
+	got, err := dueWith(t, files, readPlaces,
 		saved("p.md", "a.js", "a", "  go()"),
 		saved("q.md", "b.js", "b", "  stop()"),
 		saved("q.md", "c.js", "", "gone"))
@@ -269,12 +265,13 @@ func TestDueReadsJavaScriptOnce(t *testing.T) {
 	assert.Equal(t, "p.md", got[0].Page)
 	assert.Equal(t, []string{"a.js: the name around the lines has changed"}, got[0].Why)
 	assert.Equal(t, []string{"c.js: the lines have changed or gone"}, got[1].Why)
-	assert.Equal(t, [][]jssymbols.Source{{{Name: "a.js", Text: files["a.js"]}, {Name: "b.js", Text: files["b.js"]}}}, calls)
+	assert.Equal(t, [][]string{{"a.js", "b.js"}}, calls)
 
-	assert.Len(t, due(t, files, saved("q.md", "c.js", "", "gone")), 1, "no lines left, so no JavaScript is read")
-
-	broken := errors.New("no compiler")
-	_, err = dueJS(t, files, func(context.Context, []jssymbols.Source) ([]jssymbols.File, error) { return nil, broken },
-		saved("p.md", "a.js", "a", "  go()"))
+	broken := errors.New("no ctags")
+	failing := func(context.Context, []string) (map[string][]symbols.Span, error) { return nil, broken }
+	got, err = dueWith(t, files, failing, saved("q.md", "c.js", "", "gone"))
+	require.NoError(t, err, "no lines left, so nothing is read")
+	assert.Len(t, got, 1)
+	_, err = dueWith(t, files, failing, saved("p.md", "a.js", "a", "  go()"))
 	require.ErrorIs(t, err, broken)
 }

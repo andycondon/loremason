@@ -1,5 +1,21 @@
 # How this repo is checked: `foreman docs check` goes by it.
 docs:
+  # Each program has to be on the PATH: the markdown toolset's install line gets
+  # them. Links to the web aren't followed.
+  linters:
+    - name: links
+      run: >-
+        git ls-files -z '*.md' | xargs -0 lychee --config=/dev/null --offline
+        --include-fragments=anchor-only --no-progress --root-dir="$PWD" --
+    - name: diagrams
+      run: |
+        out=$(mktemp -d) && trap 'rm -rf "$out"' EXIT
+        git grep -lz '^ *```mermaid' -- '*.md' | xargs -0 -I{} sh -c '
+          mmdc --quiet -i "$1" -o "$2/page.md" >"$2/said" 2>&1 ||
+            { echo "$1: a diagram does not render:"; head -5 "$2/said"; exit 1; }' sh {} "$out"
+    - name: style
+      run: git ls-files -z '*.md' ':!testdata' | xargs -0 vale --config=packs/foreman/docscheck/style/vale.ini --no-global --output=line
+      warn_only: true
   # The programs whose commands and flags the pages name, built from this
   # checkout so that the pages are compared with what it builds.
   programs:
@@ -13,3 +29,7 @@ docs:
   # `mason new --tracked-in`, and only that entry takes effect.
   pass_over:
     - mason new --tracked-in
+    # Pages that only the doc checker's eval has.
+    - docs/how-it-works/build-runs.md
+    - docs/how-it-works/build-runs.claims.yaml
+    - docs/how-it-works/staying-current.md

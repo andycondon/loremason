@@ -36,12 +36,6 @@ func Runbooks(pages []Page, docs repoprofile.Docs) []Finding {
 	return runbooksWarning(text.String())
 }
 
-// RunbooksNotChecked is the warning that the runbooks couldn't be checked, with
-// the whole of why. Such a failure never fails the check.
-func RunbooksNotChecked(why error) []Finding {
-	return runbooksWarning("the runbooks weren't checked: " + why.Error())
-}
-
 func runbooksWarning(text string) []Finding {
 	return []Finding{{From: "runbooks", Warning: true, Text: text}}
 }

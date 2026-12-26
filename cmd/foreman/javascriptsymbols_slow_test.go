@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// It isn't parallel: slowtest.TypeScript sets the PATH.
+// It isn't parallel: it changes the current folder.
 func TestJavaScriptSymbolsWritesTheTable(t *testing.T) {
 	files := map[string]string{
 		"app.js": "export function start() { return new Server(port); }\n" +
@@ -27,7 +27,6 @@ func TestJavaScriptSymbolsWritesTheTable(t *testing.T) {
 	}
 	golden, err := filepath.Abs(filepath.Join("testdata", "javascript-symbols", "table.json"))
 	require.NoError(t, err)
-	slowtest.TypeScript(t)
 	dir := t.TempDir()
 	slowtest.Git(t, dir, "init", "--quiet")
 	t.Chdir(dir)

@@ -1,6 +1,6 @@
 extends: occurrence
 message: "Sentence of more than 35 words."
-level: warning
+level: error
 scope: sentence
 max: 35
 token: '\S*[\p{L}\p{N}]\S*'

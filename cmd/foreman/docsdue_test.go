@@ -27,7 +27,7 @@ func TestDocsDueListsTheDoubtfulClaims(t *testing.T) {
 		"docs/limits.md": "# Limits\n\nThe limits shut the gate. An agent opens none.\n",
 		"gate.go":        "package gate\n\nfunc Open() bool {\n\treturn false\n}\n",
 		"limits.toml":    "[gate]\nopen = false\n",
-		"rules.md":       "# Rules\n\nAn agent opens no gate.\n",
+		"rules.txt":      "# Rules\n\nAn agent opens no gate.\n",
 	})
 	code, _, stderr := save(t, "docs/gates.md", `claims:
   - text: |-
@@ -55,7 +55,7 @@ func TestDocsDueListsTheDoubtfulClaims(t *testing.T) {
   - text: An agent opens none.
     basis: told
     proofs:
-      - file: rules.md
+      - file: rules.txt
         lines: 3
 `)
 	require.Equal(t, 0, code, stderr)
@@ -111,7 +111,7 @@ func TestDocsDueFailsWhenItCannotCompare(t *testing.T) {
 			says:     []string{"one.claims.yaml: ", "two.claims.yaml: "},
 		},
 		{
-			scenario: "no compiler for a JavaScript proof",
+			scenario: "no ctags for a JavaScript proof",
 			files: map[string]string{
 				"app.js": "start();\n",
 				"page.claims.yaml": "page: page.md\nclaims:\n  - text: It starts.\n    basis: told\n" +
@@ -119,7 +119,7 @@ func TestDocsDueFailsWhenItCannotCompare(t *testing.T) {
 				"page.md": "It starts.\n",
 			},
 			claims:     []string{"page.claims.yaml"},
-			says:       []string{"the TypeScript compiler is missing"},
+			says:       []string{"ctags isn't installed"},
 			noPrograms: true,
 		},
 	} {

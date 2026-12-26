@@ -1,0 +1,6 @@
+# a full check of the staying-current page
+# page.txt is a test page with mistakes in it. Never give the checker graders/.
+schema_version: "1.1"
+name: staying-current
+context:
+  scaffold_script: scaffold.sh

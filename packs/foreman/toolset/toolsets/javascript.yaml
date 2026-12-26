@@ -1,8 +1,5 @@
 name: javascript
 files: ["*.js", "*.mjs"]
 symbols: foreman javascript-symbols
-# TypeScript is pinned below 7: the symbols command loads lib/typescript.js,
-# which TypeScript 7 doesn't have. packs/foreman/jssymbols/tsread's message,
-# internal/slowtest/typescript.go and .github/workflows/docs.yml pin the same
-# version: change all four together.
-install: go install github.com/andycondon/loremason/cmd/foreman@latest && npm install -g typescript@6.0.3
+# The symbols come from Universal Ctags.
+install: go install github.com/andycondon/loremason/cmd/foreman@latest && (brew install universal-ctags || sudo apt-get install -y universal-ctags)

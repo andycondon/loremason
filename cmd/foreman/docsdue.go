@@ -12,7 +12,6 @@ import (
 	"github.com/andycondon/loremason/internal/symbols"
 	"github.com/andycondon/loremason/internal/vcs"
 	"github.com/andycondon/loremason/packs/foreman/claims"
-	"github.com/andycondon/loremason/packs/foreman/jssymbols/tsread"
 	"github.com/andycondon/loremason/packs/foreman/repoprofile"
 	"github.com/andycondon/loremason/packs/foreman/toolset"
 )
@@ -27,7 +26,7 @@ var docsClaims = func(top string) ([]string, error) {
 // repo that holds the current folder. It reads no file through a symlink that
 // leads out of the repo, and writes nothing to the repo. A doubtful claim is no
 // error. It prints no list when it can't compare every claims file. An
-// interrupt or SIGTERM stops the reading of JavaScript files.
+// interrupt or SIGTERM stops ctags.
 func runDocsDue(env *cli.Env) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -62,7 +61,7 @@ func runDocsDue(env *cli.Env) error {
 	if err := errors.Join(faults...); err != nil {
 		return err
 	}
-	doubtful, err := claims.Due(ctx, saved, root.FS(), toolsets, tsread.Read)
+	doubtful, err := claims.Due(ctx, saved, root.FS(), toolsets, placesIn(top))
 	if err != nil {
 		return err
 	}

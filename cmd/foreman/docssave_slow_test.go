@@ -5,16 +5,14 @@ package main
 import (
 	"testing"
 
-	"github.com/andycondon/loremason/internal/slowtest"
 	"github.com/andycondon/loremason/packs/foreman/claims"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v3"
 )
 
-// It isn't parallel: slowtest.TypeScript sets the PATH.
+// It isn't parallel: it changes the current folder.
 func TestDocsSaveNamesTheFunctionInAJavaScriptFile(t *testing.T) {
-	slowtest.TypeScript(t)
 	saveRepo(t, map[string]string{
 		"page.md": "# A page\n",
 		"app.js":  "const port = 8080;\n\nexport function start() {\n  return new Server(port);\n}\n",

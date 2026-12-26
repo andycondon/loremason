@@ -1,9 +1,0 @@
-title: a full check of the staying-current page
-page: docs/how-it-works/staying-current.md
-versions:
-  - 46c67160bfc342d8bdc84babdb50188b6e83c145
-prompt: >-
-  Check the page `docs/how-it-works/staying-current.md` fully against the code of this repository.
-  Correct nothing and change no file. End with a numbered list of your reports.
-  For each, give the sentence of the page that is wrong, or what the page is
-  missing, then what is true, and where that is shown.
