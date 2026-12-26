@@ -1,0 +1,472 @@
+# foreman docs save writes this file; don't edit it by hand.
+page: docs/guide/parts-and-margin-checks.md
+claims:
+    - text: '`sparky`, loremason''s electronics program, works out whether enough voltage reaches a chip.'
+      basis: enforced
+      proofs:
+        - file: cmd/sparky/main.go
+          name: app
+          lines: "\tSummary: \"sparky checks the electrical design records of a context graph: the chains\\nof parts that carry power from a supply to its loads.\","
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\tcase Load:\n\t\ts.In = in\n\t\ts.How = how(e, e.Voltage, \"\")\n\t\tif in == nil {\n\t\t\taddProblem(NotChecked, fmt.Sprintf(\"%s can't be checked because the voltage reaching it isn't known\", name))\n\t\t} else if floor := usable(e, e.Voltage, cites); floor != nil {\n\t\t\tm := volts(in.Value - floor.Value)\n\t\t\ts.Margin = &m\n\t\t\tif Below(m, volts(0)) {\n\t\t\t\taddProblem(Short, fmt.Sprintf(\"%s reaches it, below its %s minimum, short by %s\", in, floor, volts(-m.Value)))\n\t\t\t}\n\t\t}"
+    - text: '**A pass doesn''t mean the circuit is safe to switch on.**'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+    - text: 'With the core loremason plugin and Poppler''s PDF tools installed, ask Claude:'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## Before you start'
+          lines: '- `pdftotext`, `pdftoppm` and `pdfinfo` (Homebrew''s `poppler`) must be on PATH, and `shasum -a 256` or `sha256sum` for checksums. If one is missing, say which and stop.'
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 3. Extract and write'
+          lines: Start the `loremason:part-intake` agent twice, one step each, so the step that writes the record never sees the datasheet.
+    - text: 'Add a part record from this datasheet: ~/Downloads/ac100.pdf'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          lines: 'description: "Turn a datasheet into a part record, checking first whether the sheet is already held, then spot-checking its values. Use when the user gives a datasheet path or URL, or asks to add, file or read up a part."'
+    - text: '| Contact resistance | max 30 mΩ | 25 °C | 4 | text |'
+      basis: told
+      proofs:
+        - file: plugins/core/agents/part-intake.md
+          name: '## Write'
+          lines: '   - **Ratings:** one row per rating. Each value is written as its label word, a space, then the value and unit as printed. The label comes from the field the value is in: `min`, `typ`, `nom`, `max` or `unlabelled`. Several values in one cell go in that order, separated by ", ", never as a range: `min 4.5 V, typ 5 V, max 5.5 V`. A max-only value is `max 9.2 V`, a min-only value `min 4.5 V`, an unlabelled one `unlabelled 250 V`. A non-numeric value keeps its label (`typ short`), and a tolerance stays as printed (`unlabelled 350 ± 5 °C`). A note goes after the whole value in brackets and never replaces or moves the label: a row with a note is `max 800 µA (the limit doubles below 10 V)`, and the same field with no note is `max 800 µA`. The template''s Ratings guide line is the rule: if the two ever differ, the template is right.'
+        - file: schema/types.yaml
+          lines: "      _One row per value. Page is the PDF page (the viewer's page number, not the printed footer). Read from: `text` (read from clean extracted text), `image` (read from a rendered page) or `check` (worth a second look: read from a drawing or graph and still unsure, unclear even when rendered, or its condition is unclear). Value: each value comes after its label (`min`, `typ`, `nom`, `max` or `unlabelled`); several go in that order, separated by \", \", never as a range: `min 4.5 V, max 5.5 V`. The label is what the sheet prints for that value: a Min, Typ, Nom or Max column, or a word or sign next to the value or in its item name (\"typical\", \"nominal\", `<` or `≤` for max, `>` or `≥` for min); a column or word next to the value wins over a table heading; a sign wins over a column. With neither, a table heading that says maximum (such as Absolute Maximum Ratings) makes it `max`, and one that says minimum makes it `min`. A range (a to b, a–b, a ~ b or a … b) with no label on its ends is `min` for the lower end and `max` for the higher, even under a heading that says maximum: `min -0.3 V, max 6.5 V`. `unlabelled` is a value nothing labels (no column, word, sign, heading or range), and never `typ`. A note follows in brackets: `max 9.2 V (falls to 8 V above 85 °C)`. The margin check reads this table: keep the Item, Value and Condition headings, and cite an Item as written._\n\n      | Item | Value | Condition | Page | Read from |\n      | --- | --- | --- | --- | --- |"
+    - text: Start with rows that say `check`, where Claude was unsure.
+      basis: told
+      proofs:
+        - file: plugins/core/agents/part-intake.md
+          name: '### How each value was read'
+          lines: '- `check`: worth a second look: read from a drawing or a graph and still unsure, unclear even when rendered, or its condition is unclear.'
+        - file: schema/types.yaml
+          lines: '      _One row per value. Page is the PDF page (the viewer''s page number, not the printed footer). Read from: `text` (read from clean extracted text), `image` (read from a rendered page) or `check` (worth a second look: read from a drawing or graph and still unsure, unclear even when rendered, or its condition is unclear). Value: each value comes after its label (`min`, `typ`, `nom`, `max` or `unlabelled`); several go in that order, separated by ", ", never as a range: `min 4.5 V, max 5.5 V`. The label is what the sheet prints for that value: a Min, Typ, Nom or Max column, or a word or sign next to the value or in its item name ("typical", "nominal", `<` or `≤` for max, `>` or `≥` for min); a column or word next to the value wins over a table heading; a sign wins over a column. With neither, a table heading that says maximum (such as Absolute Maximum Ratings) makes it `max`, and one that says minimum makes it `min`. A range (a to b, a–b, a ~ b or a … b) with no label on its ends is `min` for the lower end and `max` for the higher, even under a heading that says maximum: `min -0.3 V, max 6.5 V`. `unlabelled` is a value nothing labels (no column, word, sign, heading or range), and never `typ`. A note follows in brackets: `max 9.2 V (falls to 8 V above 85 °C)`. The margin check reads this table: keep the Item, Value and Condition headings, and cite an Item as written._'
+    - text: Make an empty *chain* record with `mason new chain --title "5 V rail" --part-of <initiative>`.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/types.yaml
+          lines: "  chain:\n    prefix: chain"
+        - file: packs/sparky/schema/types.yaml
+          lines: "    edges:\n      part_of: {to: [initiative], propagates: false}"
+        - file: packs/sparky/schema/types.yaml
+          lines: "    template: |\n      current: \"\"\n      accepts: []\n      part_of: []\n      elements: []"
+        - file: cmd/mason/types.go
+          lines: |-
+            // packs are the type packs built into mason: their schemas, never their
+            // commands. Pack commands live in their own binaries.
+            var packs = []registry.Pack{sparkyschema.Pack}
+
+            // loadTypes builds the one registry the commands use: the core's types and
+            // every pack's. A test stands in another.
+            var loadTypes = sync.OnceValues(func() (*registry.Registry, error) {
+            	return registry.Parse(schema.FS, packs...)
+            })
+    - text: 'current: 4 A'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/chain.json
+          lines: "    \"current\": {\n      \"type\": \"string\",\n      \"description\": \"the current at full load, with its unit, such as 4 A\"\n    },"
+        - file: packs/sparky/margin/check.go
+          name: currentOf
+          lines: |-
+            func currentOf(c Chain) (*Quantity, []string) {
+            	cur := c.Current
+            	if strings.TrimSpace(cur.Raw) == "" {
+            		return nil, []string{"the chain's `current` is empty: give the current at full load, such as 4 A"}
+            	}
+            	if p := valueProblem("the chain's `"+fieldCurrent+"`", &cur); p != "" {
+            		return nil, []string{p}
+            	}
+            	q := cur.Quantity
+            	return &q, nil
+            }
+    - text: 'accepts: [25 °C]'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/chain.json
+          lines: "    \"accepts\": {\n      \"description\": \"the rating conditions the design accepts as met\",\n      \"type\": \"array\",\n      \"items\": {\n        \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\"\n      }\n    },"
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\tif condition != \"\" && !slices.Contains(c.Accepts, condition) {\n\t\taccepts := \"it accepts none\"\n\t\tif len(c.Accepts) > 0 {\n\t\t\taccepts = \"it accepts: \" + strings.Join(c.Accepts, \", \")\n\t\t}\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s is rated at %s, which the chain doesn't accept (%s)\", subject, condition, accepts)}\n\t}"
+    - text: '    voltage: {value: 4.75 V, source: datasheet minimum}'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/chain.json
+          lines: "          \"voltage\": {\n            \"$ref\": \"#/$defs/value\"\n          },"
+        - file: packs/sparky/schema/chain.json
+          lines: "    \"value\": {\n      \"description\": \"a value with its unit and where it comes from: {value: 30 mohm, rating: <the Item of a row in the part's Ratings>, condition: <that row's Condition>} or {value: 0.11 V, source: <where it comes from>}\",\n      \"type\": \"object\",\n      \"required\": [\n        \"value\"\n      ],\n      \"properties\": {\n        \"value\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"the number and its unit, such as 30 mohm\"\n        },\n        \"rating\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"the Item of the row in the part's Ratings table this value is copied from\"\n        },\n        \"condition\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"that row's Condition, as written; leave out when it is empty\"\n        },\n        \"source\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"where a value no part record holds comes from\"\n        }\n      },\n      \"additionalProperties\": false\n    }"
+    - text: '    current_rating: {value: 5 A, source: label}'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/chain.json
+          lines: "          \"current_rating\": {\n            \"$ref\": \"#/$defs/value\"\n          }"
+        - file: packs/sparky/schema/chain.json
+          lines: "    \"value\": {\n      \"description\": \"a value with its unit and where it comes from: {value: 30 mohm, rating: <the Item of a row in the part's Ratings>, condition: <that row's Condition>} or {value: 0.11 V, source: <where it comes from>}\",\n      \"type\": \"object\",\n      \"required\": [\n        \"value\"\n      ],\n      \"properties\": {\n        \"value\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"the number and its unit, such as 30 mohm\"\n        },\n        \"rating\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"the Item of the row in the part's Ratings table this value is copied from\"\n        },\n        \"condition\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"that row's Condition, as written; leave out when it is empty\"\n        },\n        \"source\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"where a value no part record holds comes from\"\n        }\n      },\n      \"additionalProperties\": false\n    }"
+    - text: '    part: part_a1b2c3'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/chain.json
+          lines: "          \"part\": {\n            \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/ref\"\n          },"
+        - file: packs/sparky/schema/types.yaml
+          lines: '          part: {to: [part], propagates: false, warn_other_types: true}'
+    - text: '    resistance: {value: 30 mohm, rating: Contact resistance, condition: 25 °C}'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/chain.json
+          lines: "          \"resistance\": {\n            \"$ref\": \"#/$defs/value\"\n          },"
+        - file: packs/sparky/schema/chain.json
+          lines: "    \"value\": {\n      \"description\": \"a value with its unit and where it comes from: {value: 30 mohm, rating: <the Item of a row in the part's Ratings>, condition: <that row's Condition>} or {value: 0.11 V, source: <where it comes from>}\",\n      \"type\": \"object\",\n      \"required\": [\n        \"value\"\n      ],\n      \"properties\": {\n        \"value\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"the number and its unit, such as 30 mohm\"\n        },\n        \"rating\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"the Item of the row in the part's Ratings table this value is copied from\"\n        },\n        \"condition\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"that row's Condition, as written; leave out when it is empty\"\n        },\n        \"source\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"where a value no part record holds comes from\"\n        }\n      },\n      \"additionalProperties\": false\n    }"
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\titem, condition := collapse(v.Rating), collapse(v.Condition)\n\tvar named, matching []Rating // rows of the item; those also at the condition\n\tfor _, r := range rows {\n\t\tif collapse(r.Item) != item {\n\t\t\tcontinue\n\t\t}\n\t\tnamed = append(named, r)\n\t\tif collapse(r.Condition) == condition {\n\t\t\tmatching = append(matching, r)\n\t\t}\n\t}\n\tif len(named) == 0 {\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s states no rating `%s`\", x, v.Rating)}\n\t}\n\tif len(matching) == 0 {\n\t\tvar conds []string\n\t\tfor _, r := range named {\n\t\t\tconds = append(conds, conditionName(collapse(r.Condition)))\n\t\t}\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s gives `%s` only at %s, not at %s\", x, v.Rating, strings.Join(conds, \", \"), conditionName(condition))}\n\t}\n\tif condition != \"\" && !slices.Contains(c.Accepts, condition) {\n\t\taccepts := \"it accepts none\"\n\t\tif len(c.Accepts) > 0 {\n\t\t\taccepts = \"it accepts: \" + strings.Join(c.Accepts, \", \")\n\t\t}\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s is rated at %s, which the chain doesn't accept (%s)\", subject, condition, accepts)}\n\t}\n\tif v.Err != nil {\n\t\treturn citeResult{} // the value doesn't parse: the Needs check says so\n\t}\n\tproblem, labels := holds(x, v, matching)\n\tif problem != \"\" {\n\t\treturn citeResult{Problem: problem}\n\t}\n\treturn labelResult(x, subject, v, labels)"
+    - text: '    voltage: {value: 4.5 V, source: datasheet minimum}'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\tcase Load:\n\t\ts.In = in\n\t\ts.How = how(e, e.Voltage, \"\")\n\t\tif in == nil {\n\t\t\taddProblem(NotChecked, fmt.Sprintf(\"%s can't be checked because the voltage reaching it isn't known\", name))\n\t\t} else if floor := usable(e, e.Voltage, cites); floor != nil {\n\t\t\tm := volts(in.Value - floor.Value)\n\t\t\ts.Margin = &m\n\t\t\tif Below(m, volts(0)) {\n\t\t\t\taddProblem(Short, fmt.Sprintf(\"%s reaches it, below its %s minimum, short by %s\", in, floor, volts(-m.Value)))\n\t\t\t}\n\t\t}"
+        - file: packs/sparky/schema/chain.json
+          lines: "    \"value\": {\n      \"description\": \"a value with its unit and where it comes from: {value: 30 mohm, rating: <the Item of a row in the part's Ratings>, condition: <that row's Condition>} or {value: 0.11 V, source: <where it comes from>}\",\n      \"type\": \"object\",\n      \"required\": [\n        \"value\"\n      ],\n      \"properties\": {\n        \"value\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"the number and its unit, such as 30 mohm\"\n        },\n        \"rating\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"the Item of the row in the part's Ratings table this value is copied from\"\n        },\n        \"condition\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"that row's Condition, as written; leave out when it is empty\"\n        },\n        \"source\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"where a value no part record holds comes from\"\n        }\n      },\n      \"additionalProperties\": false\n    }"
+    - text: '`current` is the most that will ever flow.'
+      basis: told
+      proofs:
+        - file: packs/sparky/schema/chain.json
+          lines: "    \"current\": {\n      \"type\": \"string\",\n      \"description\": \"the current at full load, with its unit, such as 4 A\"\n    },"
+    - text: '**A number from a part record** needs `rating`, the row''s Item.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\tcase (v.Rating == \"\") == (v.Source == \"\"):\n\t\treturn citeResult{Problem: subject + \" needs exactly one of `rating` or `source`\"}"
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\titem, condition := collapse(v.Rating), collapse(v.Condition)\n\tvar named, matching []Rating // rows of the item; those also at the condition\n\tfor _, r := range rows {\n\t\tif collapse(r.Item) != item {\n\t\t\tcontinue\n\t\t}\n\t\tnamed = append(named, r)\n\t\tif collapse(r.Condition) == condition {\n\t\t\tmatching = append(matching, r)\n\t\t}\n\t}\n\tif len(named) == 0 {\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s states no rating `%s`\", x, v.Rating)}\n\t}"
+    - text: If the row has a condition, copy it into `condition`, and into `accepts` to say your design meets it.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\t\tif collapse(r.Condition) == condition {\n\t\t\tmatching = append(matching, r)\n\t\t}\n\t}"
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\tif len(matching) == 0 {\n\t\tvar conds []string\n\t\tfor _, r := range named {\n\t\t\tconds = append(conds, conditionName(collapse(r.Condition)))\n\t\t}\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s gives `%s` only at %s, not at %s\", x, v.Rating, strings.Join(conds, \", \"), conditionName(condition))}\n\t}\n\tif condition != \"\" && !slices.Contains(c.Accepts, condition) {\n\t\taccepts := \"it accepts none\"\n\t\tif len(c.Accepts) > 0 {\n\t\t\taccepts = \"it accepts: \" + strings.Join(c.Accepts, \", \")\n\t\t}\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s is rated at %s, which the chain doesn't accept (%s)\", subject, condition, accepts)}\n\t}"
+    - text: Put quotes around a condition with a comma.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/chain.json
+          lines: "    \"value\": {\n      \"description\": \"a value with its unit and where it comes from: {value: 30 mohm, rating: <the Item of a row in the part's Ratings>, condition: <that row's Condition>} or {value: 0.11 V, source: <where it comes from>}\",\n      \"type\": \"object\",\n      \"required\": [\n        \"value\"\n      ],\n      \"properties\": {\n        \"value\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"the number and its unit, such as 30 mohm\"\n        },\n        \"rating\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"the Item of the row in the part's Ratings table this value is copied from\"\n        },\n        \"condition\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"that row's Condition, as written; leave out when it is empty\"\n        },\n        \"source\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"where a value no part record holds comes from\"\n        }\n      },\n      \"additionalProperties\": false\n    }"
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\tif condition != \"\" && !slices.Contains(c.Accepts, condition) {\n\t\taccepts := \"it accepts none\"\n\t\tif len(c.Accepts) > 0 {\n\t\t\taccepts = \"it accepts: \" + strings.Join(c.Accepts, \", \")\n\t\t}\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s is rated at %s, which the chain doesn't accept (%s)\", subject, condition, accepts)}\n\t}"
+    - text: '**Any other number** needs a `source`, and has to be the worst case: the lowest voltage the supply gives, the lowest the chip works at, the highest resistance or drop.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\tcase (v.Rating == \"\") == (v.Source == \"\"):\n\t\treturn citeResult{Problem: subject + \" needs exactly one of `rating` or `source`\"}"
+        - file: packs/sparky/margin/check.go
+          name: worst
+          lines: |-
+            // worst is the label a cited value must have to be the worst case for its
+            // field: the highest resistance, drop or current rating, and the lowest
+            // voltage (a supply's lowest, a load's lowest supply).
+            func worst(field string) label {
+            	if field == fieldVoltage {
+            		return labelMin
+            	}
+            	return labelMax
+            }
+    - text: sparky doesn't check this either.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+    - text: Run `sparky margin <chain>`.
+      basis: enforced
+      proofs:
+        - file: cmd/sparky/margin.go
+          name: marginCmd
+          lines: |-
+            var marginCmd = &cli.Command{
+            	Name:    "margin",
+            	Summary: "compute a chain's voltage and current margins, from the supply to each load",
+            	Args:    []string{"chain"},
+    - text: 'The output ends with the result (shortened):'
+      basis: enforced
+      proofs:
+        - file: cmd/sparky/margin.go
+          name: printMargin
+          lines: "\tfor _, s := range r.Steps {\n\t\te := s.Element\n\t\tfmt.Fprintf(out, \"  %-*s  %-*s  %-*s  %s\\n\", wl, e.Node.Local, wr, e.Role, wt, e.Title(), stepFigures(s))\n\t\tfor _, p := range s.Problems {\n\t\t\tfmt.Fprintf(out, \"      %s\\n\", problemLine(p))\n\t\t}\n\t\tfor _, w := range s.Warnings {\n\t\t\tfmt.Fprintf(out, \"      WARNING: %s\\n\", w)\n\t\t}\n\t}\n\tfor _, p := range r.Problems {\n\t\tfmt.Fprintf(out, \"%s\\n\", problemLine(p))\n\t}\n\tfmt.Fprintf(out, \"\\nresult: %s\\n\", resultLine(r))"
+    - text: '  e3  load    Buffer   4.63 V reaches it  needs 4.5 V  margin 130 mV'
+      basis: enforced
+      proofs:
+        - file: cmd/sparky/margin.go
+          name: stepFigures
+          lines: "\tcase margin.Load:\n\t\tneeds := \"?\"\n\t\tif e.Voltage != nil {\n\t\t\tneeds = e.Voltage.Raw\n\t\t}\n\t\treturn fmt.Sprintf(\"%s reaches it  needs %s (%s)  margin %s  %s\", quantity(s.In), needs, s.How, quantity(s.Margin), current(s))"
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\tcase Load:\n\t\ts.In = in\n\t\ts.How = how(e, e.Voltage, \"\")\n\t\tif in == nil {\n\t\t\taddProblem(NotChecked, fmt.Sprintf(\"%s can't be checked because the voltage reaching it isn't known\", name))\n\t\t} else if floor := usable(e, e.Voltage, cites); floor != nil {\n\t\t\tm := volts(in.Value - floor.Value)\n\t\t\ts.Margin = &m\n\t\t\tif Below(m, volts(0)) {\n\t\t\t\taddProblem(Short, fmt.Sprintf(\"%s reaches it, below its %s minimum, short by %s\", in, floor, volts(-m.Value)))\n\t\t\t}\n\t\t}"
+    - text: 'result: pass'
+      basis: enforced
+      proofs:
+        - file: cmd/sparky/margin.go
+          name: printMargin
+          lines: "\tfmt.Fprintf(out, \"\\nresult: %s\\n\", resultLine(r))"
+        - file: cmd/sparky/margin.go
+          name: statusLine
+          lines: "\tswitch r.Result {\n\tcase margin.Pass:\n\t\treturn r.Result.String()"
+    - text: '**`short`**: too little voltage arrives or too much current flows.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\t\tif Below(m, volts(0)) {\n\t\t\t\taddProblem(Short, fmt.Sprintf(\"%s reaches it, below its %s minimum, short by %s\", in, floor, volts(-m.Value)))\n\t\t\t}"
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\tcase Below(*s.Rating, *cur):\n\t\t\taddProblem(Short, fmt.Sprintf(\"%s runs through it, above its %s rating\", cur, s.Rating))"
+    - text: '**`not checked`**: a number is missing or can''t be used.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: needs
+          lines: |-
+            func needs(e Element) []string {
+            	name := e.Name()
+            	var out []string
+            	switch e.Role {
+            	case Supply, Load:
+            		if e.Voltage == nil {
+            			out = append(out, fmt.Sprintf("%s needs `%s`", name, fieldVoltage))
+            		}
+            	case Series:
+            		switch {
+            		case e.Resistance == nil && e.Drop == nil:
+            			out = append(out, fmt.Sprintf("%s needs `%s` or `%s`", name, fieldResistance, fieldDrop))
+            		case e.Resistance != nil && e.Drop != nil:
+            			out = append(out, fmt.Sprintf("%s has both `%s` and `%s`; give one", name, fieldResistance, fieldDrop))
+            		}
+            	}
+            	for _, c := range e.Given() {
+            		if !slices.Contains(takes[e.Role], c.Field) {
+            			if e.Role != 0 {
+            				out = append(out, fmt.Sprintf("%s is a %s, which takes no `%s`", name, e.Role, c.Field))
+            			}
+            			continue
+            		}
+            		if p := valueProblem(valueSubject(name, c), c); p != "" {
+            			out = append(out, p)
+            		}
+            	}
+            	return out
+            }
+        - file: packs/sparky/margin/check.go
+          name: valueProblem
+          lines: |-
+            func valueProblem(subject string, c *Cited) string {
+            	switch {
+            	case c.Err != nil:
+            		return fmt.Sprintf("%s: %v", subject, c.Err)
+            	case c.Quantity.Unit != fieldUnit(c.Field):
+            		return fmt.Sprintf("%s is %s, not in %s", subject, c.Raw, fieldUnit(c.Field).symbol())
+            	case c.Quantity.Value < 0:
+            		return fmt.Sprintf("%s is %s, below zero", subject, c.Raw)
+            	case c.Quantity.Value == 0 && (c.Field == fieldVoltage || c.Field == fieldCurrentRating || c.Field == fieldCurrent):
+            		return fmt.Sprintf("%s is %s; it must be above zero", subject, c.Raw)
+            	}
+            	return ""
+            }
+        - file: packs/sparky/margin/check.go
+          name: currentOf
+          lines: |-
+            func currentOf(c Chain) (*Quantity, []string) {
+            	cur := c.Current
+            	if strings.TrimSpace(cur.Raw) == "" {
+            		return nil, []string{"the chain's `current` is empty: give the current at full load, such as 4 A"}
+            	}
+            	if p := valueProblem("the chain's `"+fieldCurrent+"`", &cur); p != "" {
+            		return nil, []string{p}
+            	}
+            	q := cur.Quantity
+            	return &q, nil
+            }
+    - text: With a 12 V adapter this chain still passes, and 12 V can destroy a 5 V chip.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+    - text: sparky accepts any text as a `source`, and can't tell if you cited the wrong row.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+    - text: Cables and the return wire count only if you list them.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: Check
+          lines: "\tvar in *Quantity // the voltage reaching the next element\n\tfor i := range c.Elements {\n\t\tvar s Step\n\t\ts, in = stepOf(c, i, in, cur)\n\t\tr.Steps = append(r.Steps, s)\n\t}"
+    - text: 'Then list what the current passes through, in order:'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/chain.json
+          lines: "    \"elements\": {\n      \"description\": \"a list of the chain's elements\",\n      \"type\": \"array\",\n      \"items\": {"
+        - file: packs/sparky/margin/check.go
+          name: Check
+          lines: "\tvar in *Quantity // the voltage reaching the next element\n\tfor i := range c.Elements {\n\t\tvar s Step\n\t\ts, in = stepOf(c, i, in, cur)\n\t\tr.Steps = append(r.Steps, s)\n\t}"
+    - text: sparky ignores notes in the Value column, like "falls to 3 A above 70 °C".
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+        - file: packs/sparky/margin/quantity.go
+          hash: d4950e7057b68ac1
+    - text: A `NOT CHECKED` line says why.
+      basis: enforced
+      proofs:
+        - file: cmd/sparky/margin.go
+          name: printMargin
+          lines: "\t\tfor _, p := range s.Problems {\n\t\t\tfmt.Fprintf(out, \"      %s\\n\", problemLine(p))\n\t\t}\n\t\tfor _, w := range s.Warnings {\n\t\t\tfmt.Fprintf(out, \"      WARNING: %s\\n\", w)\n\t\t}\n\t}\n\tfor _, p := range r.Problems {\n\t\tfmt.Fprintf(out, \"%s\\n\", problemLine(p))\n\t}"
+        - file: cmd/sparky/margin.go
+          name: problemLine
+          lines: |-
+            // problemLine writes a problem under its own status, such as "SHORT: …".
+            func problemLine(p margin.Problem) string {
+            	return strings.ToUpper(p.Status.String()) + ": " + p.Text
+            }
+        - file: packs/sparky/margin/check.go
+          name: resultOf
+          lines: |-
+            func resultOf(r Report) Status {
+            	loads := 0
+            	pass := len(r.Problems) == 0
+            	for _, s := range r.Steps {
+            		if s.Status == Short {
+            			return Short
+            		}
+            		pass = pass && s.Status == Pass
+            		if s.Element.Role == Load {
+            			loads++
+            		}
+            	}
+            	if pass && loads > 0 {
+            		return Pass
+            	}
+            	return NotChecked
+            }
+    - text: '**`pass, with 1 warning`**: a part record''s number has no label.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: labelResult
+          lines: "\tif len(found) == 0 {\n\t\treturn citeResult{Warning: fmt.Sprintf(\"%s is %s, which %s gives in `%s` with no min, typ or max; the chain needs its %s: if the datasheet labels it %s, add `%s` to the cell (with `mason revise` if the part is sealed); otherwise state the value with `source:`\", subject, v.Raw, x, v.Rating, need, need.word(), need.word())}\n\t}"
+        - file: cmd/sparky/margin.go
+          name: resultLine
+          lines: |-
+            func resultLine(r margin.Report) string {
+            	out := statusLine(r)
+            	if n := r.Warnings(); n > 0 {
+            		out += ", with " + words.Plural(n, "warning")
+            	}
+            	return out
+            }
+    - text: Parts with no `current_rating`, like this jack, get no warning.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+        - file: cmd/sparky/margin.go
+          hash: 13ffdb24f3454fec
+    - text: Page 4 is your PDF viewer's page 4.
+      basis: told
+      proofs:
+        - file: plugins/core/agents/part-intake.md
+          name: '### Reading the PDF'
+          lines: '- **Pages are PDF pages,** counted from 1 as above. The page number printed in a footer often differs (a cover, a front section). Never cite the printed number. If they differ, say by how much in `method`.'
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## Rules'
+          lines: '- Pages are PDF pages (the viewer''s page number), not the printed footer, which often differs.'
+    - text: sparky doesn't check that.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+    - text: Run the check again when a number changes.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/validate.go
+          hash: c5fea09fb6d8a36b
+        - file: cmd/mason/types.go
+          name: packs
+          lines: |-
+            // packs are the type packs built into mason: their schemas, never their
+            // commands. Pack commands live in their own binaries.
+            var packs = []registry.Pack{sparkyschema.Pack}
+    - text: Claude writes a [*part record*](../reference/parts-and-boms.md), a file with a table of the part's ratings.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 3. Extract and write'
+          lines: Start the `loremason:part-intake` agent twice, one step each, so the step that writes the record never sees the datasheet.
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 3. Extract and write'
+          lines: '2. **Write.** A new run, whose brief says "Step: Write" and names only the extraction file, the workspace path (it runs `mason` there with `LOREMASON_WORKSPACE`) and, when the part was already filed, the part record to revise. It runs `mason validate <id>` on its own record and reports it done only when that is clean; otherwise it reports the record''s ID, path and validate''s output, and says the record is not done. It returns the part record''s ID. The record labels every value in one form, `min`, `typ`, `nom`, `max` or `unlabelled` before the number; the part type''s Ratings guide line is the one home of that form.'
+        - file: schema/types.yaml
+          lines: "      ## Ratings\n\n      _One row per value. Page is the PDF page (the viewer's page number, not the printed footer). Read from: `text` (read from clean extracted text), `image` (read from a rendered page) or `check` (worth a second look: read from a drawing or graph and still unsure, unclear even when rendered, or its condition is unclear). Value: each value comes after its label (`min`, `typ`, `nom`, `max` or `unlabelled`); several go in that order, separated by \", \", never as a range: `min 4.5 V, max 5.5 V`. The label is what the sheet prints for that value: a Min, Typ, Nom or Max column, or a word or sign next to the value or in its item name (\"typical\", \"nominal\", `<` or `≤` for max, `>` or `≥` for min); a column or word next to the value wins over a table heading; a sign wins over a column. With neither, a table heading that says maximum (such as Absolute Maximum Ratings) makes it `max`, and one that says minimum makes it `min`. A range (a to b, a–b, a ~ b or a … b) with no label on its ends is `min` for the lower end and `max` for the higher, even under a heading that says maximum: `min -0.3 V, max 6.5 V`. `unlabelled` is a value nothing labels (no column, word, sign, heading or range), and never `typ`. A note follows in brackets: `max 9.2 V (falls to 8 V above 85 °C)`. The margin check reads this table: keep the Item, Value and Condition headings, and cite an Item as written._\n\n      | Item | Value | Condition | Page | Read from |\n      | --- | --- | --- | --- | --- |"
+    - text: Any margin from zero up passes.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\t\tm := volts(in.Value - floor.Value)\n\t\t\ts.Margin = &m\n\t\t\tif Below(m, volts(0)) {\n\t\t\t\taddProblem(Short, fmt.Sprintf(\"%s reaches it, below its %s minimum, short by %s\", in, floor, volts(-m.Value)))\n\t\t\t}"
+        - file: packs/sparky/margin/quantity.go
+          name: Below
+          lines: |-
+            // Below reports whether a is below b, counting a difference within 1e-9 of the
+            // base unit as equal, so a margin that is zero on paper passes.
+            func Below(a, b Quantity) bool { return b.Value-a.Value > tolerance }
+    - text: sparky never adds up chains on one supply, or checks heat or brief dips.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+        - file: cmd/sparky/margin.go
+          hash: 13ffdb24f3454fec
+    - text: A second agent checks only a sample.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 4. Spot-check'
+          lines: 'Start the `loremason:part-spot-check` agent with **only** the datasheet''s absolute path, the part record''s ID and the workspace path. Don''t pass the extraction, the intake agent''s reports or your own notes: the check is worth having because it doesn''t see how the record was made.'
+        - file: plugins/core/agents/part-spot-check.md
+          name: '## What to sample'
+          lines: |-
+            - Every value whose Read from is `check`, in any section: ratings, package, pinout or errata.
+            - At least eight others, chosen across the record: absolute maximum ratings, operating conditions, electrical characteristics, the package, the pinout, and an erratum if there is one. Favour values a design would rely on (voltage limits, current limits, thresholds) and values with conditions attached.
+    - text: If [a datasheet](staying-current.md) changes, correct the part record first.
+      basis: enforced
+      proofs:
+        - file: cmd/sparky/margin.go
+          hash: 13ffdb24f3454fec
+        - file: packs/sparky/margin/chain.go
+          hash: fb017d456678da92
+        - file: packs/sparky/margin/ratings.go
+          hash: ce437916275762fb
+    - text: With the sparky plugin, Claude can also "review the design of <chain>".
+      basis: told
+      proofs:
+        - file: plugins/sparky/skills/review-design/SKILL.md
+          lines: 'description: "Review an electrical design record against its intent, through the `loremason:reviewer` agent with sparky''s checklist. Use when a design record is written or changed, before anything is built from it. Pass the record''s ID and what it is meant to show."'
+        - file: plugins/sparky/skills/review-design/SKILL.md
+          name: '# Review a design'
+          lines: |-
+            2. **Start the `loremason:reviewer` agent** with this brief, and nothing about why the author made their choices:
+               - **Intent:** what the design is meant to show, from $ARGUMENTS or the record's own body, read with `mason show <record>`.
+               - **What to read:** the record, and the part records and evidence it links to.
+               - **Checklist**, word for word:
+                 1. Every value cites its source: a part record's page, a measurement, or a record that derives it. Name each value that cites none.
+                 2. Where a limit matters, the worst case is used, not the typical: the minimum or maximum the source gives over the conditions the design meets. Name each typical value used against a limit.
+            3. **Pass the reviewer's report back unchanged.** Don't fix anything it finds, and write no record.

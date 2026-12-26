@@ -1,180 +1,160 @@
 # Developing loremason
 
-How the code is organised, and the principles it follows. Read this before adding a command or a check. The design of the graph itself is in [`context-graph/`](context-graph/); this page is about the code that implements it.
+Read this before you change loremason's code or docs. [How the code is organised](internals/code-layout.md) shows which package does what, and [context-graph/](context-graph/) has the design of the records.
 
-## The shape of the code
+## Check your work
 
-```
-cmd/mason/          the commands: each calls the domain and prints what it returns; wires in foreman's commands and its issue provider
-cmd/sparky/         the sparky commands (margin), built the same way; it carries the core types and sparky's
-cmd/foreman/        foreman's binary: the go toolset's symbol producer (go-symbols) and its code lookup filter (lookup)
-internal/cli/       commands, flags, help and exit codes; knows nothing about loremason
-internal/graph/     the model: Graph, File, Node, Edge, Ref, Pin; Load and Create
-internal/check/     rules over a loaded graph, and the disk pass over held files that `validate` runs
-internal/words/     wording helpers shared across packages, check included
-internal/index/     a SQLite index of the graph, rebuilt when the files change, and the queries over it
-internal/vcs/       asks git about a workspace's files and finds the main checkout
-internal/pinning/  sync, revise, recheck and rehash: plan the changes, then apply them
-internal/page/     the generated initiative pages: render them from an embedded template, compare them with what is on disk, plan what `mason pages` writes and deletes
-internal/fingerprint/ the fp1 method, pure functions
-internal/splice/   rewrite the header fields tools own; leave every other byte
-internal/record/    reading a record file (Parse; ParseFields for a template's fields; Map, Value and Path over the header)
-                    and writing YAML in the one form tools use (Out, Render, Rewrite)
-internal/registry/  the core's record types (schema/types.yaml) and every pack's, given to Parse, and their JSON Schemas
-internal/diag/      errors and warnings, each at a place in a file
-internal/workspace/ finding or creating the workspace, and reading its config
-internal/id/        making and recognising IDs
-internal/version/    the version each binary prints and compare with a workspace's
-internal/suggest/   "did you mean"
-internal/observe/   what the core knows of records tracked elsewhere, through a provider; the core reads tracked content only through it
-internal/observe/observetest/ an in-memory stand-in provider for tests
-internal/textdiff/  a line diff
-internal/symbols/   the shared symbol table format, its check (Parse) and the diff of two tables; holds no language's code
-internal/testws/    workspaces for tests
-internal/testws/coretypes/ the core's types alone, for core tests
-schema/             the core's types: types.yaml and one JSON Schema per record type, embedded
-packs/sparky/schema/ the sparky pack's record types, as data mason carries: types.yaml and chain.json, embedded
-packs/sparky/margin/ the chain type's code: reading a chain and computing its margins; reads only records
-packs/sparky/sparkytest/ the core's types and the sparky pack's, for sparky's tests
-packs/foreman/      foreman's commands, issue-body, hollow, toolset, install-toolsets, time-limit and run, compiled into mason; they take what they need from it through foreman.Mason
-packs/foreman/tracker/ work that lives in an issue tracker: its types, and the checks before a task is copied out; never imports graph. `tracker/github` is the `gh` adapter that `cmd/mason` builds the provider over
-packs/foreman/tracker/trackertest/ a recording stand-in tracker for tests
-packs/foreman/toolset/ a toolset is data foreman ships in its `toolsets/` folder; picks the toolset that covers a product's files, and installs through the Installer port and runs a command through the Runner port
-packs/foreman/toolset/shell/ the adapter that runs a toolset's install command, and any command under a time limit, with sh
-packs/foreman/toolset/toolsettest/ a recording stand-in Installer and Runner, and the contract each meets
-packs/foreman/gosymbols/ the go toolset's symbol producer: builds the symbol table from type-checked packages; loads nothing
-packs/foreman/gosymbols/goload/ the adapter that loads a module's packages with golang.org/x/tools/go/packages
-packs/foreman/ctags/ the adapter that lists the headings of pages and the names of JavaScript files with Universal Ctags
-packs/foreman/buildrun/ a build run's state: the run, each task's state and plan, the moves between statuses, the build order, the checks of a wave and a task, the run log, end-of-run list and stats, and the run folder's files; asks git through the Git port and runs commands through a Shell over toolset.Runner
-packs/foreman/buildrun/gitrepo/ the adapter that asks git for a build run
-packs/foreman/buildrun/transcripts/ reads what a workflow's host keeps of one pass's agents: its journal and their transcripts, with each agent's turns, tokens and times
-packs/foreman/buildrun/buildruntest/ an in-memory fake of the Git port, and the contract it and the adapter meet
-packs/foreman/mcpfilter/ lets an MCP client reach only the tools an allow list names, over JSON-RPC on stdio
-packs/foreman/issuecache/ the local cache of fetched issues, one file per issue
-packs/foreman/issuecache/cachetest/ puts issues in a test workspace's issue cache
-packs/foreman/issues/ refreshes the cache for promoted tasks and says how each stands; implements `observe.Provider` and imports no core package but `observe`, `workspace` and `fingerprint`
-testdata/           workspaces the tests load
-```
+| Command | What it does |
+|---|---|
+| `make check` | Everything a commit must pass, with the linters and the fast tests. It needs Go, `jq` and the `claude` command. |
+| `make test` | The fast tests alone, with the race detector. |
+| `make test-slow` | Every test, including those that run other programs. |
+| `make bench` | Compares the benchmarks with those where your branch left `main`. |
+| `make install` | Installs `mason`, `sparky` and `foreman` from your clone. |
 
-Start reading at `internal/graph/graph.go`, then `load.go`, then `internal/check/check.go`.
+Run `make check` before you commit. CI (continuous integration) runs it and `make test-slow` on a pull request, unless only `docs/` and the Markdown files at the top of the repo changed.
 
 ## Principles
 
-**Model the domain first.** Before writing a command or a check, name the types it works on and what they can answer. A link is an `Edge` with a target `Ref`, not a string in a map. A record is a `Node` with a `registry.Kind`. New features start by extending the model, then use it.
+**Model the domain first.** Before you write a command or a check, name the types it works on and what each can answer. A link is an `Edge` with a target `Ref`, not a string in a map. A person reviews a new concept's types and methods before its code is written.
 
-**Untyped data stays at the edges.** YAML nodes are wrapped by `record.Map` and `record.Value` as soon as a file is parsed. The header as plain values (`Record.Data`) exists only because the JSON Schema library needs it. Nothing else should read it.
+**Keep untyped data at the edges.** `record.Parse` wraps a file's YAML in `Map` and `Value` at once. `Record.Data` holds the same header as plain values, for the JSON Schema check and the index's copy of the header. Read it nowhere else.
 
-**Ask the model; don't reach through it.** When a caller needs something like "do these two records look the same?", it calls `node.Identity()` instead of assembling the answer from `node.File.Type.Identity` and the header. If a caller reaches more than two levels deep, or repeats a nil check or a string operation, the answer probably belongs on a type as a method.
+**Ask the model, don't reach through it.** To compare two records, call `node.Identity()`, and don't work it out from the header. If callers reach more than two levels deep, or repeat a nil check or a string operation, the answer belongs in a method.
 
-**Each rule of syntax has one home.**
-- References (`bel_7k3m9q/s1@r2`) are read and written only in `graph/ref.go`.
-- The file layout (`graph/<folder>/<id>.md`) lives only in `graph/layout.go`.
-- How a record stands as something a task waits on (`graph.Work`) is decided only in `internal/graph/work.go`.
-- Whether a record's requires_link link counts (`graph.Node.RequiredLinkMet`) is decided only in `internal/graph/requiredlink.go`; validate's warning and mason where's stage both read it.
-- Field paths (`support[0].direction`) are written only by `record.Path`.
-- A revision entry is read and written only in `graph/revision.go`, and a pinned link (`{to, rev, fp, via}`) only in `graph/pin.go`. Tools decide what they say; those files decide how it's written.
-- A markdown table in a body section is read only in graph/table.go (Node.Table).
-- A body's member list (a PRD's requirements: its marker comments, its lines, where sync puts it, and what the fingerprint leaves out) is read and written only in `internal/graph/list.go`.
-- A quantity with its unit, and the quantities and labels a rating cell holds, are read only in `packs/sparky/margin/quantity.go`.
-- Product ids and held paths (`iot:docs/a.pdf`) are read only in `internal/graph/heldfile.go`.
-- Whether a file is safe to write is decided once, by `check` (`Result.Broken`), and every writing tool takes that set.
-- The status trail (`{status, by, changed, session, actor}`) is read and written only in `internal/graph/statusset.go`.
-- The status a record reads as, when its type takes it from another record (`status_from`: a step's plan, a requirement's PRD), is decided only in `internal/graph/heldstatus.go` (`graph.Node.HeldStatus`); in force, seals, validate, sync and the index's status column read it.
+**Let the type declare it.** The packages `graph`, `index`, `check` and `pinning` don't name a record type or one of its fields in Go. When behaviour depends on the type, declare it in `schema/types.yaml` and read it through `registry.Type`. Prove it with a test that builds a type with other names, as `TestReadyAndOptionalSectionsComeFromTheType` does. Only the fields every record has may be named (`id`, `title`, `status`, `aliases`, `revisions`, `created`), and the names [listed below](#names-that-stay-in-go). Read a status with `Node.Status()`, because a type can keep it in another field.
 
-When a rule is also stated in a schema, a test keeps the two in agreement, as `TestParseRefAgreesWithTheSchema` does.
+**Load, then check.** `graph.Load` reports only what keeps a file, name or link out of the graph, such as a second record with the same ID. Whatever got in but is wrong is for a rule in `check` to find. When the schema can report a bad value, the loader skips it silently, so that it isn't reported twice.
 
-**The type declares it; the model reads it.** `graph`, `index`, `check` and `pinning` don't name a record type or field (task, progress, tracked_in, Intent) in Go. When behaviour depends on the kind of record, the type declares it in `schema/types.yaml` and code reads it through `registry.Type`. A test builds a type with different names and checks the code honours it, as `TestReadyAndOptionalSectionsComeFromTheType` does. The fields every record has (`id`, `title`, `status`, `aliases`, `revisions`) are the record's envelope, not the type's, and are exempt from the rule. A type may name its status field (`status_field`, a part's `lifecycle`); code reads a record's status through `Node.Status()`, never the field `status` directly. Exceptions: beliefs (`belief.go`, deliberately in Go), and these names, which stay in Go until a pack or another store needs the types to declare them:
-- `internal/index/where.go`: the `'task'` type; the progress values, `'in_progress'` in the in-progress query (~line 263), and `'todo'` and `'blocked'` in the waiting query (~line 380); the `"initiative"` type check (~line 171); the `'blocked_by'` edge, in the blockers query (~line 387) and in `taskOrder`; the `"idea"`, `"prd"` and `"task"` names (~line 427); the `'finding'` type and the `'mentions'` edge, in `findings`; and in `bom`, `quantity` and `selectedPart`, the `"bom_line"` type, its `decide` status, its `quantity` field, its `candidates` list with the `selected` status, and the `'part'` edge.
-- `internal/index/stage.go`: the `'accepted'` status and the `'part_of'` edge in the spec queries; the spec types come from `registry.Spec`.
-- `internal/index/build.go`: the `initiative` kind and its `slug`, `purpose` and `goals` fields (~lines 342-357).
-- `internal/graph/graph.go`: the `part_of` edge name (~line 782), the `activity` kind and `generated_by` edge (~lines 808-812), the `observed_at` field (~line 548), and `TrackedURL` (~line 646), which reads the tracking target's `url` field. The artifact type doesn't declare which field locates it; that waits too, with the `url` reads in `pinning.go`. `held_file` and `url` both say where an artifact's thing is, so declaring them should fold them into one declaration.
-- `internal/graph/create.go`: the `initiative` kind and the `slug` field (~lines 217 and 229), and the `generated_by` link (~line 99).
-- `internal/graph/load.go`: the `evidence` target of `ViaEdge` (~line 247); `internal/graph/belief.go` names `EdgeEvidence` and is already excepted.
-- `internal/check/tracked.go` and `internal/pinning/pinning.go`: the `artifact` kind, its `kind` field and the `issue` value; `pinning.go` also reads the artifact's `url` and `title` (~lines 356-369).
-- `internal/check/consistency.go`: the `observed_at` field (~lines 67-82).
+**Keep workflows out of the graph.** That a task is tracked in an issue is a fact about the record. Promoting it is a workflow, and belongs in `packs/foreman`. The core learns an issue's state only through `observe.Provider`, and `packs/foreman/tracker` never imports `graph`.
 
-There is no plan to declare these names in the types: do it when a pack or another store needs different ones. The rule covers those four packages only. `internal/session` and `cmd/mason` (the session and `mason new`) also name the initiative concept, such as `initiative`, `activity`, `slug`, `session`, `part_of`, `generated_by`; they are excepted in the same way and are not listed.
+**A pack only adds.** Its record types are data in `packs/<name>/schema/`, and `registry.Parse` refuses a pack that changes a core type. Its commands go in its own `cmd/<name>`; only foreman also has commands compiled into `mason`. A new pack needs its own lists in `.golangci.yml`, where a comment says which.
 
-Line numbers are hints; search for the name.
+**Keep commands thin.** A `cli.Command` declares its arguments and flags, calls the domain, prints the result and returns an error. A rule, such as what counts as a valid title, lives in a domain package, so that every caller gets it.
 
-**The graph holds facts about records, not workflows.** That a record is tracked elsewhere is a graph fact. Promoting a task (preview, confirm, filing the issue, hollowing) is a workflow; issue behaviour goes through `packs/foreman/tracker`, which never imports `graph`. Tracker code is foreman's pack, `packs/foreman/` and every folder below it (the tracker, the issue cache, the issues provider, and the `issue-body` and `hollow` commands). It is imported only by foreman's own packages, by `cmd/mason`, which wires it in (it builds the commands with `foreman.Mason` and the provider over `tracker/github`), and by `cmd/foreman`, which the rules allow on purpose: like every pack, foreman may have its own binary. The core reaches issue state only through `observe.Provider`. The depguard rules in `.golangci.yml` fail a core package, or another pack, that imports any of it.
+**Read the environment and the clock in the commands.** Pass plain values down: a path, a session key, a `time.Time`. A variable's name, and any rule about which one wins, stay in the command too. The package checks the value it's given, and its tests pass values. Only a command's tests set loremason's variables, though any test may set `PATH` to find a stand-in program.
 
-**Packs add types as data.** A pack lives in `packs/<name>/`: its record types in `packs/<name>/schema/` (a `types.yaml` that declares only `types:`, and a JSON Schema per type at the pack's own address), and its code beside them. A pack only adds types and never changes a core type: `registry.Parse` refuses a pack that declares a type named like a core type, a document type, a common edge, or a link that settles a core type, and a name, ID prefix, folder, where heading (case ignored) or schema address another type already has, and a type declaring `taken_in_by` when another type already does (the core's idea declares it, so a pack's type can't). Each binary builds its own registry: `cmd/mason` the core's types and every built-in pack's schema (`cmd/mason/types.go`), `cmd/sparky` the core's and sparky's (`cmd/sparky/types.go`); a core package uses the registry it is given, and core tests take the core's types from `internal/testws/coretypes`. The depguard rules in `.golangci.yml` fail a core file, or another pack's, that imports a pack; a file under `cmd/` that imports a pack, unless it is in `cmd/mason` or in the pack's own `cmd/<pack>`; `cmd/mason` importing a pack's code (its schema is allowed, and so is foreman's code, which it compiles in); and a non-test file of a pack's schema that imports the rest of the pack. Test files are included in the import rules. Its forbidigo rules fail a call to `registry.Parse`, whatever it is given, in a non-test file outside `cmd/`, the files of `internal/registry` itself and the test-support packages: only a command builds the types. A pack's code is imported only by the pack and its own `cmd/<pack>`, except foreman's, which `cmd/mason` compiles in. The sparky pack (`chain` and the margin check) is the first, and `cmd/sparky` is its binary. `cmd/foreman` is foreman's binary, for the go toolset's producer and lookup filter; its other commands run in `mason`.
+**Plan, then write.** A command that changes existing records first decides every change and says each in plain words, then applies them. That lets a test check the plan without writing a file. It leaves alone the files in `check`'s `Result.Broken`, the one place that decides whether a file is safe to write. Edits go through `splice`, which keeps every byte it wasn't asked to change, and each file is replaced in one step.
 
-**Loading and checking have a fixed boundary.** `graph.Load` reports only what keeps a file, name or link out of the graph: a folder no type has, a second record with the same ID, an alias already taken. Everything that made it into the graph but is wrong (a link to the wrong type, a field the schema rejects) is found by a rule in `check`. When the schema can report a bad value, the loader skips that value silently rather than reporting it twice.
+**Write messages for people.** An error about a record names the file, line and field, says what is wrong in plain words, and suggests a fix when one is likely. Wording that packages share is in `internal/words`.
 
-**The command stays thin.** A command is a `cli.Command`: it declares its arguments and flags, calls the domain, prints the result, and returns an error. Package `cli` does the parsing, the help and the exit codes, and imports only the standard library and `internal/suggest`, so it stays general; a depguard rule in `.golangci.yml` holds this. Domain rules, such as what counts as a valid title or which type a name means, live in the domain packages, so a later caller (a skill, a server) gets the same rules.
+## One home for each rule of syntax
 
-**The environment is read in the commands.** Environment variables and the clock are the program's inputs. `cmd/mason` and `cmd/sparky` read them and pass plain values down: a session key, a workspace path, a `time.Time` or a `func() time.Time`, the environment a subprocess runs with (`github.New(repo, env)`). Packages under `internal/` and `packs/` never call `os.Getenv`, `os.LookupEnv`, `os.Environ` or `time.Now`, and don't name the variables: a variable's name is part of the command's interface, so the command owns it, and so does any rule about which variable wins (one over another, or over the config). A package checks the value it is given (a session key must be one line), and its tests pass values; only the commands' tests set loremason's variables (a test may still set `PATH` to find a stand-in program). forbidigo in `.golangci.yml` refuses those four calls outside test files and the test-support packages; naming the variables, and which tests set them, is left to review. `internal/vcs` runs `git` with the environment the program inherited, as `Commit` does. Inside a git hook `GIT_DIR` is set, and git then treats the folder given with `-C` as the top of the worktree, so from a linked worktree `MainCheckout` resolves a workspace in a subfolder from the main checkout's top; with `GIT_DIR` naming the main repository's `.git`, a linked worktree is taken as the main checkout. A workspace at the repository's top is unaffected.
+Each of these is decided in one place, and other code calls it.
 
-**The linters hold these rules.** The import rules, the rule that the environment and the clock are read in the commands, and the rule that only a command builds the types are held by golangci-lint's config, [`.golangci.yml`](../.golangci.yml), which `make check` runs; no test checks them. Its depguard rules hold the imports: the pack rules above; domain code (every non-test file outside `cmd/`, the adapters and the test-support packages) imports no adapter (`internal/vcs`, `internal/index`, `packs/foreman/tracker/github`, `packs/foreman/toolset/shell`, `packs/foreman/gosymbols/goload`, `packs/foreman/ctags`, `packs/foreman/buildrun/gitrepo`) unless the import carries `//nolint:depguard` with its reason; only test files and the test-support packages import `internal/testws` or `packs/foreman/issuecache/cachetest`; and `internal/cli`'s non-test files import only the standard library and `internal/suggest`. Its forbidigo rules hold the calls: `os.Getenv`, `os.LookupEnv`, `os.Environ` and `time.Now` in a non-test file under `internal/` or `packs/`, and `registry.Parse` as above. The test-support packages are `internal/testws` and the packages below it, and every package whose name ends in `test`, with the packages below it (today `internal/observe/observetest`, `packs/sparky/sparkytest`, `packs/foreman/tracker/trackertest`, `packs/foreman/toolset/toolsettest`, `packs/foreman/issuecache/cachetest` and `packs/foreman/buildrun/buildruntest`); the adapter rule and the forbidigo rules don't hold them. nolintlint fails a `//nolint` without a reason. `make check` lints the host build, the `race` build tag and Windows, so files behind those build constraints are held too.
+| What | Where |
+|---|---|
+| A reference, such as `bel_7k3m9q/s1@r2` | `internal/graph/ref.go` |
+| Where a record's file is | `internal/graph/layout.go` |
+| A pinned link: `to`, `rev`, `fp`, `acked`, `via` | `internal/graph/pin.go` |
+| An entry in `revisions` | `internal/graph/revision.go` |
+| The trail `mason status` leaves on a record | `internal/graph/statusset.go` |
+| A status taken from another record, such as a requirement's from its PRD (product requirements document) | `internal/graph/heldstatus.go` |
+| Whether something a task waits on is finished | `internal/graph/work.go` |
+| Whether a task's link to a requirement counts | `internal/graph/requiredlink.go` |
+| Headings and code fences in a body | `internal/graph/headings.go` |
+| A table in a body | `internal/graph/table.go` |
+| The list of requirements in a PRD's body | `internal/graph/list.go` |
+| A held file's path and product, such as `iot:docs/a.pdf` | `internal/graph/heldfile.go` |
+| A field's path, such as `support[0].direction` | `record.Path` in `internal/record` |
+| A quantity with its unit, and the values in a rating cell | `packs/sparky/margin/quantity.go` |
 
-**Tools that write plan first.** A writing command decides everything it will change, as a list of actions said in plain words, before it touches a file. Then it applies them. That gives `--dry-run` for free, and lets tests check the plan without writing files. Writes go through `splice`, so only the fields a tool owns are rewritten, and each file is replaced in one step.
+When a schema states the same rule, a test keeps the two in agreement, as `TestParseRefAgreesWithTheSchema` does.
 
-**Messages are for people.** Every error names the file, the line and the field, says what was wrong in plain words, and suggests a fix when one is likely. Wording helpers live in `check/words.go`, and in `internal/words` for what packages share, check included.
+## Names that stay in Go
+
+These are the exceptions in the four packages named above. Move one into `types.yaml` when a pack or another store needs a different name, not before.
+
+| File | Names |
+|---|---|
+| `internal/graph/belief.go` | Beliefs are in Go on purpose: `support`, `direction`, `evidence`, `supports`, `disputes`, `undercuts`, `undermines` |
+| `internal/graph/create.go` | `initiative`, `slug`, `generated_by` |
+| `internal/graph/graph.go` | `part_of`, `activity`, `generated_by`, `observed_at` |
+| `internal/graph/load.go` | `evidence` |
+| `internal/graph/outside.go` | `url`, where an artifact's content is tracked |
+| `internal/index/build.go` | `initiative`, `slug`, `purpose`, `goals`, and a link's `role` |
+| `internal/index/stage.go` | `accepted`, `part_of` |
+| `internal/index/where.go` | the types `initiative`, `idea`, `prd`, `task`, `finding` and `bom_line`; the links `blocked_by`, `mentions` and `part`; the progress values `todo`, `in_progress` and `blocked`; and a bill of materials line's `quantity`, `candidates`, `selected` and `decide` |
+| `internal/check/consistency.go` | `observed_at` |
+| `internal/check/tracked.go` | `artifact`, its `kind`, and the kind `issue` |
+| `internal/pinning/pinning.go` | `artifact`, its `kind` and `url`, and the kind `issue` |
+
+If you declare `url`, declare it together with `held_file`, because both say where an artifact's content is. `internal/session` and `cmd/mason` name initiatives and activities too, and the rule doesn't cover them.
+
+## What the linters hold
+
+`make check` runs golangci-lint with [`.golangci.yml`](../.golangci.yml), whose messages say what to do instead.
+
+- **Imports:** which part of the code may use which. [How the code is organised](internals/code-layout.md) shows them.
+- **Calls:** outside tests, nothing in `internal/` or `packs/` reads the environment or `time.Now`. Only a command calls `registry.Parse`, which builds the types.
+- **Tests:** a test that runs another program goes in a `*_slow_test.go` file with `//go:build slow`, so `make test` leaves it out. Helpers for such tests go in `internal/slowtest`. A package of test helpers needs a name that ends in `test`, or the linters treat it as ordinary code.
+
+To make an exception in the code, put `//nolint` with the linter's name and your reason on the line. Without a reason, the lint fails.
+
+Reviewers have to catch what no linter does, such as:
+
+- a variable named below the commands, or set in the tests of anything but a command
+- a type named in generic code
+- `tracker` importing `graph`
+- a new package that runs other programs and isn't listed as an adapter
 
 ## Tests
 
-- **The method.** loremason's testing method is the `foreman:testing-method` skill: the layer that proves a situation, ports and fakes, the `slow` tag, golden files and test cost. This repo's `Makefile`, `.golangci.yml`, `tools/test.sh`, `tools/bench.sh` and `tools/go.mod` are its reference. Foreman's commands are tested in `packs/foreman`, and `cmd/mason` tests only that it wires them in. Four behaviours of `cmd/mason` decide when it calls a domain rule: a new requirement refused under an accepted PRD, or with `--reopen` putting it back to proposed, a new initiative binding the session, `new` filling in `part_of` from the session's initiative, and `gate`'s issue-address refusals. Each has a behaviour test that runs the command in-process on a `testws` workspace and checks state on disk, or for `gate` which refusal's error value it returned, never printed text. New logic of that kind belongs in a domain package, not in another such test.
-- **Fixture workspaces.** Each folder in `testdata/check/` is a small workspace for one check rule, with `want.txt` holding exactly the diagnostics it reports. To add a rule, add a fixture. To accept a wording change, run `go test ./internal/check -update` and review the diff.
-- **The worked example.** `testdata/worked-example/` is the design's worked example as records, and it must always check clean. The design's "a belief changes" walk-through runs as tests in `pinning`.
-- **Test files mirror source files.** `load.go` is tested in `load_test.go`, in the same order as the code, with sections marked `// ---- … ----`. Shared helpers go in `helpers_test.go`. A test writes the records it needs inline, so what it proves is on the page; fixture folders are for `check`, whose rules need whole workspaces.
-- **Assertions.** New tests assert with testify (`require` for setup that must succeed, `assert` for checks). Existing tests aren't rewritten just for that.
-- **Workspaces in tests.** `internal/testws` writes records into a temporary workspace and reads, edits and loads them, so tests in every package set up the same way.
-- **Tests that run another program.** Those tests live in `*_slow_test.go` files with `//go:build slow` and call `os/exec` directly. `internal/slowtest` holds the helpers with real logic (git, a fake `gh`, `go list`), and all its files carry the tag. `.golangci.yml` refuses `os/exec` in any other test file or test-support package, and `tools/slowtag.sh`, run by `make check`, fails when a `*_slow_test.go` file or a `slowtest` file lacks the tag or a tagged test file isn't named `*_slow_test.go`.
-- **Tests that can't pass by accident.** A test that loads a workspace fails if the workspace has no records, so a wrong path can't pass as an empty graph.
+Follow the [`foreman:testing-method`](../plugins/foreman/skills/testing-method/SKILL.md) skill. It says which layer proves a behaviour, and when to use a fake, a golden file or the `slow` tag. loremason adds:
 
-Run `make check` before committing; CI runs the same target, and the [Makefile](../Makefile) says what it runs. It needs Go, the `claude` CLI and `jq` on your `PATH`. `make test` runs the fast tests with the race detector and lists the five slowest. `make test-slow` runs the whole suite with the `slow` tag, without the race detector or the test cache; CI runs it in its own job. `make bench` compares the benchmarks on this tree against its merge base with `main` using benchstat, on demand only. `make install` installs `mason`, `sparky` and `foreman` from your clone.
-
-`go run ./cmd/foreman docs check` checks the docs from your clone. It goes by [`.loremason.yaml`](../.loremason.yaml) and needs no workspace. It needs `git`, lychee, Vale and Mermaid's `mmdc` on your `PATH`: the `install` line of [`markdown.yaml`](../packs/foreman/toolset/toolsets/markdown.yaml) gets the last three, which the profile lists as the repo's linters. `make check` doesn't run it. In CI, [`docs.yml`](../.github/workflows/docs.yml) runs it on every pull request, while the Go jobs of [`ci.yml`](../.github/workflows/ci.yml) run only when something besides the root's Markdown and `docs/` changed.
-
-A dead link or heading, a missing file path, an unknown command or flag and a diagram that doesn't render fail the check; style, word limits and runbooks nobody has recorded following only warn. It checks every `.md` file, test fixtures included. The profile's `pass_over` is for text a page names on purpose, such as a flag it says is refused. Write the text as the check prints it, not as the page does: a page's `mason new task --tracked-in` is printed as `mason new --tracked-in`, and only that entry works.
+- **Commands.** Foreman's commands are tested in `packs/foreman`, and `cmd/mason` tests only that it wires them in. Four behaviours are tested in `cmd/mason`, because it decides when to apply the rule. They are adding a requirement under an accepted PRD, filling in `part_of` from the session, making a new initiative the session's, and `mason gate` refusing an issue's address. Check the files or the returned error where you can, not printed text. Put new logic of this kind in a domain package.
+- **A new check rule** needs a small workspace in `testdata/check/`, whose `want.txt` holds exactly what is reported. To accept changed wording, run `go test ./internal/check -update` and read the diff.
+- **The worked example,** `testdata/worked-example/`, must check with no errors or warnings.
+- **Other tests** write the records they need inline, with `internal/testws`, so that what they prove is on the page. A test that loads a workspace from a folder must fail if it holds no records, so that a wrong path can't pass.
+- **Layout.** Test `load.go` in `load_test.go`, in the same order as the code, with sections marked `// ---- name ----`. Shared helpers go in `helpers_test.go`.
+- **Assertions.** New tests use testify: `require` for setup, `assert` for checks. Don't rewrite an old test just for that.
 
 ## Doc comments
 
-A comment is checked like code: it must be true of the code as it is now.
+A comment must be true of the code as it is now.
 
-- **Say what it's for, or how it differs from its neighbours.** `Node`, `Lookup` and `Resolve` all return a node; their comments say which takes an ID, which parses text and returns an error, and which takes a parsed reference and returns nil.
-- **Describe today's code.** Plans belong in the task, not in a comment. Re-read the comments of anything that moved or changed meaning, after every restructure.
-- **Name what callers need** when it isn't obvious: what a flag means, which exit code, when it panics.
-- **One home per rule.** Explain a rule where it's implemented; elsewhere, point there.
-- **Fields that mirror a config file** each get one line, worded like the config's key.
-- **Go's form:** start with the name and a verb ("Lookup returns…", "Sealed reports whether…"). Package comments state the design and point to the section of the design doc they implement.
-- **No padding.** Small unexported helpers whose name says it all, and `String` and `Error` methods, can go without.
+- **Say what it's for, or how it differs from its neighbours.** `Node`, `Lookup` and `Resolve` all return a node, and their comments say which one to call.
+- **Describe today's code.** Plans belong in the task. Reread the comments of code that moved or changed meaning.
+- **Name what a caller needs** when it isn't obvious: what a flag means, which exit code, when it panics.
+- **Explain a rule once,** where it's implemented, and point there from elsewhere.
+- **Give each field that mirrors a config file** one line, worded like the config's key.
+- **Use Go's form:** the name, then a verb. A package comment states the design and points to the section of the design doc it implements.
+- **Don't pad.** A small unexported helper with a clear name, or a `String` or `Error` method, can go without.
 
-## Building a task
+## Steps for a task
 
-Each task goes through the same steps:
+[Building one task yourself](guide/building-one-task.md) has the commands. In this repo:
 
-1. **Change contract, when the task changes code with symbols.** A task whose build adds, changes or removes a symbol, however small, gets one; a task that changes only a skill, an agent, a document or config changes no symbols and is built from the task. Draft it with `foreman:draft-change-contract`, which stops on a task that changes no symbols; `foreman:review-change-contract` checks its change table against its examples and builds the examples in a scratch clone before each round, then reviews it before a person does, and the person accepts it before any code. In loremason, every task that changes Go code gets one.
-2. **Plan the steps.** The task must have a task record that `mason gate` lets through: `foreman:planner` runs it first and refuses one it doesn't, and stops on a task that changes code with symbols and has no accepted change contract, offering `foreman:draft-change-contract`. It then cuts the accepted change contract into step briefs, or, for a task that changes no symbols, the task's acceptance criteria, in waves that can run in parallel, and reports any gap they leave. Each brief's bounds list the symbols it may touch, each with one operation, the helper files and packages moved, or files alone when there is no change contract or its files hold no symbols (the planner works them out from the code); it has one fast test command, and a task with a change contract starts with wave 0, its tests written first. Fix or settle each gap before building.
-3. **Build** against the change contract, or against the task when it has none, one `foreman:implementer` per brief; each checks its brief's task the same way, is guided by its bounds and ends each commit with a `Brief:` line. An implementer whose change contract doesn't fit the code stops and reports what doesn't fit, rather than working around it; one whose brief can't be done within its bounds, when the contract fits, makes the change and lists it in its report. Report any departure from the contract or the task, and why.
-4. **Review** with `foreman:review-change`: it has the core's `loremason:reviewer`, which didn't write the change, check correctness and design (the principles above) against the task, with foreman's checklist: untyped data past the boundary and callers reaching through types, type names `types.yaml` could declare, tests (each rule proven in its own package, and Go tests judged by the `foreman:testing-method` skill), doc comments, and a verification for each acceptance criterion.
-5. **Comment pass.** After the review's fixes, re-read every comment on code that changed.
+1. **Agree on the change.** Every task that changes Go code gets a change contract, a list of the symbols it changes with a test for each scenario. A person accepts it before any code is written. A task that changes only a skill, an agent, a page or config is built from its own text.
+2. **Build to it.** If the contract doesn't fit the code, stop and say what doesn't fit. Report anything else that departs from the contract or the task, and why.
+3. **Have it reviewed** with `foreman:review-change`, by an agent that didn't write it, against the task and the principles on this page.
+4. **Check the comments.** After the review's fixes, reread every comment on code that changed.
 
-A run from an accepted PRD (`foreman:build`) doesn't take these steps: it has its own, shorter ones, whose model is in [`build/03-run-model.md`](build/03-run-model.md).
+A [build run](internals/build-runs.md) from a PRD has its own, shorter steps and no change contract. The tests of its script, `build.workflow.js`, are in `tools/workflowtest/`. `make check` runs them, but skips them when none of node, bun, deno and jsc is installed.
 
-- **Agents think, `mason run` keeps the state.** The workflow script (`plugins/foreman/skills/build/build.workflow.js`) starts agents and passes names between them; it holds no state and writes no file. `mason run` (`packs/foreman/buildrun`) keeps the run, each task's state and its plan in the run folder, and checks what was built. A step that only runs its commands goes to a cheap model.
-- **Tasks.** `foreman:task-writer` writes every task of the PRD with its `blocked_by` links, accepts each as `run:<run id>` and saves them. A task for another repository than the product's is written too, but left out of the run. No review round follows, and no change contract is drafted.
-- **Each task,** after those that block it: `foreman:run-planner` designs one plan (symbols with their callers, a test per scenario, briefs in waves), whose briefs set boundaries and hold no code but signatures; `loremason:reviewer` reviews it once, for a scenario left out, briefs that overlap, a contradiction of something accepted, or lost data; the planner applies the fixes and saves it. `foreman:implementer` builds each brief, a wave's briefs in parallel; `mason run check-wave` checks them, and a brief that fails is retried once, on a stronger model. Then the full test suite, with one repair when it fails, one mutation test of what the task changed when the toolset has a command for it, one code review against the task and the plan, one round of fix briefs, and the suite again; with no fix brief, the task finishes on the check it had.
-- **Limits.** Every agent that thinks is told not to do mutation testing by hand, and to give a command it chooses itself at most 2 minutes.
-- **Stops.** A task stops only when it contradicts something accepted, goes past the PRD's scope, changes a public interface the PRD doesn't call for, has code still broken after the repair, or has a step that gives no result twice. The tasks blocked by it wait and the others are built.
-- **Testing the script.** `tools/workflowtest.sh`, part of `make check`, runs it against the fake agents in `tools/workflowtest/`; it needs a JavaScript shell (node, bun, deno or jsc).
+## Docs
 
-## Developing the plugin
+A page is for one kind of reader. [`.loremason.yaml`](../.loremason.yaml) says which folder is for which, with each one's word limit.
 
-The repo is a Claude Code marketplace of three plugins. `.claude-plugin/marketplace.json` lists them, and each has a folder under `plugins/` with its own `plugins/<plugin>/.claude-plugin/plugin.json`, `skills/` and `agents/`:
+`go run ./cmd/foreman docs check` checks every Markdown file in the repo. Run `git add` on a new page first, because the checks of links, diagrams and style skip a file git doesn't know. `make check` doesn't run it, but CI does on every pull request. It fails on a dead link inside the repo, a file path, command or flag that doesn't exist, and a diagram that doesn't render. Style and length only get a warning. It needs git, lychee, Vale and Mermaid's `mmdc`, and the `install` line in [`markdown.yaml`](../packs/foreman/toolset/toolsets/markdown.yaml) gets the last three.
 
-- `plugins/core`, the plugin named `loremason`: the record skills, part intake and its two agents (`loremason:part-intake` and `loremason:part-spot-check`), the generic `loremason:reviewer` agent and its `review-prd` lens, the `draft-prd` skill and its drafter (`loremason:prd-drafter`), and `hooks/`, which holds the session-start hook. It works with no pack installed.
-- `plugins/foreman`, named `foreman`: the agents `foreman:task-drafter`, `foreman:task-reviewer`, `foreman:change-contract-drafter`, `foreman:planner`, `foreman:implementer`, `foreman:task-writer` and `foreman:run-planner`, their skills, the `build` skill, the `review-change-contract` and `review-change` lenses, and the `testing-method` skill.
-- `plugins/sparky`, named `sparky`: the `review-design` lens.
+A `.claims.yaml` file beside a page holds what proves its sentences. When a change makes one doubtful, CI warns and `foreman docs due` lists it. The `foreman:recheck-docs` skill then has it checked and corrected. Don't edit the file by hand.
 
-A skill or agent names another skill or agent in a code span with its plugin's prefix (`foreman:planner`, `loremason:reviewer`), never by its bare name; the role word "the reviewer" after a prefixed mention is plain text.
+## Plugins
 
-A lens on the reviewer runs in the session, not as a fork: a pack's lens so it can say the core is missing instead of running a general agent, and the core's `review-prd` so it can refuse a round before any agent starts.
+The three plugins are in `plugins/core` (named `loremason`), `plugins/foreman` and `plugins/sparky`, and `.claude-plugin/marketplace.json` lists them. [Commands and skills](reference/commands-and-skills.md) says what each skill and agent does.
 
-To try your checkout in one session, run `claude --plugin-dir <checkout>/plugins/core --plugin-dir <checkout>/plugins/foreman --plugin-dir <checkout>/plugins/sparky`, leaving out the packs you don't want; nothing is installed. The hook's tests are in `cmd/mason/hook_slow_test.go`.
+To try yours for one session without installing anything, run this from your clone and leave out the packs you don't want:
+
+```text
+claude --plugin-dir plugins/core --plugin-dir plugins/foreman --plugin-dir plugins/sparky
+```
+
+- **Name a skill or agent with its plugin's prefix,** in a code span: `foreman:planner`, never the bare name.
+- **Keep the core plugin working with no pack installed.**
+- **Keep foreman's skills and agents free of any one language's tools.** `make check` fails when one names Go's. Only `testing-method` may.
+- **Run a review skill in the session, not as a fork.** This is for a skill that gives `loremason:reviewer` a checklist, so that it can stop before an agent starts, for example when the core plugin is missing.
 
 ## The name
 
-Write **loremason** in lowercase everywhere, in prose too, as the repo, module, plugin and `.loremason/` folder are. Where a sentence would start with it awkwardly, rephrase rather than capitalise. `mason` means the command and goes in code font. Only a logo or wordmark may style the name.
+Write **loremason** in lowercase everywhere, even in prose. If a sentence would start with it awkwardly, rephrase. `mason` is the command and goes in code font. Only a logo may style the name.

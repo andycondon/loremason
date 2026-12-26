@@ -109,7 +109,7 @@ Revising the task doesn't move its own pin. `mason recheck` does that, once it's
 
 No link carries a change out of a decision, so when one is revised, nothing is flagged. Nor can loremason flag work whose link nobody wrote.
 
-Work can also rely on a *belief*, a claim with evidence for it. New evidence that weakens that support puts the work in `mason stale`, even though the belief's text is the same.
+Work can also rely on a *belief*, a claim with evidence for it. New evidence that weakens that support puts the work in `mason stale`, even though the belief's text is the same. Once somebody marks the belief itself as fallen, such as `incorrect`, `mason reopened` lists what still rests on it.
 
 Some records follow a source outside loremason, such as a datasheet file or a GitHub issue. A change there reaches `mason stale` only after someone confirms it with `mason rehash`.
 

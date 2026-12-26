@@ -1,0 +1,1519 @@
+# foreman docs save writes this file; don't edit it by hand.
+page: docs/reference/margin-checks.md
+claims:
+    - text: '`sparky margin <chain>` works out the voltage and current along one power path and compares them with the limits you give it.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: Check
+          lines: |-
+            // Check computes the chain. It reads only records: the chain and the part
+            // records its elements link to.
+            func Check(c Chain) Report {
+            	r := Report{Chain: c}
+            	r.Problems = notChecked(orderProblems(c))
+            	cur, problems := currentOf(c)
+            	r.Problems = append(r.Problems, notChecked(problems)...)
+            	var in *Quantity // the voltage reaching the next element
+            	for i := range c.Elements {
+            		var s Step
+            		s, in = stepOf(c, i, in, cur)
+            		r.Steps = append(r.Steps, s)
+            	}
+            	r.Result = resultOf(r)
+            	return r
+            }
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: |-
+            func stepOf(c Chain, i int, in, cur *Quantity) (Step, *Quantity) {
+            	e := c.Elements[i]
+            	name := e.Name()
+            	cites := citations(c, e)
+            	s := Step{Element: e, Current: cur, Problems: notChecked(needs(e)), Rating: usable(e, e.CurrentRating, cites)}
+            	for _, v := range e.Given() {
+            		if r := cites[v]; r.Problem != "" {
+            			s.Problems = append(s.Problems, Problem{NotChecked, r.Problem})
+            		} else if r.Warning != "" {
+            			s.Warnings = append(s.Warnings, r.Warning)
+            		}
+            	}
+            	blocked := blocksVoltage(e, cites)
+            	next := in
+            	if blocked {
+            		next = nil
+            	}
+            	addProblem := func(status Status, text string) {
+            		for _, p := range s.Problems {
+            			if p.Text == text {
+            				return
+            			}
+            		}
+            		s.Problems = append(s.Problems, Problem{status, text})
+            	}
+            	needCurrent := func() { // the step needs the current and it isn't known
+            		addProblem(NotChecked, currentUnknown)
+            		next = nil
+            	}
+
+            	switch e.Role {
+            	case Supply:
+            		s.In = usable(e, e.Voltage, cites)
+            		s.How = how(e, e.Voltage, "")
+            		if s.In != nil && i == 0 && !blocked {
+            			next = s.In
+            		}
+            	case Series:
+            		s.In = in
+            		switch {
+            		case e.Drop != nil:
+            			s.How = how(e, e.Drop, "")
+            		case e.Resistance != nil:
+            			s.How = how(e, e.Resistance, c.Current.Raw)
+            		}
+            		if !blocked {
+            			var drop *Quantity
+            			switch {
+            			case e.Drop != nil:
+            				drop = usable(e, e.Drop, cites)
+            			case cur == nil:
+            				needCurrent()
+            			default:
+            				d := volts(e.Resistance.Quantity.Value * cur.Value)
+            				drop = &d
+            			}
+            			if drop != nil {
+            				s.Drop = drop
+            				next = nil
+            				if in != nil {
+            					out := volts(in.Value - drop.Value)
+            					s.Out = &out
+            					next = &out
+            				}
+            			}
+            		}
+            	case Load:
+            		s.In = in
+            		s.How = how(e, e.Voltage, "")
+            		if in == nil {
+            			addProblem(NotChecked, fmt.Sprintf("%s can't be checked because the voltage reaching it isn't known", name))
+            		} else if floor := usable(e, e.Voltage, cites); floor != nil {
+            			m := volts(in.Value - floor.Value)
+            			s.Margin = &m
+            			if Below(m, volts(0)) {
+            				addProblem(Short, fmt.Sprintf("%s reaches it, below its %s minimum, short by %s", in, floor, volts(-m.Value)))
+            			}
+            		}
+            	}
+
+            	if s.Rating != nil {
+            		switch {
+            		case cur == nil:
+            			needCurrent()
+            		case Below(*s.Rating, *cur):
+            			addProblem(Short, fmt.Sprintf("%s runs through it, above its %s rating", cur, s.Rating))
+            		}
+            	}
+
+            	s.Status = statusOf(e.Role == 0, s.Problems)
+            	return s, next
+            }
+        - file: cmd/sparky/margin.go
+          name: marginCmd
+          lines: |-
+            var marginCmd = &cli.Command{
+            	Name:    "margin",
+            	Summary: "compute a chain's voltage and current margins, from the supply to each load",
+            	Args:    []string{"chain"},
+            	Setup: func(fs *flag.FlagSet) cli.Action {
+            		return func(env *cli.Env, args []string) error {
+            			w, err := open(env)
+            			if err != nil {
+            				return err
+            			}
+            			res, err := check.Run(w.Root, types(), w.Config.Allow)
+            			if err != nil {
+            				return err
+            			}
+            			c, err := margin.Find(res.Graph, args[0], res.Broken())
+            			if err != nil {
+            				return err
+            			}
+            			r := margin.Check(c)
+            			printMargin(env.Stdout, r)
+            			if r.Result != margin.Pass {
+            				return cli.ErrFailed
+            			}
+            			return nil
+            		}
+            	},
+            }
+    - text: A *chain* is a record of one path in series, from a supply to a load.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/chain.json
+          lines: '  "description": "A current path through a design: the supply, the parts in series and the load, each with its numbers, so the margin check can compare them with the ratings on the part records. A chain is always in force; it has no status.",'
+        - file: packs/sparky/margin/check.go
+          name: orderProblems
+          lines: |-
+            // orderProblems says what is wrong with the shape of the chain: a supply
+            // first and only first, a load last, every role known.
+            func orderProblems(c Chain) []string {
+            	if len(c.Elements) == 0 {
+            		return []string{"the chain has no elements"}
+            	}
+            	var out []string
+            	first, last := c.Elements[0], c.Elements[len(c.Elements)-1]
+            	if first.Role != Supply && first.Role != 0 {
+            		out = append(out, fmt.Sprintf("the chain must start with a supply, but %s is a %s", first.Name(), first.Role))
+            	}
+            	for i, e := range c.Elements {
+            		switch {
+            		case e.Role == 0:
+            			out = append(out, fmt.Sprintf("%s has no known role (supply, series or load)", e.Name()))
+            		case e.Role == Supply && i > 0:
+            			out = append(out, fmt.Sprintf("%s is a supply, but only the first element can be", e.Name()))
+            		}
+            	}
+            	if last.Role != Load && last.Role != 0 {
+            		out = append(out, fmt.Sprintf("the chain must end with a load, but %s is a %s", last.Name(), last.Role))
+            	}
+            	return out
+            }
+    - text: A branch needs a chain of its own.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: Check
+          lines: |-
+            // Check computes the chain. It reads only records: the chain and the part
+            // records its elements link to.
+            func Check(c Chain) Report {
+            	r := Report{Chain: c}
+            	r.Problems = notChecked(orderProblems(c))
+            	cur, problems := currentOf(c)
+            	r.Problems = append(r.Problems, notChecked(problems)...)
+            	var in *Quantity // the voltage reaching the next element
+            	for i := range c.Elements {
+            		var s Step
+            		s, in = stepOf(c, i, in, cur)
+            		r.Steps = append(r.Steps, s)
+            	}
+            	r.Result = resultOf(r)
+            	return r
+            }
+    - text: '`mason new chain` makes one.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/types.yaml
+          lines: "  chain:\n    prefix: chain\n    layer: committing\n    revisable: true\n    revisions_inline: false\n    meaning: [title, current, accepts, elements, body]\n    shown: [current]\n    edges:\n      part_of: {to: [initiative], propagates: false}\n    subrecords:\n      elements:\n        type: element\n        shown: [role]\n        edges:\n          part: {to: [part], propagates: false, warn_other_types: true}\n    template: |\n      current: \"\"\n      accepts: []\n      part_of: []\n      elements: []\n    body: |\n      _What the chain is for and anything about it the elements can't say: what is left out (board traces, connectors not listed), and why the full-load current is what it is. Cite the worst-case number: the check reads its label (min, typ, nom or max), refuses another label and warns on a number with none. To use a typical value on purpose, write a stated value with `source:` saying why._"
+    - text: '| `current` | The current at full load, such as `4 A`. The check uses it for every element. |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/chain.json
+          lines: "    \"current\": {\n      \"type\": \"string\",\n      \"description\": \"the current at full load, with its unit, such as 4 A\"\n    },"
+        - file: packs/sparky/margin/check.go
+          name: Check
+          lines: "\tcur, problems := currentOf(c)\n\tr.Problems = append(r.Problems, notChecked(problems)...)\n\tvar in *Quantity // the voltage reaching the next element\n\tfor i := range c.Elements {\n\t\tvar s Step\n\t\ts, in = stepOf(c, i, in, cur)\n\t\tr.Steps = append(r.Steps, s)\n\t}"
+    - text: '| `accepts` | The conditions the design meets, each written as in the part''s row: `[25 °C]`. |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/chain.json
+          lines: "    \"accepts\": {\n      \"description\": \"the rating conditions the design accepts as met\",\n      \"type\": \"array\",\n      \"items\": {\n        \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\"\n      }\n    },"
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\tif condition != \"\" && !slices.Contains(c.Accepts, condition) {\n\t\taccepts := \"it accepts none\"\n\t\tif len(c.Accepts) > 0 {\n\t\t\taccepts = \"it accepts: \" + strings.Join(c.Accepts, \", \")\n\t\t}\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s is rated at %s, which the chain doesn't accept (%s)\", subject, condition, accepts)}\n\t}"
+    - text: '| `elements` | What the current passes through, in order. |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/chain.json
+          lines: "    \"elements\": {\n      \"description\": \"a list of the chain's elements\",\n      \"type\": \"array\",\n      \"items\": {"
+        - file: packs/sparky/margin/check.go
+          name: Check
+          lines: "\tvar in *Quantity // the voltage reaching the next element\n\tfor i := range c.Elements {\n\t\tvar s Step\n\t\ts, in = stepOf(c, i, in, cur)\n\t\tr.Steps = append(r.Steps, s)\n\t}"
+    - text: Each element has an `id`, a `title`, a `role` and the numbers its role takes.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/chain.json
+          lines: "        \"required\": [\n          \"id\",\n          \"title\",\n          \"role\"\n        ],\n        \"properties\": {\n          \"id\": {\n            \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/local_id\"\n          },\n          \"title\": {\n            \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\"\n          },\n          \"role\": {\n            \"enum\": [\n              \"supply\",\n              \"series\",\n              \"load\"\n            ]\n          },"
+        - file: packs/sparky/margin/check.go
+          name: takes
+          lines: |-
+            // takes are the fields each role takes.
+            var takes = map[Role][]string{
+            	Supply: {fieldVoltage, fieldCurrentRating},
+            	Series: {fieldResistance, fieldDrop, fieldCurrentRating},
+            	Load:   {fieldVoltage},
+            }
+    - text: A number the role doesn't take makes the element `not checked`.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: needs
+          lines: "\tfor _, c := range e.Given() {\n\t\tif !slices.Contains(takes[e.Role], c.Field) {\n\t\t\tif e.Role != 0 {\n\t\t\t\tout = append(out, fmt.Sprintf(\"%s is a %s, which takes no `%s`\", name, e.Role, c.Field))\n\t\t\t}\n\t\t\tcontinue\n\t\t}"
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\ts := Step{Element: e, Current: cur, Problems: notChecked(needs(e)), Rating: usable(e, e.CurrentRating, cites)}"
+        - file: packs/sparky/margin/check.go
+          name: statusOf
+          lines: |-
+            func statusOf(unknownRole bool, problems []Problem) Status {
+            	status := Pass
+            	if unknownRole {
+            		status = NotChecked
+            	}
+            	for _, p := range problems {
+            		if p.Status == NotChecked || (p.Status == Short && status == Pass) {
+            			status = p.Status
+            		}
+            	}
+            	return status
+            }
+    - text: '| `supply` | first, and only there | `voltage`: the lowest it gives | `current_rating` |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: orderProblems
+          lines: "\tif first.Role != Supply && first.Role != 0 {\n\t\tout = append(out, fmt.Sprintf(\"the chain must start with a supply, but %s is a %s\", first.Name(), first.Role))\n\t}\n\tfor i, e := range c.Elements {\n\t\tswitch {\n\t\tcase e.Role == 0:\n\t\t\tout = append(out, fmt.Sprintf(\"%s has no known role (supply, series or load)\", e.Name()))\n\t\tcase e.Role == Supply && i > 0:\n\t\t\tout = append(out, fmt.Sprintf(\"%s is a supply, but only the first element can be\", e.Name()))"
+        - file: packs/sparky/margin/check.go
+          name: takes
+          lines: "\tSupply: {fieldVoltage, fieldCurrentRating},"
+        - file: packs/sparky/margin/check.go
+          name: needs
+          lines: "\tcase Supply, Load:\n\t\tif e.Voltage == nil {\n\t\t\tout = append(out, fmt.Sprintf(\"%s needs `%s`\", name, fieldVoltage))\n\t\t}"
+        - file: packs/sparky/margin/check.go
+          name: worst
+          lines: |-
+            // worst is the label a cited value must have to be the worst case for its
+            // field: the highest resistance, drop or current rating, and the lowest
+            // voltage (a supply's lowest, a load's lowest supply).
+            func worst(field string) label {
+            	if field == fieldVoltage {
+            		return labelMin
+            	}
+            	return labelMax
+            }
+    - text: '| `series` | between | `resistance` or `drop`, not both | `current_rating` |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: orderProblems
+          lines: "\tif first.Role != Supply && first.Role != 0 {\n\t\tout = append(out, fmt.Sprintf(\"the chain must start with a supply, but %s is a %s\", first.Name(), first.Role))\n\t}\n\tfor i, e := range c.Elements {\n\t\tswitch {\n\t\tcase e.Role == 0:\n\t\t\tout = append(out, fmt.Sprintf(\"%s has no known role (supply, series or load)\", e.Name()))\n\t\tcase e.Role == Supply && i > 0:\n\t\t\tout = append(out, fmt.Sprintf(\"%s is a supply, but only the first element can be\", e.Name()))\n\t\t}\n\t}\n\tif last.Role != Load && last.Role != 0 {\n\t\tout = append(out, fmt.Sprintf(\"the chain must end with a load, but %s is a %s\", last.Name(), last.Role))\n\t}"
+        - file: packs/sparky/margin/check.go
+          name: takes
+          lines: "\tSeries: {fieldResistance, fieldDrop, fieldCurrentRating},"
+        - file: packs/sparky/margin/check.go
+          name: needs
+          lines: "\tcase Series:\n\t\tswitch {\n\t\tcase e.Resistance == nil && e.Drop == nil:\n\t\t\tout = append(out, fmt.Sprintf(\"%s needs `%s` or `%s`\", name, fieldResistance, fieldDrop))\n\t\tcase e.Resistance != nil && e.Drop != nil:\n\t\t\tout = append(out, fmt.Sprintf(\"%s has both `%s` and `%s`; give one\", name, fieldResistance, fieldDrop))\n\t\t}"
+    - text: '| `load` | last; others may come earlier | `voltage`: the lowest it works at | |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: orderProblems
+          lines: "\tfor i, e := range c.Elements {\n\t\tswitch {\n\t\tcase e.Role == 0:\n\t\t\tout = append(out, fmt.Sprintf(\"%s has no known role (supply, series or load)\", e.Name()))\n\t\tcase e.Role == Supply && i > 0:\n\t\t\tout = append(out, fmt.Sprintf(\"%s is a supply, but only the first element can be\", e.Name()))\n\t\t}\n\t}\n\tif last.Role != Load && last.Role != 0 {\n\t\tout = append(out, fmt.Sprintf(\"the chain must end with a load, but %s is a %s\", last.Name(), last.Role))\n\t}"
+        - file: packs/sparky/margin/check.go
+          name: takes
+          lines: "\tLoad:   {fieldVoltage},"
+        - file: packs/sparky/margin/check.go
+          name: needs
+          lines: "\tcase Supply, Load:\n\t\tif e.Voltage == nil {\n\t\t\tout = append(out, fmt.Sprintf(\"%s needs `%s`\", name, fieldVoltage))\n\t\t}"
+        - file: packs/sparky/margin/check.go
+          name: worst
+          lines: |-
+            // worst is the label a cited value must have to be the worst case for its
+            // field: the highest resistance, drop or current rating, and the lowest
+            // voltage (a supply's lowest, a load's lowest supply).
+            func worst(field string) label {
+            	if field == fieldVoltage {
+            		return labelMin
+            	}
+            	return labelMax
+            }
+    - text: '`part` links to a part record, and is needed only to cite it.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/types.yaml
+          lines: '          part: {to: [part], propagates: false, warn_other_types: true}'
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\tcase v.Rating == \"\":\n\t\treturn citeResult{}\n\tcase e.Part == nil:\n\t\treturn citeResult{Problem: subject + \" cites a rating, but has no part record\"}\n\t}"
+    - text: 'Each number is a map, such as `{value: 30 mohm, rating: Contact resistance, condition: 25 °C}`.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/chain.json
+          lines: "    \"value\": {\n      \"description\": \"a value with its unit and where it comes from: {value: 30 mohm, rating: <the Item of a row in the part's Ratings>, condition: <that row's Condition>} or {value: 0.11 V, source: <where it comes from>}\",\n      \"type\": \"object\","
+        - file: packs/sparky/margin/chain.go
+          name: citedField
+          lines: "\tvm, ok := v.Map()\n\tif !ok {\n\t\tc := &Cited{Field: field}\n\t\tc.Err = errors.New(\"isn't written as {value: …}\")\n\t\treturn c\n\t}\n\tc := cited(field, vm.Text(keyValue))\n\tc.Rating = vm.Text(keyRating)\n\tc.Condition = vm.Text(keyCondition)\n\tc.Source = vm.Text(keySource)\n\treturn c\n}"
+    - text: It needs exactly one of `rating` and `source`.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\tswitch {\n\tcase (v.Rating == \"\") == (v.Source == \"\"):\n\t\treturn citeResult{Problem: subject + \" needs exactly one of `rating` or `source`\"}"
+    - text: '| `value` | The number and its unit |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/chain.json
+          lines: "        \"value\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"the number and its unit, such as 30 mohm\"\n        },"
+        - file: packs/sparky/margin/quantity.go
+          name: quantityPattern
+          lines: var quantityPattern = regexp.MustCompile(`^\s*(-?\d+(?:\.\d+)?)\s*([muk\x{b5}\x{3bc}]?)(V|A|ohm|\x{03a9}|\x{2126})\s*$`)
+    - text: '| `rating` | The Item of a row in the Ratings table of the element''s `part` |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/chain.json
+          lines: "        \"rating\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"the Item of the row in the part's Ratings table this value is copied from\"\n        },"
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\titem, condition := collapse(v.Rating), collapse(v.Condition)\n\tvar named, matching []Rating // rows of the item; those also at the condition\n\tfor _, r := range rows {\n\t\tif collapse(r.Item) != item {\n\t\t\tcontinue\n\t\t}\n\t\tnamed = append(named, r)\n\t\tif collapse(r.Condition) == condition {\n\t\t\tmatching = append(matching, r)\n\t\t}\n\t}\n\tif len(named) == 0 {\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s states no rating `%s`\", x, v.Rating)}\n\t}"
+    - text: '| `condition` | That row''s Condition. Leave it out only when the row has none. |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/chain.json
+          lines: "        \"condition\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"that row's Condition, as written; leave out when it is empty\"\n        },"
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\t\tif collapse(r.Condition) == condition {\n\t\t\tmatching = append(matching, r)\n\t\t}\n\t}\n\tif len(named) == 0 {\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s states no rating `%s`\", x, v.Rating)}\n\t}\n\tif len(matching) == 0 {\n\t\tvar conds []string\n\t\tfor _, r := range named {\n\t\t\tconds = append(conds, conditionName(collapse(r.Condition)))\n\t\t}\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s gives `%s` only at %s, not at %s\", x, v.Rating, strings.Join(conds, \", \"), conditionName(condition))}\n\t}"
+    - text: 'Write digits, then a unit: `V`, `A`, `ohm` or `Ω`.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          name: quantityPattern
+          lines: var quantityPattern = regexp.MustCompile(`^\s*(-?\d+(?:\.\d+)?)\s*([muk\x{b5}\x{3bc}]?)(V|A|ohm|\x{03a9}|\x{2126})\s*$`)
+    - text: The unit may have the prefix `m`, `u`, `µ` or `k`.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          name: quantityPattern
+          lines: var quantityPattern = regexp.MustCompile(`^\s*(-?\d+(?:\.\d+)?)\s*([muk\x{b5}\x{3bc}]?)(V|A|ohm|\x{03a9}|\x{2126})\s*$`)
+    - text: Neither are `.5 A`, `1,000 ohm` and `5 volts`.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          lines: |-
+            var quantityPattern = regexp.MustCompile(`^\s*(-?\d+(?:\.\d+)?)\s*([muk\x{b5}\x{3bc}]?)(V|A|ohm|\x{03a9}|\x{2126})\s*$`)
+
+            const errExpected = "write a number and V, A or ohm, such as 4.5 V or 30 mohm"
+
+            // ParseQuantity reads a number and a unit: V, A, ohm or Ω, with an optional
+            // prefix m, u, µ or k, and an optional leading - (a negative is a rule of the
+            // check, not of the parser). It is case-sensitive: M isn't milli. Spaces are
+            // allowed between the parts ("30 mohm", "4.5V", "0.11 V"). Anything else is an
+            // error that says what was expected.
+            func ParseQuantity(s string) (Quantity, error) {
+            	m := quantityPattern.FindStringSubmatch(s)
+            	if m == nil {
+            		return Quantity{}, fmt.Errorf("can't read %q as a quantity: %s", s, errExpected)
+            	}
+    - text: A number below zero is refused.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: valueProblem
+          lines: "\tcase c.Quantity.Value < 0:\n\t\treturn fmt.Sprintf(\"%s is %s, below zero\", subject, c.Raw)"
+    - text: So is zero, except for a `resistance` or a `drop`.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: valueProblem
+          lines: "\tcase c.Quantity.Value == 0 && (c.Field == fieldVoltage || c.Field == fieldCurrentRating || c.Field == fieldCurrent):\n\t\treturn fmt.Sprintf(\"%s is %s; it must be above zero\", subject, c.Raw)"
+    - text: sparky reads every number in a Value cell that has a unit, those in notes included.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\tlocs := numberLocations(cell)\n\ttoks := make([]token, len(locs))\n\tfor i, loc := range locs {\n\t\ttoks[i].unitEnd = -1\n\t\tn, err := strconv.ParseFloat(strings.ReplaceAll(cell[loc[0]:loc[1]], \",\", \"\"), 64)\n\t\tif err != nil {\n\t\t\ttoks[i].skip = true\n\t\t\tcontinue\n\t\t}\n\t\ttoks[i].q.Number = n\n\t\ttoks[i].neg = negativeBefore(cell[:loc[0]])\n\t\tm := cellUnitPattern.FindStringSubmatchIndex(cell[loc[1]:])\n\t\tif m == nil {\n\t\t\tcontinue\n\t\t}\n\t\tif r, _ := utf8.DecodeRuneInString(cell[loc[1]+m[1]:]); unicode.IsLetter(r) {\n\t\t\tcontinue\n\t\t}\n\t\tgroup := func(g int) string {\n\t\t\tif m[2*g] < 0 {\n\t\t\t\treturn \"\"\n\t\t\t}\n\t\t\treturn cell[loc[1]+m[2*g] : loc[1]+m[2*g+1]]\n\t\t}\n\t\tif w := group(1); w != \"\" {\n\t\t\ttoks[i].q.Prefix = prefixNames[strings.ToLower(w)]\n\t\t} else {\n\t\t\ttoks[i].q.Prefix = prefixNames[group(2)]\n\t\t}\n\t\tswitch {\n\t\tcase m[2*3] >= 0:\n\t\t\ttoks[i].q.Unit = Ohm\n\t\tcase m[2*4] >= 0:\n\t\t\ttoks[i].q.Unit = Volt\n\t\tdefault:\n\t\t\ttoks[i].q.Unit = Amp\n\t\t}\n\t\ttoks[i].hasUnit = true\n\t\ttoks[i].unitEnd = loc[1] + m[1]\n\t}"
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\tvar out []cellValue\n\tfor _, t := range toks {\n\t\tif t.hasUnit {\n\t\t\tt.q.Value = scale(t.q.Number, t.q.Prefix)\n\t\t\tout = append(out, cellValue{t.q, t.label})\n\t\t}\n\t}\n\treturn out"
+    - text: Units can be symbols or words, such as `V`, `volts`, `amps` and `Ohms`.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          name: cellUnitPattern
+          lines: "\tcellUnitPattern = regexp.MustCompile(`^\\s*(?:(?i:(milli|micro|kilo|kil|mega|meg))|([mMuUkK\\x{b5}\\x{3bc}]))?\\s*(?:((?i:ohms?)|[\\x{3a9}\\x{2126}])|((?i:volts?)|V(?:DC|AC|dc|ac)?)|((?i:amperes?|amps?)|A(?:DC|AC|dc|ac)?))`)"
+    - text: 'AC and DC aren''t told apart: `12 VAC` and `12 Vdc` are both 12 V.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          name: cellUnitPattern
+          lines: "\tcellUnitPattern = regexp.MustCompile(`^\\s*(?:(?i:(milli|micro|kilo|kil|mega|meg))|([mMuUkK\\x{b5}\\x{3bc}]))?\\s*(?:((?i:ohms?)|[\\x{3a9}\\x{2126}])|((?i:volts?)|V(?:DC|AC|dc|ac)?)|((?i:amperes?|amps?)|A(?:DC|AC|dc|ac)?))`)"
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\t\tswitch {\n\t\tcase m[2*3] >= 0:\n\t\t\ttoks[i].q.Unit = Ohm\n\t\tcase m[2*4] >= 0:\n\t\t\ttoks[i].q.Unit = Volt\n\t\tdefault:\n\t\t\ttoks[i].q.Unit = Amp\n\t\t}"
+    - text: '| `min -0.3 V` | 0.3 V, minimum | The sign is dropped. |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          name: labelBefore
+          lines: "\tlabelBefore = regexp.MustCompile(`(?i)\\b(` + labelWords + `)\\b\\.?:?\\s*[-+\\x{2212}\\x{b1}]{0,2}\\s*$`)"
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\t\tn, err := strconv.ParseFloat(strings.ReplaceAll(cell[loc[0]:loc[1]], \",\", \"\"), 64)\n\t\tif err != nil {\n\t\t\ttoks[i].skip = true\n\t\t\tcontinue\n\t\t}\n\t\ttoks[i].q.Number = n\n\t\ttoks[i].neg = negativeBefore(cell[:loc[0]])"
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: |-
+            // m and M differ, the rest don't. A number's sign is dropped: Number is as
+            // written without it, and a chain value is never negative. A number in a range
+    - text: '| `max 13 mΩ/m` | 13 mΩ, maximum | The `/m` is ignored. |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          name: cellUnitPattern
+          lines: "\tcellUnitPattern = regexp.MustCompile(`^\\s*(?:(?i:(milli|micro|kilo|kil|mega|meg))|([mMuUkK\\x{b5}\\x{3bc}]))?\\s*(?:((?i:ohms?)|[\\x{3a9}\\x{2126}])|((?i:volts?)|V(?:DC|AC|dc|ac)?)|((?i:amperes?|amps?)|A(?:DC|AC|dc|ac)?))`)"
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\t\tm := cellUnitPattern.FindStringSubmatchIndex(cell[loc[1]:])\n\t\tif m == nil {\n\t\t\tcontinue\n\t\t}\n\t\tif r, _ := utf8.DecodeRuneInString(cell[loc[1]+m[1]:]); unicode.IsLetter(r) {\n\t\t\tcontinue\n\t\t}"
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\t\tm := labelBefore.FindStringSubmatchIndex(before)\n\t\tif m == nil {\n\t\t\tm = labelBracketedBefore.FindStringSubmatchIndex(before)\n\t\t}\n\t\tif m != nil && m[2] != claimed {\n\t\t\tset(labelNames[strings.ToLower(before[m[2]:m[3]])])\n\t\t\tcontinue\n\t\t}"
+    - text: '| `max 1,5 V` | 5 V, no label | A comma only separates thousands. |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          name: numberPattern
+          lines: "\tnumberPattern = regexp.MustCompile(`\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?|\\.\\d+`)"
+        - file: packs/sparky/margin/quantity.go
+          name: labelBefore
+          lines: "\tlabelBefore = regexp.MustCompile(`(?i)\\b(` + labelWords + `)\\b\\.?:?\\s*[-+\\x{2212}\\x{b1}]{0,2}\\s*$`)"
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\t\tm := cellUnitPattern.FindStringSubmatchIndex(cell[loc[1]:])\n\t\tif m == nil {\n\t\t\tcontinue\n\t\t}"
+    - text: '| `1e3 ohm` | 3 ohm, no label | Exponents aren''t read. |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          name: numberPattern
+          lines: "\tnumberPattern = regexp.MustCompile(`\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?|\\.\\d+`)"
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\t\tm := cellUnitPattern.FindStringSubmatchIndex(cell[loc[1]:])\n\t\tif m == nil {\n\t\t\tcontinue\n\t\t}"
+    - text: '| `min 4.5, max 5.5 V` | 5.5 V, maximum | A number needs its own unit, except in a range. |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\t\tm := cellUnitPattern.FindStringSubmatchIndex(cell[loc[1]:])\n\t\tif m == nil {\n\t\t\tcontinue\n\t\t}"
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\tfor i := len(toks) - 2; i >= 0; i-- { // a range's number with no unit takes the next one's\n\t\tif !toks[i].hasUnit && !toks[i].skip && toks[i+1].hasUnit && rangePattern.MatchString(rangeGap(cell, locs[i][1], locs[i+1][0], toks[i+1].neg)) {\n\t\t\ttoks[i].q.Unit, toks[i].q.Prefix, toks[i].hasUnit = toks[i+1].q.Unit, toks[i+1].q.Prefix, true\n\t\t}\n\t}"
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\t\tm := labelBefore.FindStringSubmatchIndex(before)\n\t\tif m == nil {\n\t\t\tm = labelBracketedBefore.FindStringSubmatchIndex(before)\n\t\t}\n\t\tif m != nil && m[2] != claimed {\n\t\t\tset(labelNames[strings.ToLower(before[m[2]:m[3]])])\n\t\t\tcontinue\n\t\t}"
+    - text: '| `4.5 ~ 5.5 V` | 5.5 V, no label | A range is written with `to`, a dash, `..` or `...`. |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          name: rangePattern
+          lines: "\trangePattern = regexp.MustCompile(`^\\s*(?:-|\\x{2013}|\\x{2014}|(?i:to)|\\.\\.\\.?)\\s*$`)"
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\tfor i := len(toks) - 2; i >= 0; i-- { // a range's number with no unit takes the next one's\n\t\tif !toks[i].hasUnit && !toks[i].skip && toks[i+1].hasUnit && rangePattern.MatchString(rangeGap(cell, locs[i][1], locs[i+1][0], toks[i+1].neg)) {\n\t\t\ttoks[i].q.Unit, toks[i].q.Prefix, toks[i].hasUnit = toks[i+1].q.Unit, toks[i+1].q.Prefix, true\n\t\t}\n\t}"
+    - text: 'A *label* says which value the datasheet gives: `min`, `typ`, `nom` or `max`, or the whole word, in any case.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          lines: |-
+            const labelWords = `minimum|min|typical|typ|nominal|nom|maximum|max|unlabelled`
+
+            var (
+            	// A label word, with an optional . or : after it, then only spaces and a
+            	// sign, at the end of the text before a number.
+            	labelBefore = regexp.MustCompile(`(?i)\b(` + labelWords + `)\b\.?:?\s*[-+\x{2212}\x{b1}]{0,2}\s*$`)
+        - file: packs/sparky/margin/quantity.go
+          name: labelNames
+          lines: |-
+            var labelNames = map[string]label{
+            	"min": labelMin, "minimum": labelMin, "typ": labelTyp, "typical": labelTyp, "nom": labelNom, "nominal": labelNom,
+            	"max": labelMax, "maximum": labelMax, "unlabelled": unlabelled,
+            }
+    - text: 'In a part record, write it before each number: `min 4.5 V, max 5.5 V`.'
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '      _One row per value. Page is the PDF page (the viewer''s page number, not the printed footer). Read from: `text` (read from clean extracted text), `image` (read from a rendered page) or `check` (worth a second look: read from a drawing or graph and still unsure, unclear even when rendered, or its condition is unclear). Value: each value comes after its label (`min`, `typ`, `nom`, `max` or `unlabelled`); several go in that order, separated by ", ", never as a range: `min 4.5 V, max 5.5 V`. The label is what the sheet prints for that value: a Min, Typ, Nom or Max column, or a word or sign next to the value or in its item name ("typical", "nominal", `<` or `≤` for max, `>` or `≥` for min); a column or word next to the value wins over a table heading; a sign wins over a column. With neither, a table heading that says maximum (such as Absolute Maximum Ratings) makes it `max`, and one that says minimum makes it `min`. A range (a to b, a–b, a ~ b or a … b) with no label on its ends is `min` for the lower end and `max` for the higher, even under a heading that says maximum: `min -0.3 V, max 6.5 V`. `unlabelled` is a value nothing labels (no column, word, sign, heading or range), and never `typ`. A note follows in brackets: `max 9.2 V (falls to 8 V above 85 °C)`. The margin check reads this table: keep the Item, Value and Condition headings, and cite an Item as written._'
+    - text: '| 1. A word just before the number | `max 30 mohm`, `Max.: 30 mohm`, `(max) 30 mohm` | maximum |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          lines: "\tlabelBefore = regexp.MustCompile(`(?i)\\b(` + labelWords + `)\\b\\.?:?\\s*[-+\\x{2212}\\x{b1}]{0,2}\\s*$`)\n\t// A label word, with an optional ., alone in round or square brackets, then\n\t// only spaces and a sign, at the end of the text before a number.\n\tlabelBracketedBefore = regexp.MustCompile(`(?i)[(\\[]\\s*(` + labelWords + `)\\.?\\s*[)\\]]\\s*[-+\\x{2212}\\x{b1}]{0,2}\\s*$`)"
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\t\tm := labelBefore.FindStringSubmatchIndex(before)\n\t\tif m == nil {\n\t\t\tm = labelBracketedBefore.FindStringSubmatchIndex(before)\n\t\t}\n\t\tif m != nil && m[2] != claimed {\n\t\t\tset(labelNames[strings.ToLower(before[m[2]:m[3]])])\n\t\t\tcontinue\n\t\t}"
+    - text: '| 2. A sign just before the number | `< 5 A`, `≤ 5 A` | maximum |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          name: signBefore
+          lines: "\tsignBefore = regexp.MustCompile(`(<=|>=|<|>|\\x{2264}|\\x{2265})\\s*[-+\\x{2212}\\x{b1}]{0,2}\\s*$`)"
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\t\tif m := signBefore.FindStringSubmatch(before); m != nil {\n\t\t\tswitch m[1] {\n\t\t\tcase \"<\", \"<=\", \"\\u2264\":\n\t\t\t\tset(labelMax)\n\t\t\tdefault:\n\t\t\t\tset(labelMin)\n\t\t\t}\n\t\t\tcontinue\n\t\t}"
+    - text: '| | `> 4.5 V`, `≥ 4.5 V` | minimum |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          name: signBefore
+          lines: "\tsignBefore = regexp.MustCompile(`(<=|>=|<|>|\\x{2264}|\\x{2265})\\s*[-+\\x{2212}\\x{b1}]{0,2}\\s*$`)"
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\t\tif m := signBefore.FindStringSubmatch(before); m != nil {\n\t\t\tswitch m[1] {\n\t\t\tcase \"<\", \"<=\", \"\\u2264\":\n\t\t\t\tset(labelMax)\n\t\t\tdefault:\n\t\t\t\tset(labelMin)\n\t\t\t}\n\t\t\tcontinue\n\t\t}"
+    - text: '| 3. A word just after the unit | `30 mohm max`, `30 mohm [max]` | maximum |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          lines: "\tlabelBracketed = regexp.MustCompile(`(?i)^\\s*[(\\[]\\s*(` + labelWords + `)\\.?\\s*[)\\]]`)\n\t// A label word at the start of the text after a unit.\n\tlabelAfter = regexp.MustCompile(`(?i)^\\s*(` + labelWords + `)\\b`)"
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\t\tafter := cell[t.unitEnd:]\n\t\tif m := labelBracketed.FindStringSubmatchIndex(after); m != nil {\n\t\t\tset(labelNames[strings.ToLower(after[m[2]:m[3]])])\n\t\t\tclaimed = t.unitEnd + m[2]\n\t\t} else if m := labelAfter.FindStringSubmatchIndex(after); m != nil {\n\t\t\tif next, ok := wordBeforeNumber(i, t.unitEnd+m[1]); ok && !ownsTrailing(next) {\n\t\t\t\tcontinue // a word just before a number labels that number, by rule 1\n\t\t\t}\n\t\t\tset(labelNames[strings.ToLower(after[m[2]:m[3]])])\n\t\t\tclaimed = t.unitEnd + m[2]\n\t\t}"
+    - text: '| 4. The two ends of a range | `4.5 to 5.5 V`, `4.5 V - 5.5 V` | 4.5 minimum, 5.5 maximum |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          name: rangePattern
+          lines: "\trangePattern = regexp.MustCompile(`^\\s*(?:-|\\x{2013}|\\x{2014}|(?i:to)|\\.\\.\\.?)\\s*$`)"
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\tfor i := 0; i+1 < len(toks); i++ { // rule 4\n\t\ta, b := toks[i], toks[i+1]\n\t\tif a.labeled || b.labeled || a.neg != b.neg {\n\t\t\tcontinue\n\t\t}\n\t\tif startsRange(i) {\n\t\t\tlo, hi := i, i+1\n\t\t\tif scale(b.q.Number, b.q.Prefix) < scale(a.q.Number, a.q.Prefix) {\n\t\t\t\tlo, hi = hi, lo\n\t\t\t}\n\t\t\ttoks[lo].label, toks[hi].label = labelMin, labelMax\n\t\t}\n\t}"
+    - text: '| 5. Anything else | `30 mohm`, `unlabelled 30 mohm`, `max of 30 mohm` | no label |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          lines: |-
+            // unlabelled, the zero value, is a number with none.
+            type label int
+
+            const (
+            	unlabelled label = iota
+        - file: packs/sparky/margin/quantity.go
+          name: labelBefore
+          lines: "\tlabelBefore = regexp.MustCompile(`(?i)\\b(` + labelWords + `)\\b\\.?:?\\s*[-+\\x{2212}\\x{b1}]{0,2}\\s*$`)"
+        - file: packs/sparky/margin/quantity.go
+          name: labelNames
+          lines: |-
+            var labelNames = map[string]label{
+            	"min": labelMin, "minimum": labelMin, "typ": labelTyp, "typical": labelTyp, "nom": labelNom, "nominal": labelNom,
+            	"max": labelMax, "maximum": labelMax, "unlabelled": unlabelled,
+            }
+    - text: In a range, a label belongs only to the end it touches, and the other end gets none.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\tfor i, t := range toks { // rules 1 to 3\n\t\tif !t.hasUnit {\n\t\t\tcontinue\n\t\t}\n\t\tset := func(l label) { toks[i].label, toks[i].labeled = l, true }\n\t\tbefore := cell[:locs[i][0]]\n\t\tm := labelBefore.FindStringSubmatchIndex(before)\n\t\tif m == nil {\n\t\t\tm = labelBracketedBefore.FindStringSubmatchIndex(before)\n\t\t}\n\t\tif m != nil && m[2] != claimed {\n\t\t\tset(labelNames[strings.ToLower(before[m[2]:m[3]])])\n\t\t\tcontinue\n\t\t}\n\t\tif m := signBefore.FindStringSubmatch(before); m != nil {\n\t\t\tswitch m[1] {\n\t\t\tcase \"<\", \"<=\", \"\\u2264\":\n\t\t\t\tset(labelMax)\n\t\t\tdefault:\n\t\t\t\tset(labelMin)\n\t\t\t}\n\t\t\tcontinue\n\t\t}\n\t\tif t.unitEnd < 0 {\n\t\t\tcontinue\n\t\t}\n\t\tafter := cell[t.unitEnd:]\n\t\tif m := labelBracketed.FindStringSubmatchIndex(after); m != nil {\n\t\t\tset(labelNames[strings.ToLower(after[m[2]:m[3]])])\n\t\t\tclaimed = t.unitEnd + m[2]\n\t\t} else if m := labelAfter.FindStringSubmatchIndex(after); m != nil {\n\t\t\tif next, ok := wordBeforeNumber(i, t.unitEnd+m[1]); ok && !ownsTrailing(next) {\n\t\t\t\tcontinue // a word just before a number labels that number, by rule 1\n\t\t\t}\n\t\t\tset(labelNames[strings.ToLower(after[m[2]:m[3]])])\n\t\t\tclaimed = t.unitEnd + m[2]\n\t\t}\n\t}\n\tfor i := 0; i+1 < len(toks); i++ { // rule 4\n\t\ta, b := toks[i], toks[i+1]\n\t\tif a.labeled || b.labeled || a.neg != b.neg {\n\t\t\tcontinue\n\t\t}"
+    - text: A range from below zero to above it, such as `-5 V to 5 V`, gets no labels.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\tfor i := 0; i+1 < len(toks); i++ { // rule 4\n\t\ta, b := toks[i], toks[i+1]\n\t\tif a.labeled || b.labeled || a.neg != b.neg {\n\t\t\tcontinue\n\t\t}"
+        - file: packs/sparky/margin/quantity.go
+          name: negativeBefore
+          lines: |-
+            // negativeBefore reports whether the text before a number ends in a minus
+            // sign that belongs to the number: next to it, and not after a digit, letter
+            // or point, where it would be a range's dash.
+            func negativeBefore(before string) bool {
+            	r, size := utf8.DecodeLastRuneInString(before)
+            	if r != '-' && r != '\u2212' {
+            		return false
+            	}
+            	p, _ := utf8.DecodeLastRuneInString(before[:len(before)-size])
+            	return !(unicode.IsLetter(p) || unicode.IsDigit(p) || p == '.')
+            }
+    - text: A word with only spaces around it could belong to either number.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\t\t} else if m := labelAfter.FindStringSubmatchIndex(after); m != nil {\n\t\t\tif next, ok := wordBeforeNumber(i, t.unitEnd+m[1]); ok && !ownsTrailing(next) {\n\t\t\t\tcontinue // a word just before a number labels that number, by rule 1\n\t\t\t}\n\t\t\tset(labelNames[strings.ToLower(after[m[2]:m[3]])])\n\t\t\tclaimed = t.unitEnd + m[2]\n\t\t}"
+    - text: It goes to the second, unless the second has its own word after it or starts a range.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\t// wordBeforeNumber finds the number with a unit that follows directly after\n\t// a bare word ending at wordEnd, after token i, with only what rule 1 allows between.\n\twordBeforeNumber := func(i, wordEnd int) (int, bool) {\n\t\tif i+1 < len(toks) && toks[i+1].hasUnit && wordThenNumber.MatchString(cell[wordEnd:locs[i+1][0]]) {\n\t\t\treturn i + 1, true\n\t\t}\n\t\treturn 0, false\n\t}"
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\tvar ownsTrailing func(i int) bool\n\townsTrailing = func(i int) bool {\n\t\tif startsRange(i) {\n\t\t\treturn true // a range labels its own ends, by rule 4\n\t\t}\n\t\tif toks[i].unitEnd < 0 {\n\t\t\treturn false\n\t\t}\n\t\tafter := cell[toks[i].unitEnd:]\n\t\tif labelBracketed.MatchString(after) {\n\t\t\treturn true\n\t\t}\n\t\tm := labelAfter.FindStringIndex(after)\n\t\tif m == nil {\n\t\t\treturn false\n\t\t}\n\t\tnext, ok := wordBeforeNumber(i, toks[i].unitEnd+m[1])\n\t\treturn !ok || ownsTrailing(next)\n\t}"
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\t\t} else if m := labelAfter.FindStringSubmatchIndex(after); m != nil {\n\t\t\tif next, ok := wordBeforeNumber(i, t.unitEnd+m[1]); ok && !ownsTrailing(next) {\n\t\t\t\tcontinue // a word just before a number labels that number, by rule 1\n\t\t\t}\n\t\t\tset(labelNames[strings.ToLower(after[m[2]:m[3]])])\n\t\t\tclaimed = t.unitEnd + m[2]\n\t\t}"
+    - text: A word after a comma or semicolon always goes to the second.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          name: labelAfter
+          lines: "\tlabelAfter = regexp.MustCompile(`(?i)^\\s*(` + labelWords + `)\\b`)"
+        - file: packs/sparky/margin/quantity.go
+          name: labelBefore
+          lines: "\tlabelBefore = regexp.MustCompile(`(?i)\\b(` + labelWords + `)\\b\\.?:?\\s*[-+\\x{2212}\\x{b1}]{0,2}\\s*$`)"
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\t\tm := labelBefore.FindStringSubmatchIndex(before)\n\t\tif m == nil {\n\t\t\tm = labelBracketedBefore.FindStringSubmatchIndex(before)\n\t\t}\n\t\tif m != nil && m[2] != claimed {\n\t\t\tset(labelNames[strings.ToLower(before[m[2]:m[3]])])\n\t\t\tcontinue\n\t\t}"
+    - text: '| `4.5 V max 5.5 V` | 4.5 no label, 5.5 maximum |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\tvar ownsTrailing func(i int) bool\n\townsTrailing = func(i int) bool {\n\t\tif startsRange(i) {\n\t\t\treturn true // a range labels its own ends, by rule 4\n\t\t}\n\t\tif toks[i].unitEnd < 0 {\n\t\t\treturn false\n\t\t}\n\t\tafter := cell[toks[i].unitEnd:]\n\t\tif labelBracketed.MatchString(after) {\n\t\t\treturn true\n\t\t}\n\t\tm := labelAfter.FindStringIndex(after)\n\t\tif m == nil {\n\t\t\treturn false\n\t\t}\n\t\tnext, ok := wordBeforeNumber(i, toks[i].unitEnd+m[1])\n\t\treturn !ok || ownsTrailing(next)\n\t}"
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\t\tm := labelBefore.FindStringSubmatchIndex(before)\n\t\tif m == nil {\n\t\t\tm = labelBracketedBefore.FindStringSubmatchIndex(before)\n\t\t}\n\t\tif m != nil && m[2] != claimed {\n\t\t\tset(labelNames[strings.ToLower(before[m[2]:m[3]])])\n\t\t\tcontinue\n\t\t}\n\t\tif m := signBefore.FindStringSubmatch(before); m != nil {\n\t\t\tswitch m[1] {\n\t\t\tcase \"<\", \"<=\", \"\\u2264\":\n\t\t\t\tset(labelMax)\n\t\t\tdefault:\n\t\t\t\tset(labelMin)\n\t\t\t}\n\t\t\tcontinue\n\t\t}\n\t\tif t.unitEnd < 0 {\n\t\t\tcontinue\n\t\t}\n\t\tafter := cell[t.unitEnd:]\n\t\tif m := labelBracketed.FindStringSubmatchIndex(after); m != nil {\n\t\t\tset(labelNames[strings.ToLower(after[m[2]:m[3]])])\n\t\t\tclaimed = t.unitEnd + m[2]\n\t\t} else if m := labelAfter.FindStringSubmatchIndex(after); m != nil {\n\t\t\tif next, ok := wordBeforeNumber(i, t.unitEnd+m[1]); ok && !ownsTrailing(next) {\n\t\t\t\tcontinue // a word just before a number labels that number, by rule 1\n\t\t\t}\n\t\t\tset(labelNames[strings.ToLower(after[m[2]:m[3]])])\n\t\t\tclaimed = t.unitEnd + m[2]\n\t\t}"
+    - text: '| `4.5 V min 5 V typ 5.5 V max` | 4.5 minimum, 5 typical, 5.5 maximum |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\tvar ownsTrailing func(i int) bool\n\townsTrailing = func(i int) bool {\n\t\tif startsRange(i) {\n\t\t\treturn true // a range labels its own ends, by rule 4\n\t\t}\n\t\tif toks[i].unitEnd < 0 {\n\t\t\treturn false\n\t\t}\n\t\tafter := cell[toks[i].unitEnd:]\n\t\tif labelBracketed.MatchString(after) {\n\t\t\treturn true\n\t\t}\n\t\tm := labelAfter.FindStringIndex(after)\n\t\tif m == nil {\n\t\t\treturn false\n\t\t}\n\t\tnext, ok := wordBeforeNumber(i, toks[i].unitEnd+m[1])\n\t\treturn !ok || ownsTrailing(next)\n\t}"
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\t\tm := labelBefore.FindStringSubmatchIndex(before)\n\t\tif m == nil {\n\t\t\tm = labelBracketedBefore.FindStringSubmatchIndex(before)\n\t\t}\n\t\tif m != nil && m[2] != claimed {\n\t\t\tset(labelNames[strings.ToLower(before[m[2]:m[3]])])\n\t\t\tcontinue\n\t\t}\n\t\tif m := signBefore.FindStringSubmatch(before); m != nil {\n\t\t\tswitch m[1] {\n\t\t\tcase \"<\", \"<=\", \"\\u2264\":\n\t\t\t\tset(labelMax)\n\t\t\tdefault:\n\t\t\t\tset(labelMin)\n\t\t\t}\n\t\t\tcontinue\n\t\t}\n\t\tif t.unitEnd < 0 {\n\t\t\tcontinue\n\t\t}\n\t\tafter := cell[t.unitEnd:]\n\t\tif m := labelBracketed.FindStringSubmatchIndex(after); m != nil {\n\t\t\tset(labelNames[strings.ToLower(after[m[2]:m[3]])])\n\t\t\tclaimed = t.unitEnd + m[2]\n\t\t} else if m := labelAfter.FindStringSubmatchIndex(after); m != nil {\n\t\t\tif next, ok := wordBeforeNumber(i, t.unitEnd+m[1]); ok && !ownsTrailing(next) {\n\t\t\t\tcontinue // a word just before a number labels that number, by rule 1\n\t\t\t}\n\t\t\tset(labelNames[strings.ToLower(after[m[2]:m[3]])])\n\t\t\tclaimed = t.unitEnd + m[2]\n\t\t}"
+    - text: '| `4.5 V min 5 V typ 5.5 V` | 4.5 no label, 5 minimum, 5.5 typical |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\tvar ownsTrailing func(i int) bool\n\townsTrailing = func(i int) bool {\n\t\tif startsRange(i) {\n\t\t\treturn true // a range labels its own ends, by rule 4\n\t\t}\n\t\tif toks[i].unitEnd < 0 {\n\t\t\treturn false\n\t\t}\n\t\tafter := cell[toks[i].unitEnd:]\n\t\tif labelBracketed.MatchString(after) {\n\t\t\treturn true\n\t\t}\n\t\tm := labelAfter.FindStringIndex(after)\n\t\tif m == nil {\n\t\t\treturn false\n\t\t}\n\t\tnext, ok := wordBeforeNumber(i, toks[i].unitEnd+m[1])\n\t\treturn !ok || ownsTrailing(next)\n\t}"
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\t\tm := labelBefore.FindStringSubmatchIndex(before)\n\t\tif m == nil {\n\t\t\tm = labelBracketedBefore.FindStringSubmatchIndex(before)\n\t\t}\n\t\tif m != nil && m[2] != claimed {\n\t\t\tset(labelNames[strings.ToLower(before[m[2]:m[3]])])\n\t\t\tcontinue\n\t\t}\n\t\tif m := signBefore.FindStringSubmatch(before); m != nil {\n\t\t\tswitch m[1] {\n\t\t\tcase \"<\", \"<=\", \"\\u2264\":\n\t\t\t\tset(labelMax)\n\t\t\tdefault:\n\t\t\t\tset(labelMin)\n\t\t\t}\n\t\t\tcontinue\n\t\t}\n\t\tif t.unitEnd < 0 {\n\t\t\tcontinue\n\t\t}\n\t\tafter := cell[t.unitEnd:]\n\t\tif m := labelBracketed.FindStringSubmatchIndex(after); m != nil {\n\t\t\tset(labelNames[strings.ToLower(after[m[2]:m[3]])])\n\t\t\tclaimed = t.unitEnd + m[2]\n\t\t} else if m := labelAfter.FindStringSubmatchIndex(after); m != nil {\n\t\t\tif next, ok := wordBeforeNumber(i, t.unitEnd+m[1]); ok && !ownsTrailing(next) {\n\t\t\t\tcontinue // a word just before a number labels that number, by rule 1\n\t\t\t}\n\t\t\tset(labelNames[strings.ToLower(after[m[2]:m[3]])])\n\t\t\tclaimed = t.unitEnd + m[2]\n\t\t}"
+    - text: A cited number has to be the worst case.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: worst
+          lines: |-
+            // worst is the label a cited value must have to be the worst case for its
+            // field: the highest resistance, drop or current rating, and the lowest
+            // voltage (a supply's lowest, a load's lowest supply).
+            func worst(field string) label {
+            	if field == fieldVoltage {
+            		return labelMin
+            	}
+            	return labelMax
+            }
+        - file: packs/sparky/margin/check.go
+          name: labelResult
+          lines: |-
+            func labelResult(x, subject string, v *Cited, labels []label) citeResult {
+            	need := worst(v.Field)
+            	if slices.Contains(labels, need) {
+            		return citeResult{}
+            	}
+            	var found []string
+            	for _, l := range labels {
+            		if l != unlabelled && !slices.Contains(found, l.String()) {
+            			found = append(found, l.String())
+            		}
+            	}
+            	if len(found) == 0 {
+            		return citeResult{Warning: fmt.Sprintf("%s is %s, which %s gives in `%s` with no min, typ or max; the chain needs its %s: if the datasheet labels it %s, add `%s` to the cell (with `mason revise` if the part is sealed); otherwise state the value with `source:`", subject, v.Raw, x, v.Rating, need, need.word(), need.word())}
+            	}
+            	return citeResult{Refused: true, Problem: fmt.Sprintf("%s is %s, which %s labels %s in `%s`; the chain needs its %s: cite the cell's %s, or state the value with `source:` saying why", subject, v.Raw, x, strings.Join(found, " and "), v.Rating, need, need)}
+            }
+    - text: A `voltage`, of a supply or a load, needs `min`.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: worst
+          lines: |-
+            func worst(field string) label {
+            	if field == fieldVoltage {
+            		return labelMin
+            	}
+    - text: A `resistance`, `drop` or `current_rating` needs `max`.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: worst
+          lines: |-
+            func worst(field string) label {
+            	if field == fieldVoltage {
+            		return labelMin
+            	}
+            	return labelMax
+            }
+    - text: '| the label it needs, even if another label too | It''s used. |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: labelResult
+          lines: "\tneed := worst(v.Field)\n\tif slices.Contains(labels, need) {\n\t\treturn citeResult{}\n\t}"
+    - text: '| no label | It''s used, with a warning. |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: labelResult
+          lines: "\tvar found []string\n\tfor _, l := range labels {\n\t\tif l != unlabelled && !slices.Contains(found, l.String()) {\n\t\t\tfound = append(found, l.String())\n\t\t}\n\t}\n\tif len(found) == 0 {\n\t\treturn citeResult{Warning: fmt.Sprintf(\"%s is %s, which %s gives in `%s` with no min, typ or max; the chain needs its %s: if the datasheet labels it %s, add `%s` to the cell (with `mason revise` if the part is sealed); otherwise state the value with `source:`\", subject, v.Raw, x, v.Rating, need, need.word(), need.word())}\n\t}"
+    - text: '| only other labels | It''s refused, and the element is `not checked`. |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: labelResult
+          lines: "\tvar found []string\n\tfor _, l := range labels {\n\t\tif l != unlabelled && !slices.Contains(found, l.String()) {\n\t\t\tfound = append(found, l.String())\n\t\t}\n\t}\n\tif len(found) == 0 {\n\t\treturn citeResult{Warning: fmt.Sprintf(\"%s is %s, which %s gives in `%s` with no min, typ or max; the chain needs its %s: if the datasheet labels it %s, add `%s` to the cell (with `mason revise` if the part is sealed); otherwise state the value with `source:`\", subject, v.Raw, x, v.Rating, need, need.word(), need.word())}\n\t}\n\treturn citeResult{Refused: true, Problem: fmt.Sprintf(\"%s is %s, which %s labels %s in `%s`; the chain needs its %s: cite the cell's %s, or state the value with `source:` saying why\", subject, v.Raw, x, strings.Join(found, \" and \"), v.Rating, need, need)}"
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\tfor _, v := range e.Given() {\n\t\tif r := cites[v]; r.Problem != \"\" {\n\t\t\ts.Problems = append(s.Problems, Problem{NotChecked, r.Problem})\n\t\t} else if r.Warning != \"\" {"
+        - file: packs/sparky/margin/check.go
+          name: statusOf
+          lines: |-
+            func statusOf(unknownRole bool, problems []Problem) Status {
+            	status := Pass
+            	if unknownRole {
+            		status = NotChecked
+            	}
+            	for _, p := range problems {
+            		if p.Status == NotChecked || (p.Status == Short && status == Pass) {
+            			status = p.Status
+            		}
+            	}
+            	return status
+            }
+    - text: To use a typical value on purpose, give it a `source` that says why.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\tcase v.Rating == \"\":\n\t\treturn citeResult{}"
+        - file: packs/sparky/margin/check.go
+          name: labelResult
+          lines: "\treturn citeResult{Refused: true, Problem: fmt.Sprintf(\"%s is %s, which %s labels %s in `%s`; the chain needs its %s: cite the cell's %s, or state the value with `source:` saying why\", subject, v.Raw, x, strings.Join(found, \" and \"), v.Rating, need, need)}"
+    - text: '- **The table.** The part has a `## Ratings` section, and its first table has the columns Item, Value and Condition.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/ratings.go
+          name: ratingsOf
+          lines: |-
+            func ratingsOf(part *graph.Node) ([]Rating, bool, error) {
+            	t, ok := part.Table(ratingsSection)
+            	if !ok {
+            		return nil, false, nil
+            	}
+            	for _, col := range []string{itemColumn, valueColumn, conditionColumn} {
+            		if !slices.Contains(t.Columns, col) {
+            			return nil, true, fmt.Errorf("%s's Ratings table has no `%s` column", part.ID, col)
+            		}
+            	}
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\trows, ok, err := ratingsOf(e.Part)\n\tif !ok {\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s cites a rating, but links to %s, which has no Ratings table\", subject, x)}\n\t}\n\tif err != nil {\n\t\treturn citeResult{Problem: err.Error()}\n\t}"
+        - file: internal/graph/table.go
+          name: Node.Table
+          lines: |-
+            // Table returns the first table in the section called name, and false when
+            // there is no such section or it holds no table. Fenced code isn't searched. A table is a line starting
+            // with |, then a delimiter row (| --- |), then rows up to the first line not
+            // starting with |. It is the one home for markdown table syntax.
+            func (n *Node) Table(section string) (Table, bool) {
+            	text, ok := n.Section(section)
+            	if !ok {
+            		return Table{}, false
+            	}
+            	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+            	var f fence
+            	fenced := make([]bool, len(lines))
+            	for i, line := range lines {
+            		fenced[i] = f.skips(line)
+            	}
+            	for i := 0; i+1 < len(lines); i++ {
+            		head := strings.TrimSpace(lines[i])
+            		if fenced[i] || fenced[i+1] || !strings.HasPrefix(head, "|") || !isDelimiterRow(strings.TrimSpace(lines[i+1])) {
+            			continue
+            		}
+            		t := Table{Columns: splitRow(head)}
+            		for _, line := range lines[i+2:] {
+            			line = strings.TrimSpace(line)
+            			if !strings.HasPrefix(line, "|") {
+            				break
+            			}
+            			t.Rows = append(t.Rows, splitRow(line))
+            		}
+            		return t, true
+            	}
+            	return Table{}, false
+            }
+    - text: '- **The Item and the Condition.** They match the row''s text, capitals included. Only extra spaces are ignored.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\titem, condition := collapse(v.Rating), collapse(v.Condition)\n\tvar named, matching []Rating // rows of the item; those also at the condition\n\tfor _, r := range rows {\n\t\tif collapse(r.Item) != item {\n\t\t\tcontinue\n\t\t}\n\t\tnamed = append(named, r)\n\t\tif collapse(r.Condition) == condition {\n\t\t\tmatching = append(matching, r)\n\t\t}\n\t}\n\tif len(named) == 0 {\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s states no rating `%s`\", x, v.Rating)}\n\t}\n\tif len(matching) == 0 {\n\t\tvar conds []string\n\t\tfor _, r := range named {\n\t\t\tconds = append(conds, conditionName(collapse(r.Condition)))\n\t\t}\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s gives `%s` only at %s, not at %s\", x, v.Rating, strings.Join(conds, \", \"), conditionName(condition))}\n\t}"
+        - file: packs/sparky/margin/chain.go
+          name: collapse
+          lines: |-
+            // collapse evens out a cell's or name's spaces; case is kept.
+            func collapse(s string) string { return strings.Join(strings.Fields(s), " ") }
+    - text: '- **The condition is accepted.** It''s listed in the chain''s `accepts`.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\tif condition != \"\" && !slices.Contains(c.Accepts, condition) {\n\t\taccepts := \"it accepts none\"\n\t\tif len(c.Accepts) > 0 {\n\t\t\taccepts = \"it accepts: \" + strings.Join(c.Accepts, \", \")\n\t\t}\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s is rated at %s, which the chain doesn't accept (%s)\", subject, condition, accepts)}\n\t}"
+    - text: '- **The number.** The cell holds the same number, unit and prefix. `0.03 ohm` doesn''t match `30 mΩ`; `30 mohm` does.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: holds
+          lines: "\tfor _, r := range matching {\n\t\tvar prefixes []string\n\t\tfor _, t := range cellValues(r.Value) {\n\t\t\tif t.Unit != q.Unit {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tinUnit = true\n\t\t\tif math.Abs(t.Number) != math.Abs(q.Number) {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif t.Prefix == q.Prefix {\n\t\t\t\tlabels = append(labels, t.label)\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif !slices.Contains(prefixes, t.Prefix) {\n\t\t\t\tprefixes = append(prefixes, t.Prefix)\n\t\t\t}\n\t\t}\n\t\tif written == nil && prefixes != nil {\n\t\t\twritten, writtenIn = prefixes, r.Value\n\t\t}\n\t}\n\tswitch {\n\tcase labels != nil:\n\t\treturn \"\", labels\n\tcase !inUnit:\n\t\treturn fmt.Sprintf(\"%s's value for `%s` is `%s`, which gives no value in %s\", x, v.Rating, matching[0].Value, unit), nil\n\tcase written != nil:\n\t\tfor i, p := range written {\n\t\t\twritten[i] = p + unit\n\t\t}\n\t\treturn fmt.Sprintf(\"%s's value for `%s` is `%s`, in %s, not %s\", x, v.Rating, writtenIn, strings.Join(written, \", \"), q.Prefix+unit), nil\n\t}\n\treturn fmt.Sprintf(\"%s's value for `%s` is `%s`, which doesn't hold %s %s\", x, v.Rating, matching[0].Value, strconv.FormatFloat(q.Number, 'f', -1, 64), q.Prefix+unit), nil"
+    - text: '**The sign isn''t compared.**'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: holds
+          lines: "\t\t\tif math.Abs(t.Number) != math.Abs(q.Number) {\n\t\t\t\tcontinue\n\t\t\t}"
+    - text: A cited `0.3 V` matches `min -0.3 V`, a common absolute maximum rating for a chip, and passes as a load's lowest voltage.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: holds
+          lines: "\t\t\tif math.Abs(t.Number) != math.Abs(q.Number) {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif t.Prefix == q.Prefix {\n\t\t\t\tlabels = append(labels, t.label)\n\t\t\t\tcontinue\n\t\t\t}"
+        - file: packs/sparky/margin/check.go
+          name: labelResult
+          lines: "\tneed := worst(v.Field)\n\tif slices.Contains(labels, need) {\n\t\treturn citeResult{}\n\t}"
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\t} else if floor := usable(e, e.Voltage, cites); floor != nil {\n\t\t\tm := volts(in.Value - floor.Value)\n\t\t\ts.Margin = &m\n\t\t\tif Below(m, volts(0)) {\n\t\t\t\taddProblem(Short, fmt.Sprintf(\"%s reaches it, below its %s minimum, short by %s\", in, floor, volts(-m.Value)))\n\t\t\t}\n\t\t}"
+        - file: schema/types.yaml
+          lines: '      _One row per value. Page is the PDF page (the viewer''s page number, not the printed footer). Read from: `text` (read from clean extracted text), `image` (read from a rendered page) or `check` (worth a second look: read from a drawing or graph and still unsure, unclear even when rendered, or its condition is unclear). Value: each value comes after its label (`min`, `typ`, `nom`, `max` or `unlabelled`); several go in that order, separated by ", ", never as a range: `min 4.5 V, max 5.5 V`. The label is what the sheet prints for that value: a Min, Typ, Nom or Max column, or a word or sign next to the value or in its item name ("typical", "nominal", `<` or `≤` for max, `>` or `≥` for min); a column or word next to the value wins over a table heading; a sign wins over a column. With neither, a table heading that says maximum (such as Absolute Maximum Ratings) makes it `max`, and one that says minimum makes it `min`. A range (a to b, a–b, a ~ b or a … b) with no label on its ends is `min` for the lower end and `max` for the higher, even under a heading that says maximum: `min -0.3 V, max 6.5 V`. `unlabelled` is a value nothing labels (no column, word, sign, heading or range), and never `typ`. A note follows in brackets: `max 9.2 V (falls to 8 V above 85 °C)`. The margin check reads this table: keep the Item, Value and Condition headings, and cite an Item as written._'
+    - text: '| `pass` | Every element passed, and the chain is in order |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: resultOf
+          lines: |-
+            // resultOf is Short when any step is short; otherwise Pass only when nothing is
+            // wrong with the chain, it has a load, and every step passes.
+            func resultOf(r Report) Status {
+            	loads := 0
+            	pass := len(r.Problems) == 0
+            	for _, s := range r.Steps {
+            		if s.Status == Short {
+            			return Short
+            		}
+            		pass = pass && s.Status == Pass
+            		if s.Element.Role == Load {
+            			loads++
+            		}
+            	}
+            	if pass && loads > 0 {
+            		return Pass
+            	}
+            	return NotChecked
+            }
+    - text: '| `pass, with 1 warning` | The same, but a cited number has no label |'
+      basis: enforced
+      proofs:
+        - file: cmd/sparky/margin.go
+          name: resultLine
+          lines: |-
+            // resultLine writes the result and the elements that decided it, and how many
+            // warnings there are when there are any.
+            func resultLine(r margin.Report) string {
+            	out := statusLine(r)
+            	if n := r.Warnings(); n > 0 {
+            		out += ", with " + words.Plural(n, "warning")
+            	}
+            	return out
+            }
+        - file: packs/sparky/margin/check.go
+          name: labelResult
+          lines: "\tif len(found) == 0 {\n\t\treturn citeResult{Warning: fmt.Sprintf(\"%s is %s, which %s gives in `%s` with no min, typ or max; the chain needs its %s: if the datasheet labels it %s, add `%s` to the cell (with `mason revise` if the part is sealed); otherwise state the value with `source:`\", subject, v.Raw, x, v.Rating, need, need.word(), need.word())}\n\t}"
+    - text: '| `short at …` | A load gets less than its `voltage`, or the current is above a `current_rating` |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\t} else if floor := usable(e, e.Voltage, cites); floor != nil {\n\t\t\tm := volts(in.Value - floor.Value)\n\t\t\ts.Margin = &m\n\t\t\tif Below(m, volts(0)) {\n\t\t\t\taddProblem(Short, fmt.Sprintf(\"%s reaches it, below its %s minimum, short by %s\", in, floor, volts(-m.Value)))\n\t\t\t}\n\t\t}\n\t}\n\n\tif s.Rating != nil {\n\t\tswitch {\n\t\tcase cur == nil:\n\t\t\tneedCurrent()\n\t\tcase Below(*s.Rating, *cur):\n\t\t\taddProblem(Short, fmt.Sprintf(\"%s runs through it, above its %s rating\", cur, s.Rating))\n\t\t}\n\t}"
+        - file: cmd/sparky/margin.go
+          name: statusLine
+          lines: "\tcase margin.Short:\n\t\tout := r.Result.String() + \" at \" + strings.Join(short, \", \")\n\t\tif len(unchecked) > 0 {\n\t\t\tout += \"; not checked: \" + strings.Join(unchecked, \", \")\n\t\t}\n\t\treturn out"
+    - text: A pass, with or without warnings, exits 0, and anything else doesn't.
+      basis: enforced
+      proofs:
+        - file: cmd/sparky/margin.go
+          name: marginCmd
+          lines: "\t\t\tr := margin.Check(c)\n\t\t\tprintMargin(env.Stdout, r)\n\t\t\tif r.Result != margin.Pass {\n\t\t\t\treturn cli.ErrFailed\n\t\t\t}\n\t\t\treturn nil"
+        - file: internal/cli/cli.go
+          name: App.exit
+          lines: "\tcase errors.Is(err, ErrFailed):\n\t\treturn 1"
+    - text: An element that is short, and also has something missing or unreadable, counts as `not checked`.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: statusOf
+          lines: |-
+            // statusOf is NotChecked when any problem is, or the role is unknown; else
+            // Short when any problem is; else Pass.
+            func statusOf(unknownRole bool, problems []Problem) Status {
+            	status := Pass
+            	if unknownRole {
+            		status = NotChecked
+            	}
+            	for _, p := range problems {
+            		if p.Status == NotChecked || (p.Status == Short && status == Pass) {
+            			status = p.Status
+            		}
+            	}
+            	return status
+            }
+    - text: So the result can be `not checked` with a `SHORT` line above it.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: statusOf
+          lines: |-
+            // statusOf is NotChecked when any problem is, or the role is unknown; else
+            // Short when any problem is; else Pass.
+            func statusOf(unknownRole bool, problems []Problem) Status {
+            	status := Pass
+            	if unknownRole {
+            		status = NotChecked
+            	}
+            	for _, p := range problems {
+            		if p.Status == NotChecked || (p.Status == Short && status == Pass) {
+            			status = p.Status
+            		}
+            	}
+            	return status
+            }
+        - file: packs/sparky/margin/check.go
+          name: resultOf
+          lines: |-
+            func resultOf(r Report) Status {
+            	loads := 0
+            	pass := len(r.Problems) == 0
+            	for _, s := range r.Steps {
+            		if s.Status == Short {
+            			return Short
+            		}
+            		pass = pass && s.Status == Pass
+            		if s.Element.Role == Load {
+            			loads++
+            		}
+            	}
+            	if pass && loads > 0 {
+            		return Pass
+            	}
+            	return NotChecked
+            }
+        - file: cmd/sparky/margin.go
+          name: printMargin
+          lines: "\tfor _, s := range r.Steps {\n\t\te := s.Element\n\t\tfmt.Fprintf(out, \"  %-*s  %-*s  %-*s  %s\\n\", wl, e.Node.Local, wr, e.Role, wt, e.Title(), stepFigures(s))\n\t\tfor _, p := range s.Problems {\n\t\t\tfmt.Fprintf(out, \"      %s\\n\", problemLine(p))\n\t\t}\n\t\tfor _, w := range s.Warnings {\n\t\t\tfmt.Fprintf(out, \"      WARNING: %s\\n\", w)\n\t\t}\n\t}\n\tfor _, p := range r.Problems {\n\t\tfmt.Fprintf(out, \"%s\\n\", problemLine(p))\n\t}\n\tfmt.Fprintf(out, \"\\nresult: %s\\n\", resultLine(r))"
+    - text: When a supply's voltage, a resistance or a drop is missing, unreadable or refused, every voltage after it is unknown.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: blocksVoltage
+          lines: |-
+            // blocksVoltage reports whether the element's own values leave the voltage
+            // after it unknown: a supply's `voltage`, or a series element's `resistance` or
+            // `drop`, is missing, given twice, unusable or refused for its label. Nothing
+            // else does: not a `current_rating` problem, and not a load's.
+            func blocksVoltage(e Element, cites citeSet) bool {
+            	bad := func(c *Cited) bool { return c != nil && unusable(c, cites) }
+            	switch e.Role {
+            	case Supply:
+            		return e.Voltage == nil || bad(e.Voltage)
+            	case Series:
+            		return (e.Resistance == nil) == (e.Drop == nil) || bad(e.Resistance) || bad(e.Drop)
+            	}
+            	return e.Role == 0
+            }
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\tblocked := blocksVoltage(e, cites)\n\tnext := in\n\tif blocked {\n\t\tnext = nil\n\t}"
+    - text: When it only doesn't match its row, the check still calculates with it, but the result isn't a pass.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: unusable
+          lines: |-
+            // unusable is the one home of "this value can't be used": it has a problem, or
+            // its label is not the worst case for its use.
+            func unusable(c *Cited, cites citeSet) bool {
+            	return valueProblem("", c) != "" || cites[c].Refused
+            }
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\t}"
+          copies: 9
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\tfor _, v := range e.Given() {\n\t\tif r := cites[v]; r.Problem != \"\" {\n\t\t\ts.Problems = append(s.Problems, Problem{NotChecked, r.Problem})\n\t\t} else if r.Warning != \"\" {"
+        - file: packs/sparky/margin/check.go
+          name: statusOf
+          lines: |-
+            func statusOf(unknownRole bool, problems []Problem) Status {
+            	status := Pass
+            	if unknownRole {
+            		status = NotChecked
+            	}
+            	for _, p := range problems {
+            		if p.Status == NotChecked || (p.Status == Short && status == Pass) {
+            			status = p.Status
+            		}
+            	}
+            	return status
+            }
+    - text: '- **Too much voltage.** Nothing compares a load with its maximum.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+    - text: '- **A missing `current_rating`.** There''s no warning.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+    - text: '- **Whether a `source` is true,** or its number the worst case.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+    - text: '- **Whether the row is the right one,** agrees with the datasheet, or has a note that limits it.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+        - file: packs/sparky/margin/ratings.go
+          hash: ce437916275762fb
+    - text: '- **Whether the design meets a condition** in `accepts`.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+    - text: '- **The current behind a `drop`.** It isn''t scaled, so a drop measured below the chain''s current is too small.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\t\tswitch {\n\t\t\tcase e.Drop != nil:\n\t\t\t\tdrop = usable(e, e.Drop, cites)\n\t\t\tcase cur == nil:\n\t\t\t\tneedCurrent()\n\t\t\tdefault:\n\t\t\t\td := volts(e.Resistance.Quantity.Value * cur.Value)\n\t\t\t\tdrop = &d\n\t\t\t}"
+    - text: '- **What isn''t in the chain,** such as a cable, the return wire or another chain on the same supply.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+    - text: '- **Heat, short dips or spikes,** and whether the part is obsolete.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+        - file: packs/sparky/margin/ratings.go
+          hash: ce437916275762fb
+    - text: '- **Later changes.** `mason stale` doesn''t list a chain when its part changes. Run the check again.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/types.yaml
+          lines: "        edges:\n          part: {to: [part], propagates: false, warn_other_types: true}"
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: |-
+            // Concerns says why the link needs a re-check, or 0 when it doesn't. A link
+            // is a concern when it propagates to a target from a record in the committing
+            // layer that is still in force (not closed or fallen, as a rejected or
+            // superseded one is). Reacknowledged is the exception: a link that watches
+            // the target's outside source has it from any in-force record.
+            func (e *Edge) Concerns() Concern {
+            	var reack Concern
+            	if e.Watches() && e.From.InForce() && !e.State.Acked.IsZero() {
+            		if o, ok := e.Target.Outside(); ok && !o.Acked.IsZero() && e.State.Acked != o.Acked {
+            			reack = Reacknowledged
+            		}
+            	}
+            	if !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {
+            		return reack
+            	}
+            	c := reack
+            	if e.State.Pin != nil && e.Target.Current() != nil &&
+            		(e.State.Pin.Rev != e.Target.Current().Rev || e.State.Pin.FP != e.Target.Fingerprint()) {
+            		c |= Stale
+            	}
+            	switch {
+            	case e.Target.Type().IsFallen(e.Target.Status()):
+            		c |= Reopens
+            	case !e.Target.InForce():
+            		c |= Orphaned
+            	}
+            	if e.doubts() {
+            		c |= Doubted
+            	}
+            	return c
+            }
+        - file: internal/graph/outside.go
+          name: Edge.Watches
+          lines: |-
+            // Watches reports whether the link follows its target's outside source: its
+            // record isn't fixed, the target has an Outside, and its edge declares
+            // Watches (a part's datasheets) or propagates into a tracked record (a plan's
+            // derived_from to a promoted task). A mention, an about, a from, a task's
+            // own tracked_in and a blocked_by never watch.
+            func (e *Edge) Watches() bool {
+            	if e.From.Type().Fixed || e.Target == nil {
+            		return false
+            	}
+            	if _, ok := e.Target.Outside(); !ok {
+            		return false
+            	}
+            	return e.Def.Watches || (e.Def.Propagates && e.Target.Tracked())
+            }
+    - text: 'The first rule that fits decides:'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\tfor i, t := range toks { // rules 1 to 3\n\t\tif !t.hasUnit {\n\t\t\tcontinue\n\t\t}\n\t\tset := func(l label) { toks[i].label, toks[i].labeled = l, true }\n\t\tbefore := cell[:locs[i][0]]\n\t\tm := labelBefore.FindStringSubmatchIndex(before)\n\t\tif m == nil {\n\t\t\tm = labelBracketedBefore.FindStringSubmatchIndex(before)\n\t\t}\n\t\tif m != nil && m[2] != claimed {\n\t\t\tset(labelNames[strings.ToLower(before[m[2]:m[3]])])\n\t\t\tcontinue\n\t\t}\n\t\tif m := signBefore.FindStringSubmatch(before); m != nil {\n\t\t\tswitch m[1] {\n\t\t\tcase \"<\", \"<=\", \"\\u2264\":\n\t\t\t\tset(labelMax)\n\t\t\tdefault:\n\t\t\t\tset(labelMin)\n\t\t\t}\n\t\t\tcontinue\n\t\t}\n\t\tif t.unitEnd < 0 {\n\t\t\tcontinue\n\t\t}\n\t\tafter := cell[t.unitEnd:]\n\t\tif m := labelBracketed.FindStringSubmatchIndex(after); m != nil {\n\t\t\tset(labelNames[strings.ToLower(after[m[2]:m[3]])])\n\t\t\tclaimed = t.unitEnd + m[2]\n\t\t} else if m := labelAfter.FindStringSubmatchIndex(after); m != nil {\n\t\t\tif next, ok := wordBeforeNumber(i, t.unitEnd+m[1]); ok && !ownsTrailing(next) {\n\t\t\t\tcontinue // a word just before a number labels that number, by rule 1\n\t\t\t}\n\t\t\tset(labelNames[strings.ToLower(after[m[2]:m[3]])])\n\t\t\tclaimed = t.unitEnd + m[2]\n\t\t}\n\t}\n\tfor i := 0; i+1 < len(toks); i++ { // rule 4\n\t\ta, b := toks[i], toks[i+1]\n\t\tif a.labeled || b.labeled || a.neg != b.neg {\n\t\t\tcontinue\n\t\t}\n\t\tif startsRange(i) {\n\t\t\tlo, hi := i, i+1\n\t\t\tif scale(b.q.Number, b.q.Prefix) < scale(a.q.Number, a.q.Prefix) {\n\t\t\t\tlo, hi = hi, lo\n\t\t\t}\n\t\t\ttoks[lo].label, toks[hi].label = labelMin, labelMax\n\t\t}\n\t}"
+    - text: The prefixes include `m`, `u`, `µ`, `k` and `M`, and words such as `milli`.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          lines: "\tcellUnitPattern = regexp.MustCompile(`^\\s*(?:(?i:(milli|micro|kilo|kil|mega|meg))|([mMuUkK\\x{b5}\\x{3bc}]))?\\s*(?:((?i:ohms?)|[\\x{3a9}\\x{2126}])|((?i:volts?)|V(?:DC|AC|dc|ac)?)|((?i:amperes?|amps?)|A(?:DC|AC|dc|ac)?))`)\n\t// Between two numbers of one range.\n\trangePattern = regexp.MustCompile(`^\\s*(?:-|\\x{2013}|\\x{2014}|(?i:to)|\\.\\.\\.?)\\s*$`)\n)\n\n// prefixNames maps what a cell writes before a unit to a prefix as\n// ParseQuantity writes it, with M for mega.\nvar prefixNames = map[string]string{\n\t\"milli\": \"m\", \"m\": \"m\", \"micro\": \"u\", \"u\": \"u\", \"\\u00b5\": \"u\", \"\\u03bc\": \"u\",\n\t\"kilo\": \"k\", \"kil\": \"k\", \"k\": \"k\", \"K\": \"k\", \"U\": \"u\", \"mega\": \"M\", \"meg\": \"M\", \"M\": \"M\",\n}"
+    - text: A chain can't write `M`, so it can't cite megohms.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          name: quantityPattern
+          lines: var quantityPattern = regexp.MustCompile(`^\s*(-?\d+(?:\.\d+)?)\s*([muk\x{b5}\x{3bc}]?)(V|A|ohm|\x{03a9}|\x{2126})\s*$`)
+        - file: packs/sparky/margin/check.go
+          name: holds
+          lines: "\t\t\tif t.Prefix == q.Prefix {\n\t\t\t\tlabels = append(labels, t.label)\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif !slices.Contains(prefixes, t.Prefix) {\n\t\t\t\tprefixes = append(prefixes, t.Prefix)\n\t\t\t}"
+    - text: These cells are misread or partly read.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          lines: |-
+            // The cell tokeniser's patterns. A number may carry thousands separators or
+            // start at its point; a unit may follow it after spaces, with a prefix.
+            var (
+            	numberPattern = regexp.MustCompile(`\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+`)
+            	// After a number: a prefix (a word, or one letter where m is milli and M is
+            	// mega) and one unit, as a word or a symbol. V and A may carry DC or AC.
+            	cellUnitPattern = regexp.MustCompile(`^\s*(?:(?i:(milli|micro|kilo|kil|mega|meg))|([mMuUkK\x{b5}\x{3bc}]))?\s*(?:((?i:ohms?)|[\x{3a9}\x{2126}])|((?i:volts?)|V(?:DC|AC|dc|ac)?)|((?i:amperes?|amps?)|A(?:DC|AC|dc|ac)?))`)
+            	// Between two numbers of one range.
+            	rangePattern = regexp.MustCompile(`^\s*(?:-|\x{2013}|\x{2014}|(?i:to)|\.\.\.?)\s*$`)
+            )
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: |-
+            // m and M differ, the rest don't. A number's sign is dropped: Number is as
+            // written without it, and a chain value is never negative. A number in a range
+            // ("4.5 to 5.5 V", "4.5-5.5 V") that has no unit takes its partner's. Any
+            // other number with no unit gives nothing, nor does a unit with a letter
+            // after it (25 C, 5 mAh). Value is in the base unit; Prefix may be M, which a
+            // chain value never has.
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\tlocs := numberLocations(cell)\n\ttoks := make([]token, len(locs))\n\tfor i, loc := range locs {\n\t\ttoks[i].unitEnd = -1\n\t\tn, err := strconv.ParseFloat(strings.ReplaceAll(cell[loc[0]:loc[1]], \",\", \"\"), 64)\n\t\tif err != nil {\n\t\t\ttoks[i].skip = true\n\t\t\tcontinue\n\t\t}\n\t\ttoks[i].q.Number = n\n\t\ttoks[i].neg = negativeBefore(cell[:loc[0]])\n\t\tm := cellUnitPattern.FindStringSubmatchIndex(cell[loc[1]:])\n\t\tif m == nil {\n\t\t\tcontinue\n\t\t}\n\t\tif r, _ := utf8.DecodeRuneInString(cell[loc[1]+m[1]:]); unicode.IsLetter(r) {\n\t\t\tcontinue\n\t\t}\n\t\tgroup := func(g int) string {\n\t\t\tif m[2*g] < 0 {\n\t\t\t\treturn \"\"\n\t\t\t}\n\t\t\treturn cell[loc[1]+m[2*g] : loc[1]+m[2*g+1]]\n\t\t}\n\t\tif w := group(1); w != \"\" {\n\t\t\ttoks[i].q.Prefix = prefixNames[strings.ToLower(w)]\n\t\t} else {\n\t\t\ttoks[i].q.Prefix = prefixNames[group(2)]\n\t\t}\n\t\tswitch {\n\t\tcase m[2*3] >= 0:\n\t\t\ttoks[i].q.Unit = Ohm\n\t\tcase m[2*4] >= 0:\n\t\t\ttoks[i].q.Unit = Volt\n\t\tdefault:\n\t\t\ttoks[i].q.Unit = Amp\n\t\t}\n\t\ttoks[i].hasUnit = true\n\t\ttoks[i].unitEnd = loc[1] + m[1]\n\t}\n\tfor i := len(toks) - 2; i >= 0; i-- { // a range's number with no unit takes the next one's\n\t\tif !toks[i].hasUnit && !toks[i].skip && toks[i+1].hasUnit && rangePattern.MatchString(rangeGap(cell, locs[i][1], locs[i+1][0], toks[i+1].neg)) {\n\t\t\ttoks[i].q.Unit, toks[i].q.Prefix, toks[i].hasUnit = toks[i+1].q.Unit, toks[i+1].q.Prefix, true\n\t\t}\n\t}"
+    - text: '**Cited as misread, such a number can pass, and with no warning if it has the label it needs.**'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: holds
+          lines: "\tfor _, r := range matching {\n\t\tvar prefixes []string\n\t\tfor _, t := range cellValues(r.Value) {\n\t\t\tif t.Unit != q.Unit {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tinUnit = true\n\t\t\tif math.Abs(t.Number) != math.Abs(q.Number) {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif t.Prefix == q.Prefix {\n\t\t\t\tlabels = append(labels, t.label)\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif !slices.Contains(prefixes, t.Prefix) {\n\t\t\t\tprefixes = append(prefixes, t.Prefix)\n\t\t\t}\n\t\t}\n\t\tif written == nil && prefixes != nil {\n\t\t\twritten, writtenIn = prefixes, r.Value\n\t\t}\n\t}\n\tswitch {\n\tcase labels != nil:\n\t\treturn \"\", labels"
+        - file: packs/sparky/margin/check.go
+          name: labelResult
+          lines: |-
+            func labelResult(x, subject string, v *Cited, labels []label) citeResult {
+            	need := worst(v.Field)
+            	if slices.Contains(labels, need) {
+            		return citeResult{}
+            	}
+            	var found []string
+            	for _, l := range labels {
+            		if l != unlabelled && !slices.Contains(found, l.String()) {
+            			found = append(found, l.String())
+            		}
+            	}
+            	if len(found) == 0 {
+            		return citeResult{Warning: fmt.Sprintf("%s is %s, which %s gives in `%s` with no min, typ or max; the chain needs its %s: if the datasheet labels it %s, add `%s` to the cell (with `mason revise` if the part is sealed); otherwise state the value with `source:`", subject, v.Raw, x, v.Rating, need, need.word(), need.word())}
+            	}
+    - text: 'The last row is misread: its last number has no word.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: "\tvar ownsTrailing func(i int) bool\n\townsTrailing = func(i int) bool {\n\t\tif startsRange(i) {\n\t\t\treturn true // a range labels its own ends, by rule 4\n\t\t}\n\t\tif toks[i].unitEnd < 0 {\n\t\t\treturn false\n\t\t}\n\t\tafter := cell[toks[i].unitEnd:]\n\t\tif labelBracketed.MatchString(after) {\n\t\t\treturn true\n\t\t}\n\t\tm := labelAfter.FindStringIndex(after)\n\t\tif m == nil {\n\t\t\treturn false\n\t\t}\n\t\tnext, ok := wordBeforeNumber(i, toks[i].unitEnd+m[1])\n\t\treturn !ok || ownsTrailing(next)\n\t}"
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: |-
+            //     5.5 V max" is minimum, typical, maximum. A cell that writes each label after
+            //     its number must label the last number too: "4.5 V min 5 V typ 5.5 V" is no
+            //     label, minimum 5 V, typical 5.5 V. A word after a comma or
+    - text: '| `not checked` | Something is missing, unreadable, refused, unmatched or out of order |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: orderProblems
+          lines: |-
+            func orderProblems(c Chain) []string {
+            	if len(c.Elements) == 0 {
+            		return []string{"the chain has no elements"}
+            	}
+            	var out []string
+            	first, last := c.Elements[0], c.Elements[len(c.Elements)-1]
+            	if first.Role != Supply && first.Role != 0 {
+            		out = append(out, fmt.Sprintf("the chain must start with a supply, but %s is a %s", first.Name(), first.Role))
+            	}
+            	for i, e := range c.Elements {
+            		switch {
+            		case e.Role == 0:
+            			out = append(out, fmt.Sprintf("%s has no known role (supply, series or load)", e.Name()))
+            		case e.Role == Supply && i > 0:
+            			out = append(out, fmt.Sprintf("%s is a supply, but only the first element can be", e.Name()))
+            		}
+            	}
+            	if last.Role != Load && last.Role != 0 {
+            		out = append(out, fmt.Sprintf("the chain must end with a load, but %s is a %s", last.Name(), last.Role))
+            	}
+            	return out
+            }
+        - file: packs/sparky/margin/check.go
+          lines: |-
+            // needs says what is missing, not taken or unusable among the element's
+            // values. An element with no known role has none: the order check names it.
+            func needs(e Element) []string {
+            	name := e.Name()
+            	var out []string
+            	switch e.Role {
+            	case Supply, Load:
+            		if e.Voltage == nil {
+            			out = append(out, fmt.Sprintf("%s needs `%s`", name, fieldVoltage))
+            		}
+            	case Series:
+            		switch {
+            		case e.Resistance == nil && e.Drop == nil:
+            			out = append(out, fmt.Sprintf("%s needs `%s` or `%s`", name, fieldResistance, fieldDrop))
+            		case e.Resistance != nil && e.Drop != nil:
+            			out = append(out, fmt.Sprintf("%s has both `%s` and `%s`; give one", name, fieldResistance, fieldDrop))
+            		}
+            	}
+            	for _, c := range e.Given() {
+            		if !slices.Contains(takes[e.Role], c.Field) {
+            			if e.Role != 0 {
+            				out = append(out, fmt.Sprintf("%s is a %s, which takes no `%s`", name, e.Role, c.Field))
+            			}
+            			continue
+            		}
+            		if p := valueProblem(valueSubject(name, c), c); p != "" {
+            			out = append(out, p)
+            		}
+            	}
+            	return out
+            }
+
+            // valueProblem says why a value can't be used: it doesn't parse, it is in the
+            // wrong unit, or it is below zero (or zero, where zero is refused). subject
+            // names it in the message.
+            func valueProblem(subject string, c *Cited) string {
+            	switch {
+            	case c.Err != nil:
+            		return fmt.Sprintf("%s: %v", subject, c.Err)
+            	case c.Quantity.Unit != fieldUnit(c.Field):
+            		return fmt.Sprintf("%s is %s, not in %s", subject, c.Raw, fieldUnit(c.Field).symbol())
+            	case c.Quantity.Value < 0:
+            		return fmt.Sprintf("%s is %s, below zero", subject, c.Raw)
+            	case c.Quantity.Value == 0 && (c.Field == fieldVoltage || c.Field == fieldCurrentRating || c.Field == fieldCurrent):
+            		return fmt.Sprintf("%s is %s; it must be above zero", subject, c.Raw)
+            	}
+            	return ""
+            }
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: |-
+            func citation(c Chain, e Element, v *Cited) citeResult {
+            	el := e.Name()
+            	subject := valueSubject(el, v)
+            	switch {
+            	case (v.Rating == "") == (v.Source == ""):
+            		return citeResult{Problem: subject + " needs exactly one of `rating` or `source`"}
+            	case v.Condition != "" && v.Rating == "":
+            		return citeResult{Problem: fmt.Sprintf("`%s` of %s goes with a rating, not a stated value", keyCondition, el)}
+            	case v.Rating == "":
+            		return citeResult{}
+            	case e.Part == nil:
+            		return citeResult{Problem: subject + " cites a rating, but has no part record"}
+            	}
+            	x := e.Part.ID
+            	rows, ok, err := ratingsOf(e.Part)
+            	if !ok {
+            		return citeResult{Problem: fmt.Sprintf("%s cites a rating, but links to %s, which has no Ratings table", subject, x)}
+            	}
+            	if err != nil {
+            		return citeResult{Problem: err.Error()}
+            	}
+            	item, condition := collapse(v.Rating), collapse(v.Condition)
+            	var named, matching []Rating // rows of the item; those also at the condition
+            	for _, r := range rows {
+            		if collapse(r.Item) != item {
+            			continue
+            		}
+            		named = append(named, r)
+            		if collapse(r.Condition) == condition {
+            			matching = append(matching, r)
+            		}
+            	}
+            	if len(named) == 0 {
+            		return citeResult{Problem: fmt.Sprintf("%s states no rating `%s`", x, v.Rating)}
+            	}
+            	if len(matching) == 0 {
+            		var conds []string
+            		for _, r := range named {
+            			conds = append(conds, conditionName(collapse(r.Condition)))
+            		}
+            		return citeResult{Problem: fmt.Sprintf("%s gives `%s` only at %s, not at %s", x, v.Rating, strings.Join(conds, ", "), conditionName(condition))}
+            	}
+            	if condition != "" && !slices.Contains(c.Accepts, condition) {
+            		accepts := "it accepts none"
+            		if len(c.Accepts) > 0 {
+            			accepts = "it accepts: " + strings.Join(c.Accepts, ", ")
+            		}
+            		return citeResult{Problem: fmt.Sprintf("%s is rated at %s, which the chain doesn't accept (%s)", subject, condition, accepts)}
+            	}
+            	if v.Err != nil {
+            		return citeResult{} // the value doesn't parse: the Needs check says so
+            	}
+            	problem, labels := holds(x, v, matching)
+            	if problem != "" {
+            		return citeResult{Problem: problem}
+            	}
+            	return labelResult(x, subject, v, labels)
+            }
+        - file: packs/sparky/margin/check.go
+          name: resultOf
+          lines: |-
+            // resultOf is Short when any step is short; otherwise Pass only when nothing is
+            // wrong with the chain, it has a load, and every step passes.
+            func resultOf(r Report) Status {
+            	loads := 0
+            	pass := len(r.Problems) == 0
+            	for _, s := range r.Steps {
+            		if s.Status == Short {
+            			return Short
+            		}
+            		pass = pass && s.Status == Pass
+            		if s.Element.Role == Load {
+            			loads++
+            		}
+            	}
+            	if pass && loads > 0 {
+            		return Pass
+            	}
+            	return NotChecked
+            }
+    - text: '`short` wins over `not checked`, and the line then names the elements of both kinds.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: resultOf
+          lines: |-
+            // resultOf is Short when any step is short; otherwise Pass only when nothing is
+            // wrong with the chain, it has a load, and every step passes.
+            func resultOf(r Report) Status {
+            	loads := 0
+            	pass := len(r.Problems) == 0
+            	for _, s := range r.Steps {
+            		if s.Status == Short {
+            			return Short
+            		}
+            		pass = pass && s.Status == Pass
+            		if s.Element.Role == Load {
+            			loads++
+            		}
+            	}
+            	if pass && loads > 0 {
+            		return Pass
+            	}
+            	return NotChecked
+            }
+        - file: cmd/sparky/margin.go
+          name: statusLine
+          lines: |-
+            func statusLine(r margin.Report) string {
+            	var short, unchecked []string
+            	for _, s := range r.Steps {
+            		name := s.Element.Name()
+            		switch s.Status {
+            		case margin.Short:
+            			short = append(short, name)
+            		case margin.NotChecked:
+            			unchecked = append(unchecked, name)
+            		}
+            	}
+            	switch r.Result {
+            	case margin.Pass:
+            		return r.Result.String()
+            	case margin.Short:
+            		out := r.Result.String() + " at " + strings.Join(short, ", ")
+            		if len(unchecked) > 0 {
+            			out += "; not checked: " + strings.Join(unchecked, ", ")
+            		}
+            		return out
+    - text: If the chain's file has errors, there is no result.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/chain.go
+          name: Find
+          lines: "\tif n.File.Record == nil || broken[n.File.Path] {\n\t\treturn Chain{}, fmt.Errorf(\"%s has errors; fix them first (see `mason validate`)\", n.File.Path)\n\t}"
+    - text: Errors in a part's file don't stop it, so run `mason validate` too.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/chain.go
+          name: Find
+          lines: |-
+            // (the files check.Result.Broken names). A part with errors doesn't block the
+            // run: its rows are read as they are. Refusing a broken chain file is what
+            // guarantees the schema held: every role is a known word or missing, and every
+            // value is a map.
+            func Find(g *graph.Graph, name string, broken map[string]bool) (Chain, error) {
+        - file: packs/sparky/margin/chain.go
+          name: Find
+          lines: "\tif n.File.Record == nil || broken[n.File.Path] {\n\t\treturn Chain{}, fmt.Errorf(\"%s has errors; fix them first (see `mason validate`)\", n.File.Path)\n\t}"
+    - text: '- **Whether `current` is the full load.** Set too low, it makes a pass worthless.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+    - text: '**A `pass` doesn''t mean the circuit is safe.**'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+    - text: 'Capitals matter: `mV` is read, but not `MV` or `4.75 v`.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          lines: |-
+            var quantityPattern = regexp.MustCompile(`^\s*(-?\d+(?:\.\d+)?)\s*([muk\x{b5}\x{3bc}]?)(V|A|ohm|\x{03a9}|\x{2126})\s*$`)
+
+            const errExpected = "write a number and V, A or ohm, such as 4.5 V or 30 mohm"
+
+            // ParseQuantity reads a number and a unit: V, A, ohm or Ω, with an optional
+            // prefix m, u, µ or k, and an optional leading - (a negative is a rule of the
+            // check, not of the parser). It is case-sensitive: M isn't milli. Spaces are
+            // allowed between the parts ("30 mohm", "4.5V", "0.11 V"). Anything else is an
+            // error that says what was expected.
+            func ParseQuantity(s string) (Quantity, error) {
+            	m := quantityPattern.FindStringSubmatch(s)
+            	if m == nil {
+            		return Quantity{}, fmt.Errorf("can't read %q as a quantity: %s", s, errExpected)
+            	}
+    - text: '| `source` | Any text saying where the number comes from. Nothing checks that it''s right. |'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/chain.json
+          lines: "        \"source\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"where a value no part record holds comes from\"\n        }"
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+    - text: Zero margin passes.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\t\tm := volts(in.Value - floor.Value)\n\t\t\ts.Margin = &m\n\t\t\tif Below(m, volts(0)) {\n\t\t\t\taddProblem(Short, fmt.Sprintf(\"%s reaches it, below its %s minimum, short by %s\", in, floor, volts(-m.Value)))\n\t\t\t}"
+        - file: packs/sparky/margin/quantity.go
+          name: Below
+          lines: |-
+            // Below reports whether a is below b, counting a difference within 1e-9 of the
+            // base unit as equal, so a margin that is zero on paper passes.
+            func Below(a, b Quantity) bool { return b.Value-a.Value > tolerance }

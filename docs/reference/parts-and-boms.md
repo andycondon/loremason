@@ -1,0 +1,105 @@
+# Rules for parts and bills of materials
+
+These rules are for people and agents who write records for an electronics design in a loremason workspace. [Adding datasheets and checking a power path](../guide/parts-and-margin-checks.md) shows the steps. The rules for every record are in [Rules for records](records.md).
+
+`mason validate` checks only some of them.
+
+## What goes where
+
+| Fact | Where it goes |
+|---|---|
+| What the datasheet says | the part record |
+| A reason that holds for any design, such as "obsolete" | the part record |
+| The datasheet file | an artifact record, which the part's `datasheets` links to |
+| Which part you chose, and why | the line of the bill of materials |
+| This design's drops, margins and currents | the line, or a [chain](margin-checks.md) |
+
+A design record that isn't a line or a chain names a part with `mentions`. To state a rating as a belief, support it with evidence `from` the datasheet's artifact, not from the part.
+
+## Part records
+
+Create one with `mason new part`, or ask Claude to use the `loremason:part-intake` skill, which also files the datasheet.
+
+- **It belongs to no initiative**, so that any design can use it.
+- **The title** has the manufacturer and part number, because `mason find` searches only titles and body text. Fill in `manufacturer` and `part_number` too: `mason validate` warns if two parts have the same ones.
+- **`lifecycle`** is `active`, `not_recommended`, `obsolete` or `unknown`. Edit it in the file.
+- **Only facts from the datasheet** go in the body. What the sheet doesn't say goes under `## Not read or not stated`.
+
+You can edit a part without `mason revise`. Nothing then lists the designs that use it: `mason show <part>` names them, so check those yourself.
+
+### The Ratings table
+
+| Column | Holds |
+|---|---|
+| Item | the rating's name, which chains cite as written |
+| Value | a label, then the number: `max 30 mΩ`, or `min 4.5 V, max 5.5 V` |
+| Condition | when the value holds, such as `25 °C`, or nothing |
+| Page | the page in the PDF viewer, not the number printed on it |
+| Read from | `text`, `image`, or `check` if it needs a second look |
+
+The labels are `min`, `typ`, `nom`, `max` and `unlabelled`. Use the one the datasheet gives, and never guess `typ`. The template that `mason new part` writes has the full rule. Keep the Item, Value and Condition headings, because [the margin check](margin-checks.md) reads them.
+
+## Held files
+
+A *held file* is a file, such as a datasheet, whose checksum loremason keeps so that it can notice a change. Its record is an artifact:
+
+| Field | Holds |
+|---|---|
+| `kind` | `file` |
+| `path` | the file's path from the workspace's top folder, or `<product>:<path>` |
+| `url` | where it came from, or `""` |
+| `sha256` | the checksum, which `mason rehash` writes |
+
+- **Folder:** datasheets go in `datasheets/`, unless the workspace's `CLAUDE.md` names another.
+- **Name:** `<manufacturer>-<part or series>.pdf`, in lowercase with hyphens.
+- **One record for each file.** `mason validate` warns about a second with the same checksum in the same place.
+- **A file in a product's repo** has a path such as `firmware:docs/pinout.pdf`. The [configuration](configuration.md) says where `firmware` is. Leave its `url` empty.
+
+To file one:
+
+1. Copy the file into place, and create the record with `mason new artifact`.
+2. Fill in `kind`, `path` and `url`.
+3. Run `mason rehash <artifact> -m "<where it came from>"`. Never work out the checksum yourself.
+4. Run `mason sync`.
+
+### When the file changes
+
+A new version replaces the old file, under the same record. Don't keep both. `mason validate` warns when a held file is missing, can't be read or has changed.
+
+1. Run `mason rehash <artifact> -m "<why>"`. `mason stale` then lists each part that links to it.
+2. Read the part's values again, and correct the record.
+3. Run `mason recheck <part> <artifact> -m "<why>"`, then `mason sync`.
+
+Beliefs that rest on the old file aren't listed. Find their evidence with `mason show <artifact>`, and check them yourself.
+
+## Bills of materials
+
+A bill of materials is the lines of one initiative. Each line is a role to fill, such as "input fuse", and a record of its own. Create one with `mason new bom_line`.
+
+| Field | Holds |
+|---|---|
+| `status` | `have` (in hand), `need` (chosen, to buy) or `decide` (not chosen) |
+| `quantity` | how many the design uses |
+| `serves` | the requirement it's for, if any |
+| `candidates` | the parts that might fill the role |
+
+A line looks like this when a part is chosen (shortened):
+
+```yaml
+title: Power jack
+status: need
+quantity: 1
+candidates:
+  - {id: c1, title: Lowest contact resistance, part: part_a1b2c3, status: selected}
+  - {id: c2, title: Too tall for the case, part: part_d4e5f6, status: set_aside}
+```
+
+- **A candidate's `title`** is the reason for its status, in one line. Longer reasons go in the line's body.
+- **A candidate's `status`** is `candidate`, `selected` or `set_aside`. Keep the ones you set aside, so that the reason isn't lost.
+- **A candidate's `quantity`** is optional. `mason show <line>` prints it.
+- **Select at most one.** `mason validate` warns about a second, and about a candidate that isn't a part.
+- **Don't copy the part's `lifecycle`.** `mason show <line>` shows it.
+
+Edit all of these in the file. `mason status` doesn't set a line's status, and no change here needs `mason revise`. If the requirement in `serves` changes, `mason stale` doesn't list the line.
+
+`mason where <initiative>` lists the lines under "bill of materials".

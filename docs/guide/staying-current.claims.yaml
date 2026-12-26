@@ -30,16 +30,6 @@ claims:
         - file: internal/graph/graph.go
           name: Edge.Concerns
           lines: "\tif e.State.Pin != nil && e.Target.Current() != nil &&\n\t\t(e.State.Pin.Rev != e.Target.Current().Rev || e.State.Pin.FP != e.Target.Fingerprint()) {\n\t\tc |= Stale\n\t}"
-    - text: The examples come from a project about `validate`, a program that checks the files in a folder.
-      basis: enforced
-      proofs:
-        - file: testdata/worked-example/graph/requirement/req_5txk3a.md
-          lines: |-
-            id: req_5txk3a
-            title: Unreadable files are reported clearly
-            statement: validate reports unreadable files clearly
-        - file: testdata/worked-example/graph/prd/prd_4e8gam.md
-          lines: People run validate on folders they don't control. It should always finish.
     - text: 'Ask Claude what is out of date, or run this in your workspace:'
       basis: told
       proofs:
@@ -148,31 +138,12 @@ claims:
       proofs:
         - file: plugins/core/skills/recheck/SKILL.md
           lines: 'description: Re-check a record whose link target changed, ending in a drop, a retarget, a quiet "still holds", or a revision. Use when `mason stale` or `mason where` lists a link needing a re-check.'
-    - text: Its skill for this, `loremason:recheck`, tells it to read each piece of work against the change, then either record why the work is still right or revise it.
-      basis: told
-      proofs:
-        - file: plugins/core/skills/recheck/SKILL.md
-          name: '# Re-check a stale link'
-          lines: '1. Read the change: `mason recheck <record> <target>`. The record is the one holding the link; the target is the one that changed (`mason stale` groups its lines under the target). It prints what the target''s claim was when the record pinned it and what it is now, and writes nothing. Read the record against it.'
-        - file: plugins/core/skills/recheck/SKILL.md
-          name: '# Re-check a stale link'
-          lines: |-
-            3. **Still holds:** run `mason recheck <record> <target> -m "<why>"`. The reason says why the record is unaffected by the change. It is written as evidence and every link from the record to the target is re-pinned to it. The record gets no new revision. Run `mason sync` afterwards to record the new evidence's fingerprint.
-            4. **Needs to change:** run `mason revise <record> --breaking` or `--non-breaking`, edit the record, then run `mason sync`. The record's own link to the target is still pinned at the old revision, so close it with `mason recheck <record> <target> -m "revised in rN against the change"` (naming the record's new revision) and run `mason sync` again. Whatever is built on the record is now stale, so re-check that next, one step down.
     - text: It's told to leave changes to accepted decisions to you.
       basis: told
       proofs:
         - file: plugins/core/skills/recheck/SKILL.md
           name: '## Rules'
           lines: '- If the record is an accepted decision, never write a drop, retarget or revision. Draft it and show it to the person who decided. A "still holds" on it stays quiet: write it with step 3.'
-    - text: Revising a task can put its plan on the list next, so run `mason stale` again at the end.
-      basis: enforced
-      proofs:
-        - file: schema/types.yaml
-          lines: '      derived_from: {to: [task], propagates: true, one_in_force: true}'
-        - file: internal/graph/graph.go
-          name: Edge.Concerns
-          lines: "\tif e.State.Pin != nil && e.Target.Current() != nil &&\n\t\t(e.State.Pin.Rev != e.Target.Current().Rev || e.State.Pin.FP != e.Target.Fingerprint()) {\n\t\tc |= Stale\n\t}"
     - text: Read the reasons Claude gives, because loremason doesn't judge them.
       basis: enforced
       proofs:
@@ -342,9 +313,9 @@ claims:
         - file: internal/pinning/pinning.go
           name: openRevision
           lines: "\trs = append(rs, graph.Revision{Rev: cur.Rev + 1, Date: today, Breaking: breaking})"
-        - file: docs/conventions.md
-          name: '## Revising a record'
-          lines: '- **Breaking:** what was built on it needs a re-check. Removing or narrowing something is breaking. When unsure, choose breaking.'
+        - file: docs/reference/records.md
+          name: '## When a change needs a new revision'
+          lines: 1. Run `mason revise <id> --breaking` or `--non-breaking`. Use `--non-breaking` only to add or clarify. If unsure, use `--breaking`.
     - text: '`--reopen` is for a requirement in a PRD (product requirements document) that you''ve already accepted.'
       basis: enforced
       proofs:
@@ -386,23 +357,6 @@ claims:
           copies: 7
         - file: testdata/worked-example/graph/prd/prd_4e8gam.md
           lines: 'id: prd_4e8gam'
-    - text: '**A finished task stays finished.**'
-      basis: enforced
-      proofs:
-        - file: internal/pinning/pinning.go
-          name: openRevision
-          lines: "\trs = append(rs, graph.Revision{Rev: cur.Rev + 1, Date: today, Breaking: breaking})\n\tp.edit(f).revisions = rs\n\treturn p, cur.Rev + 1, nil"
-        - file: internal/graph/work.go
-          name: Node.Work
-          lines: "\tif slices.Contains(spec.Done, n.Progress()) {\n\t\treturn WorkFinished\n\t}"
-    - text: If a `done` task is revised, it's still marked `done`, and once the list is clear nothing shows that the change was never built.
-      basis: enforced
-      proofs:
-        - file: internal/pinning/pinning.go
-          name: openRevision
-          lines: "\trs = append(rs, graph.Revision{Rev: cur.Rev + 1, Date: today, Breaking: breaking})\n\tp.edit(f).revisions = rs\n\treturn p, cur.Rev + 1, nil"
-        - file: internal/graph/work.go
-          hash: 53f543a5a5d75a69
     - text: Set it back with `mason progress todo task_9w4hzd`.
       basis: enforced
       proofs:
@@ -565,3 +519,52 @@ claims:
             	}
             	return e.Def.Watches || (e.Def.Propagates && e.Target.Tracked())
             }
+    - text: The examples come from a project about `validate`, a program that checks files (not `mason validate`).
+      basis: enforced
+      proofs:
+        - file: testdata/worked-example/graph/requirement/req_5txk3a.md
+          lines: |-
+            id: req_5txk3a
+            title: Unreadable files are reported clearly
+            statement: validate reports unreadable files clearly
+        - file: testdata/worked-example/graph/prd/prd_4e8gam.md
+          lines: People run validate on folders they don't control. It should always finish.
+    - text: Its skill for this, `loremason:recheck`, tells it to read each one against the change, then either record why the work is still right or revise it.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/recheck/SKILL.md
+          name: '# Re-check a stale link'
+          lines: '1. Read the change: `mason recheck <record> <target>`. The record is the one holding the link; the target is the one that changed (`mason stale` groups its lines under the target). It prints what the target''s claim was when the record pinned it and what it is now, and writes nothing. Read the record against it.'
+        - file: plugins/core/skills/recheck/SKILL.md
+          name: '# Re-check a stale link'
+          lines: |-
+            3. **Still holds:** run `mason recheck <record> <target> -m "<why>"`. The reason says why the record is unaffected by the change. It is written as evidence and every link from the record to the target is re-pinned to it. The record gets no new revision. Run `mason sync` afterwards to record the new evidence's fingerprint.
+            4. **Needs to change:** run `mason revise <record> --breaking` or `--non-breaking`, edit the record, then run `mason sync`. The record's own link to the target is still pinned at the old revision, so close it with `mason recheck <record> <target> -m "revised in rN against the change"` (naming the record's new revision) and run `mason sync` again. Whatever is built on the record is now stale, so re-check that next, one step down.
+    - text: Revising a task can put its plan, such as a change contract, on the list next, so run `mason stale` again at the end.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '      derived_from: {to: [task], propagates: true, one_in_force: true}'
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: "\tif e.State.Pin != nil && e.Target.Current() != nil &&\n\t\t(e.State.Pin.Rev != e.Target.Current().Rev || e.State.Pin.FP != e.Target.Fingerprint()) {\n\t\tc |= Stale\n\t}"
+        - file: plugins/foreman/skills/draft-change-contract/SKILL.md
+          name: '# Draft a change contract'
+          lines: 'A change contract is what one task''s change adds, changes or removes in the product''s code, and what proves it: a change table with a row for each symbol, code examples each headed with the repository path it belongs at, and one test for each of the task''s scenarios. It is a plan record derived from the task, proposed until the person accepts it; no other record type is used.'
+    - text: '**A done task stays done.**'
+      basis: enforced
+      proofs:
+        - file: internal/pinning/pinning.go
+          name: openRevision
+          lines: "\trs = append(rs, graph.Revision{Rev: cur.Rev + 1, Date: today, Breaking: breaking})\n\tp.edit(f).revisions = rs\n\treturn p, cur.Rev + 1, nil"
+        - file: internal/graph/work.go
+          name: Node.Work
+          lines: "\tif slices.Contains(spec.Done, n.Progress()) {\n\t\treturn WorkFinished\n\t}"
+    - text: If you revise it, it's still marked `done`, and once the list is clear nothing shows that the change was never built.
+      basis: enforced
+      proofs:
+        - file: internal/pinning/pinning.go
+          name: openRevision
+          lines: "\trs = append(rs, graph.Revision{Rev: cur.Rev + 1, Date: today, Breaking: breaking})\n\tp.edit(f).revisions = rs\n\treturn p, cur.Rev + 1, nil"
+        - file: internal/graph/work.go
+          hash: 53f543a5a5d75a69

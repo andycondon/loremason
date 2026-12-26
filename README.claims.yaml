@@ -1,0 +1,1110 @@
+# foreman docs save writes this file; don't edit it by hand.
+page: README.md
+claims:
+    - text: You need [Claude Code](https://code.claude.com/docs/en/overview) and [Go](https://go.dev/dl/) 1.21 or later.
+      basis: enforced
+      proofs:
+        - file: go.mod
+          lines: |-
+            go 1.27
+
+            toolchain go1.27.4
+        - file: .claude-plugin/marketplace.json
+          lines: |-
+            {
+              "name": "loremason",
+              "owner": { "name": "andycondon" },
+              "plugins": [
+                {
+                  "name": "loremason",
+                  "source": "./plugins/core",
+                  "description": "The loremason core: skills for initiatives, tasks, questions, ideas, decisions, findings, re-checks and part records from datasheets, the `loremason:part-intake` and `loremason:part-spot-check` agents, a drafter for an initiative's PRD and its requirements, a generic `loremason:reviewer` agent and its review of a PRD and its requirements, and the session-start line, in a loremason workspace."
+                },
+                {
+                  "name": "foreman",
+                  "source": "./plugins/foreman",
+                  "description": "The foreman pack for loremason: draft, review and promote tasks, draft and review their change contracts, plan them into steps, build them, review a change against its task, and give the method for Go tests in the testing-method skill."
+                },
+                {
+                  "name": "sparky",
+                  "source": "./plugins/sparky",
+                  "description": "The sparky pack for loremason: review an electrical design for cited values and worst-case limits."
+                }
+              ]
+    - text: '**1. Install the commands** (`mason`, `sparky` and `foreman`) in a terminal:'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/main.go
+          name: main
+          lines: |-
+            func main() {
+            	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+            }
+        - file: cmd/sparky/main.go
+          name: main
+          lines: |-
+            func main() {
+            	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+            }
+        - file: cmd/foreman/main.go
+          name: main
+          lines: |-
+            func main() {
+            	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+            }
+    - text: go install github.com/andycondon/loremason/cmd/...@latest
+      basis: enforced
+      proofs:
+        - file: go.mod
+          lines: module github.com/andycondon/loremason
+        - file: cmd/mason/main.go
+          name: main
+          lines: |-
+            func main() {
+            	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+            }
+        - file: cmd/sparky/main.go
+          name: main
+          lines: |-
+            func main() {
+            	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+            }
+        - file: cmd/foreman/main.go
+          name: main
+          lines: |-
+            func main() {
+            	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+            }
+    - text: mason --version
+      basis: enforced
+      proofs:
+        - file: internal/cli/cli.go
+          name: App.Run
+          lines: "\tversion := fs.Bool(\"version\", false, \"print the version and exit\")\n\tswitch err := fs.Parse(args); {\n\tcase errors.Is(err, flag.ErrHelp):\n\t\ta.help(stdout, fs)\n\t\treturn 0\n\tcase err != nil:\n\t\treturn a.exit(env, \"\", &usageError{msg: err.Error()})\n\tcase *version:\n\t\tfmt.Fprintf(stdout, \"%s %s\\n\", a.Name, a.Version)"
+    - text: '**2. Install the plugins**, which teach Claude Code to use the commands:'
+      basis: told
+      proofs:
+        - file: .claude-plugin/marketplace.json
+          lines: "  \"plugins\": [\n    {\n      \"name\": \"loremason\",\n      \"source\": \"./plugins/core\",\n      \"description\": \"The loremason core: skills for initiatives, tasks, questions, ideas, decisions, findings, re-checks and part records from datasheets, the `loremason:part-intake` and `loremason:part-spot-check` agents, a drafter for an initiative's PRD and its requirements, a generic `loremason:reviewer` agent and its review of a PRD and its requirements, and the session-start line, in a loremason workspace.\"\n    },\n    {\n      \"name\": \"foreman\",\n      \"source\": \"./plugins/foreman\",\n      \"description\": \"The foreman pack for loremason: draft, review and promote tasks, draft and review their change contracts, plan them into steps, build them, review a change against its task, and give the method for Go tests in the testing-method skill.\"\n    },\n    {\n      \"name\": \"sparky\",\n      \"source\": \"./plugins/sparky\",\n      \"description\": \"The sparky pack for loremason: review an electrical design for cited values and worst-case limits.\"\n    }\n  ]"
+        - file: plugins/core/skills/new-initiative/SKILL.md
+          name: '# New initiative'
+          lines: |-
+            2. Run `mason new initiative --title "<title>"`. It prints the new file's path. The initiative's `slug` is filled in from the title; read it back from the file.
+            3. Edit the file: set `purpose` to one or two sentences and `goals` to a list with one line per goal. Replace the template's placeholder body with any longer explanation the user gave, or delete it.
+            4. Run `mason sync`, then `mason validate`. Fix what it reports about the record you just wrote. Report any other error without editing those records.
+        - file: plugins/foreman/skills/build/SKILL.md
+          name: '## Starting'
+          lines: '3. **Start the run.** From the workspace, run `mason run start --prd <prd> --product <product id>`, adding `--from-branch <branch>` only when one was named. Keep its printed JSON whole. If it refuses (say, the folder isn''t on the default branch), give its message as is and stop: never pick or switch a branch, or retry. When `tasks` is empty, tell the person it started from `baseBranch` at `baseCommit`; with no `baseBranch`, give the commit alone, not the run''s `branch`.'
+    - text: claude plugin marketplace add andycondon/loremason
+      basis: enforced
+      proofs:
+        - file: .claude-plugin/marketplace.json
+          lines: |-
+            {
+              "name": "loremason",
+              "owner": { "name": "andycondon" },
+              "plugins": [
+                {
+                  "name": "loremason",
+                  "source": "./plugins/core",
+                  "description": "The loremason core: skills for initiatives, tasks, questions, ideas, decisions, findings, re-checks and part records from datasheets, the `loremason:part-intake` and `loremason:part-spot-check` agents, a drafter for an initiative's PRD and its requirements, a generic `loremason:reviewer` agent and its review of a PRD and its requirements, and the session-start line, in a loremason workspace."
+                },
+                {
+                  "name": "foreman",
+                  "source": "./plugins/foreman",
+                  "description": "The foreman pack for loremason: draft, review and promote tasks, draft and review their change contracts, plan them into steps, build them, review a change against its task, and give the method for Go tests in the testing-method skill."
+                },
+                {
+                  "name": "sparky",
+                  "source": "./plugins/sparky",
+                  "description": "The sparky pack for loremason: review an electrical design for cited values and worst-case limits."
+                }
+              ]
+    - text: An *initiative* is a goal that groups the work.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '      part_of: {to: [prd, initiative], propagates: true}'
+        - file: internal/index/where.go
+          name: Index.Where
+          lines: |-
+            func (x *Index) Where(name string) (*View, error) {
+            	id, err := x.initiative(name)
+            	if err != nil {
+            		return nil, err
+            	}
+            	v := &View{}
+            	if v.Initiative, err = x.summary(id); err != nil {
+            		return nil, err
+            	}
+            	if err := x.db.QueryRow(`SELECT slug FROM initiatives WHERE id = ?`, id).Scan(&v.Slug); err != nil {
+            		return nil, err
+            	}
+            	if v.InProgress, err = x.summaries(`SELECT `+summaryCols+` FROM nodes n JOIN members m ON m.id = n.id
+            		WHERE m.initiative = ? AND n.type = 'task' AND n.in_force = 1 AND n.progress = 'in_progress' ORDER BY n.id`, id); err != nil {
+            		return nil, err
+            	}
+            	if v.Waiting, err = x.waiting(id); err != nil {
+            		return nil, err
+            	}
+            	if v.Tracked, err = x.Tracked(id); err != nil {
+            		return nil, err
+            	}
+            	if v.Spec, err = x.Spec(id); err != nil {
+            		return nil, err
+            	}
+            	if v.Loose, err = x.looseIdeas(id); err != nil {
+            		return nil, err
+            	}
+            	if v.Open, err = x.openQuestions(id); err != nil {
+            		return nil, err
+            	}
+            	for _, t := range x.reg.WhereTypes() {
+            		recs, err := x.summaries(`SELECT `+summaryCols+` FROM nodes n JOIN members m ON m.id = n.id
+            			WHERE m.initiative = ? AND n.type = ? AND n.in_force = 1 ORDER BY n.id`, id, t.Name)
+            		if err != nil {
+            			return nil, err
+            		}
+            		if len(recs) > 0 {
+            			v.ByType = append(v.ByType, TypeList{Heading: t.Where, Records: recs})
+            		}
+            	}
+            	if v.Recheck, err = x.recheck(id); err != nil {
+            		return nil, err
+            	}
+    - text: '[MIT](LICENSE)'
+      basis: enforced
+      proofs:
+        - file: LICENSE
+          lines: MIT License
+    - text: Decisions, questions, findings and tasks become short markdown files in your repo, linked to the reasons behind them.
+      basis: told
+      proofs:
+        - file: internal/graph/layout.go
+          name: Dir
+          lines: |-
+            // Dir is the folder in a workspace that holds every record.
+            const Dir = "graph"
+        - file: internal/graph/create.go
+          name: Create
+          lines: |-
+            // Create writes a new record of type t with a fresh ID, filled in from the
+            // type's template, and returns its ID and its path relative to root. Spaces
+            // around the title are dropped.
+            func Create(root string, t *registry.Type, title string, now time.Time, opts CreateOptions) (Created, error) {
+            	title, err := CleanTitle(title)
+            	if err != nil {
+            		return Created{}, err
+            	}
+            	for {
+            		rid := id.New(t.Prefix)
+            		rel := RecordPath(t, rid)
+            		p := filepath.Join(root, filepath.FromSlash(rel))
+            		err := publish.File(p, Render(t, rid, title, now, opts))
+            		if errors.Is(err, fs.ErrExist) {
+            			continue // another record has this ID; draw again
+            		}
+            		if err != nil {
+            			return Created{}, err
+            		}
+            		return Created{ID: rid, Path: rel}, nil
+            	}
+            }
+        - file: plugins/core/skills/record-decision/SKILL.md
+          name: '# Record a decision'
+          lines: |-
+            6. Run `mason new decision --title "<the choice, in one line>"`, adding `--answers <question>` when it answers a question, and `--chooses <question>/<option id>` when the question lists the chosen option, unless step 5 says to leave them out, `--supersedes <decision>` or `--amends <decision>` only as the user said in step 5, and `--mentions <record>` for each record the decision refers to. It files the decision under the session's initiative, so leave out `--part-of` unless step 1 said to pass it. Never pass `--decided-by`, and never set `decided_by` or `status` by hand: the decision stays `proposed`.
+            7. Write the body, in this order, and nothing else:
+
+               ```markdown
+               Stated by <person> on <date>: "<their words>".
+
+               ## Choice
+
+               <the choice, in full>
+
+               ## Why
+
+               <why>
+
+               ## Options
+
+               - **<the chosen option> (chosen).** Cost: <its cost>. Overlaps: <the options it overlaps, and how>.
+               - **<another option>.** Cost: <its cost>.
+               ```
+    - text: Any session can pick up where the last one stopped, and so can you.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/where.go
+          name: printView
+          lines: "\tsection(w, registry.FixedWhereHeadings.InProgress, len(v.InProgress), func() {\n\t\tfor _, s := range v.InProgress {\n\t\t\tfmt.Fprintf(w, \"  %s\\n\", f.line(s))\n\t\t}\n\t})\n\tsection(w, registry.FixedWhereHeadings.Next, len(rel.Next), func() {\n\t\tfor _, n := range rel.Next {\n\t\t\tfmt.Fprintf(w, \"  %s\\n\", f.line(n.Task))\n\t\t\tfor _, j := range n.ReleasedBy {\n\t\t\t\tjudged(\"released by\", j)\n\t\t\t}\n\t\t}\n\t})\n\tsection(w, registry.FixedWhereHeadings.Blocked, len(rel.Blocked), func() {\n\t\tfor _, b := range rel.Blocked {\n\t\t\tfmt.Fprintf(w, \"  %s\\n\", f.line(b.Task))\n\t\t\tfor _, j := range b.By {\n\t\t\t\tjudged(\"waiting on\", j)\n\t\t\t}\n\t\t}\n\t})\n\tsection(w, registry.FixedWhereHeadings.Tracked, len(ls), func() {\n\t\tfor _, l := range ls {\n\t\t\tt := l.Task\n\t\t\tt.Title = l.Shown.Title\n\t\t\tfmt.Fprintf(w, \"  %s\\n\", f.line(t))\n\t\t\turl := l.Shown.URL\n\t\t\tif url == \"\" {\n\t\t\t\turl = \"none\"\n\t\t\t}\n\t\t\tline := \"    issue  \" + url\n\t\t\tif l.Shown.State != \"\" {\n\t\t\t\tline += \"  \" + l.Shown.State\n\t\t\t}\n\t\t\tif l.Shown.MovedFrom != \"\" {\n\t\t\t\tline += \"  (moved from \" + l.Shown.MovedFrom + \")\"\n\t\t\t}\n\t\t\tfmt.Fprintln(w, line)\n\t\t\tif l.Shown.Notice != \"\" {\n\t\t\t\tfmt.Fprintf(w, \"    %s\\n\", l.Shown.Notice)\n\t\t\t}\n\t\t\tif l.Changed {\n\t\t\t\tfmt.Fprintf(w, \"    its issue changed since it was last acknowledged; acknowledge it with mason rehash %s\\n\", l.Artifact)\n\t\t\t}\n\t\t}\n\t})\n\tsection(w, registry.FixedWhereHeadings.Open, len(v.Open), func() {\n\t\tfor _, q := range v.Open {\n\t\t\tfmt.Fprintf(w, \"  %s\\n\", f.line(q.Summary))\n\t\t\tfor _, p := range q.Pending {\n\t\t\t\tfmt.Fprintf(w, \"    answer waiting  %s\\n\", f.line(p))\n\t\t\t}\n\t\t}\n\t})"
+        - file: internal/index/where.go
+          name: Index.Where
+          lines: |-
+            func (x *Index) Where(name string) (*View, error) {
+            	id, err := x.initiative(name)
+            	if err != nil {
+            		return nil, err
+            	}
+            	v := &View{}
+            	if v.Initiative, err = x.summary(id); err != nil {
+            		return nil, err
+            	}
+            	if err := x.db.QueryRow(`SELECT slug FROM initiatives WHERE id = ?`, id).Scan(&v.Slug); err != nil {
+            		return nil, err
+            	}
+            	if v.InProgress, err = x.summaries(`SELECT `+summaryCols+` FROM nodes n JOIN members m ON m.id = n.id
+            		WHERE m.initiative = ? AND n.type = 'task' AND n.in_force = 1 AND n.progress = 'in_progress' ORDER BY n.id`, id); err != nil {
+            		return nil, err
+            	}
+            	if v.Waiting, err = x.waiting(id); err != nil {
+            		return nil, err
+            	}
+            	if v.Tracked, err = x.Tracked(id); err != nil {
+            		return nil, err
+            	}
+            	if v.Spec, err = x.Spec(id); err != nil {
+            		return nil, err
+            	}
+            	if v.Loose, err = x.looseIdeas(id); err != nil {
+            		return nil, err
+            	}
+            	if v.Open, err = x.openQuestions(id); err != nil {
+            		return nil, err
+            	}
+            	for _, t := range x.reg.WhereTypes() {
+            		recs, err := x.summaries(`SELECT `+summaryCols+` FROM nodes n JOIN members m ON m.id = n.id
+            			WHERE m.initiative = ? AND n.type = ? AND n.in_force = 1 ORDER BY n.id`, id, t.Name)
+            		if err != nil {
+            			return nil, err
+            		}
+            		if len(recs) > 0 {
+            			v.ByType = append(v.ByType, TypeList{Heading: t.Where, Records: recs})
+            		}
+            	}
+            	if v.Recheck, err = x.recheck(id); err != nil {
+            		return nil, err
+            	}
+    - text: You say what you want, agents write it up, you accept it, agents plan, build and review, and you merge.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/record-decision/SKILL.md
+          name: '# Record a decision'
+          lines: 'Run this in the main session: it needs the conversation. It writes one decision with status `proposed`. Only the person who decides accepts it.'
+        - file: plugins/core/skills/draft-prd/SKILL.md
+          name: '# Draft a PRD'
+          lines: |-
+            - that the PRD and its requirements are `proposed`: review them with `loremason:review-prd`, naming the PRD, then the person accepts them together with `mason status accepted <prd>`.
+
+            ## Rules
+
+            - Write only `proposed`. Never accept a PRD, a requirement, a decision or anything else, and never answer a question.
+        - file: packs/foreman/buildrun/run.go
+          name: acceptedPRD
+          lines: |-
+            // acceptedPRD returns the ID of the accepted PRD that name names.
+            func acceptedPRD(g *graph.Graph, name string) (RecordID, error) {
+            	n, err := g.Lookup(name)
+            	if err != nil {
+            		return "", err
+            	}
+            	if n.Type().Name != "prd" {
+            		return "", fmt.Errorf("%s is a %s; a build run starts from an accepted PRD", n.ID, n.Type().Name)
+            	}
+            	if n.Status() != "accepted" {
+            		return "", fmt.Errorf("%s is %s; a build run starts from an accepted PRD", n.ID, n.Status())
+            	}
+            	return RecordID(n.ID), nil
+            }
+        - file: plugins/foreman/skills/build/SKILL.md
+          name: '## Running'
+          lines: |-
+            - When the run has no tasks, one agent writes them with their blockers, accepts them as `run:<run id>` and saves them.
+            - One agent plans each task, in briefs without code. One review checks for a missed scenario, overlap, contradiction or lost data. Briefs are built in parallel waves, each retried once, on a stronger model.
+            - The full test suite runs on the built task, with one repair, then mutation testing of its changes. The code gets one review and one round of fixes, none if every finding is wording or taste.
+        - file: plugins/foreman/skills/build/SKILL.md
+          name: '## Reporting'
+          lines: Name the run's `branch`, `worktree` and `workspace` (its records), from what `start` printed. Merging the branch is the person's.
+    - text: Agents split the work into small steps, write the code and tests, and review it, all on its own branch.
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/build/SKILL.md
+          name: '## Running'
+          lines: |-
+            - When the run has no tasks, one agent writes them with their blockers, accepts them as `run:<run id>` and saves them.
+            - One agent plans each task, in briefs without code. One review checks for a missed scenario, overlap, contradiction or lost data. Briefs are built in parallel waves, each retried once, on a stronger model.
+            - The full test suite runs on the built task, with one repair, then mutation testing of its changes. The code gets one review and one round of fixes, none if every finding is wording or taste.
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: HEAD
+          lines: |-
+            const HEAD = `This is build run ${RUN.id} of PRD ${RUN.prd}. It asks the person nothing.
+            - workspace: ${RUN.workspace}; run mason with LOREMASON_WORKSPACE=${RUN.workspace}
+            - product: ${RUN.product}, its folder ${RUN.productFolder}
+            - worktree: ${RUN.worktree}, a checkout of the product's repository on branch ${RUN.branch}: read, build and commit there, never in the product folder. Where the product folder is below its repository's root, the product is at the same place below the worktree's root.
+            - run folder: ${FOLDER}
+            - no mutation testing by hand: never change or remove code to see whether a test notices, in the worktree or in a copy. Judge by reading whether a test would fail without the change. One small test to confirm a fault you suspect is fine.
+            - time limit: give each command you choose yourself at most 2 minutes. One that reaches the limit is stopped, not retried. Run only the tests of the packages concerned. The commands this prompt or your brief gives you, and one run of the full test suite, are not bound by it.`
+        - file: packs/foreman/buildrun/run.go
+          name: newRun
+          lines: "\t\tWorktree:      Path(filepath.Join(req.MainCheckout, \".worktrees\", string(id))),\n\t\tBranch:        string(id),\n\t\tBaseCommit:    base,\n\t\tBaseBranch:    from,\n\t\tLoremason:     req.Version,\n\t\tFolder:        Path(filepath.Join(req.MainCheckout, \".loremason\", \"runs\", string(id))),\n\t}\n\tif err := git.AddWorktree(productFolder, run.Worktree, run.Branch, base); err != nil {"
+    - text: If a task gets stuck, they carry on with those that don't need it, and leave you a list of what to look at.
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/build/SKILL.md
+          name: '## Running'
+          lines: '- A task stops only when it contradicts something accepted, goes past the PRD''s scope, changes a public interface the PRD doesn''t call for, has code broken after the repair, or has a step that fails twice. Its commits stay, the tasks blocked by it wait, and the others are built.'
+        - file: plugins/foreman/skills/build/SKILL.md
+          name: '## Reporting'
+          lines: |-
+            1. Run `mason run end --run <run folder>`. It writes `<run folder>/end-of-run.md` and the run's line of stats, and marks the run finished only when every task is, so the others can still be taken up.
+            2. Read `end-of-run.md` and tell the person, in its order, where own code replaced a tool the PRD names, what stopped and why, what that holds back, what was left open, and the decisions to make: every proposed decision on the PRD's requirements. Those are theirs to accept or reject.
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: takeUp
+          lines: |-
+            async function takeUp(task, was, at, ahead, current, building) {
+              try {
+                const end = await buildTask(task, was, at, ahead, building)
+                current.over = true
+                ended.add(task)
+                return end
+              } catch (e) {
+                current.over = true
+                if (!(e instanceof Stop)) throw e
+                return stop(task, e, at.planning)
+              }
+            }
+        - file: packs/foreman/buildrun/order.go
+          name: Run.Next
+          lines: |-
+            // Next returns the next task to build: the first in build order that is
+            // building or in review and whose blockers in the run are all finished, and
+            // with none, the first that is neither finished nor stopped and whose blockers
+            // are. It is nil when there is none. A blocker outside the run was done when
+            // the tasks were saved.
+            func (r *Run) Next(blockers Blockers) (*TaskState, error) {
+            	tasks, err := r.InOrder(blockers)
+            	if err != nil {
+            		return nil, err
+            	}
+            	var next *TaskState
+            	for _, t := range tasks {
+            		if t.Status == Finished || t.Status == Stopped || r.unfinishedBlocker(blockers, t.Task) != nil {
+            			continue
+            		}
+            		// A run started again can hold a half-built task that comes after
+            		// one still to plan, and only the half-built one can be built.
+            		if t.beingBuilt() {
+            			return t, nil
+            		}
+            		if next == nil {
+            			next = t
+            		}
+            	}
+            	return next, nil
+            }
+    - text: '| "Keep that as an idea: a dry run for every command" | A thought that outlives the chat |'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/capture-idea/SKILL.md
+          lines: |-
+            description: Record an idea from the conversation as an open idea record, part of an initiative. Use when the user voices a loose thought worth keeping before the PRD, or asks to capture, note or keep an idea.
+            ---
+
+            # Capture an idea
+
+            Run this in the main session: it needs the conversation. It writes one idea, `open` and part of one initiative. An idea is a loose thought that may feed a PRD. It is never accepted, and only the person drops it.
+    - text: '| "Record that we keep the old API" | A decision with its reasons and the options you turned down |'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/record-decision/SKILL.md
+          name: '# Record a decision'
+          lines: 4. If the conversation named no option but the chosen one, propose the alternatives you would list, each with its cost, and the chosen one's own cost. Show them to the user and write nothing until they agree to the options, or change them.
+        - file: plugins/core/skills/record-decision/SKILL.md
+          name: '# Record a decision'
+          lines: |-
+            7. Write the body, in this order, and nothing else:
+
+               ```markdown
+               Stated by <person> on <date>: "<their words>".
+
+               ## Choice
+
+               <the choice, in full>
+
+               ## Why
+
+               <why>
+
+               ## Options
+
+               - **<the chosen option> (chosen).** Cost: <its cost>. Overlaps: <the options it overlaps, and how>.
+               - **<another option>.** Cost: <its cost>.
+               ```
+
+               When the person didn't state it, the first line is `Proposed by <who> on <date>, from <where it came up>.`, with no quote. Every option has its cost, the chosen one included. A cost you proposed, not the conversation, ends with `(proposed by <you>)`. Add `Overlaps:` only to an option that overlaps another. When the decision answers a question with options, list each of the question's options, by its title.
+    - text: '| "Draft the PRD for billing" | A PRD (product requirements document) for you to read and accept |'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/draft-prd/SKILL.md
+          lines: |-
+            description: "Draft a new PRD for an initiative, or revise one it has, with its requirements, as proposed, from its accepted decisions, ideas and findings, through the `loremason:prd-drafter` agent. Use once ideation has settled and the user asks for a PRD. Pass the person's own words about the work, the initiative slug and, when the initiative already has a PRD, whether to write a new one or which one to revise."
+            argument-hint: "<what was said> <initiative slug> [new PRD | <PRD ID>] [<product>:<path> of design docs]"
+            ---
+
+            # Draft a PRD
+
+            A PRD says why an initiative is done, what is in and out of it, and its requirements, each its own record. The PRD and its requirements are one document, accepted together by the person. This skill runs in the main session, so it can refuse and ask before the agent starts, and record what the person agrees to after.
+
+            An initiative can have several PRDs in force, each covering one part of it. A run works on one: it writes a new PRD and its requirements with status `proposed`, or revises a proposed PRD and its requirements in place. It leaves the initiative's other PRDs alone. Only the person accepts them. It never answers a question, never writes a design doc (how a capability works now, kept in the product repo) and changes nothing in a product repo.
+        - file: plugins/core/skills/draft-prd/SKILL.md
+          name: '## 5. Report'
+          lines: '- that the PRD and its requirements are `proposed`: review them with `loremason:review-prd`, naming the PRD, then the person accepts them together with `mason status accepted <prd>`.'
+    - text: '| "Re-check what `mason stale` lists" | Old conclusions, looked at again |'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/recheck/SKILL.md
+          lines: |-
+            description: Re-check a record whose link target changed, ending in a drop, a retarget, a quiet "still holds", or a revision. Use when `mason stale` or `mason where` lists a link needing a re-check.
+            ---
+
+            # Re-check a stale link
+
+            Re-check one step at a time, starting at the record directly built on what changed.
+
+            1. Read the change: `mason recheck <record> <target>`. The record is the one holding the link; the target is the one that changed (`mason stale` groups its lines under the target). It prints what the target's claim was when the record pinned it and what it is now, and writes nothing. Read the record against it.
+            2. **Target closed or fallen** (superseded, rejected, withdrawn): the link can't still hold. Drop it, or point it at the replacement with a bare ID, then run `mason sync`.
+            3. **Still holds:** run `mason recheck <record> <target> -m "<why>"`. The reason says why the record is unaffected by the change. It is written as evidence and every link from the record to the target is re-pinned to it. The record gets no new revision. Run `mason sync` afterwards to record the new evidence's fingerprint.
+            4. **Needs to change:** run `mason revise <record> --breaking` or `--non-breaking`, edit the record, then run `mason sync`. The record's own link to the target is still pinned at the old revision, so close it with `mason recheck <record> <target> -m "revised in rN against the change"` (naming the record's new revision) and run `mason sync` again. Whatever is built on the record is now stale, so re-check that next, one step down.
+    - text: '| **Loaded** | Whole, in every session | One record at a time, when it''s needed |'
+      basis: enforced
+      proofs:
+        - file: plugins/core/hooks/session-start
+          hash: 30a4566b02dc7567
+        - file: plugins/core/hooks/hooks.json
+          hash: f5dc25d886267218
+        - file: cmd/mason/query.go
+          name: showCmd
+          lines: "\t\t\t\tprintEntries(w, f, d.Entries)\n\t\t\t\tprintLinks(w, f, \"links out:\", d.Out)\n\t\t\t\tprintLinks(w, f, \"links in:\", d.In)\n\t\t\t\treturn nil"
+    - text: '| **Holds** | Rules | Decisions, questions, findings and tasks, with their links |'
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '  finding:'
+        - file: schema/types.yaml
+          lines: '  question:'
+        - file: schema/types.yaml
+          lines: '  decision:'
+        - file: schema/types.yaml
+          lines: '  task:'
+    - text: 'claude plugin install loremason@loremason   # keeps the records: always install it'
+      basis: enforced
+      proofs:
+        - file: .claude-plugin/marketplace.json
+          lines: "  \"name\": \"loremason\",\n  \"owner\": { \"name\": \"andycondon\" },\n  \"plugins\": [\n    {\n      \"name\": \"loremason\",\n      \"source\": \"./plugins/core\",\n      \"description\": \"The loremason core: skills for initiatives, tasks, questions, ideas, decisions, findings, re-checks and part records from datasheets, the `loremason:part-intake` and `loremason:part-spot-check` agents, a drafter for an initiative's PRD and its requirements, a generic `loremason:reviewer` agent and its review of a PRD and its requirements, and the session-start line, in a loremason workspace.\""
+        - file: plugins/foreman/skills/review-change/SKILL.md
+          name: '# Review a change'
+          lines: '1. **Check that the core plugin is installed.** If `loremason:reviewer` isn''t among the agents you can start, say: "The loremason core plugin isn''t installed, so there''s no reviewer to run. Install it with `claude plugin install loremason@loremason`." Then stop: start no agent, report no review and write no record.'
+        - file: plugins/sparky/skills/review-design/SKILL.md
+          name: '# Review a design'
+          lines: '1. **Check that the core plugin is installed.** If `loremason:reviewer` isn''t among the agents you can start, say: "The loremason core plugin isn''t installed, so there''s no reviewer to run. Install it with `claude plugin install loremason@loremason`." Then stop: start no agent, report no review and write no record.'
+    - text: 'claude plugin install foreman@loremason     # plans, builds and reviews code'
+      basis: enforced
+      proofs:
+        - file: .claude-plugin/marketplace.json
+          lines: '  "name": "loremason",'
+        - file: .claude-plugin/marketplace.json
+          lines: "      \"name\": \"foreman\",\n      \"source\": \"./plugins/foreman\",\n      \"description\": \"The foreman pack for loremason: draft, review and promote tasks, draft and review their change contracts, plan them into steps, build them, review a change against its task, and give the method for Go tests in the testing-method skill.\""
+        - file: plugins/foreman/skills/build/build.workflow.js
+          lines: |-
+            const planner = { phase: 'Build', agentType: 'foreman:run-planner' }
+            // What a reviewer's ok means, since it could be read as a verdict on the work.
+            const REVIEW_OK = 'ok is true when you could do the review, whatever you found; it is false only when you could not, and problem then says why.'
+            const reviewer = { phase: 'Build', agentType: 'loremason:reviewer', model: 'opus', schema: SCHEMA.review }
+            const implementer = { phase: 'Build', agentType: 'foreman:implementer' }
+    - text: 'claude plugin install sparky@loremason      # only for electronics'
+      basis: enforced
+      proofs:
+        - file: .claude-plugin/marketplace.json
+          lines: '  "name": "loremason",'
+        - file: .claude-plugin/marketplace.json
+          lines: "      \"name\": \"sparky\",\n      \"source\": \"./plugins/sparky\",\n      \"description\": \"The sparky pack for loremason: review an electrical design for cited values and worst-case limits.\""
+    - text: Start an initiative called "Home page"
+      basis: told
+      proofs:
+        - file: plugins/core/skills/new-initiative/SKILL.md
+          lines: |-
+            description: Create an initiative record for a new body of work. Use when the user wants to start, open or set up an initiative, project or workstream in the graph.
+            ---
+
+            # New initiative
+
+            1. Get the title, purpose and goals from the user. If the purpose or goals weren't given, ask. Don't invent them.
+            2. Run `mason new initiative --title "<title>"`. It prints the new file's path. The initiative's `slug` is filled in from the title; read it back from the file.
+            3. Edit the file: set `purpose` to one or two sentences and `goals` to a list with one line per goal. Replace the template's placeholder body with any longer explanation the user gave, or delete it.
+            4. Run `mason sync`, then `mason validate`. Fix what it reports about the record you just wrote. Report any other error without editing those records.
+            5. Report the new record's ID and slug. Say whether the new initiative is now the session's initiative, or which initiative the session keeps. With a named session and no activity initiative, it binds. An initiative the session already has is kept. `mason new` prints a note on stderr when the session is named, and nothing when it isn't. Other skills take the slug in `--part-of` when the work belongs to a different initiative than the session's.
+    - text: 'Capture a question: do we need a dark mode?'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/capture-question/SKILL.md
+          lines: |-
+            description: Record open questions in the graph. Use when the user raises a question to settle later, or asks to capture, log or track questions for an initiative.
+            ---
+
+            # Capture questions
+
+            1. Run `mason session`. If it prints an initiative, use it and say which one. Leave out `--part-of`, since `mason new` fills it in. If it prints nothing, ask the user which initiative the questions belong to, take its slug, and run `mason session <slug>`. If the user says a question belongs to another initiative, pass that initiative's slug as `--part-of` on that question. That doesn't change the session's initiative. If `mason session` fails because no session is named, ask the user which initiative it is and pass `--part-of <slug>` instead.
+            2. For each question, in the order the user gave them, run `mason new question --title "<short title>"`. One command per question. When a question is about an existing record, add `--questions <id>` with that record's ID (`mason find` looks it up; a slug won't do here).
+            3. Edit each file: set `question` to the full question. Fill `options` only when the user gave them, as a list of `id` (a short lowercase ID such as `a`, `b`) and `title`. If they gave none, leave `options` empty. Don't propose options of your own unless asked.
+            4. Run `mason sync`, then `mason validate`. Fix what it reports about the record you just wrote. Report any other error without editing those records.
+            5. Report each new question's ID, in the order given.
+    - text: mason where home-page
+      basis: enforced
+      proofs:
+        - file: cmd/mason/where.go
+          name: whereCmd
+          lines: |-
+            var whereCmd = &cli.Command{
+            	Name:     "where",
+            	Summary:  "show where an initiative stands",
+            	Args:     []string{"initiative"},
+            	Optional: true,
+            	Setup: func(fs *flag.FlagSet) cli.Action {
+            		links := linksFlag(fs)
+            		refresh := fs.Bool("refresh", false, "ask GitHub about every promoted task now, ignoring the expiry")
+            		return func(env *cli.Env, args []string) error {
+            			return queryIn(func(w *workspace.Workspace, x *index.Index, p observe.Provider, args []string, out io.Writer) error {
+            				ref := ""
+            				if len(args) > 0 && strings.TrimSpace(args[0]) == "" {
+            					return cli.Usagef("where needs an initiative: a slug, ID or alias, not an empty name")
+            				}
+            				if len(args) > 0 {
+            					ref = args[0]
+            				} else {
+            					sess, ini, ok, err := sessionDefault(w)
+            					if err != nil {
+            						return err
+            					}
+            					if !ok {
+            						return cli.Usagef("where needs an initiative: %s", initiativeHint(sess, "pass an initiative"))
+            					}
+            					ref = ini.ID
+            				}
+            				v, err := x.Where(ref)
+            				if err != nil {
+            					return err
+            				}
+            				rep, x2, closeIndex, err := refreshed(env, w, p, x, v.Tracked, *refresh)
+            				defer closeIndex()
+            				if err != nil {
+            					return err
+            				}
+            				if x2 != x {
+            					if v, err = x2.Where(ref); err != nil {
+            						return err
+            					}
+            				}
+            				held := p.Held(targets(v.HeldTargets()))
+            				for _, l := range held.Warnings {
+            					env.Warnf("%s", l)
+            				}
+            				k := index.Known{Refreshed: rep.Shown, Held: held.Shown}
+            				rel := v.Settle(k)
+            				var st *index.StageReport
+            				if v.Spec != nil {
+            					r := v.Spec.Stage(k) // the same Known Settle reads
+            					st = &r
+            				}
+            				printView(out, recordFormat{ws: w, links: *links}, v, rel, st, trackedSection(v, rep))
+            				return nil
+            			})(env, args)
+            		}
+            	},
+            }
+        - file: internal/graph/create.go
+          name: Render
+          lines: "\t\t\tvalue = record.Str(slug(title, rid))"
+    - text: 'Close the session, come back next month, and it will still be there:'
+      basis: enforced
+      proofs:
+        - file: internal/graph/create.go
+          name: Create
+          lines: |-
+            // Create writes a new record of type t with a fresh ID, filled in from the
+            // type's template, and returns its ID and its path relative to root. Spaces
+            // around the title are dropped.
+            func Create(root string, t *registry.Type, title string, now time.Time, opts CreateOptions) (Created, error) {
+            	title, err := CleanTitle(title)
+            	if err != nil {
+            		return Created{}, err
+            	}
+            	for {
+            		rid := id.New(t.Prefix)
+            		rel := RecordPath(t, rid)
+            		p := filepath.Join(root, filepath.FromSlash(rel))
+            		err := publish.File(p, Render(t, rid, title, now, opts))
+            		if errors.Is(err, fs.ErrExist) {
+            			continue // another record has this ID; draw again
+            		}
+            		if err != nil {
+            			return Created{}, err
+            		}
+            		return Created{ID: rid, Path: rel}, nil
+            	}
+            }
+        - file: cmd/mason/where.go
+          name: printView
+          lines: "\tsection(w, registry.FixedWhereHeadings.Open, len(v.Open), func() {\n\t\tfor _, q := range v.Open {\n\t\t\tfmt.Fprintf(w, \"  %s\\n\", f.line(q.Summary))\n\t\t\tfor _, p := range q.Pending {\n\t\t\t\tfmt.Fprintf(w, \"    answer waiting  %s\\n\", f.line(p))\n\t\t\t}\n\t\t}\n\t})"
+        - file: internal/index/where.go
+          name: Index.openQuestions
+          lines: |-
+            func (x *Index) openQuestions(ini string) ([]Question, error) {
+            	qs, err := x.summaries(`SELECT `+summaryCols+` FROM nodes n JOIN members m ON m.id = n.id
+            		WHERE m.initiative = ? AND n.open = 1 ORDER BY n.id`, ini)
+            	if err != nil {
+            		return nil, err
+            	}
+            	var out []Question
+            	for _, q := range qs {
+            		pending, err := x.summaries(`SELECT DISTINCT `+summaryCols+` FROM edges e JOIN nodes n ON n.id = e.src
+            			WHERE e.dst = ? AND e.pending = 1 ORDER BY n.id`, q.ID)
+            		if err != nil {
+            			return nil, err
+            		}
+            		out = append(out, Question{Summary: q, Pending: pending})
+            	}
+            	return out, nil
+            }
+    - text: q_swc75s  question  -  Do we need a dark mode?
+      basis: enforced
+      proofs:
+        - file: cmd/mason/where.go
+          name: printView
+          lines: "\tsection(w, registry.FixedWhereHeadings.Open, len(v.Open), func() {\n\t\tfor _, q := range v.Open {\n\t\t\tfmt.Fprintf(w, \"  %s\\n\", f.line(q.Summary))"
+        - file: internal/words/words.go
+          name: RecordLine
+          lines: |-
+            // RecordLine writes a record as listed plain: ID, type, status ("-" when it
+            // has none) and title, two spaces apart.
+            func RecordLine(id, typ, status, title string) string {
+            	return fmt.Sprintf("%s  %s  %s  %s", id, typ, OrDash(status), title)
+            }
+    - text: Reading datasheets needs Poppler.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## Before you start'
+          lines: '- `pdftotext`, `pdftoppm` and `pdfinfo` (Homebrew''s `poppler`) must be on PATH, and `shasum -a 256` or `sha256sum` for checksums. If one is missing, say which and stop.'
+    - text: Moving tasks to GitHub issues needs [`gh`](https://cli.github.com/).
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/promote-task/SKILL.md
+          name: '# Promote a task to a GitHub issue'
+          lines: 4. Write the body to a file outside the workspace's `graph/` directory, such as a temporary file. Read the task's title from the first line of `mason show <task>`, which is its ID, type, status and title. Run `gh issue create --title "<task title>" --body-file <file>`, adding `--repo <owner/repo>` when given. `gh` prints the issue's URL; its number is the end of that URL.
+        - file: packs/foreman/tracker/github/github.go
+          name: ExecRunner.Run
+          lines: "\tcmd := exec.CommandContext(ctx, \"gh\", args...)"
+    - text: Then run `claude plugin marketplace update loremason`, and `claude plugin update` for each plugin, such as `loremason@loremason`.
+      basis: enforced
+      proofs:
+        - file: .claude-plugin/marketplace.json
+          lines: |-
+            {
+              "name": "loremason",
+              "owner": { "name": "andycondon" },
+              "plugins": [
+                {
+                  "name": "loremason",
+                  "source": "./plugins/core",
+                  "description": "The loremason core: skills for initiatives, tasks, questions, ideas, decisions, findings, re-checks and part records from datasheets, the `loremason:part-intake` and `loremason:part-spot-check` agents, a drafter for an initiative's PRD and its requirements, a generic `loremason:reviewer` agent and its review of a PRD and its requirements, and the session-start line, in a loremason workspace."
+                },
+                {
+                  "name": "foreman",
+                  "source": "./plugins/foreman",
+                  "description": "The foreman pack for loremason: draft, review and promote tasks, draft and review their change contracts, plan them into steps, build them, review a change against its task, and give the method for Go tests in the testing-method skill."
+                },
+                {
+                  "name": "sparky",
+                  "source": "./plugins/sparky",
+                  "description": "The sparky pack for loremason: review an electrical design for cited values and worst-case limits."
+                }
+              ]
+    - text: The two tasks that implement it are marked for another look.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '      implements: {to: [requirement], propagates: true}'
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: "\tif !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {\n\t\treturn reack\n\t}\n\tc := reack\n\tif e.State.Pin != nil && e.Target.Current() != nil &&\n\t\t(e.State.Pin.Rev != e.Target.Current().Rev || e.State.Pin.FP != e.Target.Fingerprint()) {\n\t\tc |= Stale\n\t}"
+        - file: internal/index/query.go
+          lines: |-
+            func (x *Index) Stale() ([]Change, error) { return x.recheck("") }
+
+            // recheck returns the links with a concern, grouped by their target, whose
+            // source is a member of the initiative; an empty ini means every link.
+            func (x *Index) recheck(ini string) ([]Change, error) {
+            	rows, err := x.db.Query(`SELECT t.id, t.type, `+titleCol("t")+`, t.status, t.path, COALESCE(t.revision, 0),
+            		e.name, e.pinned_rev, e.pinned_fp, e.concerns, s.id, s.type, `+titleCol("s")+`, s.status, s.path
+            		FROM edges e JOIN nodes t ON t.id = e.dst JOIN nodes s ON s.id = e.src
+            		WHERE e.concerns != 0 AND (? = '' OR e.src IN (SELECT id FROM members WHERE initiative = ?))
+            		ORDER BY t.id, s.id, e.name`, ini, ini)
+            	if err != nil {
+            		return nil, err
+            	}
+            	defer rows.Close()
+            	var out []Change
+            	for rows.Next() {
+            		var t Summary
+            		var rev int
+            		var l RecheckLink
+            		var pinRev sql.NullInt64
+            		var fp string
+            		if err := rows.Scan(&t.ID, &t.Type, &t.Title, &t.Status, &t.Path, &rev,
+            			&l.Field, &pinRev, &fp, &l.Concerns, &l.Other.ID, &l.Other.Type, &l.Other.Title, &l.Other.Status, &l.Other.Path); err != nil {
+            			return nil, err
+            		}
+            		if pinRev.Valid {
+            			l.Pin = &Pin{Rev: int(pinRev.Int64), FP: fp}
+            		}
+            		if n := len(out); n == 0 || out[n-1].Target.ID != t.ID {
+            			out = append(out, Change{Target: t, Revision: rev})
+            		}
+            		c := &out[len(out)-1]
+            		c.Links = append(c.Links, l)
+            	}
+            	return out, rows.Err()
+            }
+    - text: Other work isn't.
+      basis: enforced
+      proofs:
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: "\tif !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {\n\t\treturn reack\n\t}\n\tc := reack\n\tif e.State.Pin != nil && e.Target.Current() != nil &&\n\t\t(e.State.Pin.Rev != e.Target.Current().Rev || e.State.Pin.FP != e.Target.Fingerprint()) {\n\t\tc |= Stale\n\t}"
+        - file: internal/index/query.go
+          lines: |-
+            func (x *Index) Stale() ([]Change, error) { return x.recheck("") }
+
+            // recheck returns the links with a concern, grouped by their target, whose
+            // source is a member of the initiative; an empty ini means every link.
+            func (x *Index) recheck(ini string) ([]Change, error) {
+            	rows, err := x.db.Query(`SELECT t.id, t.type, `+titleCol("t")+`, t.status, t.path, COALESCE(t.revision, 0),
+            		e.name, e.pinned_rev, e.pinned_fp, e.concerns, s.id, s.type, `+titleCol("s")+`, s.status, s.path
+            		FROM edges e JOIN nodes t ON t.id = e.dst JOIN nodes s ON s.id = e.src
+            		WHERE e.concerns != 0 AND (? = '' OR e.src IN (SELECT id FROM members WHERE initiative = ?))
+            		ORDER BY t.id, s.id, e.name`, ini, ini)
+            	if err != nil {
+            		return nil, err
+            	}
+            	defer rows.Close()
+            	var out []Change
+            	for rows.Next() {
+            		var t Summary
+            		var rev int
+            		var l RecheckLink
+            		var pinRev sql.NullInt64
+            		var fp string
+            		if err := rows.Scan(&t.ID, &t.Type, &t.Title, &t.Status, &t.Path, &rev,
+            			&l.Field, &pinRev, &fp, &l.Concerns, &l.Other.ID, &l.Other.Type, &l.Other.Title, &l.Other.Status, &l.Other.Path); err != nil {
+            			return nil, err
+            		}
+            		if pinRev.Valid {
+            			l.Pin = &Pin{Rev: int(pinRev.Int64), FP: fp}
+            		}
+            		if n := len(out); n == 0 || out[n-1].Target.ID != t.ID {
+            			out = append(out, Change{Target: t, Revision: rev})
+            		}
+            		c := &out[len(out)-1]
+            		c.Links = append(c.Links, l)
+            	}
+            	return out, rows.Err()
+            }
+    - text: That's real output, shortened.
+      basis: observed
+      proofs:
+        - file: cmd/mason/query.go
+          lines: |-
+            var staleCmd = &cli.Command{
+            	Name:    "stale",
+            	Summary: "list the links that need a re-check, grouped by the record that changed: stale pins, reopened or orphaned commitments, doubted beliefs, sources acknowledged again",
+            	Setup: func(*flag.FlagSet) cli.Action {
+            		return query(func(x *index.Index, _ []string, w io.Writer) error {
+            			changes, err := x.Stale()
+            			printRechecks(w, recordFormat{}, changes, "")
+            			return err
+            		})
+            	},
+            }
+
+            // printRechecks prints each changed record, then its links, each with why it
+            // needs a re-check, indented by indent. Records print as f says.
+            func printRechecks(w io.Writer, f recordFormat, changes []index.Change, indent string) {
+            	for _, c := range changes {
+            		rev := ""
+            		if c.Revision > 0 {
+            			rev = fmt.Sprintf("  r%d", c.Revision)
+            		}
+            		fmt.Fprintf(w, "%s%s%s\n", indent, f.line(c.Target), rev)
+            		for _, l := range c.Links {
+            			fmt.Fprintf(w, "%s  %s  %s  (%s)\n", indent, l.Field, f.linkLine(l.Link), concernReasons(l.Concerns, c.Target))
+            		}
+            	}
+            }
+
+            // concernReasons says why a link needs a re-check, naming the target where
+            // that helps. It is the one place both `stale` and `where` word it.
+            func concernReasons(c graph.Concern, target index.Summary) string {
+            	var why []string
+            	for _, f := range c.Each() {
+            		switch f {
+            		case graph.Orphaned:
+            			why = append(why, fmt.Sprintf("rests on %s, which is %s", target.ID, target.Status))
+            		case graph.Doubted:
+            			why = append(why, fmt.Sprintf("%s's support is undercut or undermined", target.ID))
+            		case graph.Reacknowledged:
+            			why = append(why, fmt.Sprintf("%s's source changed and was acknowledged since this link was checked", target.ID))
+            		default:
+            			why = append(why, f.String())
+            		}
+            	}
+            	return strings.Join(why, ", ")
+            }
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: "\tif !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {\n\t\treturn reack\n\t}\n\tc := reack\n\tif e.State.Pin != nil && e.Target.Current() != nil &&\n\t\t(e.State.Pin.Rev != e.Target.Current().Rev || e.State.Pin.FP != e.Target.Fingerprint()) {\n\t\tc |= Stale\n\t}"
+    - text: Tasks link to the requirements they carry out, and the `mason` command follows those links.
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/task-writer.md
+          name: '## Write each task'
+          lines: 'Run `mason new task --title "<title>" --part-of <slug> --implements <requirement>`, with one `--implements` for each of its requirements and `--blocked-by <task>` for each task it needs first. Block a task only on what it really needs: a task that stops holds back everything blocked by it.'
+        - file: schema/types.yaml
+          lines: '      implements: {to: [requirement], propagates: true}'
+        - file: internal/index/query.go
+          lines: |-
+            func (x *Index) Stale() ([]Change, error) { return x.recheck("") }
+
+            // recheck returns the links with a concern, grouped by their target, whose
+            // source is a member of the initiative; an empty ini means every link.
+            func (x *Index) recheck(ini string) ([]Change, error) {
+            	rows, err := x.db.Query(`SELECT t.id, t.type, `+titleCol("t")+`, t.status, t.path, COALESCE(t.revision, 0),
+            		e.name, e.pinned_rev, e.pinned_fp, e.concerns, s.id, s.type, `+titleCol("s")+`, s.status, s.path
+            		FROM edges e JOIN nodes t ON t.id = e.dst JOIN nodes s ON s.id = e.src
+            		WHERE e.concerns != 0 AND (? = '' OR e.src IN (SELECT id FROM members WHERE initiative = ?))
+            		ORDER BY t.id, s.id, e.name`, ini, ini)
+            	if err != nil {
+            		return nil, err
+            	}
+            	defer rows.Close()
+            	var out []Change
+            	for rows.Next() {
+            		var t Summary
+            		var rev int
+            		var l RecheckLink
+            		var pinRev sql.NullInt64
+            		var fp string
+            		if err := rows.Scan(&t.ID, &t.Type, &t.Title, &t.Status, &t.Path, &rev,
+            			&l.Field, &pinRev, &fp, &l.Concerns, &l.Other.ID, &l.Other.Type, &l.Other.Title, &l.Other.Status, &l.Other.Path); err != nil {
+            			return nil, err
+            		}
+            		if pinRev.Valid {
+            			l.Pin = &Pin{Rev: int(pinRev.Int64), FP: fp}
+            		}
+            		if n := len(out); n == 0 || out[n-1].Target.ID != t.ID {
+            			out = append(out, Change{Target: t, Revision: rev})
+            		}
+            		c := &out[len(out)-1]
+            		c.Links = append(c.Links, l)
+            	}
+            	return out, rows.Err()
+            }
+    - text: What to do about it is up to you.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/recheck/SKILL.md
+          lines: 'description: Re-check a record whose link target changed, ending in a drop, a retarget, a quiet "still holds", or a revision. Use when `mason stale` or `mason where` lists a link needing a re-check.'
+        - file: plugins/core/skills/recheck/SKILL.md
+          name: '## Rules'
+          lines: |-
+            - An accepted PRD is locked, with its requirements: `mason revise` on either refuses without `--reopen`, which puts the PRD back to proposed. Pass it only when the person asked for that change; otherwise say what needs changing, and leave it to them.
+            - If the record is an accepted decision, never write a drop, retarget or revision. Draft it and show it to the person who decided. A "still holds" on it stays quiet: write it with step 3.
+    - text: They ask you nothing on the way, but Claude Code may ask before running a command you haven't allowed.
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/build/SKILL.md
+          name: '# Build from an accepted PRD'
+          lines: A build run asks the person nothing. `mason run` keeps its state in a run folder; a workflow script starts the thinking agents. You start it, record its transcripts, end it and report.
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: HEAD
+          lines: const HEAD = `This is build run ${RUN.id} of PRD ${RUN.prd}. It asks the person nothing.
+    - text: '| "Build prd_3ynd38 for myapp" | A branch with code and tests, already reviewed |'
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/build/SKILL.md
+          lines: 'description: "Start a build run from an accepted PRD that writes and accepts its tasks, then plans, builds and reviews each in turn without stopping for the person, on one worktree and branch. Running it again resumes the unfinished run. Pass the PRD''s ID, the product id and, if wanted, a branch to start from."'
+        - file: plugins/foreman/skills/build/SKILL.md
+          name: '## Running'
+          lines: |-
+            - One agent plans each task, in briefs without code. One review checks for a missed scenario, overlap, contradiction or lost data. Briefs are built in parallel waves, each retried once, on a stronger model.
+            - The full test suite runs on the built task, with one repair, then mutation testing of its changes. The code gets one review and one round of fixes, none if every finding is wording or taste.
+        - file: packs/foreman/buildrun/run.go
+          name: newRun
+          lines: "\t\tWorktree:      Path(filepath.Join(req.MainCheckout, \".worktrees\", string(id))),\n\t\tBranch:        string(id),\n\t\tBaseCommit:    base,\n\t\tBaseBranch:    from,\n\t\tLoremason:     req.Version,\n\t\tFolder:        Path(filepath.Join(req.MainCheckout, \".loremason\", \"runs\", string(id))),\n\t}\n\tif err := git.AddWorktree(productFolder, run.Worktree, run.Branch, base); err != nil {"
+    - text: '| **When a requirement changes** | An old note looks as true as a new one | `mason stale` lists the tasks built on it |'
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '      implements: {to: [requirement], propagates: true}'
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: "\tif !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {\n\t\treturn reack\n\t}\n\tc := reack\n\tif e.State.Pin != nil && e.Target.Current() != nil &&\n\t\t(e.State.Pin.Rev != e.Target.Current().Rev || e.State.Pin.FP != e.Target.Fingerprint()) {\n\t\tc |= Stale\n\t}"
+        - file: internal/index/query.go
+          lines: |-
+            func (x *Index) Stale() ([]Change, error) { return x.recheck("") }
+
+            // recheck returns the links with a concern, grouped by their target, whose
+            // source is a member of the initiative; an empty ini means every link.
+            func (x *Index) recheck(ini string) ([]Change, error) {
+            	rows, err := x.db.Query(`SELECT t.id, t.type, `+titleCol("t")+`, t.status, t.path, COALESCE(t.revision, 0),
+            		e.name, e.pinned_rev, e.pinned_fp, e.concerns, s.id, s.type, `+titleCol("s")+`, s.status, s.path
+            		FROM edges e JOIN nodes t ON t.id = e.dst JOIN nodes s ON s.id = e.src
+            		WHERE e.concerns != 0 AND (? = '' OR e.src IN (SELECT id FROM members WHERE initiative = ?))
+            		ORDER BY t.id, s.id, e.name`, ini, ini)
+            	if err != nil {
+            		return nil, err
+            	}
+            	defer rows.Close()
+            	var out []Change
+            	for rows.Next() {
+            		var t Summary
+            		var rev int
+            		var l RecheckLink
+            		var pinRev sql.NullInt64
+            		var fp string
+            		if err := rows.Scan(&t.ID, &t.Type, &t.Title, &t.Status, &t.Path, &rev,
+            			&l.Field, &pinRev, &fp, &l.Concerns, &l.Other.ID, &l.Other.Type, &l.Other.Title, &l.Other.Status, &l.Other.Path); err != nil {
+            			return nil, err
+            		}
+            		if pinRev.Valid {
+            			l.Pin = &Pin{Rev: int(pinRev.Int64), FP: fp}
+            		}
+            		if n := len(out); n == 0 || out[n-1].Target.ID != t.ID {
+            			out = append(out, Change{Target: t, Revision: rev})
+            		}
+            		c := &out[len(out)-1]
+            		c.Links = append(c.Links, l)
+            	}
+            	return out, rows.Err()
+            }
+        - file: cmd/mason/query.go
+          lines: |-
+            var staleCmd = &cli.Command{
+            	Name:    "stale",
+            	Summary: "list the links that need a re-check, grouped by the record that changed: stale pins, reopened or orphaned commitments, doubted beliefs, sources acknowledged again",
+            	Setup: func(*flag.FlagSet) cli.Action {
+            		return query(func(x *index.Index, _ []string, w io.Writer) error {
+            			changes, err := x.Stale()
+            			printRechecks(w, recordFormat{}, changes, "")
+            			return err
+            		})
+            	},
+            }
+
+            // printRechecks prints each changed record, then its links, each with why it
+            // needs a re-check, indented by indent. Records print as f says.
+            func printRechecks(w io.Writer, f recordFormat, changes []index.Change, indent string) {
+            	for _, c := range changes {
+            		rev := ""
+            		if c.Revision > 0 {
+            			rev = fmt.Sprintf("  r%d", c.Revision)
+            		}
+            		fmt.Fprintf(w, "%s%s%s\n", indent, f.line(c.Target), rev)
+            		for _, l := range c.Links {
+            			fmt.Fprintf(w, "%s  %s  %s  (%s)\n", indent, l.Field, f.linkLine(l.Link), concernReasons(l.Concerns, c.Target))
+            		}
+            	}
+            }
+    - text: That folder is now your *workspace*.
+      basis: enforced
+      proofs:
+        - file: internal/workspace/workspace.go
+          name: Create
+          lines: "\tif err := os.MkdirAll(markerPath, 0o755); err != nil {\n\t\treturn nil, err\n\t}\n\tdata, err := yaml.Marshal(Config{Version: version})\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif err := os.WriteFile(filepath.Join(markerPath, \"config.yaml\"), data, 0o644); err != nil {\n\t\treturn nil, err\n\t}\n\treturn open(dir)"
+    - text: Its settings are in `.loremason/`, and your records will go in `graph/`.
+      basis: enforced
+      proofs:
+        - file: internal/workspace/workspace.go
+          name: Create
+          lines: "\tif err := os.MkdirAll(markerPath, 0o755); err != nil {\n\t\treturn nil, err\n\t}\n\tdata, err := yaml.Marshal(Config{Version: version})\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif err := os.WriteFile(filepath.Join(markerPath, \"config.yaml\"), data, 0o644); err != nil {\n\t\treturn nil, err\n\t}\n\treturn open(dir)"
+        - file: internal/graph/layout.go
+          name: Dir
+          lines: |-
+            // Dir is the folder in a workspace that holds every record.
+            const Dir = "graph"
+    - text: Commit both.
+      basis: enforced
+      proofs:
+        - file: internal/workspace/ignore.go
+          lines: |-
+            // ignored are what git ignores in a .loremason folder: the index and its
+            // temporary and journal files, the write lock, the issue provider's cache,
+            // and the build runs' stats and folders.
+            const ignored = "index.db*\nlock\ncache/\nbuild-stats.jsonl\nruns/\n"
+
+            // Ignore makes <root>/.loremason/.gitignore cover what mason keeps there and
+            // git should not, but not config.yaml. It writes the file when it is missing,
+            // and otherwise appends any of those lines it lacks, keeping the lines already
+            // there.
+            func Ignore(root string) error {
+            	p := filepath.Join(root, marker, ".gitignore")
+            	data, err := os.ReadFile(p)
+            	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+            		return err
+            	}
+            	have := map[string]bool{}
+            	for _, l := range strings.Split(string(data), "\n") {
+            		have[strings.TrimSpace(l)] = true
+            	}
+            	var add string
+            	for _, l := range strings.Fields(ignored) {
+            		if !have[l] {
+            			add += l + "\n"
+            		}
+            	}
+            	if add == "" {
+            		return nil
+            	}
+            	if len(data) > 0 && data[len(data)-1] != '\n' {
+            		add = "\n" + add
+            	}
+            	f, err := os.OpenFile(p, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
+            	if err != nil {
+            		return err
+            	}
+            	_, err = f.WriteString(add)
+            	return errors.Join(err, f.Close())
+            }
+        - file: internal/index/index.go
+          name: openWith
+          lines: "\tignoreErr := workspace.Ignore(root)"
+    - text: This is version 0.0.1, so the record format may change.
+      basis: enforced
+      proofs:
+        - file: internal/version/version.go
+          name: Loremason
+          lines: |-
+            // Loremason is the version every binary prints and compares with the
+            // workspace's. Release builds may override it with
+            // -ldflags "-X github.com/andycondon/loremason/internal/version.Loremason=…".
+            var Loremason = "0.0.1"
+        - file: internal/workspace/workspace.go
+          name: Workspace.CheckVersion
+          lines: |-
+            // CheckVersion returns an error when the workspace's config names a
+            // loremason version other than running, which is program's.
+            func (w *Workspace) CheckVersion(program, running string) error {
+            	if w.Config.Version != running {
+            		return fmt.Errorf("this is %s %s, but the workspace uses %s", program, running, w.Config.Version)
+            	}
+            	return nil
+            }

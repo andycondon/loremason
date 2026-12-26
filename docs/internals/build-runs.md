@@ -80,11 +80,11 @@ flowchart TD
 
 ### Planning
 
-An agent called the planner decides what will change in the code, and cuts the work into *briefs*. A brief is a set of instructions for one implementer, the agent that writes the code. It says what to build and where, which scenarios to prove and which test command to run.
+An agent called the planner (`foreman:run-planner`) decides what will change in the code, and cuts the work into *briefs*. A brief is a set of instructions for one implementer, the agent that writes the code. It says what to build and where, which scenarios to prove and which test command to run.
 
 The plan's reviewer is told to report only serious faults, such as a scenario that no brief builds or no test proves.
 
-`mason run` refuses a plan that names no test for a scenario. Whether the test is any good is left to the reviewers.
+The plan is a file in the run's folder, not a plan record. `mason run` refuses one that names no test for a scenario. Whether the test is any good is left to the reviewers.
 
 ### Planning ahead
 

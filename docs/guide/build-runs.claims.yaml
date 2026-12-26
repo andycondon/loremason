@@ -43,12 +43,6 @@ claims:
         - file: internal/workspace/workspace.go
           name: Config
           lines: "\tProducts map[string]string       `yaml:\"products,omitempty\"` // each product's checkout folder, by product id; relative folders are from the workspace's main checkout"
-    - text: 'myapp: ../myapp'
-      basis: enforced
-      proofs:
-        - file: internal/workspace/workspace.go
-          name: Workspace.Products
-          lines: "\tfor id, given := range w.Config.Products {\n\t\tfolder := filepath.Clean(given)\n\t\tif !filepath.IsAbs(given) {\n\t\t\tfolder = filepath.Join(base, given)\n\t\t}\n\t\tout[id] = Product{Folder: folder, Given: given}"
     - text: 'toolsets:'
       basis: enforced
       proofs:
@@ -113,15 +107,6 @@ claims:
         - file: packs/foreman/buildrun/end.go
           name: Run.End
           lines: "\tend := Ending{List: Path(filepath.Join(string(r.Folder), listFile)), MissingPasses: missing}\n\tif err := writeFile(string(end.List), []byte(list)); err != nil {\n\t\treturn Ending{}, err\n\t}"
-        - file: packs/foreman/buildrun/run.go
-          name: newRun
-          lines: "\t\tFolder:        Path(filepath.Join(req.MainCheckout, \".loremason\", \"runs\", string(id))),"
-    - text: If your workspace is a git worktree, look in its main checkout.
-      basis: enforced
-      proofs:
-        - file: packs/foreman/runcmd.go
-          name: startStep
-          lines: "\t\tmain, ok := m.MainCheckout(w.Root)\n\t\tif !ok {\n\t\t\tmain = w.Root\n\t\t}"
         - file: packs/foreman/buildrun/run.go
           name: newRun
           lines: "\t\tFolder:        Path(filepath.Join(req.MainCheckout, \".loremason\", \"runs\", string(id))),"
@@ -240,21 +225,6 @@ claims:
             // Brief is what one implementer builds. Briefs of one wave are built at the
             // same time, so no two of them list the same file.
             type Brief struct {
-    - text: If one failed twice, that part may be missing even though the task finished.
-      basis: enforced
-      proofs:
-        - file: packs/foreman/buildrun/types.go
-          name: BriefResult.Final
-          lines: |-
-            // Final reports whether the brief is done with: it passed, or it failed on
-            // its second try.
-            func (r BriefResult) Final() bool { return r.Passed || r.Tries >= triesAllowed }
-        - file: packs/foreman/buildrun/taskstate.go
-          name: TaskState.RecordBrief
-          lines: "\tif t.Status == Building && t.allFinal(briefs) {\n\t\tt.Status = InReview\n\t}"
-        - file: packs/foreman/buildrun/taskstate.go
-          name: TaskState.Finish
-          lines: "\tswitch {\n\tcase t.Status != InReview:\n\t\treturn t.refuse(asked, \"\")\n\tcase t.Review == nil:\n\t\treturn t.refuse(asked, \"its code review isn't saved\")\n\tcase !t.allFinal(t.Review.Fixes):\n\t\treturn t.refuse(asked, \"the code review's fixes aren't all built\")\n\tcase t.Suite == nil:\n\t\treturn t.refuse(asked, \"the full test suite hasn't run\")\n\tcase !t.Suite.Passed:\n\t\twhy := \"the last full test suite failed\"\n\t\tif t.Suite.Failure != \"\" {\n\t\t\twhy += \": \" + t.Suite.Failure\n\t\t}\n\t\treturn t.refuse(asked, why)\n\tcase t.Suite.Commit != head:\n\t\treturn t.refuse(asked, fmt.Sprintf(\"the full test suite passed on %s, and the branch is now at %s\", t.Suite.Commit, head))\n\t}\n\tt.Status = Finished\n\treturn nil"
     - text: Building again won't retry it, so ask Claude to finish it on the branch.
       basis: enforced
       proofs:
@@ -368,42 +338,6 @@ claims:
         - file: internal/workspace/workspace.go
           name: Config
           lines: "\tProducts map[string]string       `yaml:\"products,omitempty\"` // each product's checkout folder, by product id; relative folders are from the workspace's main checkout"
-    - text: foreman has toolsets only for `go`, `javascript` and `markdown`, so leave `toolsets` out for another language.
-      basis: enforced
-      proofs:
-        - file: packs/foreman/toolset/toolset.go
-          name: shipped
-          lines: |-
-            //go:embed toolsets
-            var shipped embed.FS
-        - file: packs/foreman/toolset/toolsets/go.yaml
-          lines: 'name: go'
-        - file: packs/foreman/toolset/toolsets/javascript.yaml
-          lines: 'name: javascript'
-        - file: packs/foreman/toolset/toolsets/markdown.yaml
-          lines: 'name: markdown'
-        - file: packs/foreman/toolset/product.go
-          name: Resolve
-          lines: "\t\tts, ok := c.Lookup(e.Toolset)\n\t\tif !ok {\n\t\t\tunknown := &UnknownError{Toolset: e.Toolset, Shipped: c.Names()}\n\t\t\tp.Unknown = append(p.Unknown, unknown)\n\t\t\tfaults = append(faults, fmt.Errorf(\"toolsets.%s[%d]: %w\", id, i, unknown))\n\t\t\tcontinue"
-    - text: Only the `go` one checks formatting and compiling.
-      basis: enforced
-      proofs:
-        - file: packs/foreman/toolset/toolsets/go.yaml
-          lines: |-
-            gate:
-              format: |
-                files="$(go list -f '{{$d:=.Dir}}{{range .GoFiles}}{{$d}}/{{.}} {{end}}{{range .CgoFiles}}{{$d}}/{{.}} {{end}}{{range .TestGoFiles}}{{$d}}/{{.}} {{end}}{{range .XTestGoFiles}}{{$d}}/{{.}} {{end}}' ./...)" || exit 1
-                [ -n "$files" ] || exit 0
-                out="$(gofmt -l $files)" || exit 1
-                [ -z "$out" ] || { echo "gofmt -l lists files that need gofmt:"; echo "$out"; exit 1; }
-              build: go build ./...
-        - file: packs/foreman/toolset/toolsets/javascript.yaml
-          hash: dc1c9c16e1d6692f
-        - file: packs/foreman/toolset/toolsets/markdown.yaml
-          hash: c3f1715e840189df
-        - file: packs/foreman/buildrun/checkwave.go
-          name: waveCheck.brief
-          lines: "\tvar fixers, gates []toolset.Tool\n\tif covered {\n\t\tfor _, tl := range use.Tools() {\n\t\t\tswitch {\n\t\t\tcase tl.Role == toolset.RoleFixer:\n\t\t\t\tfixers = append(fixers, tl)\n\t\t\t// The brief's own test stands in for the toolset's, and the symbol\n\t\t\t// table of the api step checks nothing.\n\t\t\tcase tl.Role == toolset.RoleGate && tl.Name != \"test\" && tl.Name != \"api\":\n\t\t\t\tgates = append(gates, tl)\n\t\t\t}\n\t\t}\n\t}"
     - text: 'A shortened example:'
       basis: enforced
       proofs:
@@ -441,30 +375,6 @@ claims:
         - file: plugins/foreman/skills/build/SKILL.md
           name: '## Running'
           lines: '**Status updates.** Asked how the run is going, run `mason run status --run <run folder>` and report each task by its `state`, in those words. Never call a task done or finished unless its state is `finished`.'
-    - text: If the run is interrupted, give the same command again to continue it.
-      basis: enforced
-      proofs:
-        - file: packs/foreman/buildrun/run.go
-          name: Start
-          lines: "\trun, err := unfinished(runs, prd, req.Product)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif run != nil {\n\t\treturn run, run.takeUp(git)\n\t}"
-        - file: packs/foreman/buildrun/run.go
-          name: Run.takeUp
-          lines: "\tfor _, t := range r.Tasks {\n\t\tif t.Status == Waiting || t.Status == Finished {\n\t\t\tcontinue\n\t\t}\n\t\tif err := t.Resume(); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif err := r.store().SaveTask(t); err != nil {\n\t\t\treturn err\n\t\t}\n\t}\n\treturn nil"
-        - file: packs/foreman/buildrun/taskstate.go
-          name: TaskState.Resume
-          lines: "\tif t.Plan == nil {\n\t\tt.Status, t.Briefs, t.Retried = Planning, nil, nil\n\t\tt.StartCommit, t.Check = \"\", nil\n\t\treturn nil\n\t}\n\tif was == Planned || was == Planning {\n\t\tt.Status, t.Briefs, t.Retried = Planned, nil, nil\n\t\treturn nil\n\t}\n\tplanned := func(id BriefID) bool {\n\t\treturn slices.ContainsFunc(t.Plan.Briefs, func(b Brief) bool { return b.ID == id })\n\t}\n\tvar kept []BriefResult\n\tfor _, r := range t.Briefs {\n\t\tswitch {\n\t\tcase !planned(r.Brief):\n\t\tcase r.Final() && (r.Passed || was != Building):\n\t\t\tkept = append(kept, r)\n\t\tcase r.PlanMisfit != \"\":\n\t\t\tkept = append(kept, BriefResult{Brief: r.Brief, PlanMisfit: r.PlanMisfit})\n\t\t}\n\t}\n\tt.Briefs = kept\n\tt.Retried = slices.DeleteFunc(t.Retried, func(id BriefID) bool { return !planned(id) })\n\tt.Status = InReview\n\tif !t.allFinal(t.Plan.Briefs) {\n\t\tt.Status = Building\n\t}"
-        - file: plugins/foreman/skills/build/build.workflow.js
-          name: ahead
-          lines: "  // A task this pass hasn't touched stands as it did when the run was started.\n  const was = saved.has(task) ? { status: 'planned' } : RUN.tasks.find((t) => t.task === task) || { status: 'waiting' }\n  const at = { planning: was.status === 'waiting' || was.status === 'planning' }"
-        - file: plugins/foreman/skills/build/build.workflow.js
-          name: buildTask
-          lines: "  if (at.planning) {\n    await plan(task)\n    at.planning = false\n  }\n  if (['waiting', 'planning', 'planned'].includes(was.status)) {\n    const begun = await beginBuild(task)\n    building(begun.ahead)\n    await build(task, begun.briefs, inPlan)\n  } else {\n    building(ahead)\n    if (was.status === 'building') await build(task, was.remainingBriefs, inPlan)\n  }"
-    - text: This comes first, if present.
-      basis: enforced
-      proofs:
-        - file: packs/foreman/buildrun/endlist.go
-          name: Run.endList
-          lines: "\tfmt.Fprintf(&b, \"# End of run %s\\n\\n%d of %d tasks finished, %d stopped, %d not built.\\n\", r.ID, finished, len(r.Tasks), stopped, notBuilt)\n\n\tvar own []string\n\tfor _, t := range tasks {\n\t\tif t.Plan == nil {\n\t\t\tcontinue\n\t\t}\n\t\tfor _, o := range t.Plan.Open {\n\t\t\tif o.From == FromOwnCode {\n\t\t\t\town = append(own, fmt.Sprintf(\"- %s: %s\\n\", name(t.Task), oneLine(o.Text)))\n\t\t\t}\n\t\t}\n\t}\n\tif len(own) > 0 {\n\t\tb.WriteString(\"\\n## Own code in place of a tool the PRD names\\n\\n\" + strings.Join(own, \"\"))\n\t}\n\n\tif stopped > 0 {\n\t\tb.WriteString(\"\\n## Stopped\\n\\n\")"
     - text: The tasks it names depart from the PRD you accepted, so check them before you merge.
       basis: told
       proofs:
@@ -482,30 +392,6 @@ claims:
           lines: '- **Use the tools the PRD names.** Read the PRD (`mason show <prd>`). Where it names an existing tool for something the task needs, plan on that tool. Plan code of your own in its place only when the tool can''t do what a requirement asks, and then add an `open` item, `from` `own_code`, naming the tool and what it can''t do: the end-of-run report lists these first. When the PRD names no tool and the code would do what a known tool does, say so in `open`.'
         - file: packs/foreman/buildrun/plan.go
           hash: c9348b178e51e1c8
-    - text: Fix broken code in the run's own copy, under `.worktrees/`, and commit the fix.
-      basis: enforced
-      proofs:
-        - file: packs/foreman/buildrun/run.go
-          name: newRun
-          lines: "\t\tWorktree:      Path(filepath.Join(req.MainCheckout, \".worktrees\", string(id))),"
-        - file: packs/foreman/buildrun/run.go
-          name: Run.takeUp
-          lines: "\t// A person may be working in the worktree after a stop, so only what a\n\t// cut-off pass left is thrown away.\n\tif slices.ContainsFunc(r.Tasks, (*TaskState).underWay) {\n\t\tif err := git.Discard(r.Worktree); err != nil {\n\t\t\treturn err\n\t\t}\n\t}"
-        - file: packs/foreman/buildrun/checktask.go
-          name: Run.CheckTask
-          lines: "\thead, err := r.head(with.Git)\n\tif err != nil {\n\t\treturn nil, slow, err\n\t}\n\tco, err := r.newCheckout(with.Git, head)"
-    - text: Judge other entries yourself, such as unfixed review findings.
-      basis: told
-      proofs:
-        - file: plugins/foreman/agents/run-planner.md
-          name: '## The plan'
-          lines: '- `open`: what is left for a person at the end of the run, with each page the task''s Notes say has to change. `severity` is `high`, `medium` or `low`.'
-        - file: plugins/foreman/agents/run-planner.md
-          name: '## Mode fixes'
-          lines: 'The code review is over. Read the plan and the code, then cut fix briefs for the findings by the rules above, ids F1, F2 and so on, waves from 1. What you won''t fix goes in `open`, `from` `code_review`, or `slow_tests` for the slow tests. Feed the `save-review` command on standard input:'
-        - file: packs/foreman/buildrun/endlist.go
-          name: TaskState.leftOpen
-          lines: "\tif t.Review != nil {\n\t\titems(t.Review.Open)\n\t}"
     - text: Where the PRD can be read two ways, the run is told to build one and propose the decision.
       basis: told
       proofs:
@@ -554,3 +440,212 @@ claims:
         - file: packs/foreman/buildrun/run.go
           name: Run.takeUp
           lines: "\tfor _, t := range r.Tasks {\n\t\tif t.Status == Waiting || t.Status == Finished {\n\t\t\tcontinue\n\t\t}\n\t\tif err := t.Resume(); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif err := r.store().SaveTask(t); err != nil {\n\t\t\treturn err\n\t\t}\n\t}\n\treturn nil"
+    - text: 'Then check three things about the *product*, the repo to build in:'
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/run.go
+          name: Start
+          lines: "\tproduct, ok := req.Workspace.Products(req.MainCheckout)[string(req.Product)]\n\tif !ok {\n\t\treturn nil, fmt.Errorf(\"the workspace lists no product %s under `products` in its config\", req.Product)\n\t}"
+        - file: packs/foreman/buildrun/run.go
+          name: startingCommit
+          lines: |-
+            func startingCommit(branch string, productFolder Path, git Git) (string, Commit, error) {
+            	if branch == "" {
+            		current, err := git.CurrentBranch(productFolder)
+            		if err != nil {
+            			return "", "", err
+            		}
+            		def, err := git.DefaultBranch(productFolder)
+            		if err != nil {
+            			return "", "", err
+            		}
+            		if def != "" && current != def {
+            			return "", "", &OffDefaultBranchError{CheckedOut: current, Default: def}
+            		}
+            		head, err := git.Head(productFolder)
+            		return current, head, err
+        - file: packs/foreman/runcmd.go
+          name: startStep
+          lines: "\tproduct := fs.String(\"product\", \"\", \"the `product` to build it in, by its id in the config\")\n\tfrom := fs.String(\"from-branch\", \"\", \"the `branch` a new run starts from, at its latest commit; \"+\n\t\t\"without it, the commit checked out in the product's folder, which must be on the default branch when git knows it\")\n\treturn func(env *cli.Env) error {\n\t\tif err := needFlags(\"start\", \"prd\", *prd, \"product\", *product); err != nil {\n\t\t\treturn err"
+    - text: A [toolset](../reference/configuration.md#toolsets) names a language's tools.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/toolset/toolsets/README.md
+          name: '# Shipped toolsets'
+          lines: |-
+            Each `*.yaml` file here is a toolset foreman ships, compiled into mason. There are three: `go`, `javascript` and `markdown`.
+
+            A toolset file looks like this:
+
+            ```yaml
+            name: example
+            files: ["*.ext"]
+            install: example-install
+            gate:
+              format: example-format
+              build: example-build
+              check: example-check
+              api: example-api
+              test: example-test
+            fixers:
+              - name: tidy
+                run: example-tidy
+            symbols: example-symbols
+            lookup: example-lookup
+            mutate: example-mutate --since "$base"
+            ```
+
+            - `name`: what a product's config calls the toolset.
+            - `files`: base-name patterns, where `*` matches any run of characters except `/`, `?` matches one character and `[...]` matches a class, for the files the toolset covers.
+            - `install`: the command setup runs in the workspace root; it runs on every setup, so it must be safe to rerun.
+            - `gate`: one command for each of the five gate steps (`format`, `build`, `check`, `api`, `test`), run in the product's checkout.
+            - `fixers`: commands that fix what the gate found, each with its own `name` and the command to `run`. A name can't repeat another tool's.
+        - file: packs/foreman/toolset/toolsets/go.yaml
+          lines: |-
+            name: go
+            files: ["*.go", "go.mod", "go.sum"]
+            install: go install github.com/andycondon/loremason/cmd/foreman@latest && go install golang.org/x/tools/gopls@latest && go install github.com/go-gremlins/gremlins/cmd/gremlins@v0.9.2
+            gate:
+              format: |
+                files="$(go list -f '{{$d:=.Dir}}{{range .GoFiles}}{{$d}}/{{.}} {{end}}{{range .CgoFiles}}{{$d}}/{{.}} {{end}}{{range .TestGoFiles}}{{$d}}/{{.}} {{end}}{{range .XTestGoFiles}}{{$d}}/{{.}} {{end}}' ./...)" || exit 1
+                [ -n "$files" ] || exit 0
+                out="$(gofmt -l $files)" || exit 1
+                [ -z "$out" ] || { echo "gofmt -l lists files that need gofmt:"; echo "$out"; exit 1; }
+              build: go build ./...
+              check: go vet ./...
+              api: foreman go-symbols ./...
+              test: go test ./...
+            # A line for each package. `go test` passes when the test that -run names
+            # doesn't exist.
+            no_tests:
+              none: '^(ok|\?)\s.*\[no (tests to run|test files)\]$'
+              some: '^ok\s'
+            fixers:
+              - name: gofmt
+                run: go fmt ./...
+              - name: tidy
+                run: go mod tidy
+            symbols: foreman go-symbols ./...
+    - text: There are only `go`, `javascript` and `markdown`, so leave `toolsets` out for another language.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/toolset/toolset.go
+          name: shipped
+          lines: |-
+            //go:embed toolsets
+            var shipped embed.FS
+        - file: packs/foreman/toolset/toolsets/go.yaml
+          lines: 'name: go'
+        - file: packs/foreman/toolset/toolsets/javascript.yaml
+          lines: 'name: javascript'
+        - file: packs/foreman/toolset/toolsets/markdown.yaml
+          lines: 'name: markdown'
+        - file: packs/foreman/toolset/product.go
+          name: Resolve
+          lines: "\t\tts, ok := c.Lookup(e.Toolset)\n\t\tif !ok {\n\t\t\tunknown := &UnknownError{Toolset: e.Toolset, Shipped: c.Names()}\n\t\t\tp.Unknown = append(p.Unknown, unknown)\n\t\t\tfaults = append(faults, fmt.Errorf(\"toolsets.%s[%d]: %w\", id, i, unknown))\n\t\t\tcontinue"
+    - text: 'myapp: .  # or ../myapp, if your records have their own repo'
+      basis: enforced
+      proofs:
+        - file: internal/workspace/workspace.go
+          name: Workspace.Products
+          lines: "\tfor id, given := range w.Config.Products {\n\t\tfolder := filepath.Clean(given)\n\t\tif !filepath.IsAbs(given) {\n\t\t\tfolder = filepath.Join(base, given)\n\t\t}\n\t\tout[id] = Product{Folder: folder, Given: given}"
+        - file: packs/foreman/buildrun/run.go
+          name: newRun
+          lines: |-
+            func newRun(req StartRequest, prd RecordID, productFolder Path, git Git) (*Run, error) {
+            	id := RunID(string(prd) + "-" + req.Now.UTC().Format(runTime))
+            	from, base, err := startingCommit(req.FromBranch, productFolder, git)
+            	if err != nil {
+            		return nil, err
+            	}
+            	run := &Run{
+            		ID:            id,
+            		PRD:           prd,
+            		Product:       req.Product,
+            		ProductFolder: productFolder,
+            		Workspace:     Path(req.Workspace.Root),
+            		Worktree:      Path(filepath.Join(req.MainCheckout, ".worktrees", string(id))),
+            		Branch:        string(id),
+            		BaseCommit:    base,
+            		BaseBranch:    from,
+            		Loremason:     req.Version,
+            		Folder:        Path(filepath.Join(req.MainCheckout, ".loremason", "runs", string(id))),
+            	}
+            	if err := git.AddWorktree(productFolder, run.Worktree, run.Branch, base); err != nil {
+            		return nil, err
+            	}
+            	return run, run.store().SaveRun(run)
+            }
+        - file: cmd/mason/run_slow_test.go
+          name: TestRunStatsAreIgnoredInTheMainCheckout
+          lines: "\tconst prd = \"prd_aaaaaa\"\n\tw := newWorkspace(t, map[string]string{\n\t\t\"prd/\" + prd + \".md\": \"---\\nid: \" + prd + \"\\ntitle: P\\nstatus: accepted\\ncreated: 2026-11-22\\n---\\n\\nText.\\n\",\n\t})\n\trequire.NoError(t, os.WriteFile(filepath.Join(w.Root, \".loremason\", \"config.yaml\"), []byte(\"version: \"+testws.Version+\"\\nproducts:\\n  app: .\\n\"), 0o644))\n\tslowtest.Git(t, w.Root, \"init\", \"-q\")\n\tslowtest.Git(t, w.Root, \"add\", \"-A\")\n\tslowtest.Git(t, w.Root, \"commit\", \"-q\", \"-m\", \"one\")\n\tlinked := filepath.Join(t.TempDir(), \"linked\")\n\tslowtest.Git(t, w.Root, \"worktree\", \"add\", \"-q\", \"-b\", \"other\", linked)\n\tt.Chdir(linked)\n\tt.Setenv(\"LOREMASON_WORKSPACE\", linked)\n\n\tcode, out, errOut := mason(\"run\", \"start\", \"--prd\", prd, \"--product\", \"app\")\n\trequire.Equal(t, 0, code, errOut)\n\tvar run struct{ RunFolder string }\n\trequire.NoError(t, json.Unmarshal([]byte(out), &run))\n\tcode, _, errOut = mason(\"run\", \"log-pass\", \"--run\", run.RunFolder, \"--transcripts\", t.TempDir())\n\trequire.Equal(t, 0, code, errOut)\n\tcode, _, errOut = mason(\"run\", \"end\", \"--run\", run.RunFolder)\n\trequire.Equal(t, 0, code, errOut)"
+    - text: If one failed twice, that part may be missing though the task finished.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/types.go
+          name: BriefResult.Final
+          lines: |-
+            // Final reports whether the brief is done with: it passed, or it failed on
+            // its second try.
+            func (r BriefResult) Final() bool { return r.Passed || r.Tries >= triesAllowed }
+        - file: packs/foreman/buildrun/taskstate.go
+          name: TaskState.RecordBrief
+          lines: "\tif t.Status == Building && t.allFinal(briefs) {\n\t\tt.Status = InReview\n\t}"
+        - file: packs/foreman/buildrun/taskstate.go
+          name: TaskState.Finish
+          lines: "\tswitch {\n\tcase t.Status != InReview:\n\t\treturn t.refuse(asked, \"\")\n\tcase t.Review == nil:\n\t\treturn t.refuse(asked, \"its code review isn't saved\")\n\tcase !t.allFinal(t.Review.Fixes):\n\t\treturn t.refuse(asked, \"the code review's fixes aren't all built\")\n\tcase t.Suite == nil:\n\t\treturn t.refuse(asked, \"the full test suite hasn't run\")\n\tcase !t.Suite.Passed:\n\t\twhy := \"the last full test suite failed\"\n\t\tif t.Suite.Failure != \"\" {\n\t\t\twhy += \": \" + t.Suite.Failure\n\t\t}\n\t\treturn t.refuse(asked, why)\n\tcase t.Suite.Commit != head:\n\t\treturn t.refuse(asked, fmt.Sprintf(\"the full test suite passed on %s, and the branch is now at %s\", t.Suite.Commit, head))\n\t}\n\tt.Status = Finished\n\treturn nil"
+    - text: 'Add `.worktrees/` to your workspace''s `.gitignore`: a run keeps its copy of the code there.'
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/run.go
+          name: newRun
+          lines: "\t\tWorktree:      Path(filepath.Join(req.MainCheckout, \".worktrees\", string(id))),"
+        - file: internal/workspace/ignore.go
+          name: ignored
+          lines: |-
+            // ignored are what git ignores in a .loremason folder: the index and its
+            // temporary and journal files, the write lock, the issue provider's cache,
+            // and the build runs' stats and folders.
+            const ignored = "index.db*\nlock\ncache/\nbuild-stats.jsonl\nruns/\n"
+    - text: If it's interrupted, give the same command again to continue.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/run.go
+          name: Start
+          lines: "\trun, err := unfinished(runs, prd, req.Product)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif run != nil {\n\t\treturn run, run.takeUp(git)\n\t}"
+        - file: packs/foreman/buildrun/run.go
+          name: Run.takeUp
+          lines: "\tfor _, t := range r.Tasks {\n\t\tif t.Status == Waiting || t.Status == Finished {\n\t\t\tcontinue\n\t\t}\n\t\tif err := t.Resume(); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif err := r.store().SaveTask(t); err != nil {\n\t\t\treturn err\n\t\t}\n\t}\n\treturn nil"
+        - file: packs/foreman/buildrun/taskstate.go
+          name: TaskState.Resume
+          lines: "\tif t.Plan == nil {\n\t\tt.Status, t.Briefs, t.Retried = Planning, nil, nil\n\t\tt.StartCommit, t.Check = \"\", nil\n\t\treturn nil\n\t}\n\tif was == Planned || was == Planning {\n\t\tt.Status, t.Briefs, t.Retried = Planned, nil, nil\n\t\treturn nil\n\t}\n\tplanned := func(id BriefID) bool {\n\t\treturn slices.ContainsFunc(t.Plan.Briefs, func(b Brief) bool { return b.ID == id })\n\t}\n\tvar kept []BriefResult\n\tfor _, r := range t.Briefs {\n\t\tswitch {\n\t\tcase !planned(r.Brief):\n\t\tcase r.Final() && (r.Passed || was != Building):\n\t\t\tkept = append(kept, r)\n\t\tcase r.PlanMisfit != \"\":\n\t\t\tkept = append(kept, BriefResult{Brief: r.Brief, PlanMisfit: r.PlanMisfit})\n\t\t}\n\t}\n\tt.Briefs = kept\n\tt.Retried = slices.DeleteFunc(t.Retried, func(id BriefID) bool { return !planned(id) })\n\tt.Status = InReview\n\tif !t.allFinal(t.Plan.Briefs) {\n\t\tt.Status = Building\n\t}"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: ahead
+          lines: "  // A task this pass hasn't touched stands as it did when the run was started.\n  const was = saved.has(task) ? { status: 'planned' } : RUN.tasks.find((t) => t.task === task) || { status: 'waiting' }\n  const at = { planning: was.status === 'waiting' || was.status === 'planning' }"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: buildTask
+          lines: "  if (at.planning) {\n    await plan(task)\n    at.planning = false\n  }\n  if (['waiting', 'planning', 'planned'].includes(was.status)) {\n    const begun = await beginBuild(task)\n    building(begun.ahead)\n    await build(task, begun.briefs, inPlan)\n  } else {\n    building(ahead)\n    if (was.status === 'building') await build(task, was.remainingBriefs, inPlan)\n  }"
+    - text: Fix broken code in the run's copy, under `.worktrees/`, and commit the fix.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/run.go
+          name: newRun
+          lines: "\t\tWorktree:      Path(filepath.Join(req.MainCheckout, \".worktrees\", string(id))),"
+        - file: packs/foreman/buildrun/run.go
+          name: Run.takeUp
+          lines: "\t// A person may be working in the worktree after a stop, so only what a\n\t// cut-off pass left is thrown away.\n\tif slices.ContainsFunc(r.Tasks, (*TaskState).underWay) {\n\t\tif err := git.Discard(r.Worktree); err != nil {\n\t\t\treturn err\n\t\t}\n\t}"
+        - file: packs/foreman/buildrun/checktask.go
+          name: Run.CheckTask
+          lines: "\thead, err := r.head(with.Git)\n\tif err != nil {\n\t\treturn nil, slow, err\n\t}\n\tco, err := r.newCheckout(with.Git, head)"
+    - text: Judge other entries yourself.
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## The plan'
+          lines: '- `open`: what is left for a person at the end of the run, with each page the task''s Notes say has to change. `severity` is `high`, `medium` or `low`.'
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## Mode fixes'
+          lines: 'The code review is over. Read the plan and the code, then cut fix briefs for the findings by the rules above, ids F1, F2 and so on, waves from 1. What you won''t fix goes in `open`, `from` `code_review`, or `slow_tests` for the slow tests. Feed the `save-review` command on standard input:'
+        - file: packs/foreman/buildrun/endlist.go
+          name: TaskState.leftOpen
+          lines: "\tif t.Review != nil {\n\t\titems(t.Review.Open)\n\t}"

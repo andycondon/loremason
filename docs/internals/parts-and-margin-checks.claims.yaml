@@ -1,0 +1,1199 @@
+# foreman docs save writes this file; don't edit it by hand.
+page: docs/internals/parts-and-margin-checks.md
+claims:
+    - text: loremason keeps the numbers from a datasheet in a *part record*, a markdown file.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: "  part:\n    prefix: part\n    layer: knowing\n    revisable: true\n    revisions_inline: false\n    meaning: [title, manufacturer, part_number, lifecycle, body]\n    status_field: lifecycle\n    identity: [manufacturer, part_number]\n    edges:\n      datasheets: {to: [artifact], propagates: false, watches: true}\n    template: |\n      manufacturer: \"\"\n      part_number: \"\"\n      lifecycle: unknown\n      datasheets: []\n    body: |\n      ## Summary\n\n      _What the part is, in a sentence or two. Facts from the datasheet only: a design's role for it and its derived numbers belong to that design's records._\n\n      ## Ratings\n\n      _One row per value. Page is the PDF page (the viewer's page number, not the printed footer). Read from: `text` (read from clean extracted text), `image` (read from a rendered page) or `check` (worth a second look: read from a drawing or graph and still unsure, unclear even when rendered, or its condition is unclear). Value: each value comes after its label (`min`, `typ`, `nom`, `max` or `unlabelled`); several go in that order, separated by \", \", never as a range: `min 4.5 V, max 5.5 V`. The label is what the sheet prints for that value: a Min, Typ, Nom or Max column, or a word or sign next to the value or in its item name (\"typical\", \"nominal\", `<` or `≤` for max, `>` or `≥` for min); a column or word next to the value wins over a table heading; a sign wins over a column. With neither, a table heading that says maximum (such as Absolute Maximum Ratings) makes it `max`, and one that says minimum makes it `min`. A range (a to b, a–b, a ~ b or a … b) with no label on its ends is `min` for the lower end and `max` for the higher, even under a heading that says maximum: `min -0.3 V, max 6.5 V`. `unlabelled` is a value nothing labels (no column, word, sign, heading or range), and never `typ`. A note follows in brackets: `max 9.2 V (falls to 8 V above 85 °C)`. The margin check reads this table: keep the Item, Value and Condition headings, and cite an Item as written._\n\n      | Item | Value | Condition | Page | Read from |\n      | --- | --- | --- | --- | --- |"
+        - file: packs/sparky/margin/chain.go
+          name: Find
+          lines: |-
+            // Find resolves name (an ID or alias, through Graph.Lookup) to a chain. It
+            // refuses, saying which and what to run: an unknown name, a record that isn't a
+            // chain (an element's ID names its chain), and a chain whose file is in broken
+            // (the files check.Result.Broken names). A part with errors doesn't block the
+            // run: its rows are read as they are. Refusing a broken chain file is what
+            // guarantees the schema held: every role is a known word or missing, and every
+            // value is a map.
+            func Find(g *graph.Graph, name string, broken map[string]bool) (Chain, error) {
+    - text: sparky, its electronics program, uses them to work out how much voltage is left at the end of a power path.
+      basis: enforced
+      proofs:
+        - file: cmd/sparky/main.go
+          name: app
+          lines: "\tSummary: \"sparky checks the electrical design records of a context graph: the chains\\nof parts that carry power from a supply to its loads.\","
+        - file: packs/sparky/margin/check.go
+          name: Check
+          lines: |-
+            // Check computes the chain. It reads only records: the chain and the part
+            // records its elements link to.
+            func Check(c Chain) Report {
+            	r := Report{Chain: c}
+            	r.Problems = notChecked(orderProblems(c))
+            	cur, problems := currentOf(c)
+            	r.Problems = append(r.Problems, notChecked(problems)...)
+            	var in *Quantity // the voltage reaching the next element
+            	for i := range c.Elements {
+            		var s Step
+            		s, in = stepOf(c, i, in, cur)
+            		r.Steps = append(r.Steps, s)
+            	}
+            	r.Result = resultOf(r)
+            	return r
+            }
+        - file: packs/sparky/margin/ratings.go
+          name: ratingsOf
+          lines: |-
+            // the columns is an error that names it.
+            func ratingsOf(part *graph.Node) ([]Rating, bool, error) {
+            	t, ok := part.Table(ratingsSection)
+            	if !ok {
+            		return nil, false, nil
+            	}
+            	for _, col := range []string{itemColumn, valueColumn, conditionColumn} {
+            		if !slices.Contains(t.Columns, col) {
+            			return nil, true, fmt.Errorf("%s's Ratings table has no `%s` column", part.ID, col)
+            		}
+            	}
+            	var rows []Rating
+            	for _, row := range t.Rows {
+            		rows = append(rows, Rating{
+            			Item:      t.Cell(row, itemColumn),
+            			Value:     t.Cell(row, valueColumn),
+            			Condition: t.Cell(row, conditionColumn),
+            		})
+            	}
+            	return rows, true, nil
+            }
+    - text: An adapter feeds a buffer, a small chip that needs at least 4.5 V.
+      basis: enforced
+      proofs:
+        - file: cmd/sparky/margin_test.go
+          name: marginRecords
+          lines: "\tchain := \"---\\nid: \" + chainID + \"\\ntitle: 5 V rail\\ncurrent: 4 A\\naccepts: []\\npart_of: []\\nelements:\\n\" +\n\t\t\"  - {id: e1, title: Wall adapter, role: supply, voltage: {value: \" + supply + \", source: bench measurement}, current_rating: {value: 5 A, source: label}}\\n\" +\n\t\t\"  - {id: e2, title: Jack, role: series, part: \" + jackID + \", resistance: {value: 30 mohm, rating: Contact resistance}}\\n\" +\n\t\t\"  - {id: e3, title: Cable, role: series, drop: {value: 0.11 V, source: 16 AWG}}\\n\" +\n\t\t\"  - {id: e4, title: Buffer, role: load, voltage: {value: 4.5 V, source: datasheet}}\\n\" +\n\t\t\"created: 2026-11-22\\n---\\n\\nA chain.\\n\""
+    - text: Claude is told to file the PDF in the workspace, then run three *agents*, one after the other.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 2. File the sheet'
+          lines: 1. Copy it to the datasheet folder, named as above.
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 3. Extract and write'
+          lines: Start the `loremason:part-intake` agent twice, one step each, so the step that writes the record never sees the datasheet.
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 3. Extract and write'
+          lines: '1. **Extract.** The brief says "Step: Extract" and names:'
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 3. Extract and write'
+          lines: '2. **Write.** A new run, whose brief says "Step: Write" and names only the extraction file, the workspace path (it runs `mason` there with `LOREMASON_WORKSPACE`) and, when the part was already filed, the part record to revise. It runs `mason validate <id>` on its own record and reports it done only when that is clean; otherwise it reports the record''s ID, path and validate''s output, and says the record is not done. It returns the part record''s ID. The record labels every value in one form, `min`, `typ`, `nom`, `max` or `unlabelled` before the number; the part type''s Ratings guide line is the one home of that form.'
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 4. Spot-check'
+          lines: 'Start the `loremason:part-spot-check` agent with **only** the datasheet''s absolute path, the part record''s ID and the workspace path. Don''t pass the extraction, the intake agent''s reports or your own notes: the check is worth having because it doesn''t see how the record was made.'
+    - text: '  extract["<b>Extract</b><br/>reads the PDF"]:::agent'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 3. Extract and write'
+          lines: '1. **Extract.** The brief says "Step: Extract" and names:'
+        - file: plugins/core/agents/part-intake.md
+          lines: '- **Extract** reads the datasheet and writes the extraction file. Its brief names the datasheet''s path and its artifact ID, the part to file, a scratch folder of your own, and sometimes what the values are needed for.'
+    - text: '  write["<b>Write</b><br/>isn''t given the PDF"]:::agent'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 3. Extract and write'
+          lines: Start the `loremason:part-intake` agent twice, one step each, so the step that writes the record never sees the datasheet.
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 3. Extract and write'
+          lines: '2. **Write.** A new run, whose brief says "Step: Write" and names only the extraction file, the workspace path (it runs `mason` there with `LOREMASON_WORKSPACE`) and, when the part was already filed, the part record to revise. It runs `mason validate <id>` on its own record and reports it done only when that is clean; otherwise it reports the record''s ID, path and validate''s output, and says the record is not done. It returns the part record''s ID. The record labels every value in one form, `min`, `typ`, `nom`, `max` or `unlabelled` before the number; the part type''s Ratings guide line is the one home of that form.'
+        - file: plugins/core/agents/part-intake.md
+          lines: '- **Write** turns an extraction file into the part record. Its brief names the extraction file, the workspace, and sometimes a part record to revise. In Write you never open the datasheet: the record holds only what the extraction file says.'
+    - text: '  validate["<b>mason validate</b><br/>checks the form,<br/>not the numbers"]:::mason'
+      basis: enforced
+      proofs:
+        - file: internal/check/check.go
+          name: Graph
+          lines: |-
+            func Graph(g *graph.Graph, loaded diag.List, reg *registry.Registry) *Result {
+            	c := &checker{reg: reg, g: g, ds: loaded}
+            	for _, f := range g.Files {
+            		c.placement(f)
+            		c.shape(f)
+            		c.heldFilePath(f)
+            		c.revisionNumbers(f)
+            		c.sealed(f)
+            		c.fixed(f)
+            		c.disputedBelief(f)
+            		c.atMostOne(f)
+            		c.timeNoOffset(f)
+            		c.sections(f)
+            		c.list(f)
+            		c.repeatedSections(f)
+            		c.outdatedLinks(f)
+            		c.statusFrom(f)
+            		c.tracked(f)
+            	}
+            	for _, e := range g.Edges {
+            		c.target(e)
+            		c.revisionRefs(e)
+            		c.constraints(e)
+            	}
+            	c.oneInForce()
+            	c.duplicates()
+            	c.sameHeldFile()
+            	c.acks()
+            	c.ds.Sort()
+            	return &Result{Graph: g, Records: len(g.Files), Diagnostics: c.ds}
+            }
+        - file: internal/check/heldfiles.go
+          hash: ef7f57953f7412c0
+    - text: '  spot["<b>Spot check</b><br/>compares a sample<br/>with the PDF"]:::agent'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 4. Spot-check'
+          lines: 'Start the `loremason:part-spot-check` agent with **only** the datasheet''s absolute path, the part record''s ID and the workspace path. Don''t pass the extraction, the intake agent''s reports or your own notes: the check is worth having because it doesn''t see how the record was made.'
+        - file: plugins/core/agents/part-spot-check.md
+          lines: |-
+            - Every value whose Read from is `check`, in any section: ratings, package, pinout or errata.
+            - At least eight others, chosen across the record: absolute maximum ratings, operating conditions, electrical characteristics, the package, the pinout, and an erratum if there is one. Favour values a design would rely on (voltage limits, current limits, thresholds) and values with conditions attached.
+            - Any claim that the sheet doesn't say something, if one is easy to look for.
+
+            ## For each sampled value
+
+            Go to the cited page and read the value, its unit and its condition. The verdict is:
+    - text: '  claude["<b>Claude</b><br/>settles it from<br/>the PDF page"]:::agent'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 5. Act on the spot check'
+          lines: 1. For each value reported wrong or not found, render only that page (`pdftoppm -f <page> -l <page> -r 150 -png <pdf> <scratch>/p`) and read it. Fix the record where the spot check is right. A wrong value is never left in.
+    - text: '  pdf --> extract -->|"temporary file<br/>of values"| write --> part'
+      basis: told
+      proofs:
+        - file: plugins/core/agents/part-intake.md
+          lines: |-
+            - **Extract** reads the datasheet and writes the extraction file. Its brief names the datasheet's path and its artifact ID, the part to file, a scratch folder of your own, and sometimes what the values are needed for.
+            - **Write** turns an extraction file into the part record. Its brief names the extraction file, the workspace, and sometimes a part record to revise. In Write you never open the datasheet: the record holds only what the extraction file says.
+        - file: plugins/core/agents/part-intake.md
+          name: '## Extract'
+          lines: Write nothing in the workspace. Your only output is the extraction file, in your scratch folder.
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 3. Extract and write'
+          lines: "   It returns the extraction file's path and the values it flagged `check`.\n2. **Write.** A new run, whose brief says \"Step: Write\" and names only the extraction file, the workspace path (it runs `mason` there with `LOREMASON_WORKSPACE`) and, when the part was already filed, the part record to revise. It runs `mason validate <id>` on its own record and reports it done only when that is clean; otherwise it reports the record's ID, path and validate's output, and says the record is not done. It returns the part record's ID. The record labels every value in one form, `min`, `typ`, `nom`, `max` or `unlabelled` before the number; the part type's Ratings guide line is the one home of that form."
+    - text: '  part --> validate'
+      basis: told
+      proofs:
+        - file: plugins/core/agents/part-intake.md
+          name: '## Write'
+          lines: '3. `mason sync`, then `mason validate <the part record''s ID>`. Done means `mason validate <id>` is clean and no italic guide line is left in the record. A sync failure or warning about another record''s file isn''t yours: leave it. Only `mason validate <id>` decides your record. If you can''t make it clean, report the record''s ID and path and validate''s output for it, and say the record is not done.'
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 3. Extract and write'
+          lines: '2. **Write.** A new run, whose brief says "Step: Write" and names only the extraction file, the workspace path (it runs `mason` there with `LOREMASON_WORKSPACE`) and, when the part was already filed, the part record to revise. It runs `mason validate <id>` on its own record and reports it done only when that is clean; otherwise it reports the record''s ID, path and validate''s output, and says the record is not done. It returns the part record''s ID. The record labels every value in one form, `min`, `typ`, `nom`, `max` or `unlabelled` before the number; the part type''s Ratings guide line is the one home of that form.'
+    - text: '  part --> spot'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 4. Spot-check'
+          lines: 'Start the `loremason:part-spot-check` agent with **only** the datasheet''s absolute path, the part record''s ID and the workspace path. Don''t pass the extraction, the intake agent''s reports or your own notes: the check is worth having because it doesn''t see how the record was made.'
+        - file: plugins/core/agents/part-spot-check.md
+          lines: 'Your brief names the datasheet''s path, the part record''s ID and the workspace. Make your own scratch folder with `mktemp -d`. Read the record''s file, `graph/part/<id>.md` in the workspace, rather than `mason show`, which also lists the records linked to it. Read only the datasheet and that file: don''t open records it links to or that link to it, earlier spot checks, or anything else in the workspace. A check that knows how the record was made, or what an earlier check found, is worth less.'
+    - text: '  pdf --> spot'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 4. Spot-check'
+          lines: 'Start the `loremason:part-spot-check` agent with **only** the datasheet''s absolute path, the part record''s ID and the workspace path. Don''t pass the extraction, the intake agent''s reports or your own notes: the check is worth having because it doesn''t see how the record was made.'
+        - file: plugins/core/agents/part-spot-check.md
+          lines: 'Your brief names the datasheet''s path, the part record''s ID and the workspace. Make your own scratch folder with `mktemp -d`. Read the record''s file, `graph/part/<id>.md` in the workspace, rather than `mason show`, which also lists the records linked to it. Read only the datasheet and that file: don''t open records it links to or that link to it, earlier spot checks, or anything else in the workspace. A check that knows how the record was made, or what an earlier check found, is worth less.'
+    - text: '  spot -->|"what differs"| claude'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 4. Spot-check'
+          lines: It reports each value it sampled as confirmed, wrong (with what the sheet says and on which page) or not found on the cited page.
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 5. Act on the spot check'
+          lines: 1. For each value reported wrong or not found, render only that page (`pdftoppm -f <page> -l <page> -r 150 -png <pdf> <scratch>/p`) and read it. Fix the record where the spot check is right. A wrong value is never left in.
+    - text: The writer isn't given the PDF, so that the record holds only what was extracted.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 3. Extract and write'
+          lines: Start the `loremason:part-intake` agent twice, one step each, so the step that writes the record never sees the datasheet.
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 3. Extract and write'
+          lines: '2. **Write.** A new run, whose brief says "Step: Write" and names only the extraction file, the workspace path (it runs `mason` there with `LOREMASON_WORKSPACE`) and, when the part was already filed, the part record to revise. It runs `mason validate <id>` on its own record and reports it done only when that is clean; otherwise it reports the record''s ID, path and validate''s output, and says the record is not done. It returns the part record''s ID. The record labels every value in one form, `min`, `typ`, `nom`, `max` or `unlabelled` before the number; the part type''s Ratings guide line is the one home of that form.'
+        - file: plugins/core/agents/part-intake.md
+          lines: '- **Write** turns an extraction file into the part record. Its brief names the extraction file, the workspace, and sometimes a part record to revise. In Write you never open the datasheet: the record holds only what the extraction file says.'
+    - text: The spot check isn't given the first agent's notes, so that it reads the page for itself.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 4. Spot-check'
+          lines: 'Start the `loremason:part-spot-check` agent with **only** the datasheet''s absolute path, the part record''s ID and the workspace path. Don''t pass the extraction, the intake agent''s reports or your own notes: the check is worth having because it doesn''t see how the record was made.'
+        - file: plugins/core/agents/part-spot-check.md
+          lines: 'You check a part record against its datasheet. You weren''t told how the record was made, and you don''t need to be: read the sheet yourself. You change nothing.'
+        - file: plugins/core/agents/part-spot-check.md
+          lines: 'Your brief names the datasheet''s path, the part record''s ID and the workspace. Make your own scratch folder with `mktemp -d`. Read the record''s file, `graph/part/<id>.md` in the workspace, rather than `mason show`, which also lists the records linked to it. Read only the datasheet and that file: don''t open records it links to or that link to it, earlier spot checks, or anything else in the workspace. A check that knows how the record was made, or what an earlier check found, is worth less.'
+    - text: 'These are instructions: both agents have tools that could open any file.'
+      basis: enforced
+      proofs:
+        - file: plugins/core/agents/part-intake.md
+          lines: 'tools: Read, Bash, Grep, Glob, Edit, Write'
+        - file: plugins/core/agents/part-spot-check.md
+          lines: 'tools: Read, Bash, Grep, Glob'
+    - text: The spot check is told to look at every value the first agent was unsure of, and at least eight others.
+      basis: told
+      proofs:
+        - file: plugins/core/agents/part-spot-check.md
+          name: '## What to sample'
+          lines: |-
+            - Every value whose Read from is `check`, in any section: ratings, package, pinout or errata.
+            - At least eight others, chosen across the record: absolute maximum ratings, operating conditions, electrical characteristics, the package, the pinout, and an erratum if there is one. Favour values a design would rely on (voltage limits, current limits, thresholds) and values with conditions attached.
+    - text: No agent reads the rest again.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          hash: 1df4822d05ddbe1f
+        - file: plugins/core/agents/part-spot-check.md
+          hash: f9db9703d4a34576
+    - text: '| Contact resistance | max 30 mΩ | 25 °C | 4 | text |'
+      basis: told
+      proofs:
+        - file: plugins/core/agents/part-intake.md
+          name: '## Write'
+          lines: '   - **Ratings:** one row per rating. Each value is written as its label word, a space, then the value and unit as printed. The label comes from the field the value is in: `min`, `typ`, `nom`, `max` or `unlabelled`. Several values in one cell go in that order, separated by ", ", never as a range: `min 4.5 V, typ 5 V, max 5.5 V`. A max-only value is `max 9.2 V`, a min-only value `min 4.5 V`, an unlabelled one `unlabelled 250 V`. A non-numeric value keeps its label (`typ short`), and a tolerance stays as printed (`unlabelled 350 ± 5 °C`). A note goes after the whole value in brackets and never replaces or moves the label: a row with a note is `max 800 µA (the limit doubles below 10 V)`, and the same field with no note is `max 800 µA`. The template''s Ratings guide line is the rule: if the two ever differ, the template is right.'
+        - file: schema/types.yaml
+          lines: "      _One row per value. Page is the PDF page (the viewer's page number, not the printed footer). Read from: `text` (read from clean extracted text), `image` (read from a rendered page) or `check` (worth a second look: read from a drawing or graph and still unsure, unclear even when rendered, or its condition is unclear). Value: each value comes after its label (`min`, `typ`, `nom`, `max` or `unlabelled`); several go in that order, separated by \", \", never as a range: `min 4.5 V, max 5.5 V`. The label is what the sheet prints for that value: a Min, Typ, Nom or Max column, or a word or sign next to the value or in its item name (\"typical\", \"nominal\", `<` or `≤` for max, `>` or `≥` for min); a column or word next to the value wins over a table heading; a sign wins over a column. With neither, a table heading that says maximum (such as Absolute Maximum Ratings) makes it `max`, and one that says minimum makes it `min`. A range (a to b, a–b, a ~ b or a … b) with no label on its ends is `min` for the lower end and `max` for the higher, even under a heading that says maximum: `min -0.3 V, max 6.5 V`. `unlabelled` is a value nothing labels (no column, word, sign, heading or range), and never `typ`. A note follows in brackets: `max 9.2 V (falls to 8 V above 85 °C)`. The margin check reads this table: keep the Item, Value and Condition headings, and cite an Item as written._\n\n      | Item | Value | Condition | Page | Read from |\n      | --- | --- | --- | --- | --- |"
+    - text: 30 mΩ is 30 thousandths of an ohm, the unit of resistance.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          name: scale
+          lines: |-
+            // scale converts a number written with a chain value's prefix to the base
+            // unit. Division by a power of ten keeps 25 uA equal to 25e-6.
+            func scale(number float64, prefix string) float64 {
+            	switch prefix {
+            	case "m":
+            		return number / 1e3
+        - file: packs/sparky/margin/quantity.go
+          name: Unit.symbol
+          lines: |-
+            // symbol is how a unit is written in a quantity.
+            func (u Unit) symbol() string {
+            	switch u {
+            	case Volt:
+            		return "V"
+            	case Amp:
+            		return "A"
+            	case Ohm:
+            		return "ohm"
+            	}
+            	return "?"
+    - text: '`max` is the label the datasheet gives the number.'
+      basis: told
+      proofs:
+        - file: plugins/core/agents/part-intake.md
+          name: '### Only what the sheet says'
+          lines: '- Use `nom` for a value printed as nominal (for example "Nominal cold resistance"). The label is what the sheet prints for that value: a Min, Typ, Nom or Max column, or a word or sign next to the value or in its item name ("typical", "nominal", `<` or `≤` for max, `>` or `≥` for min); a column or word next to the value wins over a table heading; a sign wins over a column. With neither, a table heading that says maximum (such as Absolute Maximum Ratings) makes it `max`, and one that says minimum makes it `min`. A range (a to b, a–b, a ~ b or a … b) with no label on its ends is `min` for the lower end and `max` for the higher, even under a heading that says maximum: `min -0.3 V, max 6.5 V`. `unlabelled` is a value nothing labels (no column, word, sign, heading or range), and never `typ`. At least one of the five is filled; the rest are `null`. A note is free text and never says that a value is unlabelled. If they ever differ, the part template''s Ratings guide line is right.'
+        - file: schema/types.yaml
+          lines: '      _One row per value. Page is the PDF page (the viewer''s page number, not the printed footer). Read from: `text` (read from clean extracted text), `image` (read from a rendered page) or `check` (worth a second look: read from a drawing or graph and still unsure, unclear even when rendered, or its condition is unclear). Value: each value comes after its label (`min`, `typ`, `nom`, `max` or `unlabelled`); several go in that order, separated by ", ", never as a range: `min 4.5 V, max 5.5 V`. The label is what the sheet prints for that value: a Min, Typ, Nom or Max column, or a word or sign next to the value or in its item name ("typical", "nominal", `<` or `≤` for max, `>` or `≥` for min); a column or word next to the value wins over a table heading; a sign wins over a column. With neither, a table heading that says maximum (such as Absolute Maximum Ratings) makes it `max`, and one that says minimum makes it `min`. A range (a to b, a–b, a ~ b or a … b) with no label on its ends is `min` for the lower end and `max` for the higher, even under a heading that says maximum: `min -0.3 V, max 6.5 V`. `unlabelled` is a value nothing labels (no column, word, sign, heading or range), and never `typ`. A note follows in brackets: `max 9.2 V (falls to 8 V above 85 °C)`. The margin check reads this table: keep the Item, Value and Condition headings, and cite an Item as written._'
+    - text: A number with no label is written as `unlabelled`.
+      basis: told
+      proofs:
+        - file: plugins/core/agents/part-intake.md
+          name: '### Only what the sheet says'
+          lines: '- Use `nom` for a value printed as nominal (for example "Nominal cold resistance"). The label is what the sheet prints for that value: a Min, Typ, Nom or Max column, or a word or sign next to the value or in its item name ("typical", "nominal", `<` or `≤` for max, `>` or `≥` for min); a column or word next to the value wins over a table heading; a sign wins over a column. With neither, a table heading that says maximum (such as Absolute Maximum Ratings) makes it `max`, and one that says minimum makes it `min`. A range (a to b, a–b, a ~ b or a … b) with no label on its ends is `min` for the lower end and `max` for the higher, even under a heading that says maximum: `min -0.3 V, max 6.5 V`. `unlabelled` is a value nothing labels (no column, word, sign, heading or range), and never `typ`. At least one of the five is filled; the rest are `null`. A note is free text and never says that a value is unlabelled. If they ever differ, the part template''s Ratings guide line is right.'
+        - file: plugins/core/agents/part-intake.md
+          name: '## Write'
+          lines: '   - **Ratings:** one row per rating. Each value is written as its label word, a space, then the value and unit as printed. The label comes from the field the value is in: `min`, `typ`, `nom`, `max` or `unlabelled`. Several values in one cell go in that order, separated by ", ", never as a range: `min 4.5 V, typ 5 V, max 5.5 V`. A max-only value is `max 9.2 V`, a min-only value `min 4.5 V`, an unlabelled one `unlabelled 250 V`. A non-numeric value keeps its label (`typ short`), and a tolerance stays as printed (`unlabelled 350 ± 5 °C`). A note goes after the whole value in brackets and never replaces or moves the label: a row with a note is `max 800 µA (the limit doubles below 10 V)`, and the same field with no note is `max 800 µA`. The template''s Ratings guide line is the rule: if the two ever differ, the template is right.'
+    - text: '`Page` counts from the start of the PDF, as a viewer does.'
+      basis: told
+      proofs:
+        - file: plugins/core/agents/part-intake.md
+          name: '### Reading the PDF'
+          lines: '- **Pages are PDF pages,** counted from 1 as above. The page number printed in a footer often differs (a cover, a front section). Never cite the printed number. If they differ, say by how much in `method`.'
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## Rules'
+          lines: '- Pages are PDF pages (the viewer''s page number), not the printed footer, which often differs.'
+    - text: The number printed on the page often differs.
+      basis: told
+      proofs:
+        - file: plugins/core/agents/part-intake.md
+          name: '### Reading the PDF'
+          lines: '- **Pages are PDF pages,** counted from 1 as above. The page number printed in a footer often differs (a cover, a front section). Never cite the printed number. If they differ, say by how much in `method`.'
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## Rules'
+          lines: '- Pages are PDF pages (the viewer''s page number), not the printed footer, which often differs.'
+    - text: '`Read from` is `text`, `image` for a picture of the page, or `check` if the agent was unsure.'
+      basis: told
+      proofs:
+        - file: plugins/core/agents/part-intake.md
+          name: '### How each value was read'
+          lines: |-
+            Every value, in every list below, gets a `read_from` flag. The part template's Ratings guide line defines the flags in the same words; if the two ever differ, the template is right:
+            - `text`: read from clean extracted text, where the row is clearly one row and the columns are clear.
+            - `image`: read from a rendered page. Use it for any table whose text came out with columns out of line, rows run together or symbols lost, and for every value you checked against an image.
+            - `check`: worth a second look: read from a drawing or a graph and still unsure, unclear even when rendered, or its condition is unclear.
+        - file: schema/types.yaml
+          lines: '      _One row per value. Page is the PDF page (the viewer''s page number, not the printed footer). Read from: `text` (read from clean extracted text), `image` (read from a rendered page) or `check` (worth a second look: read from a drawing or graph and still unsure, unclear even when rendered, or its condition is unclear). Value: each value comes after its label (`min`, `typ`, `nom`, `max` or `unlabelled`); several go in that order, separated by ", ", never as a range: `min 4.5 V, max 5.5 V`. The label is what the sheet prints for that value: a Min, Typ, Nom or Max column, or a word or sign next to the value or in its item name ("typical", "nominal", `<` or `≤` for max, `>` or `≥` for min); a column or word next to the value wins over a table heading; a sign wins over a column. With neither, a table heading that says maximum (such as Absolute Maximum Ratings) makes it `max`, and one that says minimum makes it `min`. A range (a to b, a–b, a ~ b or a … b) with no label on its ends is `min` for the lower end and `max` for the higher, even under a heading that says maximum: `min -0.3 V, max 6.5 V`. `unlabelled` is a value nothing labels (no column, word, sign, heading or range), and never `typ`. A note follows in brackets: `max 9.2 V (falls to 8 V above 85 °C)`. The margin check reads this table: keep the Item, Value and Condition headings, and cite an Item as written._'
+    - text: No program compares the row with the PDF.
+      basis: enforced
+      proofs:
+        - file: internal/check/heldfiles.go
+          hash: ef7f57953f7412c0
+        - file: packs/sparky/margin/ratings.go
+          hash: ce437916275762fb
+        - file: cmd/mason/validate.go
+          hash: c5fea09fb6d8a36b
+    - text: We emptied `Page` and changed `text` to `check`, and `mason validate` and `sparky margin` both accepted it.
+      basis: observed
+      proofs:
+        - file: packs/sparky/margin/ratings.go
+          lines: "\tvalueColumn     = \"Value\"\n\tconditionColumn = \"Condition\"\n)\n\n// Rating is one row of a part's Ratings table.\ntype Rating struct{ Item, Value, Condition string }\n\n// ratingsOf returns the part's rows, in order, and false when it has no\n// Ratings table. A table with no rows is (nil, true). A table missing one of"
+        - file: packs/sparky/margin/ratings.go
+          name: ratingsOf
+          lines: "\tfor _, col := range []string{itemColumn, valueColumn, conditionColumn} {\n\t\tif !slices.Contains(t.Columns, col) {\n\t\t\treturn nil, true, fmt.Errorf(\"%s's Ratings table has no `%s` column\", part.ID, col)\n\t\t}\n\t}\n\tvar rows []Rating\n\tfor _, row := range t.Rows {\n\t\trows = append(rows, Rating{\n\t\t\tItem:      t.Cell(row, itemColumn),\n\t\t\tValue:     t.Cell(row, valueColumn),\n\t\t\tCondition: t.Cell(row, conditionColumn),\n\t\t})\n\t}\n\treturn rows, true, nil"
+        - file: internal/check/check.go
+          name: Graph
+          lines: |-
+            func Graph(g *graph.Graph, loaded diag.List, reg *registry.Registry) *Result {
+            	c := &checker{reg: reg, g: g, ds: loaded}
+            	for _, f := range g.Files {
+            		c.placement(f)
+            		c.shape(f)
+            		c.heldFilePath(f)
+            		c.revisionNumbers(f)
+            		c.sealed(f)
+            		c.fixed(f)
+            		c.disputedBelief(f)
+            		c.atMostOne(f)
+            		c.timeNoOffset(f)
+            		c.sections(f)
+            		c.list(f)
+            		c.repeatedSections(f)
+            		c.outdatedLinks(f)
+            		c.statusFrom(f)
+            		c.tracked(f)
+            	}
+            	for _, e := range g.Edges {
+            		c.target(e)
+            		c.revisionRefs(e)
+            		c.constraints(e)
+            	}
+            	c.oneInForce()
+            	c.duplicates()
+            	c.sameHeldFile()
+            	c.acks()
+            	c.ds.Sort()
+            	return &Result{Graph: g, Records: len(g.Files), Diagnostics: c.ds}
+            }
+    - text: A *chain* record lists what the current passes through, in order.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/chain.json
+          lines: "    \"elements\": {\n      \"description\": \"a list of the chain's elements\",\n      \"type\": \"array\",\n      \"items\": {"
+        - file: packs/sparky/margin/check.go
+          name: Check
+          lines: "\tvar in *Quantity // the voltage reaching the next element\n\tfor i := range c.Elements {\n\t\tvar s Step\n\t\ts, in = stepOf(c, i, in, cur)\n\t\tr.Steps = append(r.Steps, s)\n\t}"
+    - text: '  resistance: {value: 30 mohm, rating: Contact resistance, condition: 25 °C}'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/chain.json
+          lines: "          \"resistance\": {\n            \"$ref\": \"#/$defs/value\"\n          },"
+        - file: packs/sparky/schema/chain.json
+          lines: "    \"value\": {\n      \"description\": \"a value with its unit and where it comes from: {value: 30 mohm, rating: <the Item of a row in the part's Ratings>, condition: <that row's Condition>} or {value: 0.11 V, source: <where it comes from>}\",\n      \"type\": \"object\",\n      \"required\": [\n        \"value\"\n      ],\n      \"properties\": {\n        \"value\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"the number and its unit, such as 30 mohm\"\n        },\n        \"rating\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"the Item of the row in the part's Ratings table this value is copied from\"\n        },\n        \"condition\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"that row's Condition, as written; leave out when it is empty\"\n        },\n        \"source\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"where a value no part record holds comes from\"\n        }\n      },\n      \"additionalProperties\": false\n    }"
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\titem, condition := collapse(v.Rating), collapse(v.Condition)\n\tvar named, matching []Rating // rows of the item; those also at the condition\n\tfor _, r := range rows {\n\t\tif collapse(r.Item) != item {\n\t\t\tcontinue\n\t\t}\n\t\tnamed = append(named, r)\n\t\tif collapse(r.Condition) == condition {\n\t\t\tmatching = append(matching, r)\n\t\t}\n\t}\n\tif len(named) == 0 {\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s states no rating `%s`\", x, v.Rating)}\n\t}\n\tif len(matching) == 0 {\n\t\tvar conds []string\n\t\tfor _, r := range named {\n\t\t\tconds = append(conds, conditionName(collapse(r.Condition)))\n\t\t}\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s gives `%s` only at %s, not at %s\", x, v.Rating, strings.Join(conds, \", \"), conditionName(condition))}\n\t}\n\tif condition != \"\" && !slices.Contains(c.Accepts, condition) {\n\t\taccepts := \"it accepts none\"\n\t\tif len(c.Accepts) > 0 {\n\t\t\taccepts = \"it accepts: \" + strings.Join(c.Accepts, \", \")\n\t\t}\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s is rated at %s, which the chain doesn't accept (%s)\", subject, condition, accepts)}\n\t}\n\tif v.Err != nil {\n\t\treturn citeResult{} // the value doesn't parse: the Needs check says so\n\t}\n\tproblem, labels := holds(x, v, matching)\n\tif problem != \"\" {\n\t\treturn citeResult{Problem: problem}\n\t}\n\treturn labelResult(x, subject, v, labels)"
+    - text: '`rating` and `condition` name a row in the part record, and sparky looks it up.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\trows, ok, err := ratingsOf(e.Part)\n\tif !ok {\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s cites a rating, but links to %s, which has no Ratings table\", subject, x)}\n\t}\n\tif err != nil {\n\t\treturn citeResult{Problem: err.Error()}\n\t}\n\titem, condition := collapse(v.Rating), collapse(v.Condition)\n\tvar named, matching []Rating // rows of the item; those also at the condition\n\tfor _, r := range rows {\n\t\tif collapse(r.Item) != item {\n\t\t\tcontinue\n\t\t}\n\t\tnamed = append(named, r)\n\t\tif collapse(r.Condition) == condition {\n\t\t\tmatching = append(matching, r)\n\t\t}\n\t}\n\tif len(named) == 0 {\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s states no rating `%s`\", x, v.Rating)}\n\t}\n\tif len(matching) == 0 {\n\t\tvar conds []string\n\t\tfor _, r := range named {\n\t\t\tconds = append(conds, conditionName(collapse(r.Condition)))\n\t\t}\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s gives `%s` only at %s, not at %s\", x, v.Rating, strings.Join(conds, \", \"), conditionName(condition))}\n\t}\n\tif condition != \"\" && !slices.Contains(c.Accepts, condition) {\n\t\taccepts := \"it accepts none\"\n\t\tif len(c.Accepts) > 0 {\n\t\t\taccepts = \"it accepts: \" + strings.Join(c.Accepts, \", \")\n\t\t}\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s is rated at %s, which the chain doesn't accept (%s)\", subject, condition, accepts)}\n\t}\n\tif v.Err != nil {\n\t\treturn citeResult{} // the value doesn't parse: the Needs check says so\n\t}\n\tproblem, labels := holds(x, v, matching)\n\tif problem != \"\" {\n\t\treturn citeResult{Problem: problem}\n\t}\n\treturn labelResult(x, subject, v, labels)\n}"
+    - text: A number can have a `source` instead, which is any text.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\tcase (v.Rating == \"\") == (v.Source == \"\"):\n\t\treturn citeResult{Problem: subject + \" needs exactly one of `rating` or `source`\"}\n\tcase v.Condition != \"\" && v.Rating == \"\":\n\t\treturn citeResult{Problem: fmt.Sprintf(\"`%s` of %s goes with a rating, not a stated value\", keyCondition, el)}\n\tcase v.Rating == \"\":\n\t\treturn citeResult{}"
+        - file: packs/sparky/schema/chain.json
+          lines: "        \"source\": {\n          \"$ref\": \"https://github.com/andycondon/loremason/schema/common.json#/$defs/line\",\n          \"description\": \"where a value no part record holds comes from\"\n        }"
+    - text: '  start(["Does the number name a row or a source?"])'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\tcase (v.Rating == \"\") == (v.Source == \"\"):\n\t\treturn citeResult{Problem: subject + \" needs exactly one of `rating` or `source`\"}\n\tcase v.Condition != \"\" && v.Rating == \"\":\n\t\treturn citeResult{Problem: fmt.Sprintf(\"`%s` of %s goes with a rating, not a stated value\", keyCondition, el)}\n\tcase v.Rating == \"\":\n\t\treturn citeResult{}\n\tcase e.Part == nil:\n\t\treturn citeResult{Problem: subject + \" cites a rating, but has no part record\"}\n\t}"
+    - text: '  row(["Is there a row with that item, condition and number?"])'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\titem, condition := collapse(v.Rating), collapse(v.Condition)\n\tvar named, matching []Rating // rows of the item; those also at the condition\n\tfor _, r := range rows {\n\t\tif collapse(r.Item) != item {\n\t\t\tcontinue\n\t\t}\n\t\tnamed = append(named, r)\n\t\tif collapse(r.Condition) == condition {\n\t\t\tmatching = append(matching, r)\n\t\t}\n\t}\n\tif len(named) == 0 {\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s states no rating `%s`\", x, v.Rating)}\n\t}\n\tif len(matching) == 0 {\n\t\tvar conds []string\n\t\tfor _, r := range named {\n\t\t\tconds = append(conds, conditionName(collapse(r.Condition)))\n\t\t}\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s gives `%s` only at %s, not at %s\", x, v.Rating, strings.Join(conds, \", \"), conditionName(condition))}\n\t}"
+        - file: packs/sparky/margin/check.go
+          name: holds
+          lines: |-
+            // holds checks the cited value against the cells of the rows that match: it
+            // passes when some cell has a number with the value's unit, prefix and size,
+            // and then returns the labels those cells give it. Otherwise it says which is
+            // wrong, the most telling first: no value in the unit, the same number in
+            // another prefix, or no such number.
+            func holds(x string, v *Cited, matching []Rating) (string, []label) {
+            	q := v.Quantity
+            	unit := q.Unit.symbol()
+            	var inUnit bool      // some cell has a value in the unit
+            	var written []string // the prefixes the first cell with the number writes it in
+            	var writtenIn string // that cell
+            	var labels []label   // the labels of the number, as the cited value has it
+            	for _, r := range matching {
+            		var prefixes []string
+            		for _, t := range cellValues(r.Value) {
+            			if t.Unit != q.Unit {
+            				continue
+            			}
+            			inUnit = true
+            			if math.Abs(t.Number) != math.Abs(q.Number) {
+            				continue
+            			}
+            			if t.Prefix == q.Prefix {
+            				labels = append(labels, t.label)
+            				continue
+            			}
+            			if !slices.Contains(prefixes, t.Prefix) {
+            				prefixes = append(prefixes, t.Prefix)
+            			}
+            		}
+            		if written == nil && prefixes != nil {
+            			written, writtenIn = prefixes, r.Value
+            		}
+            	}
+            	switch {
+            	case labels != nil:
+            		return "", labels
+            	case !inUnit:
+            		return fmt.Sprintf("%s's value for `%s` is `%s`, which gives no value in %s", x, v.Rating, matching[0].Value, unit), nil
+            	case written != nil:
+            		for i, p := range written {
+            			written[i] = p + unit
+            		}
+            		return fmt.Sprintf("%s's value for `%s` is `%s`, in %s, not %s", x, v.Rating, writtenIn, strings.Join(written, ", "), q.Prefix+unit), nil
+            	}
+            	return fmt.Sprintf("%s's value for `%s` is `%s`, which doesn't hold %s %s", x, v.Rating, matching[0].Value, strconv.FormatFloat(q.Number, 'f', -1, 64), q.Prefix+unit), nil
+            }
+    - text: '  label(["Is it labelled as the worst case?"])'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: labelResult
+          lines: |-
+            func labelResult(x, subject string, v *Cited, labels []label) citeResult {
+            	need := worst(v.Field)
+            	if slices.Contains(labels, need) {
+            		return citeResult{}
+            	}
+            	var found []string
+            	for _, l := range labels {
+            		if l != unlabelled && !slices.Contains(found, l.String()) {
+            			found = append(found, l.String())
+            		}
+            	}
+            	if len(found) == 0 {
+            		return citeResult{Warning: fmt.Sprintf("%s is %s, which %s gives in `%s` with no min, typ or max; the chain needs its %s: if the datasheet labels it %s, add `%s` to the cell (with `mason revise` if the part is sealed); otherwise state the value with `source:`", subject, v.Raw, x, v.Rating, need, need.word(), need.word())}
+            	}
+            	return citeResult{Refused: true, Problem: fmt.Sprintf("%s is %s, which %s labels %s in `%s`; the chain needs its %s: cite the cell's %s, or state the value with `source:` saying why", subject, v.Raw, x, strings.Join(found, " and "), v.Rating, need, need)}
+            }
+    - text: '  source["Used as it is.<br/>Is it true, and the worst case?"]:::person'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\tcase v.Rating == \"\":\n\t\treturn citeResult{}"
+    - text: '  warn["Used, with a warning.<br/>Is it the worst case?"]:::person'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: labelResult
+          lines: "\tif len(found) == 0 {\n\t\treturn citeResult{Warning: fmt.Sprintf(\"%s is %s, which %s gives in `%s` with no min, typ or max; the chain needs its %s: if the datasheet labels it %s, add `%s` to the cell (with `mason revise` if the part is sealed); otherwise state the value with `source:`\", subject, v.Raw, x, v.Rating, need, need.word(), need.word())}\n\t}"
+        - file: packs/sparky/margin/check.go
+          name: unusable
+          lines: |-
+            func unusable(c *Cited, cites citeSet) bool {
+            	return valueProblem("", c) != "" || cites[c].Refused
+            }
+    - text: '  start -->|source| source'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\tcase v.Rating == \"\":\n\t\treturn citeResult{}"
+    - text: '  start -->|row| row'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\titem, condition := collapse(v.Rating), collapse(v.Condition)\n\tvar named, matching []Rating // rows of the item; those also at the condition\n\tfor _, r := range rows {\n\t\tif collapse(r.Item) != item {\n\t\t\tcontinue\n\t\t}\n\t\tnamed = append(named, r)\n\t\tif collapse(r.Condition) == condition {\n\t\t\tmatching = append(matching, r)\n\t\t}\n\t}"
+    - text: '  row -->|yes| accepts'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\tif condition != \"\" && !slices.Contains(c.Accepts, condition) {\n\t\taccepts := \"it accepts none\"\n\t\tif len(c.Accepts) > 0 {\n\t\t\taccepts = \"it accepts: \" + strings.Join(c.Accepts, \", \")\n\t\t}\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s is rated at %s, which the chain doesn't accept (%s)\", subject, condition, accepts)}\n\t}"
+    - text: '  accepts -->|yes| label'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\tif condition != \"\" && !slices.Contains(c.Accepts, condition) {\n\t\taccepts := \"it accepts none\"\n\t\tif len(c.Accepts) > 0 {\n\t\t\taccepts = \"it accepts: \" + strings.Join(c.Accepts, \", \")\n\t\t}\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s is rated at %s, which the chain doesn't accept (%s)\", subject, condition, accepts)}\n\t}\n\tif v.Err != nil {\n\t\treturn citeResult{} // the value doesn't parse: the Needs check says so\n\t}\n\tproblem, labels := holds(x, v, matching)\n\tif problem != \"\" {\n\t\treturn citeResult{Problem: problem}\n\t}\n\treturn labelResult(x, subject, v, labels)"
+    - text: '  label -->|yes| used'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: labelResult
+          lines: "\tneed := worst(v.Field)\n\tif slices.Contains(labels, need) {\n\t\treturn citeResult{}\n\t}"
+    - text: '  label -->|unlabelled| warn'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: labelResult
+          lines: "\tif len(found) == 0 {\n\t\treturn citeResult{Warning: fmt.Sprintf(\"%s is %s, which %s gives in `%s` with no min, typ or max; the chain needs its %s: if the datasheet labels it %s, add `%s` to the cell (with `mason revise` if the part is sealed); otherwise state the value with `source:`\", subject, v.Raw, x, v.Rating, need, need.word(), need.word())}\n\t}"
+    - text: '  row -->|no| no'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\tif len(named) == 0 {\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s states no rating `%s`\", x, v.Rating)}\n\t}\n\tif len(matching) == 0 {\n\t\tvar conds []string\n\t\tfor _, r := range named {\n\t\t\tconds = append(conds, conditionName(collapse(r.Condition)))\n\t\t}\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s gives `%s` only at %s, not at %s\", x, v.Rating, strings.Join(conds, \", \"), conditionName(condition))}\n\t}"
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\tproblem, labels := holds(x, v, matching)\n\tif problem != \"\" {\n\t\treturn citeResult{Problem: problem}\n\t}"
+    - text: '  accepts -->|no| no'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\tif condition != \"\" && !slices.Contains(c.Accepts, condition) {\n\t\taccepts := \"it accepts none\"\n\t\tif len(c.Accepts) > 0 {\n\t\t\taccepts = \"it accepts: \" + strings.Join(c.Accepts, \", \")\n\t\t}\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s is rated at %s, which the chain doesn't accept (%s)\", subject, condition, accepts)}\n\t}"
+    - text: '  label -->|"typical, or<br/>the wrong end"| no'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: labelResult
+          lines: "\tneed := worst(v.Field)\n\tif slices.Contains(labels, need) {\n\t\treturn citeResult{}\n\t}\n\tvar found []string\n\tfor _, l := range labels {\n\t\tif l != unlabelled && !slices.Contains(found, l.String()) {\n\t\t\tfound = append(found, l.String())\n\t\t}\n\t}\n\tif len(found) == 0 {\n\t\treturn citeResult{Warning: fmt.Sprintf(\"%s is %s, which %s gives in `%s` with no min, typ or max; the chain needs its %s: if the datasheet labels it %s, add `%s` to the cell (with `mason revise` if the part is sealed); otherwise state the value with `source:`\", subject, v.Raw, x, v.Rating, need, need.word(), need.word())}\n\t}\n\treturn citeResult{Refused: true, Problem: fmt.Sprintf(\"%s is %s, which %s labels %s in `%s`; the chain needs its %s: cite the cell's %s, or state the value with `source:` saying why\", subject, v.Raw, x, strings.Join(found, \" and \"), v.Rating, need, need)}"
+    - text: The worst case is the maximum for a resistance, a voltage drop or a current rating, and the minimum for a voltage.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: worst
+          lines: |-
+            // worst is the label a cited value must have to be the worst case for its
+            // field: the highest resistance, drop or current rating, and the lowest
+            // voltage (a supply's lowest, a load's lowest supply).
+            func worst(field string) label {
+            	if field == fieldVoltage {
+            		return labelMin
+            	}
+            	return labelMax
+            }
+    - text: 'The number has to be written as in the row, in the same unit and size: `0.03 ohm` doesn''t match `30 mΩ`.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: holds
+          lines: "\t\tfor _, t := range cellValues(r.Value) {\n\t\t\tif t.Unit != q.Unit {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tinUnit = true\n\t\t\tif math.Abs(t.Number) != math.Abs(q.Number) {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif t.Prefix == q.Prefix {\n\t\t\t\tlabels = append(labels, t.label)\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif !slices.Contains(prefixes, t.Prefix) {\n\t\t\t\tprefixes = append(prefixes, t.Prefix)\n\t\t\t}\n\t\t}\n\t\tif written == nil && prefixes != nil {\n\t\t\twritten, writtenIn = prefixes, r.Value\n\t\t}\n\t}\n\tswitch {\n\tcase labels != nil:\n\t\treturn \"\", labels\n\tcase !inUnit:\n\t\treturn fmt.Sprintf(\"%s's value for `%s` is `%s`, which gives no value in %s\", x, v.Rating, matching[0].Value, unit), nil\n\tcase written != nil:\n\t\tfor i, p := range written {\n\t\t\twritten[i] = p + unit\n\t\t}\n\t\treturn fmt.Sprintf(\"%s's value for `%s` is `%s`, in %s, not %s\", x, v.Rating, writtenIn, strings.Join(written, \", \"), q.Prefix+unit), nil\n\t}\n\treturn fmt.Sprintf(\"%s's value for `%s` is `%s`, which doesn't hold %s %s\", x, v.Rating, matching[0].Value, strconv.FormatFloat(q.Number, 'f', -1, 64), q.Prefix+unit), nil"
+    - text: The chain accepts a condition by listing it under `accepts`.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\tif condition != \"\" && !slices.Contains(c.Accepts, condition) {\n\t\taccepts := \"it accepts none\"\n\t\tif len(c.Accepts) > 0 {\n\t\t\taccepts = \"it accepts: \" + strings.Join(c.Accepts, \", \")\n\t\t}\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s is rated at %s, which the chain doesn't accept (%s)\", subject, condition, accepts)}\n\t}"
+    - text: Whether the design meets it is for a person to judge.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+    - text: It also ignores a minus sign in the row.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: holds
+          lines: "\t\t\tif math.Abs(t.Number) != math.Abs(q.Number) {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif t.Prefix == q.Prefix {\n\t\t\t\tlabels = append(labels, t.label)\n\t\t\t\tcontinue\n\t\t\t}"
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: |-
+            // cellValues reads every number with a unit in a part's Value cell, in
+            // order: 30 milliohm max, +-25 mA, 4.5 to 5.5 V, 1,000 ohm, 250 VAC. A unit is
+            // a word (ohm, volt, amp, ampere) in any case or a symbol (V, A, Ω), with a
+            // prefix (milli, m, micro, u, µ, kilo, k, mega, M) that may be spaced from it;
+            // m and M differ, the rest don't. A number's sign is dropped: Number is as
+            // written without it, and a chain value is never negative. A number in a range
+    - text: We cited that as the buffer's lowest voltage, written `0.3 V`, and the check passed.
+      basis: observed
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: holds
+          lines: "\t\t\tif math.Abs(t.Number) != math.Abs(q.Number) {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif t.Prefix == q.Prefix {\n\t\t\t\tlabels = append(labels, t.label)\n\t\t\t\tcontinue\n\t\t\t}"
+        - file: packs/sparky/margin/check.go
+          name: labelResult
+          lines: |-
+            func labelResult(x, subject string, v *Cited, labels []label) citeResult {
+            	need := worst(v.Field)
+            	if slices.Contains(labels, need) {
+            		return citeResult{}
+            	}
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\t} else if floor := usable(e, e.Voltage, cites); floor != nil {\n\t\t\tm := volts(in.Value - floor.Value)\n\t\t\ts.Margin = &m\n\t\t\tif Below(m, volts(0)) {\n\t\t\t\taddProblem(Short, fmt.Sprintf(\"%s reaches it, below its %s minimum, short by %s\", in, floor, volts(-m.Value)))\n\t\t\t}"
+    - text: The voltage lost in a resistance is the resistance times the current.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\t\tdefault:\n\t\t\t\td := volts(e.Resistance.Quantity.Value * cur.Value)\n\t\t\t\tdrop = &d"
+    - text: At 4 A, the jack loses 0.03 × 4 = 0.12 V.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\t\tdefault:\n\t\t\t\td := volts(e.Resistance.Quantity.Value * cur.Value)\n\t\t\t\tdrop = &d"
+    - text: sparky takes each loss from the voltage before it.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\t\tif drop != nil {\n\t\t\t\ts.Drop = drop\n\t\t\t\tnext = nil\n\t\t\t\tif in != nil {\n\t\t\t\t\tout := volts(in.Value - drop.Value)\n\t\t\t\t\ts.Out = &out\n\t\t\t\t\tnext = &out\n\t\t\t\t}"
+    - text: '  supply["<b>Adapter</b><br/>gives 4.75 V"]'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\tcase Supply:\n\t\ts.In = usable(e, e.Voltage, cites)\n\t\ts.How = how(e, e.Voltage, \"\")\n\t\tif s.In != nil && i == 0 && !blocked {\n\t\t\tnext = s.In\n\t\t}"
+    - text: '  jack["<b>Jack</b><br/>loses 0.12 V"]'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\t\tdefault:\n\t\t\t\td := volts(e.Resistance.Quantity.Value * cur.Value)\n\t\t\t\tdrop = &d"
+    - text: '  cable["<b>Cable</b><br/>loses 0.11 V"]'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\t\tcase e.Drop != nil:\n\t\t\t\tdrop = usable(e, e.Drop, cites)"
+    - text: '  load["<b>Buffer</b><br/>needs 4.5 V"]'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\tcase Load:\n\t\ts.In = in\n\t\ts.How = how(e, e.Voltage, \"\")\n\t\tif in == nil {\n\t\t\taddProblem(NotChecked, fmt.Sprintf(\"%s can't be checked because the voltage reaching it isn't known\", name))\n\t\t} else if floor := usable(e, e.Voltage, cites); floor != nil {\n\t\t\tm := volts(in.Value - floor.Value)\n\t\t\ts.Margin = &m\n\t\t\tif Below(m, volts(0)) {\n\t\t\t\taddProblem(Short, fmt.Sprintf(\"%s reaches it, below its %s minimum, short by %s\", in, floor, volts(-m.Value)))\n\t\t\t}\n\t\t}"
+    - text: '  margin(["Margin<br/>0.02 V"])'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\t} else if floor := usable(e, e.Voltage, cites); floor != nil {\n\t\t\tm := volts(in.Value - floor.Value)\n\t\t\ts.Margin = &m"
+    - text: '  supply -->|"4.75 V"| jack -->|"4.63 V"| cable -->|"4.52 V"| load --> margin'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\t\tif drop != nil {\n\t\t\t\ts.Drop = drop\n\t\t\t\tnext = nil\n\t\t\t\tif in != nil {\n\t\t\t\t\tout := volts(in.Value - drop.Value)\n\t\t\t\t\ts.Out = &out\n\t\t\t\t\tnext = &out\n\t\t\t\t}"
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\t} else if floor := usable(e, e.Voltage, cites); floor != nil {\n\t\t\tm := volts(in.Value - floor.Value)\n\t\t\ts.Margin = &m"
+    - text: What is left over is the *margin*.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\t} else if floor := usable(e, e.Voltage, cites); floor != nil {\n\t\t\tm := volts(in.Value - floor.Value)\n\t\t\ts.Margin = &m"
+    - text: Zero or more passes.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\t\tif Below(m, volts(0)) {\n\t\t\t\taddProblem(Short, fmt.Sprintf(\"%s reaches it, below its %s minimum, short by %s\", in, floor, volts(-m.Value)))\n\t\t\t}"
+        - file: packs/sparky/margin/quantity.go
+          name: Below
+          lines: |-
+            // Below reports whether a is below b, counting a difference within 1e-9 of the
+            // base unit as equal, so a margin that is zero on paper passes.
+            func Below(a, b Quantity) bool { return b.Value-a.Value > tolerance }
+    - text: The chain gives the cable's loss in volts, so sparky doesn't work it out from the current.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\t\tcase e.Drop != nil:\n\t\t\t\tdrop = usable(e, e.Drop, cites)"
+    - text: At 6 A it still takes off 0.11 V, though a real cable would lose more.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\t\tcase e.Drop != nil:\n\t\t\t\tdrop = usable(e, e.Drop, cites)"
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\t\tif drop != nil {\n\t\t\t\ts.Drop = drop\n\t\t\t\tnext = nil\n\t\t\t\tif in != nil {\n\t\t\t\t\tout := volts(in.Value - drop.Value)\n\t\t\t\t\ts.Out = &out\n\t\t\t\t\tnext = &out\n\t\t\t\t}"
+    - text: sparky also compares the chain's current with each current rating it's given.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\tif s.Rating != nil {\n\t\tswitch {\n\t\tcase cur == nil:\n\t\t\tneedCurrent()\n\t\tcase Below(*s.Rating, *cur):\n\t\t\taddProblem(Short, fmt.Sprintf(\"%s runs through it, above its %s rating\", cur, s.Rating))\n\t\t}"
+    - text: '  e1  supply  Adapter  4.75 V  current 6 A of 5 A'
+      basis: enforced
+      proofs:
+        - file: cmd/sparky/margin.go
+          name: current
+          lines: |-
+            func current(s margin.Step) string {
+            	out := "current " + quantity(s.Current)
+            	if s.Rating != nil {
+            		out += " of " + s.Rating.String()
+            	}
+            	return out
+            }
+        - file: cmd/sparky/margin.go
+          name: stepFigures
+          lines: "\tcase margin.Supply:\n\t\treturn fmt.Sprintf(\"%s  %s  %s\", quantity(s.In), s.How, current(s))"
+    - text: '      SHORT: 6 A runs through it, above its 5 A rating'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\tcase Below(*s.Rating, *cur):\n\t\t\taddProblem(Short, fmt.Sprintf(\"%s runs through it, above its %s rating\", cur, s.Rating))"
+        - file: cmd/sparky/margin.go
+          name: printMargin
+          lines: "\t\tfor _, p := range s.Problems {\n\t\t\tfmt.Fprintf(out, \"      %s\\n\", problemLine(p))\n\t\t}"
+    - text: '  e2  series  Jack     drop 180 mV  leaves 4.57 V  current 6 A'
+      basis: enforced
+      proofs:
+        - file: cmd/sparky/margin.go
+          name: stepFigures
+          lines: "\tcase margin.Series:\n\t\treturn fmt.Sprintf(\"drop %s (%s)  leaves %s  %s\", quantity(s.Drop), s.How, quantity(s.Out), current(s))"
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\t\tdefault:\n\t\t\t\td := volts(e.Resistance.Quantity.Value * cur.Value)\n\t\t\t\tdrop = &d\n\t\t\t}\n\t\t\tif drop != nil {\n\t\t\t\ts.Drop = drop\n\t\t\t\tnext = nil\n\t\t\t\tif in != nil {\n\t\t\t\t\tout := volts(in.Value - drop.Value)\n\t\t\t\t\ts.Out = &out\n\t\t\t\t\tnext = &out\n\t\t\t\t}"
+    - text: 'result: short at e1 (Adapter), e4 (Buffer)'
+      basis: enforced
+      proofs:
+        - file: cmd/sparky/margin.go
+          name: statusLine
+          lines: "\tcase margin.Short:\n\t\tout := r.Result.String() + \" at \" + strings.Join(short, \", \")\n\t\tif len(unchecked) > 0 {\n\t\t\tout += \"; not checked: \" + strings.Join(unchecked, \", \")\n\t\t}\n\t\treturn out"
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\t\tif Below(m, volts(0)) {\n\t\t\t\taddProblem(Short, fmt.Sprintf(\"%s reaches it, below its %s minimum, short by %s\", in, floor, volts(-m.Value)))\n\t\t\t}"
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\tcase Below(*s.Rating, *cur):\n\t\t\taddProblem(Short, fmt.Sprintf(\"%s runs through it, above its %s rating\", cur, s.Rating))"
+    - text: The jack's line has no `of`, because the chain gives it no rating.
+      basis: enforced
+      proofs:
+        - file: cmd/sparky/margin.go
+          name: current
+          lines: |-
+            func current(s margin.Step) string {
+            	out := "current " + quantity(s.Current)
+            	if s.Rating != nil {
+            		out += " of " + s.Rating.String()
+            	}
+            	return out
+            }
+    - text: sparky doesn't warn about that.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+        - file: cmd/sparky/margin.go
+          hash: 13ffdb24f3454fec
+    - text: If the row said that the jack's number was typical, sparky wouldn't use it.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: unusable
+          lines: |-
+            func unusable(c *Cited, cites citeSet) bool {
+            	return valueProblem("", c) != "" || cites[c].Refused
+            }
+        - file: packs/sparky/margin/check.go
+          name: labelResult
+          lines: "\tvar found []string\n\tfor _, l := range labels {\n\t\tif l != unlabelled && !slices.Contains(found, l.String()) {\n\t\t\tfound = append(found, l.String())\n\t\t}\n\t}\n\tif len(found) == 0 {\n\t\treturn citeResult{Warning: fmt.Sprintf(\"%s is %s, which %s gives in `%s` with no min, typ or max; the chain needs its %s: if the datasheet labels it %s, add `%s` to the cell (with `mason revise` if the part is sealed); otherwise state the value with `source:`\", subject, v.Raw, x, v.Rating, need, need.word(), need.word())}\n\t}\n\treturn citeResult{Refused: true, Problem: fmt.Sprintf(\"%s is %s, which %s labels %s in `%s`; the chain needs its %s: cite the cell's %s, or state the value with `source:` saying why\", subject, v.Raw, x, strings.Join(found, \" and \"), v.Rating, need, need)}"
+    - text: The voltage after the jack would be unknown, so the buffer would be `not checked` too.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: blocksVoltage
+          lines: |-
+            func blocksVoltage(e Element, cites citeSet) bool {
+            	bad := func(c *Cited) bool { return c != nil && unusable(c, cites) }
+            	switch e.Role {
+            	case Supply:
+            		return e.Voltage == nil || bad(e.Voltage)
+            	case Series:
+            		return (e.Resistance == nil) == (e.Drop == nil) || bad(e.Resistance) || bad(e.Drop)
+            	}
+            	return e.Role == 0
+            }
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\tblocked := blocksVoltage(e, cites)\n\tnext := in\n\tif blocked {\n\t\tnext = nil\n\t}"
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\tif in == nil {\n\t\t\taddProblem(NotChecked, fmt.Sprintf(\"%s can't be checked because the voltage reaching it isn't known\", name))"
+    - text: When a number just isn't in the row, sparky still uses it to work out the rest, but the result can't be a pass.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: unusable
+          lines: |-
+            func unusable(c *Cited, cites citeSet) bool {
+            	return valueProblem("", c) != "" || cites[c].Refused
+            }
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\tproblem, labels := holds(x, v, matching)\n\tif problem != \"\" {\n\t\treturn citeResult{Problem: problem}\n\t}"
+        - file: packs/sparky/margin/check.go
+          name: statusOf
+          lines: |-
+            // statusOf is NotChecked when any problem is, or the role is unknown; else
+            // Short when any problem is; else Pass.
+            func statusOf(unknownRole bool, problems []Problem) Status {
+            	status := Pass
+            	if unknownRole {
+            		status = NotChecked
+            	}
+            	for _, p := range problems {
+            		if p.Status == NotChecked || (p.Status == Short && status == Pass) {
+            			status = p.Status
+            		}
+            	}
+            	return status
+            }
+        - file: packs/sparky/margin/check.go
+          name: resultOf
+          lines: |-
+            func resultOf(r Report) Status {
+            	loads := 0
+            	pass := len(r.Problems) == 0
+            	for _, s := range r.Steps {
+            		if s.Status == Short {
+            			return Short
+            		}
+            		pass = pass && s.Status == Pass
+            		if s.Element.Role == Load {
+            			loads++
+            		}
+            	}
+            	if pass && loads > 0 {
+            		return Pass
+            	}
+            	return NotChecked
+            }
+    - text: sparky compares the buffer only with its lowest voltage.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+    - text: With a 12 V adapter, 11.77 V reaches it and the check passes.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\t\t\tif drop != nil {\n\t\t\t\ts.Drop = drop\n\t\t\t\tnext = nil\n\t\t\t\tif in != nil {\n\t\t\t\t\tout := volts(in.Value - drop.Value)\n\t\t\t\t\ts.Out = &out\n\t\t\t\t\tnext = &out\n\t\t\t\t}"
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\tcase Load:\n\t\ts.In = in\n\t\ts.How = how(e, e.Voltage, \"\")\n\t\tif in == nil {\n\t\t\taddProblem(NotChecked, fmt.Sprintf(\"%s can't be checked because the voltage reaching it isn't known\", name))\n\t\t} else if floor := usable(e, e.Voltage, cites); floor != nil {\n\t\t\tm := volts(in.Value - floor.Value)\n\t\t\ts.Margin = &m\n\t\t\tif Below(m, volts(0)) {\n\t\t\t\taddProblem(Short, fmt.Sprintf(\"%s reaches it, below its %s minimum, short by %s\", in, floor, volts(-m.Value)))\n\t\t\t}\n\t\t}"
+    - text: Each chain is checked alone.
+      basis: enforced
+      proofs:
+        - file: cmd/sparky/margin.go
+          hash: 13ffdb24f3454fec
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+    - text: Two chains of 3 A can both pass on one 5 A adapter.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: stepOf
+          lines: "\tif s.Rating != nil {\n\t\tswitch {\n\t\tcase cur == nil:\n\t\t\tneedCurrent()\n\t\tcase Below(*s.Rating, *cur):\n\t\t\taddProblem(Short, fmt.Sprintf(\"%s runs through it, above its %s rating\", cur, s.Rating))\n\t\t}"
+        - file: cmd/sparky/margin.go
+          hash: 13ffdb24f3454fec
+    - text: Heat, and short dips or spikes, aren't considered at all.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+    - text: If a new PDF replaces the old one, `mason validate` warns.
+      basis: enforced
+      proofs:
+        - file: internal/check/heldfiles.go
+          name: heldFilesOnDisk
+          lines: "\t\tcase now != h.SHA256:\n\t\t\t// A fixed record never changes, so re-reading it is pointless.\n\t\t\tvar ids []string\n\t\t\tfor _, n := range h.Node.LinkedFrom() {\n\t\t\t\tif !n.File.Type.Fixed {\n\t\t\t\t\tids = append(ids, n.ID)\n\t\t\t\t}\n\t\t\t}\n\t\t\treread := \"the records that cite it\"\n\t\t\tif len(ids) > 0 {\n\t\t\t\treread = strings.Join(ids, \", \")\n\t\t\t}\n\t\t\tds.Warnf(h.SumAt, \"%s has changed since its checksum was recorded (recorded %s…, now %s…); re-read %s, then %s\", h.Path, h.SHA256[:12], now[:12], reread, rehashHint(h))"
+        - file: cmd/mason/validate.go
+          name: validate
+          lines: "\tall := append(diag.List{}, res.Diagnostics...)\n\tall = append(all, check.HeldFilesOnDisk(disk, res.Graph)...)"
+    - text: Once someone confirms the change, `mason stale` lists the part record, [as for any outside source](staying-current.md#which-links-carry-a-change).
+      basis: enforced
+      proofs:
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: |-
+            func (e *Edge) Concerns() Concern {
+            	var reack Concern
+            	if e.Watches() && e.From.InForce() && !e.State.Acked.IsZero() {
+            		if o, ok := e.Target.Outside(); ok && !o.Acked.IsZero() && e.State.Acked != o.Acked {
+            			reack = Reacknowledged
+            		}
+            	}
+            	if !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {
+            		return reack
+            	}
+        - file: schema/types.yaml
+          lines: "    edges:\n      datasheets: {to: [artifact], propagates: false, watches: true}"
+    - text: It never lists the chain, and `mason validate` doesn't run the margin check.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/types.yaml
+          hash: ea693ea2069c069d
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: |-
+            func (e *Edge) Concerns() Concern {
+            	var reack Concern
+            	if e.Watches() && e.From.InForce() && !e.State.Acked.IsZero() {
+            		if o, ok := e.Target.Outside(); ok && !o.Acked.IsZero() && e.State.Acked != o.Acked {
+            			reack = Reacknowledged
+            		}
+            	}
+            	if !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {
+            		return reack
+            	}
+        - file: cmd/mason/validate.go
+          hash: c5fea09fb6d8a36b
+    - text: '`sparky margin` reads only the records, so it still passes until the part record is corrected.'
+      basis: enforced
+      proofs:
+        - file: cmd/sparky/margin.go
+          hash: 13ffdb24f3454fec
+        - file: packs/sparky/margin/chain.go
+          hash: fb017d456678da92
+        - file: packs/sparky/margin/ratings.go
+          hash: ce437916275762fb
+    - text: Then the chain's 30 no longer matches the row, and the jack is `not checked`.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\tproblem, labels := holds(x, v, matching)\n\tif problem != \"\" {\n\t\treturn citeResult{Problem: problem}\n\t}"
+        - file: packs/sparky/margin/check.go
+          name: holds
+          lines: "\t\tfor _, t := range cellValues(r.Value) {\n\t\t\tif t.Unit != q.Unit {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tinUnit = true\n\t\t\tif math.Abs(t.Number) != math.Abs(q.Number) {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif t.Prefix == q.Prefix {\n\t\t\t\tlabels = append(labels, t.label)\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\tif !slices.Contains(prefixes, t.Prefix) {\n\t\t\t\tprefixes = append(prefixes, t.Prefix)\n\t\t\t}\n\t\t}\n\t\tif written == nil && prefixes != nil {\n\t\t\twritten, writtenIn = prefixes, r.Value\n\t\t}\n\t}\n\tswitch {\n\tcase labels != nil:\n\t\treturn \"\", labels\n\tcase !inUnit:\n\t\treturn fmt.Sprintf(\"%s's value for `%s` is `%s`, which gives no value in %s\", x, v.Rating, matching[0].Value, unit), nil\n\tcase written != nil:\n\t\tfor i, p := range written {\n\t\t\twritten[i] = p + unit\n\t\t}\n\t\treturn fmt.Sprintf(\"%s's value for `%s` is `%s`, in %s, not %s\", x, v.Rating, writtenIn, strings.Join(written, \", \"), q.Prefix+unit), nil\n\t}\n\treturn fmt.Sprintf(\"%s's value for `%s` is `%s`, which doesn't hold %s %s\", x, v.Rating, matching[0].Value, strconv.FormatFloat(q.Number, 'f', -1, 64), q.Prefix+unit), nil"
+    - text: Start with `Check` in `packs/sparky/margin/check.go`.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: Check
+          lines: |-
+            // Check computes the chain. It reads only records: the chain and the part
+            // records its elements link to.
+            func Check(c Chain) Report {
+            	r := Report{Chain: c}
+            	r.Problems = notChecked(orderProblems(c))
+            	cur, problems := currentOf(c)
+            	r.Problems = append(r.Problems, notChecked(problems)...)
+            	var in *Quantity // the voltage reaching the next element
+            	for i := range c.Elements {
+            		var s Step
+            		s, in = stepOf(c, i, in, cur)
+            		r.Steps = append(r.Steps, s)
+            	}
+            	r.Result = resultOf(r)
+            	return r
+            }
+    - text: '`quantity.go` beside it reads numbers and labels, and `cmd/sparky/margin.go` prints the report.'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/quantity.go
+          name: ParseQuantity
+          lines: |-
+            // ParseQuantity reads a number and a unit: V, A, ohm or Ω, with an optional
+            // prefix m, u, µ or k, and an optional leading - (a negative is a rule of the
+            // check, not of the parser). It is case-sensitive: M isn't milli. Spaces are
+            // allowed between the parts ("30 mohm", "4.5V", "0.11 V"). Anything else is an
+            // error that says what was expected.
+            func ParseQuantity(s string) (Quantity, error) {
+            	m := quantityPattern.FindStringSubmatch(s)
+            	if m == nil {
+            		return Quantity{}, fmt.Errorf("can't read %q as a quantity: %s", s, errExpected)
+            	}
+            	number, err := strconv.ParseFloat(m[1], 64)
+            	if err != nil {
+            		return Quantity{}, fmt.Errorf("can't read %q as a quantity: %s", s, errExpected)
+            	}
+            	prefix := m[2]
+            	if prefix == "\u00b5" || prefix == "\u03bc" {
+            		prefix = "u"
+            	}
+            	unit := Volt
+            	switch m[3] {
+            	case "A":
+            		unit = Amp
+            	case "ohm", "\u03a9", "\u2126":
+            		unit = Ohm
+            	}
+            	return Quantity{Value: scale(number, prefix), Unit: unit, Prefix: prefix, Number: number}, nil
+            }
+        - file: packs/sparky/margin/quantity.go
+          name: cellValues
+          lines: |-
+            // cellValues reads every number with a unit in a part's Value cell, in
+            // order: 30 milliohm max, +-25 mA, 4.5 to 5.5 V, 1,000 ohm, 250 VAC. A unit is
+            // a word (ohm, volt, amp, ampere) in any case or a symbol (V, A, Ω), with a
+            // prefix (milli, m, micro, u, µ, kilo, k, mega, M) that may be spaced from it;
+            // m and M differ, the rest don't. A number's sign is dropped: Number is as
+            // written without it, and a chain value is never negative. A number in a range
+            // ("4.5 to 5.5 V", "4.5-5.5 V") that has no unit takes its partner's. Any
+            // other number with no unit gives nothing, nor does a unit with a letter
+            // after it (25 C, 5 mAh). Value is in the base unit; Prefix may be M, which a
+            // chain value never has.
+            //
+            // Each number also gets a label, by the first rule that applies, reading the
+            // cell left to right:
+            //  1. a label word just before it, with only spaces, an optional . and :, and
+            //     a sign between, or the word alone in round or square brackets (min 4.5 V,
+            //     Max. 5 A, Typ.: 5 V, typ: 11.8 mΩ, (max) 5 A, max -3 V). A word that
+            //     rule 3 gave to the number before it isn't read again;
+            //  2. a comparison sign just before it: < and <= give max, > and >= give min;
+            //  3. a label word just after its unit, bare or alone in round or square
+            //     brackets, with an optional . (30 milliohm max, 11.8 mΩ (typ.), 5 mΩ [max]).
+            //     A bare word with only spaces between it and the unit belongs to that
+            //     number unless the number got a label by rule 1 or 2, or a number with a
+            //     unit follows the word directly (only spaces, an optional . or :, and a
+            //     sign between), and then it belongs to that number by rule 1, unless that
+            //     number has a label word of its own after its unit or starts a range, and then to the first.
+            //     A word counts as that number's own when no number follows it directly,
+            //     or the number that does has its own word in turn, so "4.5 V min 5 V typ
+            //     5.5 V max" is minimum, typical, maximum. A cell that writes each label after
+            //     its number must label the last number too: "4.5 V min 5 V typ 5.5 V" is no
+            //     label, minimum 5 V, typical 5.5 V. A word after a comma or
+            //     semicolon belongs to the number after it. A number with no unit after
+            //     the word doesn't change that, so "5 V typ 1 % accuracy" is 5 V typical.
+            //     Examples: "4.5 V max 5.5 V" is 4.5 with no label and 5.5 maximum; "4.5 V
+            //     min 5.5 V max" is minimum then maximum; "4.5 V max 5.5 V typ" is maximum
+            //     then typical; "11.8 mΩ typ 14.8 mΩ max" is typical then maximum; "at 4 A
+            //     typ 11.8 mΩ max 14.8 mΩ" gives 4 A none, 11.8 typical and 14.8 maximum;
+            //     "30 mΩ max 2 A" is 30 none and 2 maximum;
+            //  4. the two numbers of a range with units on both ends or one (4.5 to 5.5 V,
+            //     4.5 V - 5.5 V, 4.5 V...5.5 V), in the same unit and the same sign, when
+            //     neither has a label: min to the smaller magnitude, max to the other
+            //     (5.5 V - 4.5 V is 4.5 min, 5.5 max). A range whose ends have different
+            //     signs (-5 V to 5 V) gets no labels. A range with a label on one end only
+            //     gives that end its label and the other none (typ 4.5 to 5.5 V, 4.5 to
+            //     5.5 V max);
+            //  5. otherwise no label.
+            //
+            // A number that starts at its point (.5) doesn't follow a letter, a digit or a
+            // point, so "typ.5 V" is 5 V.
+            func cellValues(cell string) []cellValue {
+        - file: cmd/sparky/margin.go
+          name: printMargin
+          lines: |-
+            // printMargin writes the report: the chain, a line for each step with its
+            // problems and warnings under it, the chain's own problems, and the result.
+            func printMargin(out io.Writer, r margin.Report) {
+            	n := r.Chain.Node
+            	fmt.Fprintf(out, "%s\ncurrent  %s\n\n", words.RecordLine(n.ID, n.Kind.Name, n.Status(), n.Fields.Text("title")), orUnknown(r.Chain.Current.Raw))
+            	var wl, wr, wt int
+            	for _, s := range r.Steps {
+            		e := s.Element
+            		wl = max(wl, len(e.Node.Local))
+            		wr = max(wr, len(e.Role.String()))
+            		wt = max(wt, len(e.Title()))
+            	}
+            	for _, s := range r.Steps {
+            		e := s.Element
+            		fmt.Fprintf(out, "  %-*s  %-*s  %-*s  %s\n", wl, e.Node.Local, wr, e.Role, wt, e.Title(), stepFigures(s))
+            		for _, p := range s.Problems {
+            			fmt.Fprintf(out, "      %s\n", problemLine(p))
+            		}
+            		for _, w := range s.Warnings {
+            			fmt.Fprintf(out, "      WARNING: %s\n", w)
+            		}
+            	}
+            	for _, p := range r.Problems {
+            		fmt.Fprintf(out, "%s\n", problemLine(p))
+            	}
+            	fmt.Fprintf(out, "\nresult: %s\n", resultLine(r))
+            }
+    - text: The steps for a datasheet are in `plugins/core/skills/part-intake/SKILL.md`, and its agents in `plugins/core/agents/`.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 3. Extract and write'
+          lines: Start the `loremason:part-intake` agent twice, one step each, so the step that writes the record never sees the datasheet.
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 4. Spot-check'
+          lines: 'Start the `loremason:part-spot-check` agent with **only** the datasheet''s absolute path, the part record''s ID and the workspace path. Don''t pass the extraction, the intake agent''s reports or your own notes: the check is worth having because it doesn''t see how the record was made.'
+        - file: plugins/core/agents/part-intake.md
+          lines: 'name: part-intake'
+        - file: plugins/core/agents/part-spot-check.md
+          lines: 'name: part-spot-check'
+    - text: The example is adapted from `cmd/sparky/margin_test.go`.
+      basis: enforced
+      proofs:
+        - file: cmd/sparky/margin_test.go
+          name: marginRecords
+          lines: |-
+            // marginRecords has a chain from a supply of the given voltage through a jack
+            // contact and a cable to a load. The jack's datasheet is a file artifact whose
+            // file is never written: the check reads records only.
+            func marginRecords(supply string) map[string]string {
+            	jack := strings.Replace(heldPart, "%s", "art_aaaaaa", 1) +
+            		"\n## Ratings\n\n| Item | Value | Condition | Page | Read from |\n| --- | --- | --- | --- | --- |\n" +
+            		"| Contact resistance | 30 milliohm max |  | 1 | text |\n"
+            	chain := "---\nid: " + chainID + "\ntitle: 5 V rail\ncurrent: 4 A\naccepts: []\npart_of: []\nelements:\n" +
+            		"  - {id: e1, title: Wall adapter, role: supply, voltage: {value: " + supply + ", source: bench measurement}, current_rating: {value: 5 A, source: label}}\n" +
+            		"  - {id: e2, title: Jack, role: series, part: " + jackID + ", resistance: {value: 30 mohm, rating: Contact resistance}}\n" +
+            		"  - {id: e3, title: Cable, role: series, drop: {value: 0.11 V, source: 16 AWG}}\n" +
+            		"  - {id: e4, title: Buffer, role: load, voltage: {value: 4.5 V, source: datasheet}}\n" +
+            		"created: 2026-11-22\n---\n\nA chain.\n"
+            	return map[string]string{
+            		"part/" + jackID + ".md":   jack,
+            		"artifact/art_aaaaaa.md":   fileArtifact("art_aaaaaa", "datasheets/a.pdf", strings.Repeat("0", 64)),
+            		"chain/" + chainID + ".md": chain,
+            	}
+            }
+    - text: sparky can't tell whether the row is the right one, and it ignores notes beside the number, such as "falls to 3 A above 70 °C".
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+        - file: packs/sparky/margin/quantity.go
+          hash: d4950e7057b68ac1
+    - text: Orange marks what is left to a person.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+        - file: internal/check/heldfiles.go
+          hash: ef7f57953f7412c0
+    - text: '  accepts(["Does the chain accept the condition, if there is one?<br/>Does the design meet it?"]):::person'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\tif condition != \"\" && !slices.Contains(c.Accepts, condition) {\n\t\taccepts := \"it accepts none\"\n\t\tif len(c.Accepts) > 0 {\n\t\t\taccepts = \"it accepts: \" + strings.Join(c.Accepts, \", \")\n\t\t}\n\t\treturn citeResult{Problem: fmt.Sprintf(\"%s is rated at %s, which the chain doesn't accept (%s)\", subject, condition, accepts)}\n\t}"
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+    - text: '  used["Used.<br/>Is it the right row, and read correctly?"]:::person'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/check.go
+          name: labelResult
+          lines: "\tneed := worst(v.Field)\n\tif slices.Contains(labels, need) {\n\t\treturn citeResult{}\n\t}"
+        - file: packs/sparky/margin/check.go
+          hash: 08b1f26840cd51b7
+        - file: internal/check/heldfiles.go
+          hash: ef7f57953f7412c0

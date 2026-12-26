@@ -240,19 +240,7 @@ claims:
           name: reviseCmd
           lines: "\t\tbreaking := fs.Bool(\"breaking\", false, \"the new revision removes or narrows something\")\n\t\tnonBreaking := fs.Bool(\"non-breaking\", false, \"the new revision only adds or clarifies\")\n\t\treopen := fs.Bool(\"reopen\", false, \"change an accepted PRD or one of its requirements, putting the PRD back to proposed\")\n\t\treturn func(env *cli.Env, args []string) error {\n\t\t\tif *breaking == *nonBreaking {\n\t\t\t\treturn cli.Usagef(\"say whether the change is --breaking (it removes or narrows something) or --non-breaking (it only adds or clarifies)\")\n\t\t\t}"
         - file: internal/pinning/pinning.go
-          name: allNonBreaking
-          lines: |-
-            func allNonBreaking(revs []graph.Revision, after int) bool {
-            	for _, r := range revs {
-            		if r.Rev > after && r.Breaking {
-            			return false
-            		}
-            	}
-            	return true
-            }
-        - file: docs/conventions.md
-          name: '## Revising a record'
-          lines: '- **Breaking:** what was built on it needs a re-check. Removing or narrowing something is breaking. When unsure, choose breaking.'
+          lines: "\tif e.Seals() && e.State.Pin.Rev < cur.Rev && allNonBreaking(target, e.State.Pin.Rev) {\n\t\t// A via is kept: it is the evidence for an earlier re-check, and a\n\t\t// non-breaking change says nothing against it. The revisions' own\n\t\t// change values say why the pin moved.\n\t\tfe := p.edit(f)\n\t\tls := fe.link(e)\n\t\tls.Pin = &graph.Pin{Rev: cur.Rev, FP: cur.FP}\n\t\tfe.links[e] = ls\n\t\tp.say(f, \"re-pin `%s` to %s@r%d: every revision since r%d is non-breaking\", at, e.Target.ID, cur.Rev, e.State.Pin.Rev)\n\t}\n}\n\nfunc allNonBreaking(revs []graph.Revision, after int) bool {\n\tfor _, r := range revs {\n\t\tif r.Rev > after && r.Breaking {\n\t\t\treturn false\n\t\t}\n\t}\n\treturn true\n}"
     - text: loremason doesn't check the choice.
       basis: enforced
       proofs:
@@ -1065,3 +1053,36 @@ claims:
           lines: "\tfor _, m := range ms {\n\t\tswitch {\n\t\tcase m.plan.Status != accepted:\n\t\tcase m.concerns != 0:\n\t\t\trecheck = append(recheck, m)\n\t\tcase !m.pinned:\n\t\t\tunpinned = append(unpinned, m)\n\t\tdefault:\n\t\t\treturn nil\n\t\t}\n\t}"
         - file: schema/types.yaml
           lines: '    code_model: {type: plan, edge: derived_from}'
+    - text: Once somebody marks the belief itself as fallen, such as `incorrect`, `mason reopened` lists what still rests on it.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '    fallen: [incorrect, insufficient]'
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: "\tif !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {\n\t\treturn reack\n\t}\n\tc := reack\n\tif e.State.Pin != nil && e.Target.Current() != nil &&\n\t\t(e.State.Pin.Rev != e.Target.Current().Rev || e.State.Pin.FP != e.Target.Fingerprint()) {\n\t\tc |= Stale\n\t}\n\tswitch {\n\tcase e.Target.Type().IsFallen(e.Target.Status()):\n\t\tc |= Reopens"
+        - file: internal/index/query.go
+          name: Index.Reopened
+          lines: |-
+            // Reopened returns the commitments resting on a belief that has fallen, by
+            // commitment then belief.
+            func (x *Index) Reopened() ([]Reopening, error) {
+            	rows, err := x.db.Query(`SELECT c.id, c.type, `+titleCol("c")+`, c.status, c.path, e.name, b.id, b.type, `+titleCol("b")+`, b.status, b.path
+            		FROM edges e JOIN nodes c ON c.id = e.src JOIN nodes b ON b.id = e.dst
+            		WHERE e.concerns & ? != 0 ORDER BY c.id, b.id, e.name`, uint8(graph.Reopens))
+            	if err != nil {
+            		return nil, err
+            	}
+            	defer rows.Close()
+            	var out []Reopening
+            	for rows.Next() {
+            		var r Reopening
+            		if err := rows.Scan(&r.Commitment.ID, &r.Commitment.Type, &r.Commitment.Title, &r.Commitment.Status, &r.Commitment.Path, &r.Field,
+            			&r.Belief.ID, &r.Belief.Type, &r.Belief.Title, &r.Belief.Status, &r.Belief.Path); err != nil {
+            			return nil, err
+            		}
+            		r.Status = r.Belief.Status
+            		out = append(out, r)
+            	}
+            	return out, rows.Err()
+            }

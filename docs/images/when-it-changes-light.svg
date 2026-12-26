@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 524" width="1280" height="524" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">A requirement changes, and loremason lists the tasks built on it</title>
+<desc id="d">You change how long a reset link works, from an hour to a day. The two tasks that implement that requirement are marked for another look. Another requirement and its task are not.</desc>
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f9fe"/><stop offset="1" stop-color="#dfedf9"/></linearGradient>
+<linearGradient id="stone" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d3e6f7"/><stop offset="1" stop-color="#b9d6ef"/></linearGradient>
+<linearGradient id="amber" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffc873"/><stop offset="1" stop-color="#ffa63d"/></linearGradient>
+<pattern id="wall" width="96" height="48" patternUnits="userSpaceOnUse"><path d="M0 .5H96M0 24.5H96M24.5 0V24M72.5 24V48" stroke="#28587f" stroke-opacity=".07" fill="none"/></pattern>
+<style>@media (prefers-reduced-motion:no-preference){.p{animation:p 4s ease-in-out infinite}.p2{animation-delay:.5s}@keyframes p{0%,55%,100%{stroke-opacity:.25;stroke-width:3}25%{stroke-opacity:.9;stroke-width:9}}}</style>
+<marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0L10 5L0 10z" fill="#f08c1a"/></marker></defs>
+<rect x=".75" y=".75" width="1278.5" height="522.5" rx="20" fill="url(#bg)" stroke="#c3d9ec" stroke-width="1.5"/><rect width="1280" height="524" rx="20" fill="url(#wall)"/>
+<text x="48" y="66" font-size="30" font-weight="800" fill="#0b1f33" text-anchor="start" >You change your mind.</text>
+<text x="48" y="102" font-size="22" font-weight="400" fill="#28587f" text-anchor="start" >You see which tasks were built on the old answer.</text>
+<rect class="p p2" x="330" y="154" width="285" height="100" rx="9" fill="none" stroke="#f08c1a" stroke-width="4" stroke-opacity=".3"/><rect x="330" y="154" width="285" height="100" rx="9" fill="url(#amber)" stroke="#b86a10" stroke-width="1.5" />
+<text x="350" y="184" font-size="13" font-weight="700" fill="#6b3900" text-anchor="start" letter-spacing="1.5">TASK</text>
+<text x="350" y="212" font-size="20" font-weight="700" fill="#2b1900" text-anchor="start" >Refuse an expired</text>
+<text x="350" y="236" font-size="20" font-weight="700" fill="#2b1900" text-anchor="start" >reset link</text>
+<text x="597" y="184" font-size="14" font-weight="700" fill="#6b3900" text-anchor="end" >take a look</text>
+<rect class="p p2" x="623" y="154" width="285" height="100" rx="9" fill="none" stroke="#f08c1a" stroke-width="4" stroke-opacity=".3"/><rect x="623" y="154" width="285" height="100" rx="9" fill="url(#amber)" stroke="#b86a10" stroke-width="1.5" />
+<text x="643" y="184" font-size="13" font-weight="700" fill="#6b3900" text-anchor="start" letter-spacing="1.5">TASK</text>
+<text x="643" y="212" font-size="20" font-weight="700" fill="#2b1900" text-anchor="start" >Say in the email how</text>
+<text x="643" y="236" font-size="20" font-weight="700" fill="#2b1900" text-anchor="start" >long the link works</text>
+<text x="890" y="184" font-size="14" font-weight="700" fill="#6b3900" text-anchor="end" >take a look</text>
+<rect class="p " x="330" y="262" width="578" height="76" rx="9" fill="none" stroke="#f08c1a" stroke-width="4" stroke-opacity=".3"/><rect x="330" y="262" width="578" height="76" rx="9" fill="url(#amber)" stroke="#b86a10" stroke-width="1.5" />
+<text x="350" y="292" font-size="13" font-weight="700" fill="#6b3900" text-anchor="start" letter-spacing="1.5">REQUIREMENT</text>
+<text x="350" y="320" font-size="20" font-weight="700" fill="#2b1900" text-anchor="start" >Reset links expire after a day</text>
+<text x="890" y="292" font-size="14" font-weight="700" fill="#6b3900" text-anchor="end" >changed</text>
+<rect x="952" y="154" width="280" height="100" rx="9" fill="url(#stone)" stroke="#5b93c4" stroke-width="1.5" opacity='.8'/>
+<text x="972" y="184" font-size="13" font-weight="700" fill="#28587f" text-anchor="start" letter-spacing="1.5">TASK</text>
+<text x="972" y="212" font-size="20" font-weight="700" fill="#0f2d49" text-anchor="start" >Check the length of</text>
+<text x="972" y="236" font-size="20" font-weight="700" fill="#0f2d49" text-anchor="start" >a new password</text>
+<rect x="952" y="262" width="280" height="76" rx="9" fill="url(#stone)" stroke="#5b93c4" stroke-width="1.5" opacity='.8'/>
+<text x="972" y="292" font-size="13" font-weight="700" fill="#28587f" text-anchor="start" letter-spacing="1.5">REQUIREMENT</text>
+<text x="972" y="320" font-size="20" font-weight="700" fill="#0f2d49" text-anchor="start" >12 characters or more</text>
+<rect x="310" y="346" width="942" height="12" rx="6" fill="#5b93c4" fill-opacity=".45"/>
+<rect x="48" y="256" width="206" height="88" rx="9" fill="url(#stone)" stroke="#f08c1a" stroke-width="3"/><text x="66" y="284" font-size="13" font-weight="700" fill="#28587f" text-anchor="start" letter-spacing="1.5">YOU DECIDE</text>
+<text x="66" y="308" font-size="17" font-weight="700" fill="#0f2d49" text-anchor="start" >An hour is too short.</text>
+<text x="66" y="330" font-size="17" font-weight="700" fill="#0f2d49" text-anchor="start" >Make it a day.</text>
+<path d="M258 300H318" stroke="#f08c1a" stroke-width="4" fill="none" marker-end="url(#a)"/>
+<rect x="48" y="384" width="1184" height="116" rx="10" fill="#06121f" stroke="#5b93c4" stroke-opacity=".5"/><text x="70" y="412" font-size="16" font-weight="600" fill="#fff" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" xml:space="preserve"><tspan fill="#7fe0a8">$</tspan> mason stale</text>
+<text x="70" y="437" font-size="16" font-weight="400" fill="#ffd9a0" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" xml:space="preserve">requirement  Reset links expire after a day</text>
+<text x="70" y="460" font-size="16" font-weight="400" fill="#ffd9a0" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" xml:space="preserve">  implements  task  Refuse an expired reset link  (stale)</text>
+<text x="70" y="483" font-size="16" font-weight="400" fill="#ffd9a0" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" xml:space="preserve">  implements  task  Say in the email how long the link works  (stale)</text>
+</svg>

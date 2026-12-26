@@ -1,0 +1,928 @@
+# foreman docs save writes this file; don't edit it by hand.
+page: docs/internals/code-layout.md
+claims:
+    - text: loremason is one Go module with three programs, a core they share, and two packs.
+      basis: enforced
+      proofs:
+        - file: go.mod
+          lines: module github.com/andycondon/loremason
+        - file: .golangci.yml
+          lines: "        core-no-pack:\n          list-mode: lax\n          files:\n            - \"${base-path}/**.go\"\n            - \"!${base-path}/cmd/**\"\n            - \"!${base-path}/packs/**\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/packs/\"\n              desc: \"the core imports no pack: reach pack behaviour through a core interface (as observe.Provider) that cmd/mason wires a pack into\""
+        - file: .golangci.yml
+          lines: "        pack-foreman:\n          list-mode: lax\n          files:\n            - \"${base-path}/packs/foreman/**\"\n          allow:\n            - \"github.com/andycondon/loremason/packs/foreman$\"\n            - \"github.com/andycondon/loremason/packs/foreman/\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/packs/\""
+        - file: .golangci.yml
+          lines: "        pack-sparky:\n          list-mode: lax\n          files:\n            - \"${base-path}/packs/sparky/**\"\n          allow:\n            - \"github.com/andycondon/loremason/packs/sparky$\"\n            - \"github.com/andycondon/loremason/packs/sparky/\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/packs/\""
+        - file: cmd/mason/main.go
+          lines: package main
+        - file: cmd/sparky/main.go
+          lines: package main
+        - file: cmd/foreman/main.go
+          lines: package main
+    - text: '  foremancmd["<b>cmd/foreman</b><br/>tools for code<br/>and docs"]:::cmd'
+      basis: enforced
+      proofs:
+        - file: cmd/foreman/main.go
+          name: app
+          lines: "\tCommands: []*cli.Command{goSymbolsCmd, markdownSymbolsCmd, javascriptSymbolsCmd, lookupCmd, docsCmd},"
+    - text: '  sparkycmd["<b>cmd/sparky</b><br/>the margin check"]:::cmd'
+      basis: enforced
+      proofs:
+        - file: cmd/sparky/main.go
+          name: app
+          lines: "\tCommands: []*cli.Command{marginCmd},"
+    - text: '  foreman["<b>packs/foreman</b><br/>issues, toolsets,<br/>build runs, docs"]'
+      basis: enforced
+      proofs:
+        - file: packs/foreman/issues/issues.go
+          lines: '// Package issues says how each promoted task''s issue stands: the settings a'
+        - file: packs/foreman/buildrun/types.go
+          lines: '// Package buildrun is a build run''s state, kept by `mason run`: the run, each'
+        - file: packs/foreman/docscheck/docscheck.go
+          lines: // Package docscheck checks a repo's docs as the docs section of its profile
+        - file: packs/foreman/toolset/toolset.go
+          lines: '// Package toolset holds what foreman knows of toolsets: the tools a build runs'
+    - text: '    schema["<b>schema</b><br/>the chain type"]'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/types.yaml
+          lines: '  chain:'
+    - text: '    margin["<b>margin</b><br/>its calculations"]'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/margin/chain.go
+          lines: '// Package margin is the chain record type''s code: the names of its fields and'
+    - text: '  foremancmd --> foreman'
+      basis: enforced
+      proofs:
+        - file: cmd/foreman/docs.go
+          lines: "\t\"github.com/andycondon/loremason/packs/foreman/docscheck\""
+    - text: '  mason --> foreman'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/foreman.go
+          lines: "\t\"github.com/andycondon/loremason/packs/foreman\""
+    - text: '  mason --> schema'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/types.go
+          lines: "\tsparkyschema \"github.com/andycondon/loremason/packs/sparky/schema\""
+    - text: '  sparkycmd --> schema'
+      basis: enforced
+      proofs:
+        - file: cmd/sparky/types.go
+          lines: "\tsparkyschema \"github.com/andycondon/loremason/packs/sparky/schema\""
+    - text: '  sparkycmd --> margin'
+      basis: enforced
+      proofs:
+        - file: cmd/sparky/margin.go
+          lines: "\t\"github.com/andycondon/loremason/packs/sparky/margin\""
+    - text: '  foreman --> core'
+      basis: enforced
+      proofs:
+        - file: packs/foreman/hollow.go
+          lines: "\t\"github.com/andycondon/loremason/internal/check\""
+    - text: '  sparky --> core'
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/schema.go
+          lines: "\t\"github.com/andycondon/loremason/internal/registry\""
+        - file: packs/sparky/margin/chain.go
+          lines: "\t\"github.com/andycondon/loremason/internal/graph\""
+    - text: '  mason --> core'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/sync.go
+          lines: "\t\"github.com/andycondon/loremason/internal/check\""
+    - text: The other two programs import the core as well.
+      basis: enforced
+      proofs:
+        - file: cmd/foreman/main.go
+          lines: "\t\"github.com/andycondon/loremason/internal/cli\""
+        - file: cmd/sparky/types.go
+          lines: "\t\"github.com/andycondon/loremason/internal/registry\""
+    - text: 'The arrows that are missing matter most: the core imports no pack, and a pack imports no other pack.'
+      basis: enforced
+      proofs:
+        - file: .golangci.yml
+          lines: "        core-no-pack:\n          list-mode: lax\n          files:\n            - \"${base-path}/**.go\"\n            - \"!${base-path}/cmd/**\"\n            - \"!${base-path}/packs/**\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/packs/\"\n              desc: \"the core imports no pack: reach pack behaviour through a core interface (as observe.Provider) that cmd/mason wires a pack into\""
+        - file: .golangci.yml
+          lines: "        pack-foreman:\n          list-mode: lax\n          files:\n            - \"${base-path}/packs/foreman/**\"\n          allow:\n            - \"github.com/andycondon/loremason/packs/foreman$\"\n            - \"github.com/andycondon/loremason/packs/foreman/\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/packs/\"\n              desc: \"a pack imports no other pack: move what both need into the core, or wire them together in cmd/mason\"\n        pack-sparky:\n          list-mode: lax\n          files:\n            - \"${base-path}/packs/sparky/**\"\n          allow:\n            - \"github.com/andycondon/loremason/packs/sparky$\"\n            - \"github.com/andycondon/loremason/packs/sparky/\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/packs/\"\n              desc: \"a pack imports no other pack: move what both need into the core, or wire them together in cmd/mason\"\n        unlisted-pack:\n          list-mode: lax\n          files:\n            - \"${base-path}/packs/**\"\n            - \"!${base-path}/packs/foreman/**\"\n            - \"!${base-path}/packs/sparky/**\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/packs/\"\n              desc: \"this pack has no depguard lists of its own: add its pack-, cmd- and schema- lists to .golangci.yml, modelled on sparky's, and its schema (packs/<pack>/schema$ and packs/<pack>/schema/) to cmd-mason's allow list\"\n        # A pack schema's non-test files import nothing else from their pack:"
+    - text: '`mason` has sparky''s record type so that it can check a chain, but none of its calculations.'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/types.go
+          name: packs
+          lines: |-
+            // packs are the type packs built into mason: their schemas, never their
+            // commands. Pack commands live in their own binaries.
+            var packs = []registry.Pack{sparkyschema.Pack}
+        - file: .golangci.yml
+          lines: "        cmd-mason:\n          list-mode: lax\n          files:\n            - \"${base-path}/cmd/mason/*.go\"\n          allow:\n            - \"github.com/andycondon/loremason/packs/foreman$\"\n            - \"github.com/andycondon/loremason/packs/foreman/\"\n            - \"github.com/andycondon/loremason/packs/sparky/schema$\"\n            - \"github.com/andycondon/loremason/packs/sparky/schema/\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/packs/\"\n              desc: \"cmd/mason imports only foreman's code and the schemas listed here: add a new pack's schema to this list, or put a pack's other code in its own cmd/<pack>\""
+    - text: Lint rules in `.golangci.yml` refuse an import that would add one.
+      basis: enforced
+      proofs:
+        - file: .golangci.yml
+          lines: "        core-no-pack:\n          list-mode: lax\n          files:\n            - \"${base-path}/**.go\"\n            - \"!${base-path}/cmd/**\"\n            - \"!${base-path}/packs/**\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/packs/\"\n              desc: \"the core imports no pack: reach pack behaviour through a core interface (as observe.Provider) that cmd/mason wires a pack into\"\n        # A pack, test files included, imports only its own packs/ folders.\n        pack-foreman:\n          list-mode: lax\n          files:\n            - \"${base-path}/packs/foreman/**\"\n          allow:\n            - \"github.com/andycondon/loremason/packs/foreman$\"\n            - \"github.com/andycondon/loremason/packs/foreman/\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/packs/\"\n              desc: \"a pack imports no other pack: move what both need into the core, or wire them together in cmd/mason\"\n        pack-sparky:\n          list-mode: lax\n          files:\n            - \"${base-path}/packs/sparky/**\"\n          allow:\n            - \"github.com/andycondon/loremason/packs/sparky$\"\n            - \"github.com/andycondon/loremason/packs/sparky/\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/packs/\"\n              desc: \"a pack imports no other pack: move what both need into the core, or wire them together in cmd/mason\"\n        unlisted-pack:\n          list-mode: lax\n          files:\n            - \"${base-path}/packs/**\"\n            - \"!${base-path}/packs/foreman/**\"\n            - \"!${base-path}/packs/sparky/**\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/packs/\"\n              desc: \"this pack has no depguard lists of its own: add its pack-, cmd- and schema- lists to .golangci.yml, modelled on sparky's, and its schema (packs/<pack>/schema$ and packs/<pack>/schema/) to cmd-mason's allow list\""
+        - file: .golangci.yml
+          lines: "        cmd-mason:\n          list-mode: lax\n          files:\n            - \"${base-path}/cmd/mason/*.go\"\n          allow:\n            - \"github.com/andycondon/loremason/packs/foreman$\"\n            - \"github.com/andycondon/loremason/packs/foreman/\"\n            - \"github.com/andycondon/loremason/packs/sparky/schema$\"\n            - \"github.com/andycondon/loremason/packs/sparky/schema/\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/packs/\"\n              desc: \"cmd/mason imports only foreman's code and the schemas listed here: add a new pack's schema to this list, or put a pack's other code in its own cmd/<pack>\""
+    - text: Most of its packages may import each other, as long as Go finds no cycle.
+      basis: enforced
+      proofs:
+        - file: .golangci.yml
+          lines: "      rules:\n        # Domain code is every non-test file outside cmd/, the adapters\n        # (internal/vcs, internal/index, packs/foreman/tracker/github,\n        # packs/foreman/toolset/shell, packs/foreman/gosymbols/goload,\n        # packs/foreman/ctags, packs/foreman/buildrun/gitrepo) and\n        # the test-support packages (internal/testws and below, and every\n        # folder whose name ends in \"test\", with the folders below it).\n        domain-no-adapter:\n          list-mode: lax\n          files:\n            - \"${base-path}/**.go\"\n            - \"!$test\"\n            - \"!${base-path}/cmd/**\"\n            - \"!${base-path}/internal/vcs/**\"\n            - \"!${base-path}/internal/index/**\"\n            - \"!${base-path}/packs/foreman/tracker/github/**\"\n            - \"!${base-path}/packs/foreman/toolset/shell/**\"\n            - \"!${base-path}/packs/foreman/gosymbols/goload/**\"\n            - \"!${base-path}/packs/foreman/ctags/**\"\n            - \"!${base-path}/packs/foreman/buildrun/gitrepo/**\"\n            # The test-support folders: keep in step with the other depguard\n            # rule and the forbidigo exclusion (linters.exclusions.rules).\n            - \"!${base-path}/internal/testws/**\"\n            - \"!${base-path}/**test/**\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/internal/vcs$\"\n              desc: &d1 \"domain code doesn't run git: take the value it needs as an argument, which the command reads through internal/vcs\"\n            - pkg: \"github.com/andycondon/loremason/internal/vcs/\"\n              desc: *d1\n            - pkg: \"github.com/andycondon/loremason/internal/index$\"\n              desc: &d2 \"domain code doesn't open the SQLite index: take the query's result, or an interface the command satisfies with the index\"\n            - pkg: \"github.com/andycondon/loremason/internal/index/\"\n              desc: *d2\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/tracker/github$\"\n              desc: &d3 \"domain code doesn't call GitHub: use packs/foreman/tracker's types; cmd/mason builds the provider over tracker/github\"\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/tracker/github/\"\n              desc: *d3\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/toolset/shell$\"\n              desc: &d9 \"domain code doesn't run a toolset's commands: take a toolset.Installer, which cmd/mason builds over toolset/shell\"\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/toolset/shell/\"\n              desc: *d9\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/gosymbols/goload$\"\n              desc: &d10 \"domain code doesn't load Go packages: take []gosymbols.Package, which cmd/foreman loads through goload\"\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/gosymbols/goload/\"\n              desc: *d10\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/ctags$\"\n              desc: \"domain code doesn't run ctags: take the places it needs as an argument, which cmd/foreman reads through packs/foreman/ctags\"\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/buildrun/gitrepo$\"\n              desc: &d11 \"domain code doesn't run git: take a buildrun.Git, which cmd/mason builds over buildrun/gitrepo\"\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/buildrun/gitrepo/\"\n              desc: *d11\n        # Only test files and the test-support packages import test support.\n        test-support-only-in-tests:\n          list-mode: lax\n          files:\n            - \"${base-path}/**.go\"\n            - \"!$test\"\n            # The test-support folders: keep in step with the other depguard\n            # rule and the forbidigo exclusion (linters.exclusions.rules).\n            - \"!${base-path}/internal/testws/**\"\n            - \"!${base-path}/**test/**\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/internal/testws$\"\n              desc: &d4 \"internal/testws is test support: import it only from a _test.go file or another test-support package\"\n            - pkg: \"github.com/andycondon/loremason/internal/testws/\"\n              desc: *d4\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/issuecache/cachetest$\"\n              desc: &d5 \"cachetest is test support: import it only from a _test.go file or another test-support package\"\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/issuecache/cachetest/\"\n              desc: *d5\n            - pkg: \"github.com/andycondon/loremason/internal/slowtest$\"\n              desc: &d8 \"internal/slowtest is test support: import it only from a _test.go file or another test-support package\"\n            - pkg: \"github.com/andycondon/loremason/internal/slowtest/\"\n              desc: *d8\n        # A test using os/exec goes in a *_slow_test.go file with the slow\n        # build tag, so make test never builds it. Depguard can't see build\n        # tags, so those files are excluded here and make check keeps the\n        # name and the tag together. Test-support packages may use os/exec\n        # only inside internal/slowtest, whose files all carry the tag. The\n        # adapters are unaffected.\n        test-no-exec:\n          list-mode: lax\n          files:\n            - \"$test\"\n            - \"${base-path}/internal/testws/**\"\n            - \"${base-path}/**test/**\"\n            - \"!${base-path}/**/*_slow_test.go\"\n            - \"!${base-path}/internal/slowtest/**\"\n          deny:\n            - pkg: \"os/exec\"\n              desc: \"a test that runs another program goes in a *_slow_test.go file with //go:build slow, so make test never builds it\"\n        # The core (everything outside cmd/ and packs/), test files\n        # included, imports no pack.\n        core-no-pack:\n          list-mode: lax\n          files:\n            - \"${base-path}/**.go\"\n            - \"!${base-path}/cmd/**\"\n            - \"!${base-path}/packs/**\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/packs/\"\n              desc: \"the core imports no pack: reach pack behaviour through a core interface (as observe.Provider) that cmd/mason wires a pack into\"\n        # A pack, test files included, imports only its own packs/ folders.\n        pack-foreman:\n          list-mode: lax\n          files:\n            - \"${base-path}/packs/foreman/**\"\n          allow:\n            - \"github.com/andycondon/loremason/packs/foreman$\"\n            - \"github.com/andycondon/loremason/packs/foreman/\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/packs/\"\n              desc: \"a pack imports no other pack: move what both need into the core, or wire them together in cmd/mason\"\n        pack-sparky:\n          list-mode: lax\n          files:\n            - \"${base-path}/packs/sparky/**\"\n          allow:\n            - \"github.com/andycondon/loremason/packs/sparky$\"\n            - \"github.com/andycondon/loremason/packs/sparky/\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/packs/\"\n              desc: \"a pack imports no other pack: move what both need into the core, or wire them together in cmd/mason\"\n        unlisted-pack:\n          list-mode: lax\n          files:\n            - \"${base-path}/packs/**\"\n            - \"!${base-path}/packs/foreman/**\"\n            - \"!${base-path}/packs/sparky/**\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/packs/\"\n              desc: \"this pack has no depguard lists of its own: add its pack-, cmd- and schema- lists to .golangci.yml, modelled on sparky's, and its schema (packs/<pack>/schema$ and packs/<pack>/schema/) to cmd-mason's allow list\"\n        # A pack schema's non-test files import nothing else from their pack:\n        # mason links the schema, so it must not reach the pack's code.\n        schema-foreman:\n          list-mode: lax\n          files:\n            - \"${base-path}/packs/foreman/schema/**\"\n            - \"!$test\"\n          allow:\n            - \"github.com/andycondon/loremason/packs/foreman/schema$\"\n            - \"github.com/andycondon/loremason/packs/foreman/schema/\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/packs/foreman$\"\n              desc: &d6 \"a pack's schema imports nothing else from its pack: mason links the schema, so move what it needs into the schema\"\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/\"\n              desc: *d6\n        schema-sparky:\n          list-mode: lax\n          files:\n            - \"${base-path}/packs/sparky/schema/**\"\n            - \"!$test\"\n          allow:\n            - \"github.com/andycondon/loremason/packs/sparky/schema$\"\n            - \"github.com/andycondon/loremason/packs/sparky/schema/\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/packs/sparky$\"\n              desc: &d7 \"a pack's schema imports nothing else from its pack: mason links the schema, so move what it needs into the schema\"\n            - pkg: \"github.com/andycondon/loremason/packs/sparky/\"\n              desc: *d7\n        # Under cmd/, test files included, only cmd/mason (pack schemas and\n        # foreman's code, which it compiles in) and a pack's own cmd/<pack>\n        # (that pack's packages) import a pack. Each list holds the files\n        # directly in its folder, so cmd/<pack>/sub is held by cmd-other.\n        cmd-mason:\n          list-mode: lax\n          files:\n            - \"${base-path}/cmd/mason/*.go\"\n          allow:\n            - \"github.com/andycondon/loremason/packs/foreman$\"\n            - \"github.com/andycondon/loremason/packs/foreman/\"\n            - \"github.com/andycondon/loremason/packs/sparky/schema$\"\n            - \"github.com/andycondon/loremason/packs/sparky/schema/\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/packs/\"\n              desc: \"cmd/mason imports only foreman's code and the schemas listed here: add a new pack's schema to this list, or put a pack's other code in its own cmd/<pack>\"\n        cmd-foreman:\n          list-mode: lax\n          files:\n            - \"${base-path}/cmd/foreman/*.go\"\n          allow:\n            - \"github.com/andycondon/loremason/packs/foreman$\"\n            - \"github.com/andycondon/loremason/packs/foreman/\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/packs/\"\n              desc: \"a pack's command imports only its own pack: wire another pack in from cmd/mason\"\n        cmd-sparky:\n          list-mode: lax\n          files:\n            - \"${base-path}/cmd/sparky/*.go\"\n          allow:\n            - \"github.com/andycondon/loremason/packs/sparky$\"\n            - \"github.com/andycondon/loremason/packs/sparky/\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/packs/\"\n              desc: \"a pack's command imports only its own pack: wire another pack in from cmd/mason\"\n        cmd-other:\n          list-mode: lax\n          files:\n            - \"${base-path}/cmd/**\"\n            - \"!${base-path}/cmd/mason/*.go\"\n            - \"!${base-path}/cmd/foreman/*.go\"\n            - \"!${base-path}/cmd/sparky/*.go\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/packs/\"\n              desc: \"only cmd/mason and a pack's own cmd/<pack> import a pack: move this code into one of them\"\n        # internal/cli knows nothing about loremason: its non-test files\n        # import only the standard library and internal/suggest.\n        cli-std-and-suggest-only:\n          list-mode: strict\n          files:\n            - \"${base-path}/internal/cli/*.go\"\n            - \"!$test\"\n          allow:\n            - \"$gostd\"\n            - \"github.com/andycondon/loremason/internal/suggest$\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/\"\n              desc: \"internal/cli knows nothing about loremason: take what it needs as a value or func the command passes in through App or Env, and import only the standard library and internal/suggest\""
+    - text: '  cli["<b>cli</b><br/>finds the command,<br/>reads its flags"]'
+      basis: enforced
+      proofs:
+        - file: internal/cli/cli.go
+          lines: |-
+            func (a *App) Run(args []string, stdout, stderr io.Writer) int {
+            	env := &Env{Stdout: stdout, Stderr: stderr, app: a.Name}
+            	fs := quietFlags(a.Name)
+            	version := fs.Bool("version", false, "print the version and exit")
+            	switch err := fs.Parse(args); {
+            	case errors.Is(err, flag.ErrHelp):
+            		a.help(stdout, fs)
+            		return 0
+            	case err != nil:
+            		return a.exit(env, "", &usageError{msg: err.Error()})
+            	case *version:
+            		fmt.Fprintf(stdout, "%s %s\n", a.Name, a.Version)
+            		return 0
+            	case fs.NArg() == 0:
+            		a.help(stdout, fs)
+            		return 0
+            	}
+            	name := fs.Arg(0)
+            	c := a.command(name)
+            	if now, ok := a.Moved[name]; c == nil && ok {
+            		return a.exit(env, "", Envf("`%s %s` is now `%s`", a.Name, name, now))
+            	}
+            	if c == nil {
+            		return a.exit(env, "", &usageError{msg: fmt.Sprintf("unknown command `%s`%s", name, suggest.Hint(suggest.Near(name, a.nearNames())))})
+            	}
+            	return a.exit(env, c.Name, c.run(a, env, fs.Args()[1:]))
+            }
+
+            func (c *Command) run(a *App, env *Env, args []string) error {
+            	if c.Ready != nil {
+            		if err := c.Ready(); err != nil {
+            			return err
+            		}
+            	}
+            	fs := quietFlags(a.Name + " " + c.Name)
+            	var action Action
+            	if c.SetupFor != nil {
+            		action = c.SetupFor(fs, c.firstArg(a, args))
+            	} else {
+            		action = c.Setup(fs)
+    - text: '  progress["<b>cmd/mason</b><br/>asks three<br/>packages in turn"]:::cmd'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/status.go
+          name: setRecords
+          lines: |-
+            func setRecords(env *cli.Env, plan func(*registry.Registry, *check.Result, pinning.Judge) (*pinning.StatusPlan, error)) error {
+            	w, err := open(env)
+            	if err != nil {
+            		return err
+            	}
+            	unlock, err := w.Lock()
+            	if err != nil {
+            		return err
+            	}
+            	defer unlock()
+            	reg := types()
+            	before, err := check.Run(w.Root, reg, w.Config.Allow)
+            	if err != nil {
+            		return err
+            	}
+            	judge := func(p *pinning.Plan) (diag.List, []string, error) {
+            		pr, err := pinning.Prepare(w.Root, p)
+            		if err != nil {
+            			return nil, nil, err
+            		}
+            		d, err := check.Added(w.Root, reg, w.Config.Allow, before, pr.Overlay())
+            		return d.Added, d.Changed, err
+            	}
+            	sp, err := plan(reg, before, judge)
+            	if err != nil {
+            		return err
+            	}
+            	wrote := false
+            	for _, o := range sp.Outcomes {
+            		if o.Result == pinning.Changed {
+            			wrote = true
+            		}
+            	}
+            	if wrote {
+            		if err := commit(w.Root, sp.Plan, nil); err != nil {
+    - text: '  workspace["1. <b>workspace</b><br/>finds the folder<br/>and locks it"]'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/main.go
+          name: open
+          lines: "\tw, err := workspace.FindFrom(\".\", workspaceEnv, os.Getenv(workspaceEnv))"
+        - file: cmd/mason/status.go
+          name: setRecords
+          lines: "\tunlock, err := w.Lock()"
+    - text: '  check["2. <b>check</b><br/>has the records<br/>loaded, lists<br/>what is wrong"]'
+      basis: enforced
+      proofs:
+        - file: internal/check/check.go
+          name: Run
+          lines: |-
+            func Run(root string, reg *registry.Registry, allowed graph.Allowed) (*Result, error) {
+            	g, ds, err := graph.Load(root, reg, allowed)
+            	if err != nil {
+            		return nil, err
+            	}
+            	return Graph(g, ds, reg), nil
+            }
+    - text: '  pinning["3. <b>pinning</b><br/>plans the<br/>change, then<br/>writes it"]'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/progress.go
+          name: progressCmd
+          lines: "\t\t\t\treturn pinning.SetProgress(before.Graph, args[1:], args[0], reg.ProgressTypes(), before.Broken(), judge)"
+        - file: internal/pinning/pinning.go
+          name: Prepared.Commit
+          lines: |-
+            func (pr *Prepared) Commit() (err error) {
+            	type staged struct {
+            		output
+            		real, tmp string
+            	}
+            	var st []staged
+            	defer func() {
+            		if err != nil {
+            			for _, s := range st {
+            				os.Remove(s.tmp)
+            			}
+            		}
+            	}()
+            	for _, o := range pr.outs {
+            		real, tmp, err := stage(o.path, o.data)
+            		if tmp != "" {
+            			st = append(st, staged{o, real, tmp})
+            		}
+            		if err != nil {
+            			return err
+            		}
+            	}
+            	var changed ChangedError
+            	for _, s := range st {
+            		now, err := os.ReadFile(s.real)
+            		if err != nil {
+            			return err
+            		}
+            		if sha256.Sum256(now) != s.file.Sum {
+            			changed.Paths = append(changed.Paths, s.file.Path)
+            		}
+            	}
+            	if len(changed.Paths) > 0 {
+            		return &changed
+            	}
+            	for _, s := range st {
+            		if err := os.Rename(s.tmp, s.real); err != nil {
+            			return err
+            		}
+            	}
+            	return nil
+    - text: '  links["<b>graph</b><br/>reads the files<br/>and connects the links"]'
+      basis: enforced
+      proofs:
+        - file: internal/graph/load.go
+          name: LoadWith
+          lines: |-
+            func LoadWith(root string, reg *registry.Registry, allowed Allowed, over Overlay) (*Graph, diag.List, error) {
+            	l := &loader{reg: reg, allowed: allowed, over: over, g: &Graph{nodes: map[string]*Node{}, aliases: map[string]*Node{}}}
+            	if err := l.readAll(filepath.Join(root, Dir)); err != nil {
+            		return nil, nil, err
+            	}
+            	for _, f := range l.g.Files {
+            		l.addNodes(f)
+            	}
+            	for _, f := range l.g.Files {
+            		l.addAliases(f)
+            	}
+            	for _, f := range l.g.Files {
+            		l.addEdges(f.Node)
+            		for _, c := range f.Node.Children {
+            			l.addEdges(c)
+            		}
+            	}
+            	for _, e := range l.g.Edges {
+            		e.From.Outgoing = append(e.From.Outgoing, e)
+            		if e.Target = l.g.Resolve(e.To); e.Target != nil {
+            			e.Target.Incoming = append(e.Target.Incoming, e)
+            		}
+            	}
+    - text: '  splice["<b>splice</b><br/>replaces the<br/>field''s lines"]'
+      basis: enforced
+      proofs:
+        - file: internal/splice/splice.go
+          name: Header.Bytes
+          lines: |-
+            func (h *Header) Bytes() []byte {
+            	type change struct {
+            		start, end int
+            		text       string
+            	}
+            	var changes []change
+            	for field, text := range h.edits {
+            		if s, ok := h.fields[field]; ok {
+            			changes = append(changes, change{s.start, s.end, text})
+            			continue
+            		}
+            		if text == "" {
+            			continue // removing a field that isn't there
+            		}
+            		at := h.close
+            		if s, ok := h.fields["created"]; ok {
+            			// Above the comment lines that head created, which belong to it.
+            			at = s.start
+            			for at > 1 && strings.HasPrefix(strings.TrimSpace(h.lines[at-1]), "#") {
+            				at--
+            			}
+            		}
+            		changes = append(changes, change{at, at, text})
+            	}
+            	// Apply from the bottom up, so earlier line numbers stay valid. New
+            	// fields inserted at the same place keep a stable order.
+            	slices.SortFunc(changes, func(a, b change) int {
+            		if a.start != b.start {
+            			return b.start - a.start
+            		}
+            		return strings.Compare(b.text, a.text)
+            	})
+            	eol := "\n"
+            	if strings.HasSuffix(h.lines[0], "\r\n") {
+            		eol = "\r\n" // keep the file's own line endings
+            	}
+            	lines := slices.Clone(h.lines)
+            	if h.body != nil {
+            		fence := strings.TrimRight(lines[h.close], "\r\n")
+            		lines = lines[:h.close]
+            		// A fence with no line break after it still needs one before a body.
+            		closing := fence + eol
+            		body := strings.ReplaceAll(*h.body, "\n", eol)
+            		lines = append(lines, closing, body)
+            	}
+            	for _, c := range changes {
+            		if c.text == "" {
+            			lines = slices.Delete(lines, c.start, c.end)
+            			continue
+            		}
+            		text := strings.ReplaceAll(c.text, "\n", eol)
+            		lines = slices.Replace(lines, c.start, c.end, strings.SplitAfter(strings.TrimSuffix(text, eol), eol)...)
+            		lines[c.start+strings.Count(strings.TrimSuffix(text, eol), eol)] += eol
+            	}
+            	var b bytes.Buffer
+            	b.WriteString(h.bom)
+            	for _, l := range lines {
+            		b.WriteString(l)
+            	}
+            	return b.Bytes()
+            }
+    - text: '  args --> cli --> progress'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/main.go
+          name: app
+          lines: "\tCommands: slices.Concat([]*cli.Command{initCmd, validateCmd, newCmd}, foremanCmds,"
+        - file: internal/cli/cli.go
+          lines: |-
+            func (a *App) Run(args []string, stdout, stderr io.Writer) int {
+            	env := &Env{Stdout: stdout, Stderr: stderr, app: a.Name}
+            	fs := quietFlags(a.Name)
+            	version := fs.Bool("version", false, "print the version and exit")
+            	switch err := fs.Parse(args); {
+            	case errors.Is(err, flag.ErrHelp):
+            		a.help(stdout, fs)
+            		return 0
+            	case err != nil:
+            		return a.exit(env, "", &usageError{msg: err.Error()})
+            	case *version:
+            		fmt.Fprintf(stdout, "%s %s\n", a.Name, a.Version)
+            		return 0
+            	case fs.NArg() == 0:
+            		a.help(stdout, fs)
+            		return 0
+            	}
+            	name := fs.Arg(0)
+            	c := a.command(name)
+            	if now, ok := a.Moved[name]; c == nil && ok {
+            		return a.exit(env, "", Envf("`%s %s` is now `%s`", a.Name, name, now))
+            	}
+            	if c == nil {
+            		return a.exit(env, "", &usageError{msg: fmt.Sprintf("unknown command `%s`%s", name, suggest.Hint(suggest.Near(name, a.nearNames())))})
+            	}
+            	return a.exit(env, c.Name, c.run(a, env, fs.Args()[1:]))
+            }
+
+            func (c *Command) run(a *App, env *Env, args []string) error {
+            	if c.Ready != nil {
+            		if err := c.Ready(); err != nil {
+            			return err
+            		}
+            	}
+            	fs := quietFlags(a.Name + " " + c.Name)
+            	var action Action
+            	if c.SetupFor != nil {
+            		action = c.SetupFor(fs, c.firstArg(a, args))
+            	} else {
+            		action = c.Setup(fs)
+    - text: '  progress --> workspace'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/status.go
+          name: setRecords
+          lines: "\tw, err := open(env)\n\tif err != nil {\n\t\treturn err\n\t}\n\tunlock, err := w.Lock()\n\tif err != nil {\n\t\treturn err\n\t}"
+    - text: '  progress --> check --> links -->|reads| file'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/status.go
+          name: setRecords
+          lines: "\tbefore, err := check.Run(w.Root, reg, w.Config.Allow)"
+        - file: internal/check/check.go
+          name: Run
+          lines: "\tg, ds, err := graph.Load(root, reg, allowed)"
+        - file: internal/graph/load.go
+          name: loader.read
+          lines: "\t\tdata, err = os.ReadFile(p)"
+    - text: '  progress --> pinning --> splice -->|"new text for"| file'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/progress.go
+          name: progressCmd
+          lines: "\t\t\t\treturn pinning.SetProgress(before.Graph, args[1:], args[0], reg.ProgressTypes(), before.Broken(), judge)"
+        - file: internal/pinning/pinning.go
+          name: fileEdit.apply
+          lines: "\th, err := splice.Edit(data)"
+        - file: internal/pinning/pinning.go
+          name: fileEdit.apply
+          lines: "\treturn h.Bytes(), nil"
+    - text: 'The blue box is the command itself: `cmd/mason/progress.go`, with the steps it shares with `mason status` in `status.go`.'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/progress.go
+          name: progressCmd
+          lines: "\t\t\treturn setRecords(env, func(reg *registry.Registry, before *check.Result, judge pinning.Judge) (*pinning.StatusPlan, error) {"
+        - file: cmd/mason/status.go
+          name: setRecords
+          lines: |-
+            // setRecords is what mason status and mason progress share: lock the
+            // workspace, check it, plan the change (the judge says what a plan would add
+            // to what validate reports), write it, print a line per record, then sync.
+            func setRecords(env *cli.Env, plan func(*registry.Registry, *check.Result, pinning.Judge) (*pinning.StatusPlan, error)) error {
+    - text: '`record` parses the YAML header, and `registry` knows the record types, so it can say which fields are links.'
+      basis: enforced
+      proofs:
+        - file: internal/record/record.go
+          name: Parse
+          lines: |-
+            func Parse(data []byte) (*Record, []*Error) {
+            	fail := func(line int, format string, args ...any) (*Record, []*Error) {
+            		return nil, []*Error{{line, fmt.Sprintf(format, args...)}}
+            	}
+            	if !utf8.Valid(data) {
+            		line := 1
+            		for rest := data; ; {
+            			r, n := utf8.DecodeRune(rest)
+            			if r == utf8.RuneError && n <= 1 {
+            				break
+            			}
+            			if r == '\n' {
+            				line++
+            			}
+            			rest = rest[n:]
+            		}
+            		return fail(line, "the file isn't valid UTF-8")
+            	}
+            	data = bytes.TrimPrefix(data, []byte("\ufeff")) // a byte order mark, as some editors write
+            	header, body, ok := split(data)
+            	if !ok {
+            		return fail(1, "the file must start with a YAML header between two `---` lines")
+            	}
+            	// A blank line stands in for the opening ---, so YAML lines match the file.
+            	root, e := parseMapping(append([]byte("\n"), header...), "the header ")
+            	if e != nil {
+            		return nil, []*Error{e}
+            	}
+            	if root == nil {
+            		return fail(1, "the header must be a list of `field: value` lines")
+            	}
+            	r := &Record{Header: Map{node: root, start: 1}, Body: string(body), BodyLine: bytes.Count(data[:len(data)-len(body)], []byte("\n")) + 1}
+            	var c converter
+            	r.Data, _ = c.value(root).(map[string]any)
+            	return r, c.errs
+            }
+        - file: internal/registry/registry.go
+          name: Kind
+          lines: "\tEdges    map[string]Edge `yaml:\"edges\"`    // the links its fields may hold; a record type's include the common ones"
+        - file: internal/graph/load.go
+          name: loader.addEdges
+          lines: "\tdefs := from.Kind.Edges"
+    - text: '`pinning` first makes the change in memory and has the records checked with it.'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/status.go
+          name: setRecords
+          lines: "\tjudge := func(p *pinning.Plan) (diag.List, []string, error) {\n\t\tpr, err := pinning.Prepare(w.Root, p)\n\t\tif err != nil {\n\t\t\treturn nil, nil, err\n\t\t}\n\t\td, err := check.Added(w.Root, reg, w.Config.Allow, before, pr.Overlay())\n\t\treturn d.Added, d.Changed, err\n\t}"
+        - file: internal/pinning/status.go
+          name: setField
+          lines: "\t\tadded, changed, err := judge(p)"
+    - text: 'That''s how a wrong value is refused before anything is written:'
+      basis: enforced
+      proofs:
+        - file: internal/pinning/status.go
+          name: setField
+          lines: "\t\t\tmark(broke, WouldBreak, own)"
+        - file: cmd/mason/status.go
+          name: setRecords
+          lines: "\tif wrote {\n\t\tif err := commit(w.Root, sp.Plan, nil); err != nil {"
+    - text: 'task_9w4hzd: not changed: setting this task''s progress to doing would give: `progress` is `doing`; it must be one of todo, in_progress, blocked, done; did you mean `done`?'
+      basis: enforced
+      proofs:
+        - file: internal/pinning/status.go
+          name: Outcome.reason
+          lines: "\t\ts := fmt.Sprintf(\"setting this %s to %s would give: %s\", what, o.To, strings.Join(msgs, \"; \"))"
+        - file: internal/check/shape.go
+          name: notAllowed
+          lines: "\t\treturn fmt.Sprintf(\"`%s` is `%s`; it must be one of %s%s\", fl.at, got, allowed, suggest.Hint(suggest.Near(got, want)))"
+        - file: cmd/mason/status.go
+          name: setRecords
+          lines: "\t\t\tfmt.Fprintf(env.Stdout, \"%s: not changed: %s\\n\", who, sp.Reason(o))"
+    - text: That list of values isn't in the Go code.
+      basis: enforced
+      proofs:
+        - file: internal/check/shape.go
+          name: notAllowed
+          lines: "\tfor _, w := range k.Want {\n\t\twant = append(want, fmt.Sprint(w))\n\t}\n\tallowed := strings.Join(want, \", \")"
+    - text: It comes from `schema/task.json`.
+      basis: enforced
+      proofs:
+        - file: schema/task.json
+          lines: "      \"enum\": [\n        \"todo\",\n        \"in_progress\",\n        \"blocked\",\n        \"done\"\n      ],"
+    - text: If the change is fine, `pinning` writes the whole new file beside the old one and renames it into place.
+      basis: enforced
+      proofs:
+        - file: internal/pinning/pinning.go
+          name: stage
+          lines: |-
+            func stage(path string, data []byte) (real, tmp string, err error) {
+            	if real, err = filepath.EvalSymlinks(path); err != nil {
+            		return "", "", err
+            	}
+            	info, err := os.Stat(real)
+            	if err != nil {
+            		return "", "", err
+            	}
+            	// A hidden name, so a crash can't leave a stray record, and a unique one,
+            	// so two processes never rename each other's file.
+            	f, err := os.CreateTemp(filepath.Dir(real), "."+filepath.Base(real)+".*.tmp")
+            	if err != nil {
+            		return "", "", err
+            	}
+            	_, err = f.Write(data)
+            	if err == nil {
+            		err = f.Sync()
+            	}
+            	if err == nil {
+            		err = f.Chmod(info.Mode().Perm())
+            	}
+            	return real, f.Name(), errors.Join(err, f.Close())
+            }
+        - file: internal/pinning/pinning.go
+          name: Prepared.Commit
+          lines: "\t\tif err := os.Rename(s.tmp, s.real); err != nil {"
+    - text: If it sees that somebody edited the file in the meantime, it writes nothing.
+      basis: enforced
+      proofs:
+        - file: internal/pinning/pinning.go
+          name: Prepared.Commit
+          lines: "\t\tnow, err := os.ReadFile(s.real)\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif sha256.Sum256(now) != s.file.Sum {\n\t\t\tchanged.Paths = append(changed.Paths, s.file.Path)\n\t\t}\n\t}\n\tif len(changed.Paths) > 0 {\n\t\treturn &changed\n\t}"
+        - file: internal/pinning/pinning.go
+          name: fileEdit.apply
+          lines: "\tif sha256.Sum256(data) != e.file.Sum {\n\t\treturn nil, errChanged\n\t}"
+    - text: The command then syncs, as `mason sync` does.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/status.go
+          name: setRecords
+          lines: "\tif _, err := syncWorkspace(env, w, syncOpts{ActionsOnly: true}); err != nil {"
+    - text: Most other packages may not import one.
+      basis: enforced
+      proofs:
+        - file: .golangci.yml
+          lines: "        domain-no-adapter:\n          list-mode: lax\n          files:\n            - \"${base-path}/**.go\"\n            - \"!$test\"\n            - \"!${base-path}/cmd/**\"\n            - \"!${base-path}/internal/vcs/**\"\n            - \"!${base-path}/internal/index/**\"\n            - \"!${base-path}/packs/foreman/tracker/github/**\"\n            - \"!${base-path}/packs/foreman/toolset/shell/**\"\n            - \"!${base-path}/packs/foreman/gosymbols/goload/**\"\n            - \"!${base-path}/packs/foreman/ctags/**\"\n            - \"!${base-path}/packs/foreman/buildrun/gitrepo/**\"\n            # The test-support folders: keep in step with the other depguard\n            # rule and the forbidigo exclusion (linters.exclusions.rules).\n            - \"!${base-path}/internal/testws/**\"\n            - \"!${base-path}/**test/**\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/internal/vcs$\"\n              desc: &d1 \"domain code doesn't run git: take the value it needs as an argument, which the command reads through internal/vcs\"\n            - pkg: \"github.com/andycondon/loremason/internal/vcs/\"\n              desc: *d1\n            - pkg: \"github.com/andycondon/loremason/internal/index$\"\n              desc: &d2 \"domain code doesn't open the SQLite index: take the query's result, or an interface the command satisfies with the index\"\n            - pkg: \"github.com/andycondon/loremason/internal/index/\"\n              desc: *d2\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/tracker/github$\"\n              desc: &d3 \"domain code doesn't call GitHub: use packs/foreman/tracker's types; cmd/mason builds the provider over tracker/github\"\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/tracker/github/\"\n              desc: *d3\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/toolset/shell$\"\n              desc: &d9 \"domain code doesn't run a toolset's commands: take a toolset.Installer, which cmd/mason builds over toolset/shell\"\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/toolset/shell/\"\n              desc: *d9\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/gosymbols/goload$\"\n              desc: &d10 \"domain code doesn't load Go packages: take []gosymbols.Package, which cmd/foreman loads through goload\"\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/gosymbols/goload/\"\n              desc: *d10\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/ctags$\"\n              desc: \"domain code doesn't run ctags: take the places it needs as an argument, which cmd/foreman reads through packs/foreman/ctags\"\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/buildrun/gitrepo$\"\n              desc: &d11 \"domain code doesn't run git: take a buildrun.Git, which cmd/mason builds over buildrun/gitrepo\"\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/buildrun/gitrepo/\""
+    - text: They take the answer as a value, or ask through an interface that the program fills in.
+      basis: enforced
+      proofs:
+        - file: .golangci.yml
+          lines: "        domain-no-adapter:\n          list-mode: lax\n          files:\n            - \"${base-path}/**.go\"\n            - \"!$test\"\n            - \"!${base-path}/cmd/**\"\n            - \"!${base-path}/internal/vcs/**\"\n            - \"!${base-path}/internal/index/**\"\n            - \"!${base-path}/packs/foreman/tracker/github/**\"\n            - \"!${base-path}/packs/foreman/toolset/shell/**\"\n            - \"!${base-path}/packs/foreman/gosymbols/goload/**\"\n            - \"!${base-path}/packs/foreman/ctags/**\"\n            - \"!${base-path}/packs/foreman/buildrun/gitrepo/**\"\n            # The test-support folders: keep in step with the other depguard\n            # rule and the forbidigo exclusion (linters.exclusions.rules).\n            - \"!${base-path}/internal/testws/**\"\n            - \"!${base-path}/**test/**\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/internal/vcs$\"\n              desc: &d1 \"domain code doesn't run git: take the value it needs as an argument, which the command reads through internal/vcs\"\n            - pkg: \"github.com/andycondon/loremason/internal/vcs/\"\n              desc: *d1\n            - pkg: \"github.com/andycondon/loremason/internal/index$\"\n              desc: &d2 \"domain code doesn't open the SQLite index: take the query's result, or an interface the command satisfies with the index\"\n            - pkg: \"github.com/andycondon/loremason/internal/index/\"\n              desc: *d2\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/tracker/github$\"\n              desc: &d3 \"domain code doesn't call GitHub: use packs/foreman/tracker's types; cmd/mason builds the provider over tracker/github\"\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/tracker/github/\"\n              desc: *d3\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/toolset/shell$\"\n              desc: &d9 \"domain code doesn't run a toolset's commands: take a toolset.Installer, which cmd/mason builds over toolset/shell\"\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/toolset/shell/\"\n              desc: *d9\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/gosymbols/goload$\"\n              desc: &d10 \"domain code doesn't load Go packages: take []gosymbols.Package, which cmd/foreman loads through goload\"\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/gosymbols/goload/\"\n              desc: *d10\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/ctags$\"\n              desc: \"domain code doesn't run ctags: take the places it needs as an argument, which cmd/foreman reads through packs/foreman/ctags\"\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/buildrun/gitrepo$\"\n              desc: &d11 \"domain code doesn't run git: take a buildrun.Git, which cmd/mason builds over buildrun/gitrepo\"\n            - pkg: \"github.com/andycondon/loremason/packs/foreman/buildrun/gitrepo/\""
+    - text: '  observe["<b>observe.Provider</b><br/>the core''s<br/>interface for<br/>outside state"]'
+      basis: enforced
+      proofs:
+        - file: internal/observe/observe.go
+          name: Provider
+          lines: |-
+            type Provider interface {
+            	Source
+            	// Refresh brings what is held up to date for ts, as the provider's
+            	// settings allow (every one when force), and returns what views show.
+            	// It never fails: what it couldn't do is in Report.Warnings.
+            	Refresh(ctx context.Context, ts []Target, force bool) *Report
+            	// Held shows ts from what is held now and asks no one. It writes
+    - text: '  issues["<b>foreman/issues</b><br/>implements it,<br/>keeps a cache"]'
+      basis: enforced
+      proofs:
+        - file: packs/foreman/issues/provider.go
+          lines: var _ observe.Provider = (*Provider)(nil)
+        - file: packs/foreman/issues/provider.go
+          name: NewProvider
+          lines: // NewProvider returns a Provider that keeps its cache under root and asks t as s allows.
+    - text: '  tracker["<b>foreman/tracker</b><br/>an interface for<br/>issue trackers"]'
+      basis: enforced
+      proofs:
+        - file: packs/foreman/tracker/tracker.go
+          name: Tracker
+          lines: |-
+            type Tracker interface {
+            	// Create files the draft as a new issue and returns where it lives.
+            	Create(ctx context.Context, d Draft) (Ref, error)
+            	// Get reads the issue as it is now. It follows a transfer: Issue.Ref is
+            	// where the issue is now.
+            	Get(ctx context.Context, r Ref) (Issue, error)
+    - text: '  github["<b>tracker/github</b><br/>the adapter:<br/>runs gh"]'
+      basis: enforced
+      proofs:
+        - file: packs/foreman/tracker/github/github.go
+          name: ExecRunner.Run
+          lines: "\tcmd := exec.CommandContext(ctx, \"gh\", args...)"
+    - text: '  mason -->|asks| observe --> issues --> tracker --> github'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/provider.go
+          name: refreshed
+          lines: "\trep = p.Refresh(context.Background(), targets(ts), force)"
+        - file: packs/foreman/issues/provider.go
+          name: Provider.Refresh
+          lines: "\treturn p.r.Refresh(ctx, ts, force).Report()"
+        - file: packs/foreman/issues/refresh.go
+          name: refresh.resolve
+          lines: "\tanswers, missingList, err := f.r.Tracker.Updated(ctx, qs)"
+        - file: packs/foreman/tracker/github/github.go
+          name: ExecRunner.Run
+          lines: "\tcmd := exec.CommandContext(ctx, \"gh\", args...)"
+    - text: '  mason -.->|builds| issues'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/provider.go
+          name: newProvider
+          lines: "\treturn issues.NewProvider(w.Root, newTracker(), settings), nil"
+    - text: '  mason -.->|builds| github'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/provider.go
+          name: newTracker
+          lines: var newTracker = func() tracker.Tracker { return github.New("", os.Environ()) }
+    - text: So the core's code never calls GitHub, and a test can put a stand-in at either interface.
+      basis: enforced
+      proofs:
+        - file: .golangci.yml
+          lines: "        core-no-pack:\n          list-mode: lax\n          files:\n            - \"${base-path}/**.go\"\n            - \"!${base-path}/cmd/**\"\n            - \"!${base-path}/packs/**\"\n          deny:\n            - pkg: \"github.com/andycondon/loremason/packs/\"\n              desc: \"the core imports no pack: reach pack behaviour through a core interface (as observe.Provider) that cmd/mason wires a pack into\""
+        - file: cmd/mason/provider.go
+          name: newTracker
+          lines: var newTracker = func() tracker.Tracker { return github.New("", os.Environ()) }
+        - file: cmd/mason/provider.go
+          name: newProvider
+          lines: var newProvider = func(w *workspace.Workspace) (observe.Provider, error) {
+        - file: internal/observe/observetest/observetest.go
+          lines: var _ observe.Provider = (*Fake)(nil)
+        - file: packs/foreman/tracker/trackertest/trackertest.go
+          lines: var _ tracker.Tracker = (*Fake)(nil)
+    - text: The adapters are `internal/vcs` for git, `internal/index` for SQLite, and foreman's `tracker/github`, `toolset/shell`, `gosymbols/goload`, `ctags` and `buildrun/gitrepo`.
+      basis: enforced
+      proofs:
+        - file: .golangci.yml
+          lines: "        # Domain code is every non-test file outside cmd/, the adapters\n        # (internal/vcs, internal/index, packs/foreman/tracker/github,\n        # packs/foreman/toolset/shell, packs/foreman/gosymbols/goload,\n        # packs/foreman/ctags, packs/foreman/buildrun/gitrepo) and\n        # the test-support packages (internal/testws and below, and every\n        # folder whose name ends in \"test\", with the folders below it)."
+        - file: internal/vcs/vcs.go
+          name: Files
+          lines: "\tout, err := exec.Command(\"git\", append(args, patterns...)...).Output()"
+        - file: internal/index/index.go
+          name: connect
+          lines: "\treturn sql.Open(\"sqlite\", u.String())"
+    - text: 'Two packages break the rule: `page` and `session` import `index`, and a comment in each leaves that for later.'
+      basis: enforced
+      proofs:
+        - file: internal/page/page.go
+          lines: "\t\"github.com/andycondon/loremason/internal/index\" //nolint:depguard // a page renders the index's Overview and PageEntry types; turning this around is left for later"
+        - file: internal/session/session.go
+          lines: "\t\"github.com/andycondon/loremason/internal/index\" //nolint:depguard // the session opens the index to resolve the initiative a reference names; turning this around is left for later"
+    - text: '`go doc ./internal/graph` prints what a package says about itself, and works for almost every one below.'
+      basis: enforced
+      proofs:
+        - file: internal/graph/graph.go
+          lines: |-
+            // Package graph is the context graph as loaded from a workspace's graph/
+            // folder: the files, the nodes they hold, and the edges between nodes. Departs from
+            // the testing method's disk-row adapter rule: it reads and writes workspace files
+            // directly, without a port, because the workspace's files are the domain; its
+            // tests use temp folders.
+            package graph
+        - file: internal/slowtest/slowtest.go
+          lines: //go:build slow
+    - text: '| How a file is read, or a type is defined | `record`, `registry`, `id`, and `schema/` at the top of the repo |'
+      basis: enforced
+      proofs:
+        - file: internal/record/record.go
+          lines: '// Package record reads record files: a YAML header between --- lines, then a'
+        - file: internal/registry/registry.go
+          lines: // Package registry loads the type registry and the record schemas.
+        - file: internal/id/id.go
+          lines: // Package id makes and takes apart record IDs.
+        - file: schema/types.yaml
+          lines: '# The type registry: what JSON Schema can''t say about each record type.'
+    - text: '| What a record or a link means | `graph`, `fingerprint` |'
+      basis: enforced
+      proofs:
+        - file: internal/graph/graph.go
+          lines: // Package graph is the context graph as loaded from a workspace's graph/
+        - file: internal/fingerprint/fingerprint.go
+          lines: // Package fingerprint computes the short code that changes when, and only
+    - text: '| What `mason validate` reports | `check`, `diag` |'
+      basis: enforced
+      proofs:
+        - file: internal/check/check.go
+          lines: // Package check validates a workspace's graph. It only reads.
+        - file: internal/diag/diag.go
+          lines: // Package diag holds the errors and warnings a check finds, each at a place
+    - text: '| What a command writes | `pinning` and `splice` for existing records, `graph/create.go` and `publish` for new ones |'
+      basis: enforced
+      proofs:
+        - file: internal/pinning/pinning.go
+          name: fileEdit.apply
+          lines: "\th, err := splice.Edit(data)"
+        - file: internal/graph/create.go
+          name: Create
+          lines: "\t\terr := publish.File(p, Render(t, rid, title, now, opts))"
+    - text: '| What `where`, `show` and `find` answer | `index`, `observe` |'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/where.go
+          name: whereCmd
+          lines: "\t\t\t\tv, err := x.Where(ref)"
+        - file: cmd/mason/query.go
+          name: openGraph
+          lines: "\tx, err := index.Open(w.Root, types(), w.Config.Allow, p)"
+    - text: '| The pages `mason pages` writes | `page`, `mdlink` |'
+      basis: enforced
+      proofs:
+        - file: internal/page/page.go
+          lines: // Package page renders the generated pages of a workspace, compares them
+        - file: internal/mdlink/mdlink.go
+          lines: // Package mdlink writes records and files as Markdown links. The initiative
+    - text: '| Workspaces, sessions and versions | `workspace`, `session`, `version` |'
+      basis: enforced
+      proofs:
+        - file: internal/workspace/workspace.go
+          lines: // Package workspace finds or creates a loremason workspace and reads its configuration.
+        - file: internal/session/session.go
+          lines: // Package session knows which session a command runs in, and attaches what
+        - file: internal/version/version.go
+          lines: // Package version holds the loremason version every binary prints and
+    - text: '| Help, flags and wording | `cli`, `suggest`, `words` |'
+      basis: enforced
+      proofs:
+        - file: internal/cli/cli.go
+          lines: '// Package cli runs a program made of commands: it parses flags and'
+        - file: internal/suggest/suggest.go
+          lines: // Package suggest finds the name someone probably meant.
+        - file: internal/words/words.go
+          lines: // Package words holds wording helpers shared across packages, check included.
+    - text: '| Comparing texts or tables of symbols | `textdiff`, `symbols` |'
+      basis: enforced
+      proofs:
+        - file: internal/textdiff/textdiff.go
+          lines: // Package textdiff compares two texts line by line, by their longest common subsequence of lines.
+        - file: internal/symbols/symbols.go
+          lines: // Package symbols holds the shared symbol table format, its writer (Table.Write),
+    - text: '| Workspaces and helpers for tests | `testws`, `slowtest`, `observe/observetest` |'
+      basis: enforced
+      proofs:
+        - file: internal/testws/testws.go
+          lines: '// Package testws builds workspaces for tests: records written into a'
+        - file: internal/slowtest/slowtest.go
+          lines: // Package slowtest holds the test helpers that run another program. Every file
+        - file: internal/observe/observetest/observetest.go
+          lines: '// Package observetest is a stand-in provider for tests: a Fake that holds'
+    - text: '| foreman''s commands in `mason` | `foreman` itself |'
+      basis: enforced
+      proofs:
+        - file: packs/foreman/foreman.go
+          lines: // Package foreman holds foreman's commands, issue-body, hollow, toolset,
+    - text: '| Issues: fetching, keeping and showing them | `foreman/tracker`, `foreman/issuecache`, `foreman/issues` |'
+      basis: enforced
+      proofs:
+        - file: packs/foreman/tracker/doc.go
+          lines: // Package tracker is how loremason talks about work that lives in an issue
+        - file: packs/foreman/issuecache/issuecache.go
+          lines: // Package issuecache keeps what this checkout has fetched about tracked
+        - file: packs/foreman/issues/issues.go
+          lines: '// Package issues says how each promoted task''s issue stands: the settings a'
+    - text: '| What `mason run` does in a build | `foreman/buildrun` |'
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/types.go
+          lines: '// Package buildrun is a build run''s state, kept by `mason run`: the run, each'
+    - text: '| Which tools a language uses | `foreman/toolset` |'
+      basis: enforced
+      proofs:
+        - file: packs/foreman/toolset/toolset.go
+          lines: '// Package toolset holds what foreman knows of toolsets: the tools a build runs'
+    - text: '| `foreman docs` | `foreman/docscheck`, `foreman/claims`, `foreman/repoprofile` |'
+      basis: enforced
+      proofs:
+        - file: packs/foreman/docscheck/docscheck.go
+          lines: // Package docscheck checks a repo's docs as the docs section of its profile
+        - file: packs/foreman/claims/claims.go
+          lines: // Package claims holds the claims of a docs page and the lines that prove them,
+        - file: packs/foreman/repoprofile/repoprofile.go
+          lines: // Package repoprofile reads a repo's own profile, .loremason.yaml at its top
+    - text: '| `foreman`''s lists of symbols, and its code lookup | `foreman/gosymbols`, `foreman/ctags`, `foreman/mcpfilter` |'
+      basis: enforced
+      proofs:
+        - file: packs/foreman/gosymbols/gosymbols.go
+          lines: // Package gosymbols is the go toolset's symbol producer, over type-checked
+        - file: packs/foreman/ctags/ctags.go
+          lines: // Package ctags lists the named places of files by running Universal Ctags,
+        - file: packs/foreman/mcpfilter/mcpfilter.go
+          lines: // Package mcpfilter lets an MCP client reach only the tools an allow list
+    - text: '| The margin check | `sparky/margin`, `sparky/schema` |'
+      basis: enforced
+      proofs:
+        - file: cmd/sparky/margin.go
+          lines: "\t\"github.com/andycondon/loremason/packs/sparky/margin\""
+        - file: packs/sparky/schema/types.yaml
+          lines: '  chain:'
+    - text: '`cmd/mason/foreman.go` and `cmd/mason/provider.go` join foreman to `mason`, and `cmd/mason/types.go` adds the record types.'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/foreman.go
+          name: foremanCmds
+          lines: var foremanCmds = foreman.Commands(foremanMason)
+        - file: cmd/mason/provider.go
+          name: newProvider
+          lines: "\treturn issues.NewProvider(w.Root, newTracker(), settings), nil"
+        - file: cmd/mason/types.go
+          name: packs
+          lines: var packs = []registry.Pack{sparkyschema.Pack}
+    - text: The example project in loremason's tests has a task, `task_9w4hzd`.
+      basis: enforced
+      proofs:
+        - file: testdata/worked-example/graph/task/task_9w4hzd.md
+          lines: 'id: task_9w4hzd'
+    - text: 'We ran this on a synced copy of it, with the task in progress (here and below, we left out a warning about the copy''s version):'
+      basis: observed
+      proofs:
+        - file: testdata/worked-example/graph/task/task_9w4hzd.md
+          lines: 'id: task_9w4hzd'
+        - file: cmd/mason/main.go
+          name: open
+          lines: "\tif err := w.CheckVersion(program, version.Loremason); err != nil {\n\t\tenv.Warnf(\"%v\", err)\n\t}"
+    - text: 'task_9w4hzd: in_progress -> done'
+      basis: observed
+      proofs:
+        - file: cmd/mason/status.go
+          name: setRecords
+          lines: "\t\t\tline := fmt.Sprintf(\"%s: %s -> %s\", who, o.From, o.To)"
+        - file: internal/pinning/status.go
+          name: SetProgress
+          lines: "\t\t\tfrom := n.Progress()"
+    - text: In the task's file, one line changed.
+      basis: observed
+      proofs:
+        - file: internal/pinning/status.go
+          name: Plan.setProgress
+          lines: |-
+            func (p *Plan) setProgress(n *graph.Node, progress string) {
+            	e := p.edit(n.File)
+            	if e.set == nil {
+            		e.set = map[string]string{}
+            	}
+            	field := n.Type().Progress.Field
+            	if v, ok := n.Fields.Get(field); ok {
+            		e.set[field] = v.Rewrite(record.Str(progress).WithCommentsOf(v))
+            	} else {
+            		e.set[field] = record.Render(field, record.Str(progress))
+            	}
+            }
+        - file: internal/splice/splice.go
+          name: Header.Bytes
+          lines: "\t\tif s, ok := h.fields[field]; ok {\n\t\t\tchanges = append(changes, change{s.start, s.end, text})\n\t\t\tcontinue\n\t\t}"
+    - text: Two of the packages `graph` uses matter here.
+      basis: enforced
+      proofs:
+        - file: internal/graph/graph.go
+          lines: "\t\"github.com/andycondon/loremason/internal/record\"\n\t\"github.com/andycondon/loremason/internal/registry\""

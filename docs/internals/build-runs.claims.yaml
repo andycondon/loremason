@@ -283,15 +283,6 @@ claims:
               }
               next = mine.next
               ahead = mine.ahead
-    - text: An agent called the planner decides what will change in the code, and cuts the work into *briefs*.
-      basis: told
-      proofs:
-        - file: plugins/foreman/agents/run-planner.md
-          name: '## The plan'
-          lines: '- `symbols`: each named declaration the task adds, changes or removes. `op` is `add`, `change_body`, `change_signature` or `remove`. `callers` lists every file that calls it.'
-        - file: plugins/foreman/agents/run-planner.md
-          name: '## The plan'
-          lines: '- `briefs`: `steps` is the brief''s text, in one string of about a page (3,000 characters or so): at most five numbered steps, saying what each symbol does; the signatures code outside the brief depends on; the scenarios to prove, by name; and the rules that hold. `symbols` are the ones to touch, `callers` the files affected by them, `readFirst` the files and symbols to read before editing, `reuse` the helpers to use instead of writing new ones, as symbol (file). Name a pattern to follow by `file:line`. `files` are all the files it changes, tests included. `model` is `haiku` when the edits are mechanical, such as a rename, a move or the same change in several places, and `sonnet` for the rest. A brief''s second try goes to a stronger model by itself.'
     - text: A brief is a set of instructions for one implementer, the agent that writes the code.
       basis: enforced
       proofs:
@@ -328,15 +319,6 @@ claims:
         - file: plugins/foreman/agents/run-planner.md
           name: '## Rules for briefs'
           lines: '- **One fast test command** a brief, run with sh in the product''s folder. It runs no slow test, container or real tool. Where the toolset can tell that a command ran no test at all, the brief fails, so name tests the brief writes or packages that have some.'
-    - text: '`mason run` refuses a plan that names no test for a scenario.'
-      basis: enforced
-      proofs:
-        - file: packs/foreman/buildrun/plan.go
-          name: Plan.Check
-          lines: "\ttested := map[string]bool{}\n\tfor _, t := range p.Tests {\n\t\tname := scenarioName(t.Scenario)\n\t\tif strings.TrimSpace(t.Test) == \"\" {\n\t\t\tproblems = append(problems, fmt.Sprintf(\"scenario %q has no test\", name))\n\t\t} else if !slices.Contains([]Layer{Domain, CommandTest, UserJourney}, t.Layer) {\n\t\t\tproblems = append(problems, fmt.Sprintf(\"test %s has no known layer: %q\", t.Test, t.Layer))\n\t\t}\n\t\ttested[name] = true\n\t}\n\tfor _, s := range scenarios {\n\t\tif !tested[scenarioName(s)] {\n\t\t\tproblems = append(problems, fmt.Sprintf(\"scenario %q has no test\", scenarioName(s)))\n\t\t}\n\t}"
-        - file: packs/foreman/buildrun/taskstate.go
-          name: TaskState.SavePlan
-          lines: "\tif problems := p.Check(scenarios); len(problems) > 0 {\n\t\treturn t.refuse(\"save the plan\", list(problems))\n\t}"
     - text: Whether the test is any good is left to the reviewers.
       basis: told
       proofs:
@@ -1809,3 +1791,53 @@ claims:
 
             // checkDue reports whether a check of the plan was needed and isn't done.
             func (t *TaskState) checkDue() bool { return t.Check != nil && !t.Check.Done }
+    - text: An agent called the planner (`foreman:run-planner`) decides what will change in the code, and cuts the work into *briefs*.
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## The plan'
+          lines: '- `symbols`: each named declaration the task adds, changes or removes. `op` is `add`, `change_body`, `change_signature` or `remove`. `callers` lists every file that calls it.'
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## The plan'
+          lines: '- `briefs`: `steps` is the brief''s text, in one string of about a page (3,000 characters or so): at most five numbered steps, saying what each symbol does; the signatures code outside the brief depends on; the scenarios to prove, by name; and the rules that hold. `symbols` are the ones to touch, `callers` the files affected by them, `readFirst` the files and symbols to read before editing, `reuse` the helpers to use instead of writing new ones, as symbol (file). Name a pattern to follow by `file:line`. `files` are all the files it changes, tests included. `model` is `haiku` when the edits are mechanical, such as a rename, a move or the same change in several places, and `sonnet` for the rest. A brief''s second try goes to a stronger model by itself.'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: planner
+          lines: 'const planner = { phase: ''Build'', agentType: ''foreman:run-planner'' }'
+    - text: The plan is a file in the run's folder, not a plan record.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/store.go
+          lines: |-
+            // The files of a run folder.
+            const (
+            	runFile   = "run.json"
+            	tasksDir  = "tasks"
+            	stateFile = "state.json"
+            	planFile  = "plan.json"
+            )
+
+            // Store reads and writes a run folder's files: run.json, and each task's
+            // tasks/<task>/state.json and plan.json. Each file is written whole or not at
+            // all, so a run cut off midway leaves the last whole state.
+            type Store struct {
+            	Folder string
+        - file: packs/foreman/buildrun/store.go
+          name: saveTask
+          lines: |-
+            func saveTask(dir string, t *TaskState) error {
+            	if t.Plan != nil {
+            		if err := write(filepath.Join(dir, planFile), t.Plan); err != nil {
+            			return err
+            		}
+            	}
+            	return write(filepath.Join(dir, stateFile), t)
+            }
+    - text: '`mason run` refuses one that names no test for a scenario.'
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/plan.go
+          name: Plan.Check
+          lines: "\ttested := map[string]bool{}\n\tfor _, t := range p.Tests {\n\t\tname := scenarioName(t.Scenario)\n\t\tif strings.TrimSpace(t.Test) == \"\" {\n\t\t\tproblems = append(problems, fmt.Sprintf(\"scenario %q has no test\", name))\n\t\t} else if !slices.Contains([]Layer{Domain, CommandTest, UserJourney}, t.Layer) {\n\t\t\tproblems = append(problems, fmt.Sprintf(\"test %s has no known layer: %q\", t.Test, t.Layer))\n\t\t}\n\t\ttested[name] = true\n\t}\n\tfor _, s := range scenarios {\n\t\tif !tested[scenarioName(s)] {\n\t\t\tproblems = append(problems, fmt.Sprintf(\"scenario %q has no test\", scenarioName(s)))\n\t\t}\n\t}"
+        - file: packs/foreman/buildrun/taskstate.go
+          name: TaskState.SavePlan
+          lines: "\tif problems := p.Check(scenarios); len(problems) > 0 {\n\t\treturn t.refuse(\"save the plan\", list(problems))\n\t}"

@@ -1,6 +1,6 @@
 # Shipped toolsets
 
-Each `*.yaml` file here is a toolset foreman ships, compiled into mason. `go.yaml` is the one shipped toolset, `go`.
+Each `*.yaml` file here is a toolset foreman ships, compiled into mason. There are three: `go`, `javascript` and `markdown`.
 
 A toolset file looks like this:
 

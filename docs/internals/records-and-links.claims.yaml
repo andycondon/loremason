@@ -1,0 +1,1738 @@
+# foreman docs save writes this file; don't edit it by hand.
+page: docs/internals/records-and-links.md
+claims:
+    - text: A *record* is a markdown file about one thing, such as a requirement, a task or something somebody observed.
+      basis: enforced
+      proofs:
+        - file: internal/graph/load.go
+          name: loader.readAll
+          lines: "\treturn filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {\n\t\tif p == dir {\n\t\t\treturn err\n\t\t}\n\t\trel, relErr := filepath.Rel(dir, p)\n\t\tif relErr != nil {\n\t\t\treturn relErr\n\t\t}\n\t\tsub := filepath.ToSlash(rel)\n\t\trel = path.Join(Dir, sub)\n\t\tstart := diag.Pos{Path: rel, Line: 1}\n\t\tinTypeFolder := path.Dir(rel) != Dir\n\t\tswitch {\n\t\tcase err != nil:\n\t\t\tl.ds.Errorf(start, \"can't read: %v\", unwrap(err))\n\t\tcase strings.HasPrefix(d.Name(), \".\"):\n\t\t\tif d.IsDir() {\n\t\t\t\treturn fs.SkipDir\n\t\t\t}\n\t\tcase d.IsDir():\n\t\t\tif !l.isTypeFolder(rel, inTypeFolder) {\n\t\t\t\treturn fs.SkipDir\n\t\t\t}\n\t\tcase !inTypeFolder:\n\t\t\tl.ds.Errorf(start, \"records are kept in a folder named after their type, such as graph/belief/\")\n\t\tcase l.allowed.Skips(sub, p, d):\n\t\t\t// a file the workspace allows beside its records\n\t\tcase !isRegularFile(p, d) || path.Ext(rel) != \".md\":\n\t\t\tl.ds.Errorf(start, \"only record files (<id>.md) belong here\")\n\t\tdefault:\n\t\t\tl.read(p, rel)\n\t\t}\n\t\treturn nil\n\t})"
+        - file: schema/types.yaml
+          lines: "    body: |\n      The verbatim quote or observation. Never edited once written."
+    - text: Records link to each other, so from a task you can get to its requirement, and to everything else built on that.
+      basis: enforced
+      proofs:
+        - file: internal/graph/load.go
+          name: LoadWith
+          lines: "\tfor _, e := range l.g.Edges {\n\t\te.From.Outgoing = append(e.From.Outgoing, e)\n\t\tif e.Target = l.g.Resolve(e.To); e.Target != nil {\n\t\t\te.Target.Incoming = append(e.Target.Incoming, e)\n\t\t}\n\t}"
+        - file: cmd/mason/query.go
+          name: showCmd
+          lines: "\t\t\t\tprintLinks(w, f, \"links out:\", d.Out)\n\t\t\t\tprintLinks(w, f, \"links in:\", d.In)"
+    - text: The example project in loremason's tests is about `validate`, a program that checks the files in a folder.
+      basis: enforced
+      proofs:
+        - file: testdata/worked-example/graph/prd/prd_4e8gam.md
+          lines: People run validate on folders they don't control. It should always finish.
+        - file: internal/check/check_test.go
+          name: TestWorkedExampleIsValid
+          lines: |-
+            func TestWorkedExampleIsValid(t *testing.T) {
+            	if _, got := run(t, "../../testdata/worked-example"); got != "" {
+            		t.Error(got)
+            	}
+            }
+    - text: '(`mason validate` is a different thing: loremason''s command for checking records.)'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/validate.go
+          name: validateCmd
+          lines: |-
+            var validateCmd = &cli.Command{
+            	Name:     "validate",
+            	Summary:  "check every record in the workspace, or only the one named",
+            	Args:     []string{"record"},
+            	Optional: true,
+            	Setup:    func(*flag.FlagSet) cli.Action { return validate },
+            }
+    - text: 'This is the top of the task''s file once it''s written and synced:'
+      basis: enforced
+      proofs:
+        - file: internal/graph/create.go
+          name: Render
+          lines: "\tvar header strings.Builder\n\theader.WriteString(record.Render(\"id\", record.Str(rid)))\n\theader.WriteString(record.Render(\"title\", record.Str(title)))\n\tinTemplate := map[string]bool{}\n\tfor _, f := range t.Template {\n\t\tinTemplate[f.Name] = true\n\t\tif _, ok := links[f.Name]; ok {\n\t\t\theader.WriteString(link(f.Name))\n\t\t\tcontinue\n\t\t}\n\t\tvalue := f.Value\n\t\tswitch f.Placeholder {\n\t\tcase \"\": // a fixed value\n\t\tcase registry.PlaceholderTitle:\n\t\t\tvalue = record.Str(title)\n\t\tcase registry.PlaceholderSlug:\n\t\t\tvalue = record.Str(slug(title, rid))\n\t\tcase registry.PlaceholderToday:\n\t\t\tvalue = record.Date(now.Format(time.DateOnly))\n\t\tcase registry.PlaceholderNow:\n\t\t\tvalue = record.Date(now.Format(time.RFC3339))\n\t\tdefault:\n\t\t\tpanic(fmt.Sprintf(\"graph: no value for placeholder {%s}\", f.Placeholder))\n\t\t}\n\t\theader.WriteString(record.Render(f.Name, value))\n\t}\n\tvar rest []string\n\tfor name := range links {\n\t\tif !inTemplate[name] {\n\t\t\trest = append(rest, name)\n\t\t}\n\t}\n\tfor name := range opts.Values {\n\t\tif _, isLink := links[name]; isLink || inTemplate[name] {\n\t\t\tpanic(fmt.Sprintf(\"graph: Values has `%s`, which the template or a link already writes\", name))\n\t\t}\n\t\trest = append(rest, name)\n\t}\n\tslices.Sort(rest)\n\tfor _, name := range rest {\n\t\tif v, ok := opts.Values[name]; ok {\n\t\t\theader.WriteString(record.Render(name, v))\n\t\t} else {\n\t\t\theader.WriteString(link(name))\n\t\t}\n\t}\n\theader.WriteString(record.Render(\"created\", record.Date(now.Format(time.DateOnly))))"
+        - file: internal/pinning/pinning.go
+          name: fileEdit.apply
+          lines: "\tif e.revisions != nil {\n\t\tvar entries []record.Out\n\t\tfor _, r := range e.revisions {\n\t\t\tentries = append(entries, r.Out(n))\n\t\t}\n\t\tif v, ok := n.Fields.Get(\"revisions\"); ok {\n\t\t\th.Set(\"revisions\", v.Rewrite(record.List(entries...)))\n\t\t} else {\n\t\t\th.Set(\"revisions\", record.Render(\"revisions\", record.List(entries...)))\n\t\t}\n\t}"
+        - file: internal/pinning/pinning.go
+          name: fileEdit.apply
+          lines: "\tfor _, field := range e.linkFields() {\n\t\tv, _ := n.Fields.Get(field)\n\t\th.Set(field, v.Rewrite(e.linkField(field, v)))\n\t}"
+        - file: schema/types.yaml
+          lines: "    template: |\n      status: proposed\n      progress: todo\n      part_of: []\n      implements: []"
+    - text: '- {to: req_5txk3a, rev: 1, fp: "fp1:c104a2d8d99e"}'
+      basis: enforced
+      proofs:
+        - file: internal/graph/pin.go
+          name: LinkState.Out
+          lines: "\tfields := []record.KV{{Key: \"to\", Val: record.Str(to)}}\n\tif s.Pin != nil {\n\t\tfields = append(fields,\n\t\t\trecord.KV{Key: \"rev\", Val: record.Int(s.Pin.Rev)},\n\t\t\trecord.KV{Key: \"fp\", Val: record.Quoted(s.Pin.FP.String())},\n\t\t)\n\t}"
+        - file: testdata/worked-example/graph/requirement/req_5txk3a.md
+          lines: |-
+            revisions:
+              - rev: 1
+                date: 2026-11-22
+                fp: "fp1:c104a2d8d99e"
+    - text: 'fp: "fp1:cda4ac1c6dfb"'
+      basis: observed
+      proofs:
+        - file: internal/pinning/pinning.go
+          name: Plan.recordRevision
+          lines: |-
+            func (p *Plan) recordRevision(f *graph.File, today string) []graph.Revision {
+            	n := f.Node
+            	rs := slices.Clone(n.Revisions)
+            	cur := &rs[len(rs)-1]
+            	fp := p.fingerprint(f)
+            	switch {
+            	case cur.Implicit:
+            		cur.Implicit, cur.Date, cur.FP = false, today, fp
+            		p.say(f, "write revision 1")
+            	case cur.FP.IsZero():
+            		cur.FP = fp
+            		p.say(f, "record the fingerprint of revision %d", cur.Rev)
+            	case p.refreshUnsealed(f):
+            		return p.edit(f).revisions
+            	default:
+            		return rs
+            	}
+            	p.edit(f).revisions = rs
+            	return rs
+            }
+    - text: The ID is the type's prefix and six random characters.
+      basis: enforced
+      proofs:
+        - file: internal/id/id.go
+          name: New
+          lines: |-
+            // New returns a fresh random ID with the given prefix.
+            func New(prefix string) string {
+            	var b [6]byte
+            	rand.Read(b[:]) // never fails: crypto/rand aborts the program instead
+            	for i := range b {
+            		b[i] = alphabet[b[i]%32]
+            	}
+            	return prefix + "_" + string(b[:])
+            }
+        - file: internal/graph/create.go
+          name: Create
+          lines: "\t\trid := id.New(t.Prefix)"
+    - text: It's also the file's name, in `graph/task/`, and it stays the same when the title changes.
+      basis: enforced
+      proofs:
+        - file: internal/check/check.go
+          name: checker.placement
+          lines: |-
+            func (c *checker) placement(f *graph.File) {
+            	rid := f.Node.ID
+            	if prefix, ok := id.Prefix(rid); !ok {
+            		c.ds.Errorf(f.At(1), "the filename must be an ID such as %s_7k3m9q.md", f.Folder.Prefix)
+            	} else if t := c.reg.ByPrefix(prefix); t == nil {
+            		c.ds.Errorf(f.At(1), "no record type has the prefix `%s_`; records in this folder start with `%s_`", prefix, f.Folder.Prefix)
+            	} else if f.Misplaced() {
+            		c.ds.Errorf(f.At(1), "`%s_` is the prefix of type %s, so this file belongs in graph/%s/", prefix, t.Name, t.Folder())
+            	}
+            	if got := f.Node.Fields.Text("id"); got != "" && got != rid {
+            		c.ds.Errorf(f.At(f.Node.Fields.KeyLine("id")), "the id `%s` doesn't match the filename `%s.md`", got, rid)
+            	}
+            }
+        - file: internal/graph/create.go
+          name: Create
+          lines: "\t\trid := id.New(t.Prefix)\n\t\trel := RecordPath(t, rid)\n\t\tp := filepath.Join(root, filepath.FromSlash(rel))\n\t\terr := publish.File(p, Render(t, rid, title, now, opts))"
+    - text: '`part_of` and `implements` are links.'
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: "      part_of: {to: [initiative], propagates: false}\n      implements: {to: [requirement], propagates: true}"
+    - text: A link's name says what it means, and limits what it can point at.
+      basis: enforced
+      proofs:
+        - file: internal/check/check.go
+          name: checker.target
+          lines: |-
+            func (c *checker) target(e *graph.Edge) {
+            	n := e.Target
+            	switch {
+            	case n == nil:
+            		c.ds.Errorf(e.At.Pos, "`%s` points at `%s`, which doesn't exist%s", e.At.Field, e.To, c.missingHint(e.To))
+            	case !e.Def.Allows(n.Kind) && e.Def.WarnOtherTypes:
+            		c.ds.Warnf(e.At.Pos, "`%s` points at `%s`, which is of type %s; it should point at %s", e.At.Field, e.To, n.Kind.Name, words.OrList(e.Def.To))
+            	case !e.Def.Allows(n.Kind):
+            		c.ds.Errorf(e.At.Pos, "`%s` points at `%s`, which is of type %s; it must point at %s", e.At.Field, e.To, n.Kind.Name, words.OrList(e.Def.To))
+            	}
+            }
+        - file: internal/registry/registry.go
+          name: Edge.Allows
+          lines: |-
+            // Allows reports whether the edge may point at a node of kind k.
+            func (e Edge) Allows(k *Kind) bool {
+            	return slices.Contains(e.To, "any") || slices.Contains(e.To, k.Name) || (k.Document && slices.Contains(e.To, "document"))
+            }
+    - text: 'A task can only implement a requirement, so `mason new` refuses anything else:'
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '      implements: {to: [requirement], propagates: true}'
+        - file: internal/graph/create.go
+          name: Graph.LinkTarget
+          lines: "\tif !e.Allows(n.Kind) {\n\t\tif len(e.To) == 0 {\n\t\t\treturn nil, fmt.Errorf(\"`%s` is of type %s, but %s takes no links\", text, n.Kind.Name, name)\n\t\t}\n\t\treturn nil, fmt.Errorf(\"`%s` is of type %s, but %s takes %s\", text, n.Kind.Name, name, strings.Join(e.To, \" or \"))\n\t}"
+        - file: cmd/mason/new.go
+          name: resolveLinks
+          lines: "\t\tfor _, text := range given {\n\t\t\tn, err := g.LinkTarget(name, typ.Edges[name], text)\n\t\t\tif err != nil {\n\t\t\t\treturn nil, cli.Usagef(\"%s: %v\", flagName, err)\n\t\t\t}"
+    - text: 'mason: --implements: `bel_7k3m9q` is of type belief, but implements takes requirement; see `mason new --help`'
+      basis: enforced
+      proofs:
+        - file: internal/graph/create.go
+          name: Graph.LinkTarget
+          lines: "\t\treturn nil, fmt.Errorf(\"`%s` is of type %s, but %s takes %s\", text, n.Kind.Name, name, strings.Join(e.To, \" or \"))"
+        - file: cmd/mason/new.go
+          name: resolveLinks
+          lines: "\t\t\tn, err := g.LinkTarget(name, typ.Edges[name], text)\n\t\t\tif err != nil {\n\t\t\t\treturn nil, cli.Usagef(\"%s: %v\", flagName, err)\n\t\t\t}"
+    - text: 'subgraph committing["Committing: what people chose to do"]'
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '    layer: committing'
+          copies: 7
+        - file: schema/types.yaml
+          lines: '    layer: committing'
+          copies: 7
+        - file: schema/types.yaml
+          lines: '    layer: committing'
+          copies: 7
+        - file: docs/context-graph/01-model.md
+          name: '## 2. The idea in one picture'
+          lines: '- The **committing layer** records what we chose to do: a PRD (product requirements document) and its requirements, decisions, tasks, and plans broken into steps. These are **commitments**: they aren''t true or false; they''re chosen.'
+    - text: task["<b>Task</b><br>Report unreadable files clearly"]
+      basis: enforced
+      proofs:
+        - file: testdata/worked-example/graph/task/task_9w4hzd.md
+          lines: |-
+            id: task_9w4hzd
+            title: Report unreadable files clearly
+    - text: req["<b>Requirement</b><br>Unreadable files are reported clearly"]
+      basis: enforced
+      proofs:
+        - file: testdata/worked-example/graph/requirement/req_5txk3a.md
+          lines: |-
+            id: req_5txk3a
+            title: Unreadable files are reported clearly
+    - text: decision["<b>Decision</b><br>Reject<br>non-UTF-8 files<br>with a clear error"]
+      basis: enforced
+      proofs:
+        - file: testdata/worked-example/graph/decision/dec_6n1xtb.md
+          lines: |-
+            id: dec_6n1xtb
+            title: Reject non-UTF-8 files with a clear error
+    - text: 'subgraph knowing["Knowing: what people found out or asked"]'
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '    layer: knowing'
+          copies: 9
+        - file: schema/types.yaml
+          lines: '    layer: knowing'
+          copies: 9
+        - file: schema/types.yaml
+          lines: '    layer: knowing'
+          copies: 9
+        - file: docs/context-graph/01-model.md
+          name: '## 2. The idea in one picture'
+          lines: '- The **knowing layer** records what we believe and why. A *source* (a person, an AI agent, a document made outside our records or one we wrote) gives us *evidence* (a verbatim quote or observation), recorded during an *activity* such as an agent''s session. Evidence supports *beliefs* (claims we currently hold). Gaps are *questions*, each with *options* for answering it.'
+    - text: belief["<b>Belief</b><br>validate doesn't handle<br>non-UTF-8 input"]
+      basis: enforced
+      proofs:
+        - file: testdata/worked-example/graph/belief/bel_7k3m9q.md
+          lines: |-
+            id: bel_7k3m9q
+            title: validate doesn't handle non-UTF-8 input
+    - text: question["<b>Question</b><br>How should validate treat<br>non-UTF-8 files?"]
+      basis: enforced
+      proofs:
+        - file: testdata/worked-example/graph/question/q_3fz8km.md
+          lines: |-
+            id: q_3fz8km
+            title: How should validate treat non-UTF-8 files?
+    - text: evidence["<b>Evidence</b><br>validate fails on a Latin-1 file"]
+      basis: enforced
+      proofs:
+        - file: testdata/worked-example/graph/evidence/ev_p4n2xa.md
+          lines: |-
+            id: ev_p4n2xa
+            title: validate fails on a Latin-1 file
+    - text: newtask -->|implements| req
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '      implements: {to: [requirement], propagates: true}'
+    - text: task -->|implements| req
+      basis: enforced
+      proofs:
+        - file: testdata/worked-example/graph/task/task_9w4hzd.md
+          lines: 'implements: [req_5txk3a]'
+    - text: task -->|relies on| belief
+      basis: enforced
+      proofs:
+        - file: testdata/worked-example/graph/task/task_9w4hzd.md
+          lines: 'relies_on: [bel_7k3m9q]'
+    - text: decision -->|relies on| belief
+      basis: enforced
+      proofs:
+        - file: testdata/worked-example/graph/decision/dec_6n1xtb.md
+          lines: 'relies_on: [bel_7k3m9q]'
+    - text: decision -->|answers| question
+      basis: enforced
+      proofs:
+        - file: testdata/worked-example/graph/decision/dec_6n1xtb.md
+          lines: 'answers: q_3fz8km'
+    - text: belief -->|support| evidence
+      basis: enforced
+      proofs:
+        - file: testdata/worked-example/graph/belief/bel_7k3m9q.md
+          lines: |-
+            support:
+              - {id: s1, evidence: ev_p4n2xa, direction: supports}
+    - text: The requirement's file doesn't mention our task, but `mason show req_5txk3a` lists it, because `mason` reads all the records and matches the links up.
+      basis: enforced
+      proofs:
+        - file: internal/graph/load.go
+          name: LoadWith
+          lines: "\tif err := l.readAll(filepath.Join(root, Dir)); err != nil {\n\t\treturn nil, nil, err\n\t}\n\tfor _, f := range l.g.Files {\n\t\tl.addNodes(f)\n\t}\n\tfor _, f := range l.g.Files {\n\t\tl.addAliases(f)\n\t}\n\tfor _, f := range l.g.Files {\n\t\tl.addEdges(f.Node)\n\t\tfor _, c := range f.Node.Children {\n\t\t\tl.addEdges(c)\n\t\t}\n\t}\n\tfor _, e := range l.g.Edges {\n\t\te.From.Outgoing = append(e.From.Outgoing, e)\n\t\tif e.Target = l.g.Resolve(e.To); e.Target != nil {\n\t\t\te.Target.Incoming = append(e.Target.Incoming, e)\n\t\t}\n\t}"
+        - file: cmd/mason/query.go
+          name: showCmd
+          lines: "\t\t\t\tprintLinks(w, f, \"links in:\", d.In)"
+    - text: A belief can turn out to be false.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '    fallen: [incorrect, insufficient]'
+        - file: docs/context-graph/01-model.md
+          name: '## 2. The idea in one picture'
+          lines: 2. **A belief is re-checked.** If the new evidence shows the claim is false, the belief becomes `incorrect`. If it only weakens the support, the belief may become `insufficient`, or nothing happens.
+    - text: A decision can't be false, but the reason for it can fall away, and then somebody should look at it again.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '      relies_on: {to: [belief], propagates: true}'
+          copies: 5
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: "\tswitch {\n\tcase e.Target.Type().IsFallen(e.Target.Status()):\n\t\tc |= Reopens\n\tcase !e.Target.InForce():\n\t\tc |= Orphaned\n\t}"
+        - file: docs/context-graph/01-model.md
+          name: '## 2. The idea in one picture'
+          lines: '- The **committing layer** records what we chose to do: a PRD (product requirements document) and its requirements, decisions, tasks, and plans broken into steps. These are **commitments**: they aren''t true or false; they''re chosen.'
+        - file: docs/context-graph/01-model.md
+          name: '## 2. The idea in one picture'
+          lines: 3. **Invalidation travels up.** When a belief falls, find the commitments that named it as load-bearing. Revise at the highest affected level.
+    - text: '`mason new` writes only the ID in a link.'
+      basis: enforced
+      proofs:
+        - file: internal/graph/create.go
+          name: Render
+          lines: "\tlink := func(name string) string {\n\t\tids := links[name]\n\t\tswitch {\n\t\tcase len(ids) == 0:\n\t\t\treturn \"\"\n\t\tcase t.SingleLink(name):\n\t\t\treturn record.Render(name, record.Str(ids[0]))\n\t\t}\n\t\titems := make([]record.Out, len(ids))\n\t\tfor i, id := range ids {\n\t\t\titems[i] = record.Str(id)\n\t\t}\n\t\treturn record.Render(name, record.List(items...))\n\t}"
+    - text: '`mason sync` adds the rest.'
+      basis: enforced
+      proofs:
+        - file: internal/pinning/pinning.go
+          name: Sync
+          lines: "\tfor _, e := range g.Edges {\n\t\tif e.Pinnable() && !broken[e.From.File.Path] && !broken[e.Target.File.Path] && !unwritten[e.From.File] {\n\t\t\tp.pin(e, revs[e.Target])\n\t\t}\n\t}"
+        - file: internal/pinning/pinning.go
+          name: Plan.pin
+          lines: "\t\tfe := p.edit(f)\n\t\tls := fe.link(e)\n\t\tls.Pin = &graph.Pin{Rev: r.Rev, FP: r.FP}\n\t\tfe.links[e] = ls\n\t\tp.say(f, \"pin `%s` to %s@r%d%s\", at, e.Target.ID, r.Rev, why)"
+    - text: new["<b>mason new</b><br>writes the header and a template"]:::mason
+      basis: enforced
+      proofs:
+        - file: internal/graph/create.go
+          name: Render
+          lines: "\tvar header strings.Builder\n\theader.WriteString(record.Render(\"id\", record.Str(rid)))\n\theader.WriteString(record.Render(\"title\", record.Str(title)))\n\tinTemplate := map[string]bool{}\n\tfor _, f := range t.Template {\n\t\tinTemplate[f.Name] = true\n\t\tif _, ok := links[f.Name]; ok {\n\t\t\theader.WriteString(link(f.Name))\n\t\t\tcontinue\n\t\t}\n\t\tvalue := f.Value\n\t\tswitch f.Placeholder {\n\t\tcase \"\": // a fixed value\n\t\tcase registry.PlaceholderTitle:\n\t\t\tvalue = record.Str(title)\n\t\tcase registry.PlaceholderSlug:\n\t\t\tvalue = record.Str(slug(title, rid))\n\t\tcase registry.PlaceholderToday:\n\t\t\tvalue = record.Date(now.Format(time.DateOnly))\n\t\tcase registry.PlaceholderNow:\n\t\t\tvalue = record.Date(now.Format(time.RFC3339))\n\t\tdefault:\n\t\t\tpanic(fmt.Sprintf(\"graph: no value for placeholder {%s}\", f.Placeholder))\n\t\t}\n\t\theader.WriteString(record.Render(f.Name, value))\n\t}\n\tvar rest []string\n\tfor name := range links {\n\t\tif !inTemplate[name] {\n\t\t\trest = append(rest, name)\n\t\t}\n\t}\n\tfor name := range opts.Values {\n\t\tif _, isLink := links[name]; isLink || inTemplate[name] {\n\t\t\tpanic(fmt.Sprintf(\"graph: Values has `%s`, which the template or a link already writes\", name))\n\t\t}\n\t\trest = append(rest, name)\n\t}\n\tslices.Sort(rest)\n\tfor _, name := range rest {\n\t\tif v, ok := opts.Values[name]; ok {\n\t\t\theader.WriteString(record.Render(name, v))\n\t\t} else {\n\t\t\theader.WriteString(link(name))\n\t\t}\n\t}\n\theader.WriteString(record.Render(\"created\", record.Date(now.Format(time.DateOnly))))\n\n\tbody := t.Body\n\tif opts.Body != \"\" {\n\t\tbody = strings.TrimRight(opts.Body, \"\\n\") + \"\\n\"\n\t}\n\tbody = withEmptyList(t, body)\n\tvar b strings.Builder\n\tb.WriteString(\"---\\n\" + header.String() + \"---\\n\")\n\tif body != \"\" {\n\t\tb.WriteString(\"\\n\" + body)\n\t}\n\treturn b.String()"
+    - text: sync["<b>mason sync</b><br>records revisions, and which one a link was made to"]:::mason
+      basis: enforced
+      proofs:
+        - file: internal/pinning/pinning.go
+          name: Plan.recordRevision
+          lines: |-
+            func (p *Plan) recordRevision(f *graph.File, today string) []graph.Revision {
+            	n := f.Node
+            	rs := slices.Clone(n.Revisions)
+            	cur := &rs[len(rs)-1]
+            	fp := p.fingerprint(f)
+            	switch {
+            	case cur.Implicit:
+            		cur.Implicit, cur.Date, cur.FP = false, today, fp
+            		p.say(f, "write revision 1")
+            	case cur.FP.IsZero():
+            		cur.FP = fp
+            		p.say(f, "record the fingerprint of revision %d", cur.Rev)
+            	case p.refreshUnsealed(f):
+            		return p.edit(f).revisions
+            	default:
+            		return rs
+            	}
+            	p.edit(f).revisions = rs
+            	return rs
+            }
+        - file: internal/pinning/pinning.go
+          name: Plan.pin
+          lines: "\t\tfe := p.edit(f)\n\t\tls := fe.link(e)\n\t\tls.Pin = &graph.Pin{Rev: r.Rev, FP: r.FP}\n\t\tfe.links[e] = ls\n\t\tp.say(f, \"pin `%s` to %s@r%d%s\", at, e.Target.ID, r.Rev, why)"
+    - text: validate["<b>mason validate</b><br>reads every record, changes nothing"]:::mason
+      basis: enforced
+      proofs:
+        - file: cmd/mason/validate.go
+          hash: c5fea09fb6d8a36b
+        - file: internal/check/check.go
+          name: Run
+          lines: |-
+            // Run loads the graph at root and checks it.
+            func Run(root string, reg *registry.Registry, allowed graph.Allowed) (*Result, error) {
+            	g, ds, err := graph.Load(root, reg, allowed)
+            	if err != nil {
+            		return nil, err
+            	}
+            	return Graph(g, ds, reg), nil
+            }
+    - text: error["<b>Error</b><br>unknown field, broken link, missing heading"]
+      basis: enforced
+      proofs:
+        - file: internal/check/shape.go
+          name: checker.schemaError
+          lines: "\tif k, ok := e.ErrorKind.(*kind.AdditionalProperties); ok {\n\t\tfor _, name := range k.Properties {\n\t\t\tc.ds.Errorf(f.At(f.Node.Fields.LineOf(fl.at.Field(name))), \"%s\", unknownField(fl, name))\n\t\t}\n\t\treturn\n\t}"
+        - file: internal/check/check.go
+          name: checker.target
+          lines: "\tcase n == nil:\n\t\tc.ds.Errorf(e.At.Pos, \"`%s` points at `%s`, which doesn't exist%s\", e.At.Field, e.To, c.missingHint(e.To))"
+        - file: internal/check/sections.go
+          name: checker.sections
+          lines: |-
+            func (c *checker) sections(f *graph.File) {
+            	if len(f.Type.Sections) == 0 || f.Misplaced() || f.Record == nil || !f.Node.Unfinished() {
+            		return
+            	}
+            	for _, name := range f.Node.MissingSections() {
+            		c.ds.Contentf(f.At(f.Record.BodyLine), "the %s has no `## %s` section; add it", strings.ReplaceAll(f.Type.Name, "_", " "), name)
+            	}
+            }
+    - text: warning["<b>Warning</b><br>two beliefs that make the same claim"]
+      basis: enforced
+      proofs:
+        - file: internal/check/check.go
+          name: checker.duplicates
+          lines: |-
+            func (c *checker) duplicates() {
+            	first := map[string]*graph.File{}
+            	for _, f := range c.g.Files {
+            		id, ok := f.Node.Identity()
+            		if !ok {
+            			continue
+            		}
+            		if earlier := first[id.Key]; earlier != nil {
+            			c.ds.Warnf(id.At, "same %s as %s; if they're the same thing, use that record instead", andList(id.Fields), earlier.Node.ID)
+            		} else {
+            			first[id.Key] = f
+            		}
+            	}
+            }
+        - file: schema/types.yaml
+          lines: '    identity: [claim]'
+    - text: silent["<b>Says nothing</b><br>nonsense text, link to the wrong requirement"]
+      basis: enforced
+      proofs:
+        - file: internal/check/check.go
+          hash: 913c5649090aab2a
+        - file: internal/check/sections.go
+          hash: 5d823995bc2d68da
+    - text: new --> write --> sync --> validate
+      basis: told
+      proofs:
+        - file: plugins/core/skills/new-task/SKILL.md
+          name: '# New task'
+          lines: |-
+            3. Run `mason new task --title "<title>"`. In a named session it also links the task to the session's activity (`generated_by`), as for a finding. Leave out `--initiative` and `--generated-by`. It files the task under the session's initiative, so leave out `--part-of` unless the user names a different initiative; then pass that one's slug. Add `--implements <requirement>` when the user names a requirement, and `--blocked-by <record>` for each record the task waits on (repeatable). A blocker that has no progress, such as a question or a decision, keeps the task blocked; to wait on a question, block on the task that settles it. `mason new task --help` lists every link flag.
+            4. Edit the body the template wrote. Replace each italic guide line with content:
+               - `## Intent`: what will be true when it is done, and who it is for. What, not how.
+               - `## Value`: why it is worth doing.
+               - `## Scope`: In and Out lists, with each Out's reason.
+               - `## Acceptance criteria`: Gherkin scenarios in the gherkin block, each something a person or agent can observe, naming no type, package or file.
+               - `## Notes`: only what the builder needs that the criteria can't say. Delete the section if empty.
+
+               Leave a section empty rather than guess, and ask the user for what's missing.
+
+               Keep how the task was shaped (quotes, options weighed, why) out of the task. Put a decision (`loremason:record-decision` skill, proposed, for the user to accept) or a finding (`loremason:record-finding` skill) in its place, and link it with `mentions`.
+            5. Run `mason sync`, then `mason validate`. Fix what it reports about the record you just wrote. Report any other error without editing those records.
+    - text: It leaves alone a file that still has only the template in it, and most files that have an error.
+      basis: enforced
+      proofs:
+        - file: internal/pinning/pinning.go
+          name: Sync
+          lines: "\tfor _, f := range g.Files {\n\t\tif broken[f.Path] {\n\t\t\tp.Skipped = append(p.Skipped, f.Path)\n\t\t\tcontinue\n\t\t}\n\t\tif f.Node.Unwritten() {\n\t\t\tunwritten[f] = true\n\t\t\tp.warn(f, \"%s is still the template `mason new` wrote; write it, then run mason sync\", f.Node.ID)\n\t\t\tcontinue\n\t\t}"
+        - file: internal/check/check.go
+          name: Result.Broken
+          lines: |-
+            // Broken returns the paths of the files that have errors, not just
+            // warnings, errors that `mason sync` repairs, or content errors in the body (a
+            // missing section, or a promoted task holding more than its link), which the
+            // author fixes with `mason revise` and `mason sync`. Tools that write leave
+            // these files alone.
+            func (r *Result) Broken() map[string]bool {
+            	broken := map[string]bool{}
+            	for _, d := range r.Diagnostics {
+            		if d.Severity == diag.Error {
+            			broken[d.Path] = true
+            		}
+            	}
+            	return broken
+            }
+        - file: internal/diag/diag.go
+          lines: |-
+            const (
+            	Error   Severity = iota // keeps tools that write away from the file
+            	Fixable                 // an error that `mason sync` repairs, so it doesn't keep sync from the file
+            	Content                 // an error in a record's body that fails validate but doesn't keep tools that write away from the file, so the author can still revise and sync it
+            	Warning
+            )
+    - text: An unknown field is an error because it may be a misspelt link.
+      basis: enforced
+      proofs:
+        - file: internal/check/shape.go
+          name: checker.schemaError
+          lines: "\tif k, ok := e.ErrorKind.(*kind.AdditionalProperties); ok {\n\t\tfor _, name := range k.Properties {\n\t\t\tc.ds.Errorf(f.At(f.Node.Fields.LineOf(fl.at.Field(name))), \"%s\", unknownField(fl, name))\n\t\t}\n\t\treturn\n\t}"
+        - file: docs/context-graph/03-implementation.md
+          name: '## 3. Schemas'
+          lines: 'Why strict: a warning lets a typo such as `relies_om` silently drop a dependency, and then invalidation never reaches that record. Warnings that are usually harmless also teach people to ignore them. The free-form area keeps experiments possible without forking the schemas. Kubernetes works the same way, with strict fields beside free-form labels and annotations.'
+    - text: If `implemets` were let through, a change to the requirement would never reach the task.
+      basis: enforced
+      proofs:
+        - file: internal/graph/load.go
+          name: loader.addEdges
+          lines: "\tfor _, name := range slices.Sorted(maps.Keys(defs)) {\n\t\tvalue, _ := from.Fields.Get(name)\n\t\tfor _, item := range value.Items() {"
+        - file: docs/context-graph/03-implementation.md
+          name: '## 3. Schemas'
+          lines: 'Why strict: a warning lets a typo such as `relies_om` silently drop a dependency, and then invalidation never reaches that record. Warnings that are usually harmless also teach people to ignore them. The free-form area keeps experiments possible without forking the schemas. Kubernetes works the same way, with strict fields beside free-form labels and annotations.'
+    - text: Fields of your own go under `extra`, where nothing is checked.
+      basis: enforced
+      proofs:
+        - file: schema/common.json
+          lines: "    \"extra\": {\n      \"description\": \"a map of unchecked fields\",\n      \"type\": \"object\"\n    },"
+        - file: internal/check/shape.go
+          name: unknownField
+          lines: "\tcase topLevel:\n\t\thint = \"; fields the schema doesn't know go under `extra`\""
+    - text: We replaced the task's acceptance criteria with "Bananas.", and `mason validate` found nothing wrong.
+      basis: observed
+      proofs:
+        - file: internal/check/sections.go
+          hash: 5d823995bc2d68da
+        - file: internal/check/check.go
+          hash: 913c5649090aab2a
+    - text: 'It doesn''t list work that''s out of date either: `mason stale` does.'
+      basis: enforced
+      proofs:
+        - file: internal/check/check.go
+          hash: 913c5649090aab2a
+        - file: internal/check/revisions.go
+          hash: ce2b11eb38dd6daf
+        - file: cmd/mason/validate.go
+          hash: c5fea09fb6d8a36b
+        - file: cmd/mason/query.go
+          name: staleCmd
+          lines: |-
+            var staleCmd = &cli.Command{
+            	Name:    "stale",
+            	Summary: "list the links that need a re-check, grouped by the record that changed: stale pins, reopened or orphaned commitments, doubted beliefs, sources acknowledged again",
+            	Setup: func(*flag.FlagSet) cli.Action {
+            		return query(func(x *index.Index, _ []string, w io.Writer) error {
+            			changes, err := x.Stale()
+            			printRechecks(w, recordFormat{}, changes, "")
+            			return err
+            		})
+            	},
+            }
+    - text: The skills that write records tell Claude to run both commands.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/capture-question/SKILL.md
+          name: '# Capture questions'
+          lines: 4. Run `mason sync`, then `mason validate`. Fix what it reports about the record you just wrote. Report any other error without editing those records.
+        - file: plugins/core/skills/record-decision/SKILL.md
+          name: '# Record a decision'
+          lines: 8. Run `mason sync`, then `mason validate`. Fix what it reports about the record you just wrote. Report any other error without editing those records.
+        - file: plugins/core/skills/record-finding/SKILL.md
+          name: '# Record a finding'
+          lines: 4. Run `mason sync`, then `mason validate`. Fix what it reports about the record you just wrote. Report any other error without editing those records.
+        - file: plugins/core/skills/capture-idea/SKILL.md
+          name: '# Capture an idea'
+          lines: 5. Run `mason sync`, then `mason validate`. Fix what it reports about the record you just wrote. Report any other error without editing those records.
+        - file: plugins/core/skills/new-task/SKILL.md
+          name: '# New task'
+          lines: 5. Run `mason sync`, then `mason validate`. Fix what it reports about the record you just wrote. Report any other error without editing those records.
+        - file: plugins/core/skills/new-initiative/SKILL.md
+          name: '# New initiative'
+          lines: 4. Run `mason sync`, then `mason validate`. Fix what it reports about the record you just wrote. Report any other error without editing those records.
+        - file: plugins/core/skills/draft-prd/SKILL.md
+          name: '## 4. Record what the person agrees to'
+          lines: Then run `mason sync` and `mason validate`, and fix what they report about the records the run wrote.
+        - file: plugins/foreman/agents/task-drafter.md
+          name: '## Finish'
+          lines: Run `mason sync`, then `mason validate`. Fix only what it reports about this record; report anything else.
+    - text: Nothing runs them when you edit a file by hand.
+      basis: enforced
+      proofs:
+        - file: plugins/core/hooks/hooks.json
+          hash: f5dc25d886267218
+        - file: plugins/core/hooks/session-start
+          hash: 30a4566b02dc7567
+    - text: '| One deleted a record, the other linked to it | Merges | `mason validate` |'
+      basis: enforced
+      proofs:
+        - file: internal/check/check.go
+          name: checker.target
+          lines: |-
+            func (c *checker) target(e *graph.Edge) {
+            	n := e.Target
+            	switch {
+            	case n == nil:
+            		c.ds.Errorf(e.At.Pos, "`%s` points at `%s`, which doesn't exist%s", e.At.Field, e.To, c.missingHint(e.To))
+        - file: internal/graph/load.go
+          name: LoadWith
+          lines: "\tfor _, e := range l.g.Edges {\n\t\te.From.Outgoing = append(e.From.Outgoing, e)\n\t\tif e.Target = l.g.Resolve(e.To); e.Target != nil {\n\t\t\te.Target.Incoming = append(e.Target.Incoming, e)\n\t\t}\n\t}"
+    - text: '| One made a breaking change to a requirement, the other added a task for the old version | Merges | `mason stale` |'
+      basis: enforced
+      proofs:
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: "\tif e.State.Pin != nil && e.Target.Current() != nil &&\n\t\t(e.State.Pin.Rev != e.Target.Current().Rev || e.State.Pin.FP != e.Target.Fingerprint()) {\n\t\tc |= Stale\n\t}"
+        - file: internal/graph/create.go
+          name: Create
+          lines: "\t\trid := id.New(t.Prefix)\n\t\trel := RecordPath(t, rid)\n\t\tp := filepath.Join(root, filepath.FromSlash(rel))\n\t\terr := publish.File(p, Render(t, rid, title, now, opts))"
+        - file: cmd/mason/query.go
+          name: staleCmd
+          lines: |-
+            var staleCmd = &cli.Command{
+            	Name:    "stale",
+            	Summary: "list the links that need a re-check, grouped by the record that changed: stale pins, reopened or orphaned commitments, doubted beliefs, sources acknowledged again",
+            	Setup: func(*flag.FlagSet) cli.Action {
+            		return query(func(x *index.Index, _ []string, w io.Writer) error {
+            			changes, err := x.Stale()
+            			printRechecks(w, recordFormat{}, changes, "")
+            			return err
+            		})
+            	},
+            }
+    - text: Commands that write to the records take turns by locking the workspace.
+      basis: enforced
+      proofs:
+        - file: internal/workspace/lock.go
+          name: Workspace.Lock
+          lines: |-
+            func (w *Workspace) Lock() (unlock func(), err error) {
+            	path := filepath.Join(w.Root, marker, lockName)
+            	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o644)
+            	if errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS) {
+            		return func() {}, nil // no process can write here, so there is nothing to exclude
+            	}
+            	if err != nil {
+            		return nil, fmt.Errorf("the workspace can't be written, since its lock %s can't be opened: %w", path, err)
+            	}
+            	if err := lockFile(f); err != nil {
+            		f.Close()
+            		return nil, fmt.Errorf("locking %s: %w", path, err)
+            	}
+            	released := false
+            	return func() {
+            		if released {
+            			return
+            		}
+            		released = true
+            		unlockFile(f)
+            		f.Close()
+            	}, nil
+            }
+        - file: cmd/mason/sync.go
+          name: newSyncCmd
+          lines: "\t\t\t\tif !*dryRun {\n\t\t\t\t\tunlock, err := w.Lock()\n\t\t\t\t\tif err != nil {\n\t\t\t\t\t\treturn err\n\t\t\t\t\t}\n\t\t\t\t\tdefer unlock()\n\t\t\t\t}"
+        - file: cmd/mason/sync.go
+          name: reviseCmd
+          lines: "\t\t\tunlock, err := w.Lock()\n\t\t\tif err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t\tdefer unlock()"
+        - file: cmd/mason/new.go
+          name: newCmd
+          lines: "\t\t\tunlock, err := w.Lock()\n\t\t\tif err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t\tdefer unlock()"
+        - file: cmd/mason/status.go
+          name: setRecords
+          lines: "\tunlock, err := w.Lock()\n\tif err != nil {\n\t\treturn err\n\t}\n\tdefer unlock()"
+    - text: The lock doesn't cover an editor, so if sync notices that a file changed while it was working, it writes nothing and asks to be run again.
+      basis: enforced
+      proofs:
+        - file: internal/pinning/pinning.go
+          name: Prepared.Commit
+          lines: "\tvar changed ChangedError\n\tfor _, s := range st {\n\t\tnow, err := os.ReadFile(s.real)\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif sha256.Sum256(now) != s.file.Sum {\n\t\t\tchanged.Paths = append(changed.Paths, s.file.Path)\n\t\t}\n\t}\n\tif len(changed.Paths) > 0 {\n\t\treturn &changed\n\t}\n\tfor _, s := range st {\n\t\tif err := os.Rename(s.tmp, s.real); err != nil {\n\t\t\treturn err\n\t\t}\n\t}"
+        - file: internal/pinning/pinning.go
+          name: ChangedError.Error
+          lines: |-
+            func (e *ChangedError) Error() string {
+            	var lines []string
+            	for _, p := range e.Paths {
+            		lines = append(lines, p+": changed while the command ran; nothing written, run it again")
+            	}
+            	return strings.Join(lines, "\n")
+            }
+        - file: internal/workspace/lock.go
+          name: Workspace.Lock
+          lines: |-
+            // Lock takes the workspace's write lock, an advisory lock the operating
+            // system holds on .loremason/lock, and waits until no other process holds
+            // it. Commands that write hold it from before they read the graph to after
+            // their last write, so they run one at a time; commands that only read don't
+            // take it. The returned function releases the lock, and may be called more
+            // than once. The lock is also released if the process ends.
+    - text: What a task is comes mostly from two files, which are built into `mason`.
+      basis: enforced
+      proofs:
+        - file: schema/embed.go
+          name: FS
+          lines: |-
+            //go:embed types.yaml *.json
+            var FS embed.FS
+        - file: cmd/mason/types.go
+          name: loadTypes
+          lines: |-
+            var loadTypes = sync.OnceValues(func() (*registry.Registry, error) {
+            	return registry.Parse(schema.FS, packs...)
+            })
+        - file: schema/types.yaml
+          lines: "  task:\n    prefix: task\n    layer: committing\n    closed: [rejected, deprecated, superseded]\n    outdated_links: {edge: mentions, to: decision, status: [superseded]}\n    requires_link: {edge: implements, scope_has: prd}\n    revisable: true\n    revisions_inline: false\n    meaning: [title, body]\n    status_set_field: status_set\n    sections: [Intent, Value, Scope, Acceptance criteria]\n    ready_sections: [Intent, Acceptance criteria]\n    optional_sections: [Notes]\n    progress: {field: progress, done: [done]}\n    tracked_by: tracked_in\n    session_attached: true\n    code_model: {type: plan, edge: derived_from}\n    edges:\n      part_of: {to: [initiative], propagates: false}\n      implements: {to: [requirement], propagates: true}\n      covers: {to: [finding], propagates: true}\n      generated_by: {to: [activity], propagates: false}\n      blocked_by: {to: [any], propagates: false}\n      relies_on: {to: [belief], propagates: true}\n      tracked_in: {to: [artifact], propagates: false}\n    template: |\n      status: proposed\n      progress: todo\n      part_of: []\n      implements: []\n    body: |\n      ## Intent\n\n      _What will be true when this is done, and who it is for. Say what, not how._\n\n      ## Value\n\n      _Why it is worth doing: what it makes possible, or what goes wrong without it._\n\n      ## Scope\n\n      _What is in and what is out. Give each out its reason._\n\n      - **In:**\n      - **Out:**\n\n      ## Acceptance criteria\n\n      _Gherkin scenarios someone can check by watching the behaviour. Name no types, packages or files._\n\n      ```gherkin\n      Feature: <what the task delivers>\n\n        Scenario: <one observable behaviour>\n          Given <the starting state>\n          When <what someone does>\n          Then <what they can see>\n      ```\n\n      ## Notes\n\n      _Only what the builder needs that the criteria can't say. Delete this section if there is nothing for it._"
+    - text: json["<b>schema/task.json</b><br>the fields, and what each can hold"]
+      basis: enforced
+      proofs:
+        - file: schema/task.json
+          lines: "  \"properties\": {\n    \"id\": {\n      \"$ref\": \"common.json#/$defs/id\"\n    },\n    \"title\": {\n      \"$ref\": \"common.json#/$defs/line\"\n    },\n    \"status\": {\n      \"$ref\": \"common.json#/$defs/maturity\"\n    },\n    \"progress\": {\n      \"description\": \"how far the work has got; a task without it is todo\",\n      \"enum\": [\n        \"todo\",\n        \"in_progress\",\n        \"blocked\",\n        \"done\"\n      ],\n      \"default\": \"todo\"\n    },"
+    - text: yaml["<b>schema/types.yaml</b><br>links, headings and template"]
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '    sections: [Intent, Value, Scope, Acceptance criteria]'
+        - file: schema/types.yaml
+          lines: "    edges:\n      part_of: {to: [initiative], propagates: false}\n      implements: {to: [requirement], propagates: true}\n      covers: {to: [finding], propagates: true}\n      generated_by: {to: [activity], propagates: false}\n      blocked_by: {to: [any], propagates: false}\n      relies_on: {to: [belief], propagates: true}\n      tracked_in: {to: [artifact], propagates: false}\n    template: |\n      status: proposed\n      progress: todo\n      part_of: []\n      implements: []\n    body: |\n      ## Intent\n\n      _What will be true when this is done, and who it is for. Say what, not how._\n\n      ## Value\n\n      _Why it is worth doing: what it makes possible, or what goes wrong without it._\n\n      ## Scope\n\n      _What is in and what is out. Give each out its reason._\n\n      - **In:**\n      - **Out:**\n\n      ## Acceptance criteria\n\n      _Gherkin scenarios someone can check by watching the behaviour. Name no types, packages or files._\n\n      ```gherkin\n      Feature: <what the task delivers>\n\n        Scenario: <one observable behaviour>\n          Given <the starting state>\n          When <what someone does>\n          Then <what they can see>\n      ```"
+    - text: pack["<b>packs/sparky/schema</b><br>the same, for sparky's own type"]
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/types.yaml
+          lines: |-
+            types:
+              chain:
+                prefix: chain
+                layer: committing
+                revisable: true
+                revisions_inline: false
+                meaning: [title, current, accepts, elements, body]
+                shown: [current]
+                edges:
+                  part_of: {to: [initiative], propagates: false}
+                subrecords:
+                  elements:
+                    type: element
+        - file: internal/registry/pack.go
+          name: Pack
+          lines: |-
+            // Pack is one type pack's schema: a types.yaml that declares only `types:`, and
+            // one JSON Schema per type named for its folder (chain.json) at
+            // PackBaseURL(Name). Name is lowercase letters, such as sparky.
+            type Pack struct {
+            	Name string
+            	FS   fs.FS
+            }
+    - text: mason["<b>mason</b><br>has them all built in"]:::mason
+      basis: enforced
+      proofs:
+        - file: cmd/mason/types.go
+          lines: |-
+            // packs are the type packs built into mason: their schemas, never their
+            // commands. Pack commands live in their own binaries.
+            var packs = []registry.Pack{sparkyschema.Pack}
+
+            // loadTypes builds the one registry the commands use: the core's types and
+            // every pack's. A test stands in another.
+            var loadTypes = sync.OnceValues(func() (*registry.Registry, error) {
+            	return registry.Parse(schema.FS, packs...)
+            })
+        - file: schema/embed.go
+          name: FS
+          lines: |-
+            //go:embed types.yaml *.json
+            var FS embed.FS
+    - text: new["<b>mason new</b><br>its flags and template"]:::mason
+      basis: enforced
+      proofs:
+        - file: cmd/mason/new.go
+          name: newCmd
+          lines: "\t\t// A flag for each edge of the type, so a link is made as the record\n\t\t// is. An unknown type has none: the action reports it.\n\t\tlinks := map[string]*refs{}\n\t\ttyp, typErr := reg.Find(first)\n\t\tif typ != nil {\n\t\t\tfor _, name := range slices.Sorted(maps.Keys(typ.Edges)) {\n\t\t\t\tr := &refs{}\n\t\t\t\tlinks[name] = r\n\t\t\t\tagain := \"; repeatable\"\n\t\t\t\tswitch most := typ.MaxLinks(name); {\n\t\t\t\tcase most == 1:\n\t\t\t\t\tagain = \"; once\" // its field holds one link\n\t\t\t\tcase most > 1:\n\t\t\t\t\tagain = fmt.Sprintf(\"; up to %d times\", most)\n\t\t\t\t}\n\t\t\t\tusage := fmt.Sprintf(\"a `record` to link along %s, one of %s%s%s\", name, strings.Join(typ.Edges[name].To, \", \"), again, slugNote(reg, typ.Edges[name]))\n\t\t\t\tif name == typ.TrackedBy {\n\t\t\t\t\tusage = \"\" // refused below, so not offered: only `mason hollow` links a tracked record to its issue\n\t\t\t\t}\n\t\t\t\tfs.Var(r, edgeFlag(name), usage)\n\t\t\t}"
+        - file: internal/graph/create.go
+          name: Render
+          lines: "\tfor _, f := range t.Template {\n\t\tinTemplate[f.Name] = true\n\t\tif _, ok := links[f.Name]; ok {\n\t\t\theader.WriteString(link(f.Name))\n\t\t\tcontinue\n\t\t}\n\t\tvalue := f.Value\n\t\tswitch f.Placeholder {\n\t\tcase \"\": // a fixed value\n\t\tcase registry.PlaceholderTitle:\n\t\t\tvalue = record.Str(title)\n\t\tcase registry.PlaceholderSlug:\n\t\t\tvalue = record.Str(slug(title, rid))\n\t\tcase registry.PlaceholderToday:\n\t\t\tvalue = record.Date(now.Format(time.DateOnly))\n\t\tcase registry.PlaceholderNow:\n\t\t\tvalue = record.Date(now.Format(time.RFC3339))\n\t\tdefault:\n\t\t\tpanic(fmt.Sprintf(\"graph: no value for placeholder {%s}\", f.Placeholder))\n\t\t}\n\t\theader.WriteString(record.Render(f.Name, value))\n\t}"
+        - file: internal/graph/create.go
+          name: Render
+          lines: "\tbody := t.Body\n\tif opts.Body != \"\" {\n\t\tbody = strings.TrimRight(opts.Body, \"\\n\") + \"\\n\"\n\t}\n\tbody = withEmptyList(t, body)"
+    - text: validate["<b>mason validate</b><br>what it reports"]:::mason
+      basis: enforced
+      proofs:
+        - file: internal/check/shape.go
+          name: checker.shape
+          lines: |-
+            func (c *checker) shape(f *graph.File) {
+            	if f.Record == nil || f.Record.Data == nil || f.Misplaced() {
+            		return // reading the file, or placement, has already said why
+            	}
+            	var invalid *jsonschema.ValidationError
+            	if errors.As(f.Type.Validate(f.Record.Data), &invalid) {
+            		for _, leaf := range leaves(invalid) {
+            			c.schemaError(f, leaf)
+            		}
+            	}
+            }
+        - file: internal/check/check.go
+          name: checker.target
+          lines: "\tcase !e.Def.Allows(n.Kind) && e.Def.WarnOtherTypes:\n\t\tc.ds.Warnf(e.At.Pos, \"`%s` points at `%s`, which is of type %s; it should point at %s\", e.At.Field, e.To, n.Kind.Name, words.OrList(e.Def.To))\n\tcase !e.Def.Allows(n.Kind):\n\t\tc.ds.Errorf(e.At.Pos, \"`%s` points at `%s`, which is of type %s; it must point at %s\", e.At.Field, e.To, n.Kind.Name, words.OrList(e.Def.To))"
+        - file: internal/check/sections.go
+          name: checker.sections
+          lines: |-
+            func (c *checker) sections(f *graph.File) {
+            	if len(f.Type.Sections) == 0 || f.Misplaced() || f.Record == nil || !f.Node.Unfinished() {
+            		return
+            	}
+            	for _, name := range f.Node.MissingSections() {
+            		c.ds.Contentf(f.At(f.Record.BodyLine), "the %s has no `## %s` section; add it", strings.ReplaceAll(f.Type.Name, "_", " "), name)
+            	}
+            }
+    - text: stale["<b>mason stale</b><br>which links it can list"]:::mason
+      basis: enforced
+      proofs:
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: |-
+            func (e *Edge) Concerns() Concern {
+            	var reack Concern
+            	if e.Watches() && e.From.InForce() && !e.State.Acked.IsZero() {
+            		if o, ok := e.Target.Outside(); ok && !o.Acked.IsZero() && e.State.Acked != o.Acked {
+            			reack = Reacknowledged
+            		}
+            	}
+            	if !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {
+            		return reack
+            	}
+            	c := reack
+            	if e.State.Pin != nil && e.Target.Current() != nil &&
+            		(e.State.Pin.Rev != e.Target.Current().Rev || e.State.Pin.FP != e.Target.Fingerprint()) {
+            		c |= Stale
+            	}
+            	switch {
+            	case e.Target.Type().IsFallen(e.Target.Status()):
+            		c |= Reopens
+            	case !e.Target.InForce():
+            		c |= Orphaned
+            	}
+            	if e.doubts() {
+            		c |= Doubted
+            	}
+            	return c
+            }
+    - text: 'This is part of a task''s entry in `types.yaml`:'
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: "    edges:\n      part_of: {to: [initiative], propagates: false}\n      implements: {to: [requirement], propagates: true}"
+    - text: 'part_of: {to: [initiative], propagates: false}'
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '      part_of: {to: [initiative], propagates: false}'
+          copies: 8
+    - text: 'implements: {to: [requirement], propagates: true}'
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '      implements: {to: [requirement], propagates: true}'
+    - text: '`edges` are the links, `to` is what each can point at, and `propagates` says whether a change there matters here.'
+      basis: enforced
+      proofs:
+        - file: internal/registry/registry.go
+          name: Edge
+          lines: |-
+            type Edge struct {
+            	To         []string `yaml:"to"`         // the types it may point at, or any
+            	Propagates bool     `yaml:"propagates"` // a change in the target means the record needs a re-check
+            	Pinned     *bool    `yaml:"pinned"`     // whether the link pins its target; nil means as Propagates
+        - file: internal/registry/registry.go
+          name: Edge.Allows
+          lines: |-
+            // Allows reports whether the edge may point at a node of kind k.
+            func (e Edge) Allows(k *Kind) bool {
+            	return slices.Contains(e.To, "any") || slices.Contains(e.To, k.Name) || (k.Document && slices.Contains(e.To, "document"))
+            }
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: "\tif !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {\n\t\treturn reack\n\t}\n\tc := reack\n\tif e.State.Pin != nil && e.Target.Current() != nil &&\n\t\t(e.State.Pin.Rev != e.Target.Current().Rev || e.State.Pin.FP != e.Target.Fingerprint()) {\n\t\tc |= Stale\n\t}"
+    - text: '**To add a field**, add it to the type''s JSON file.'
+      basis: enforced
+      proofs:
+        - file: internal/check/shape.go
+          name: checker.shape
+          lines: "\tif errors.As(f.Type.Validate(f.Record.Data), &invalid) {\n\t\tfor _, leaf := range leaves(invalid) {\n\t\t\tc.schemaError(f, leaf)\n\t\t}\n\t}"
+        - file: schema/task.json
+          lines: '  "additionalProperties": false'
+    - text: A link needs an entry under `edges` too.
+      basis: enforced
+      proofs:
+        - file: internal/graph/load.go
+          name: loader.addEdges
+          lines: "\tdefs := from.Kind.Edges"
+        - file: internal/graph/load.go
+          name: loader.addEdges
+          lines: "\tfor _, name := range slices.Sorted(maps.Keys(defs)) {\n\t\tvalue, _ := from.Fields.Get(name)\n\t\tfor _, item := range value.Items() {"
+    - text: Without one, `mason` accepts the field and ignores the link, even to a record that doesn't exist.
+      basis: enforced
+      proofs:
+        - file: internal/graph/load.go
+          name: loader.addEdges
+          lines: "\tfor _, name := range slices.Sorted(maps.Keys(defs)) {\n\t\tvalue, _ := from.Fields.Get(name)\n\t\tfor _, item := range value.Items() {"
+        - file: internal/check/shape.go
+          name: checker.shape
+          lines: "\tif errors.As(f.Type.Validate(f.Record.Data), &invalid) {\n\t\tfor _, leaf := range leaves(invalid) {\n\t\t\tc.schemaError(f, leaf)\n\t\t}\n\t}"
+        - file: internal/check/check.go
+          name: Graph
+          lines: "\tfor _, e := range g.Edges {\n\t\tc.target(e)\n\t\tc.revisionRefs(e)\n\t\tc.constraints(e)\n\t}"
+    - text: '**To add a type**, write an entry in `types.yaml` and a JSON file.'
+      basis: enforced
+      proofs:
+        - file: internal/registry/registry.go
+          name: Parse
+          lines: "\tdec := yaml.NewDecoder(bytes.NewReader(data))\n\tdec.KnownFields(true)\n\tif err := dec.Decode(r); err != nil {\n\t\treturn nil, fmt.Errorf(\"types.yaml: %w\", err)\n\t}\n\tfiles, err := fs.Glob(fsys, \"*.json\")\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tfor _, f := range files {\n\t\tdata, err := fs.ReadFile(fsys, f)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tdoc, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))\n\t\tif err != nil {\n\t\t\treturn nil, fmt.Errorf(\"%s: %w\", f, err)\n\t\t}\n\t\tif err := r.compiler.AddResource(schema.BaseURL+f, doc); err != nil {\n\t\t\treturn nil, fmt.Errorf(\"%s: %w\", f, err)\n\t\t}\n\t}"
+        - file: schema/embed.go
+          name: FS
+          lines: |-
+            //go:embed types.yaml *.json
+            var FS embed.FS
+    - text: We tried a `risk` that `threatens` a requirement, and `mason new`, `sync`, `validate` and `show` handled it with no change to the Go code.
+      basis: observed
+      proofs:
+        - file: internal/registry/registry.go
+          name: Parse
+          lines: "\tdec := yaml.NewDecoder(bytes.NewReader(data))\n\tdec.KnownFields(true)\n\tif err := dec.Decode(r); err != nil {\n\t\treturn nil, fmt.Errorf(\"types.yaml: %w\", err)\n\t}\n\tfiles, err := fs.Glob(fsys, \"*.json\")\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tfor _, f := range files {\n\t\tdata, err := fs.ReadFile(fsys, f)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tdoc, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))\n\t\tif err != nil {\n\t\t\treturn nil, fmt.Errorf(\"%s: %w\", f, err)\n\t\t}\n\t\tif err := r.compiler.AddResource(schema.BaseURL+f, doc); err != nil {\n\t\t\treturn nil, fmt.Errorf(\"%s: %w\", f, err)\n\t\t}\n\t}"
+        - file: cmd/mason/new.go
+          name: newCmd
+          lines: "\t\tlinks := map[string]*refs{}\n\t\ttyp, typErr := reg.Find(first)\n\t\tif typ != nil {\n\t\t\tfor _, name := range slices.Sorted(maps.Keys(typ.Edges)) {\n\t\t\t\tr := &refs{}\n\t\t\t\tlinks[name] = r\n\t\t\t\tagain := \"; repeatable\"\n\t\t\t\tswitch most := typ.MaxLinks(name); {\n\t\t\t\tcase most == 1:\n\t\t\t\t\tagain = \"; once\" // its field holds one link\n\t\t\t\tcase most > 1:\n\t\t\t\t\tagain = fmt.Sprintf(\"; up to %d times\", most)\n\t\t\t\t}\n\t\t\t\tusage := fmt.Sprintf(\"a `record` to link along %s, one of %s%s%s\", name, strings.Join(typ.Edges[name].To, \", \"), again, slugNote(reg, typ.Edges[name]))\n\t\t\t\tif name == typ.TrackedBy {\n\t\t\t\t\tusage = \"\" // refused below, so not offered: only `mason hollow` links a tracked record to its issue\n\t\t\t\t}\n\t\t\t\tfs.Var(r, edgeFlag(name), usage)\n\t\t\t}"
+        - file: internal/graph/load.go
+          name: loader.addEdges
+          lines: |-
+            func (l *loader) addEdges(from *Node) {
+            	defs := from.Kind.Edges
+            	// acked_via is a link to evidence, like a pin's via, so it's checked and
+            	// indexed the same way.
+            	if field := from.Type().AckViaField; field != "" && !from.IsSubrecord() {
+            		if v, ok := from.Fields.Get(field); ok {
+            			if to, at, ok := ref(from.File, v); ok {
+            				l.g.Edges = append(l.g.Edges, &Edge{From: from, Name: field, Def: ViaEdge, To: to, At: at, Item: v})
+            			}
+            		}
+            	}
+            	for _, name := range slices.Sorted(maps.Keys(defs)) {
+            		value, _ := from.Fields.Get(name)
+            		for _, item := range value.Items() {
+            			target, s := item, LinkState{}
+            			m, isMap := item.Map()
+            			if isMap {
+            				target, _ = m.Get("to")
+            				s = readLink(m)
+            			}
+            			to, at, ok := ref(from.File, target)
+            			if !ok {
+            				continue
+            			}
+            			edge := &Edge{From: from, Name: name, Def: defs[name], To: to, State: s, At: at, Item: item}
+            			l.g.Edges = append(l.g.Edges, edge)
+            			// A pin's via is a link of its own, to the evidence for the last
+            			// re-check, so it's checked and indexed like any other.
+            			if via, ok := m.Get("via"); isMap && s.Via != nil && ok {
+            				if to, at, ok := ref(from.File, via); ok {
+            					edge.Via = &Edge{From: from, Name: "via", Def: ViaEdge, To: to, At: at, Item: via}
+            					l.g.Edges = append(l.g.Edges, edge.Via)
+            				}
+            			}
+            		}
+            	}
+            }
+    - text: Behaviour that no setting describes does need code.
+      basis: enforced
+      proofs:
+        - file: internal/check/consistency.go
+          name: checker.disputedBelief
+          lines: |-
+            // disputedBelief warns about a belief still in force that has a support
+            // link that disputes it. The rule is for beliefs and is written here, not
+            // in types.yaml, because it reads a belief's own fields.
+            func (c *checker) disputedBelief(f *graph.File) {
+            	n := f.Node
+            	if !n.HasSupport() || f.Misplaced() || !n.InForce() {
+            		return
+            	}
+            	for _, link := range n.SupportLinks(graph.Disputes) {
+            		c.ds.Warnf(f.At(link.Fields.KeyLine(graph.DirectionField)), "the belief is %s, but %s disputes it; a rebut means the belief is incorrect: set its status, or remove the link", statusOf(n), link.ID)
+            	}
+            }
+    - text: A workspace can't define its own types.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/types.go
+          hash: 0c341c4934212a3a
+    - text: Everyone who shares the records needs the new `mason`, because an older one reports the new folder as an error.
+      basis: enforced
+      proofs:
+        - file: internal/graph/load.go
+          name: loader.isTypeFolder
+          lines: "\tcase l.reg.ByFolder(name) == nil:\n\t\tl.ds.Errorf(start, \"no record type has the folder `%s`%s\", name, suggest.Hint(suggest.Near(name, l.reg.Folders())))"
+    - text: A type for one line of work can go in a *pack*, as `chain` does in sparky, the electrical design pack.
+      basis: enforced
+      proofs:
+        - file: packs/sparky/schema/types.yaml
+          lines: |-
+            types:
+              chain:
+                prefix: chain
+                layer: committing
+                revisable: true
+                revisions_inline: false
+                meaning: [title, current, accepts, elements, body]
+                shown: [current]
+                edges:
+                  part_of: {to: [initiative], propagates: false}
+                subrecords:
+                  elements:
+                    type: element
+        - file: cmd/mason/types.go
+          lines: |-
+            // packs are the type packs built into mason: their schemas, never their
+            // commands. Pack commands live in their own binaries.
+            var packs = []registry.Pack{sparkyschema.Pack}
+
+            // loadTypes builds the one registry the commands use: the core's types and
+            // every pack's. A test stands in another.
+            var loadTypes = sync.OnceValues(func() (*registry.Registry, error) {
+            	return registry.Parse(schema.FS, packs...)
+            })
+    - text: A pack can't change the core's types.
+      basis: enforced
+      proofs:
+        - file: internal/registry/pack.go
+          name: Registry.addPack
+          lines: "\t\tif core := r.Types[name]; (core != nil && core.Origin.Core()) || nameTaken[name] {\n\t\t\treturn bad(RuleCoreType, fmt.Errorf(\"%s is the core's: a pack never changes a core type\", name))\n\t\t}"
+    - text: '`internal/registry` loads the types.'
+      basis: enforced
+      proofs:
+        - file: internal/registry/registry.go
+          name: Parse
+          lines: |-
+            func Parse(core fs.FS, packs ...Pack) (*Registry, error) {
+            	data, err := fs.ReadFile(core, "types.yaml")
+            	if err != nil {
+            		return nil, err
+            	}
+            	r := &Registry{byPrefix: map[string]*Type{}, byFolder: map[string]*Type{}, compiler: jsonschema.NewCompiler(),
+            		owners: map[string]Owner{}, byAddress: map[string]Owner{}, hasher: sha256.New()}
+            	if err := hashFS(r.hasher, core); err != nil {
+            		return nil, err
+            	}
+            	fsys := core
+            	r.compiler.RegisterFormat(&jsonschema.Format{Name: "calendar-date", Validate: calendarDate})
+            	r.compiler.AssertFormat()
+            	dec := yaml.NewDecoder(bytes.NewReader(data))
+            	dec.KnownFields(true)
+            	if err := dec.Decode(r); err != nil {
+            		return nil, fmt.Errorf("types.yaml: %w", err)
+            	}
+    - text: In `internal/graph`, `load.go` reads the records and connects the links, and `create.go` writes new ones.
+      basis: enforced
+      proofs:
+        - file: internal/graph/load.go
+          name: LoadWith
+          lines: |-
+            func LoadWith(root string, reg *registry.Registry, allowed Allowed, over Overlay) (*Graph, diag.List, error) {
+            	l := &loader{reg: reg, allowed: allowed, over: over, g: &Graph{nodes: map[string]*Node{}, aliases: map[string]*Node{}}}
+            	if err := l.readAll(filepath.Join(root, Dir)); err != nil {
+            		return nil, nil, err
+            	}
+            	for _, f := range l.g.Files {
+            		l.addNodes(f)
+            	}
+            	for _, f := range l.g.Files {
+            		l.addAliases(f)
+            	}
+            	for _, f := range l.g.Files {
+            		l.addEdges(f.Node)
+            		for _, c := range f.Node.Children {
+            			l.addEdges(c)
+            		}
+            	}
+            	for _, e := range l.g.Edges {
+            		e.From.Outgoing = append(e.From.Outgoing, e)
+            		if e.Target = l.g.Resolve(e.To); e.Target != nil {
+            			e.Target.Incoming = append(e.Target.Incoming, e)
+            		}
+            	}
+        - file: internal/graph/create.go
+          name: Create
+          lines: |-
+            func Create(root string, t *registry.Type, title string, now time.Time, opts CreateOptions) (Created, error) {
+            	title, err := CleanTitle(title)
+            	if err != nil {
+            		return Created{}, err
+            	}
+            	for {
+            		rid := id.New(t.Prefix)
+            		rel := RecordPath(t, rid)
+            		p := filepath.Join(root, filepath.FromSlash(rel))
+            		err := publish.File(p, Render(t, rid, title, now, opts))
+            		if errors.Is(err, fs.ErrExist) {
+            			continue // another record has this ID; draw again
+            		}
+            		if err != nil {
+            			return Created{}, err
+            		}
+            		return Created{ID: rid, Path: rel}, nil
+            	}
+            }
+    - text: '`internal/pinning` has what sync does, and `internal/check` the rules behind `mason validate`.'
+      basis: enforced
+      proofs:
+        - file: internal/pinning/pinning.go
+          name: Sync
+          lines: |-
+            func Sync(g *graph.Graph, broken Broken, today string) *Plan {
+            	p := newPlan()
+            	revs := map[*graph.Node][]graph.Revision{} // each record's revisions after steps 1 and 2
+            	unwritten := map[*graph.File]bool{}        // files left alone: still the bare template
+            	for _, f := range g.Files {
+            		if broken[f.Path] {
+            			p.Skipped = append(p.Skipped, f.Path)
+            			continue
+            		}
+            		if f.Node.Unwritten() {
+            			unwritten[f] = true
+            			p.warn(f, "%s is still the template `mason new` wrote; write it, then run mason sync", f.Node.ID)
+            			continue
+            		}
+            		p.writeList(g, f)
+            		p.unlist(f)
+            		if f.Node.Revisable() {
+            			revs[f.Node] = p.recordRevision(f, today)
+            		}
+            		if f.Type.Fixed {
+            			p.recordFixed(f)
+            		}
+            	}
+            	for _, e := range g.Edges {
+            		if e.Pinnable() && !broken[e.From.File.Path] && !broken[e.Target.File.Path] && !unwritten[e.From.File] {
+            			p.pin(e, revs[e.Target])
+            		}
+            	}
+            	p.recordAcked(g, broken, unwritten)
+            	p.dropHeldStatus(g, broken, unwritten)
+            	return p
+            }
+        - file: internal/check/check.go
+          name: Graph
+          lines: |-
+            func Graph(g *graph.Graph, loaded diag.List, reg *registry.Registry) *Result {
+            	c := &checker{reg: reg, g: g, ds: loaded}
+            	for _, f := range g.Files {
+            		c.placement(f)
+            		c.shape(f)
+            		c.heldFilePath(f)
+            		c.revisionNumbers(f)
+            		c.sealed(f)
+            		c.fixed(f)
+            		c.disputedBelief(f)
+            		c.atMostOne(f)
+            		c.timeNoOffset(f)
+            		c.sections(f)
+            		c.list(f)
+            		c.repeatedSections(f)
+            		c.outdatedLinks(f)
+            		c.statusFrom(f)
+            		c.tracked(f)
+            	}
+            	for _, e := range g.Edges {
+            		c.target(e)
+            		c.revisionRefs(e)
+            		c.constraints(e)
+            	}
+            	c.oneInForce()
+            	c.duplicates()
+            	c.sameHeldFile()
+            	c.acks()
+            	c.ds.Sort()
+            	return &Result{Graph: g, Records: len(g.Files), Diagnostics: c.ds}
+            }
+    - text: The example is in `testdata/worked-example`.
+      basis: enforced
+      proofs:
+        - file: internal/check/check_test.go
+          name: TestWorkedExampleIsValid
+          lines: |-
+            func TestWorkedExampleIsValid(t *testing.T) {
+            	if _, got := run(t, "../../testdata/worked-example"); got != "" {
+            		t.Error(got)
+            	}
+            }
+    - text: This is the *header*, which programs read.
+      basis: enforced
+      proofs:
+        - file: internal/graph/load.go
+          name: loader.read
+          lines: "\trec, errs := record.Parse(data)\n\tf.Record, f.rejected = rec, map[int]bool{}\n\tfor _, e := range errs {\n\t\tl.ds.Errorf(f.At(e.Line), \"%s\", e.Msg)\n\t\tf.rejected[e.Line] = true\n\t}\n\tif rec != nil {\n\t\tf.Node.Fields = rec.Header\n\t}"
+    - text: A link is written once, in the record that names the other, usually the newer one.
+      basis: enforced
+      proofs:
+        - file: internal/graph/load.go
+          name: loader.addEdges
+          lines: |-
+            func (l *loader) addEdges(from *Node) {
+            	defs := from.Kind.Edges
+            	// acked_via is a link to evidence, like a pin's via, so it's checked and
+            	// indexed the same way.
+            	if field := from.Type().AckViaField; field != "" && !from.IsSubrecord() {
+            		if v, ok := from.Fields.Get(field); ok {
+            			if to, at, ok := ref(from.File, v); ok {
+            				l.g.Edges = append(l.g.Edges, &Edge{From: from, Name: field, Def: ViaEdge, To: to, At: at, Item: v})
+            			}
+            		}
+            	}
+            	for _, name := range slices.Sorted(maps.Keys(defs)) {
+            		value, _ := from.Fields.Get(name)
+            		for _, item := range value.Items() {
+            			target, s := item, LinkState{}
+            			m, isMap := item.Map()
+            			if isMap {
+            				target, _ = m.Get("to")
+            				s = readLink(m)
+            			}
+            			to, at, ok := ref(from.File, target)
+            			if !ok {
+            				continue
+            			}
+            			edge := &Edge{From: from, Name: name, Def: defs[name], To: to, State: s, At: at, Item: item}
+            			l.g.Edges = append(l.g.Edges, edge)
+        - file: internal/graph/create.go
+          name: Render
+          lines: "\tlink := func(name string) string {\n\t\tids := links[name]\n\t\tswitch {\n\t\tcase len(ids) == 0:\n\t\t\treturn \"\"\n\t\tcase t.SingleLink(name):\n\t\t\treturn record.Render(name, record.Str(ids[0]))\n\t\t}\n\t\titems := make([]record.Out, len(ids))\n\t\tfor i, id := range ids {\n\t\t\titems[i] = record.Str(id)\n\t\t}\n\t\treturn record.Render(name, record.List(items...))\n\t}"
+        - file: docs/context-graph/01-model.md
+          name: '## 3. The object model'
+          lines: 'Four diagrams: the knowing layer, the committing layer, the bridge between them, and initiatives. The naming rules and ID scheme are summed up in section 6, and every term is defined in the appendix. Plain arrows are edges, pointing the way each is stored: from the newer record to what already existed (a sub-record added later, such as a new support link, counts as new), labeled with the exact edge name. Two arrow styles aren''t edges: a hollow triangle means "is a subtype of", and a filled diamond means "stored inside". A `supports or disputes` label is a support link''s `direction` value; an option''s links to beliefs are `for` or `against`.'
+    - text: The two outer boxes are *layers*.
+      basis: enforced
+      proofs:
+        - file: internal/registry/registry.go
+          lines: |-
+            // The layers a type can belong to.
+            const (
+            	Knowing    = "knowing"
+            	Committing = "committing"
+            	Scope      = "scope"
+            )
+        - file: docs/context-graph/01-model.md
+          name: '## 2. The idea in one picture'
+          lines: |-
+            - The **knowing layer** records what we believe and why. A *source* (a person, an AI agent, a document made outside our records or one we wrote) gives us *evidence* (a verbatim quote or observation), recorded during an *activity* such as an agent's session. Evidence supports *beliefs* (claims we currently hold). Gaps are *questions*, each with *options* for answering it.
+            - The **committing layer** records what we chose to do: a PRD (product requirements document) and its requirements, decisions, tasks, and plans broken into steps. These are **commitments**: they aren't true or false; they're chosen.
+    - text: A link like `relies_on` or `implements` means that the record needs another look when its target changes.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '      implements: {to: [requirement], propagates: true}'
+        - file: schema/types.yaml
+          lines: '      relies_on: {to: [belief], propagates: true}'
+          copies: 5
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: "\tif !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {\n\t\treturn reack\n\t}\n\tc := reack\n\tif e.State.Pin != nil && e.Target.Current() != nil &&\n\t\t(e.State.Pin.Rev != e.Target.Current().Rev || e.State.Pin.FP != e.Target.Fingerprint()) {\n\t\tc |= Stale\n\t}\n\tswitch {\n\tcase e.Target.Type().IsFallen(e.Target.Status()):\n\t\tc |= Reopens\n\tcase !e.Target.InForce():\n\t\tc |= Orphaned\n\t}\n\tif e.doubts() {\n\t\tc |= Doubted\n\t}\n\treturn c\n}"
+    - text: Only the committing layer has such links, except that a part has one to its datasheet.
+      basis: enforced
+      proofs:
+        - file: internal/registry/registry.go
+          name: Type.checkPropagation
+          lines: |
+            func (t *Type) checkPropagation() error {
+            	if t.Layer == Committing {
+            		return nil
+            	}
+            	kinds := []*Kind{&t.Kind}
+            	for _, field := range slices.Sorted(maps.Keys(t.Subrecords)) {
+            		kinds = append(kinds, &t.Subrecords[field].Kind)
+            	}
+            	for _, k := range kinds {
+            		for _, name := range slices.Sorted(maps.Keys(k.Edges)) {
+            			if k.Edges[name].Propagates {
+            				return fmt.Errorf("types.yaml: the %s edge of %s propagates, but %s is in the %s layer; only a committing record can rest on another", name, k.Name, t.Name, t.Layer)
+            			}
+            		}
+            	}
+            	return nil
+            }
+        - file: schema/types.yaml
+          lines: "  part:\n    prefix: part\n    layer: knowing"
+        - file: schema/types.yaml
+          lines: '      datasheets: {to: [artifact], propagates: false, watches: true}'
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: |-
+            func (e *Edge) Concerns() Concern {
+            	var reack Concern
+            	if e.Watches() && e.From.InForce() && !e.State.Acked.IsZero() {
+            		if o, ok := e.Target.Outside(); ok && !o.Acked.IsZero() && e.State.Acked != o.Acked {
+            			reack = Reacknowledged
+            		}
+            	}
+            	if !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {
+            		return reack
+            	}
+    - text: Sync records a revision on links where a change matters.
+      basis: enforced
+      proofs:
+        - file: internal/pinning/pinning.go
+          name: Sync
+          lines: "\tfor _, e := range g.Edges {\n\t\tif e.Pinnable() && !broken[e.From.File.Path] && !broken[e.Target.File.Path] && !unwritten[e.From.File] {\n\t\t\tp.pin(e, revs[e.Target])\n\t\t}\n\t}"
+        - file: internal/registry/registry.go
+          name: Edge.ShouldPin
+          lines: |-
+            func (e Edge) ShouldPin(target *Kind) bool {
+            	pinned := e.Propagates
+            	if e.Pinned != nil {
+            		pinned = *e.Pinned
+            	}
+            	return pinned && target.Revisable
+            }
+    - text: '`part_of` isn''t one, so it keeps a bare ID here.'
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '      part_of: {to: [initiative], propagates: false}'
+          copies: 8
+        - file: internal/registry/registry.go
+          name: Edge.ShouldPin
+          lines: |-
+            func (e Edge) ShouldPin(target *Kind) bool {
+            	pinned := e.Propagates
+            	if e.Pinned != nil {
+            		pinned = *e.Pinned
+            	}
+            	return pinned && target.Revisable
+            }
+    - text: '| Both added a requirement to one PRD | Often a conflict in the PRD''s file | `mason validate`, until it''s settled. Then `mason sync` rebuilds the list |'
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '    list: {type: requirement, edge: part_of, field: statement, heading: Requirements}'
+        - file: schema/types.yaml
+          lines: '    status_from: {edge: part_of, to: [prd], otherwise: proposed, reopens: {at: [accepted], to: proposed}}'
+        - file: internal/graph/list.go
+          name: Node.MemberList
+          lines: "\tm := MemberList{Owner: n}\n\tvar seen []*Node\n\tfor _, e := range n.Incoming {\n\t\tfrom := e.From\n\t\tif e.Name != spec.Edge || from.IsSubrecord() || from.Type().Name != spec.Type || !from.InForce() || slices.Contains(seen, from) {\n\t\t\tcontinue\n\t\t}\n\t\tseen = append(seen, from)\n\t\tm.Lines = append(m.Lines, ListLine{ID: from.ID, Text: strings.Join(strings.Fields(from.Fields.Text(spec.Field)), \" \")})\n\t}\n\tslices.SortFunc(m.Lines, func(a, b ListLine) int { return strings.Compare(a.ID, b.ID) })\n\treturn m, true"
+        - file: internal/pinning/status.go
+          name: Plan.reopen
+          lines: "\tto := h.Type().Locked.To\n\tp.setStatus(h, graph.StatusSet{Status: to, By: by, Changed: graph.Ref{Name: n.ID}, Session: trail.Session, Actor: trail.Actor})"
+        - file: internal/check/list.go
+          name: checker.list
+          lines: "\tcase graph.ListRewritten:\n\t\tif line, got, want, ok := n.ListDifference(); ok {\n\t\t\tc.ds.Fixablef(f.At(line), \"the %s is out of date: this line reads `%s`, and should read `%s`; run `mason sync`\", m.What(), got, want)\n\t\t}"
+        - file: internal/graph/load.go
+          name: loader.read
+          lines: "\trec, errs := record.Parse(data)\n\tf.Record, f.rejected = rec, map[int]bool{}\n\tfor _, e := range errs {\n\t\tl.ds.Errorf(f.At(e.Line), \"%s\", e.Msg)\n\t\tf.rejected[e.Line] = true\n\t}"
+        - file: internal/pinning/pinning.go
+          name: Plan.writeList
+          lines: "\tcase graph.ListRewritten:\n\t\tp.say(f, \"rewrite the %s\", m.What())\n\tcase graph.ListAppended:\n\t\tp.say(f, \"write the %s\", m.What())\n\tcase graph.ListReplacedSection:\n\t\tp.say(f, \"replace the hand-kept %s section with the %s\", heading, m.What())\n\t}\n\tbody := lb.Body\n\tp.edit(f).body = &body"
+    - text: For the core's types, only loremason's own tests catch that.
+      basis: enforced
+      proofs:
+        - file: internal/registry/registry_test.go
+          name: TestCoreTypesLint
+          lines: |-
+            func TestCoreTypesLint(t *testing.T) {
+            	r := coreTypes(t)
+            	for _, err := range r.lint(r.Names()) {
+            		t.Error(err)
+            	}
+            }
+        - file: internal/registry/lint.go
+          name: Registry.lint
+          lines: "\t\t\t// 3. link fields\n\t\t\tfor _, p := range slices.Sorted(maps.Keys(props)) {\n\t\t\t\tif _, ok := t.Edges[p]; isLink(props[p]) && !ok && p != t.AckViaField {\n\t\t\t\t\tbad(\"link field %s isn't in the registry\", p)\n\t\t\t\t}\n\t\t\t}"
+        - file: internal/registry/registry.go
+          name: Parse
+          lines: |-
+            func Parse(core fs.FS, packs ...Pack) (*Registry, error) {
+            	data, err := fs.ReadFile(core, "types.yaml")
+            	if err != nil {
+            		return nil, err
+            	}
+            	r := &Registry{byPrefix: map[string]*Type{}, byFolder: map[string]*Type{}, compiler: jsonschema.NewCompiler(),
+            		owners: map[string]Owner{}, byAddress: map[string]Owner{}, hasher: sha256.New()}
+            	if err := hashFS(r.hasher, core); err != nil {
+            		return nil, err
+            	}
+            	fsys := core
+            	r.compiler.RegisterFormat(&jsonschema.Format{Name: "calendar-date", Validate: calendarDate})
+            	r.compiler.AssertFormat()
+            	dec := yaml.NewDecoder(bytes.NewReader(data))
+            	dec.KnownFields(true)
+            	if err := dec.Decode(r); err != nil {
+            		return nil, fmt.Errorf("types.yaml: %w", err)
+            	}
+            	files, err := fs.Glob(fsys, "*.json")
+            	if err != nil {
+            		return nil, err
+            	}
+            	for _, f := range files {
+            		data, err := fs.ReadFile(fsys, f)
+            		if err != nil {
+            			return nil, err
+            		}
+            		doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))
+            		if err != nil {
+            			return nil, fmt.Errorf("%s: %w", f, err)
+            		}
+            		if err := r.compiler.AddResource(schema.BaseURL+f, doc); err != nil {
+            			return nil, fmt.Errorf("%s: %w", f, err)
+            		}
+            	}
+            	for name, t := range r.Types {
+            		t.Name = name
+            		if err := t.checkDeclared(); err != nil {
+            			return nil, fmt.Errorf("types.yaml: %s: %w", name, err)
+            		}
+            		if t.Edges == nil {
+            			t.Edges = map[string]Edge{}
+            		}
+            		for e, edge := range r.CommonEdges {
+            			t.Edges[e] = edge
+            		}
+            		if other := r.byPrefix[t.Prefix]; other != nil {
+            			return nil, fmt.Errorf("%s and %s share the prefix %s", name, other.Name, t.Prefix)
+            		}
+            		r.byPrefix[t.Prefix], r.byFolder[t.Folder()] = t, t
+            		if t.Schema, err = r.compiler.Compile(schema.BaseURL + t.Folder() + ".json"); err != nil {
+            			return nil, err
+            		}
+            		if err := t.checkAll(); err != nil {
+            			return nil, err
+            		}
+            	}
+            	for _, name := range r.Names() {
+            		t := r.Types[name]
+            		r.owners[name] = Owner{Type: name}
+            		for _, list := range slices.Sorted(maps.Keys(t.Subrecords)) {
+            			if _, ok := r.owners[t.Subrecords[list].Name]; !ok {
+            				r.owners[t.Subrecords[list].Name] = Owner{Type: name}
+            			}
+            		}
+            	}
+            	var added []string
+            	for _, p := range packs {
+            		if err := r.addPack(p, added); err != nil {
+            			return nil, err
+            		}
+            		added = append(added, p.Name)
+            	}
+            	for _, t := range r.Types {
+            		for _, e := range t.Edges {
+            			if len(e.Settles) == 0 {
+            				continue
+            			}
+            			for _, to := range e.To {
+            				if target := r.Types[to]; target != nil {
+            					target.Settleable = true
+            				}
+            			}
+            		}
+            	}
+            	if err := r.checkWhere(added); err != nil {
+            		return nil, err
+            	}
+            	for _, name := range r.Names() {
+            		if err := r.setLocked(r.Types[name]); err != nil {
+            			return nil, err
+            		}
+            	}
+            	for _, name := range r.Names() {
+            		t := r.Types[name]
+            		for _, check := range []func() error{
+            			func() error { return r.checkSealed(t) },
+            			func() error { return r.checkWatches(t) },
+            			func() error { return r.checkConstraints(t) },
+            			func() error { return r.checkOutdatedLinks(t) },
+            			func() error { return r.checkRequiresLink(t) },
+            			func() error { return r.checkList(t) },
+            			func() error { return r.checkInbound(t, "taken_in_by", t.TakenInBy) },
+            			func() error { return r.checkInbound(t, "code_model", t.CodeModel) },
+            			t.checkPropagation,
+            		} {
+            			if err := check(); err != nil {
+            				if t.Origin.Core() {
+            					return nil, err
+            				}
+            				return nil, &SchemaError{Origin: t.Origin, File: "types.yaml", Type: name, Rule: RuleTypeCheck, Err: err}
+            			}
+            		}
+            	}
+            	if err := r.checkSpec(); err != nil {
+            		return nil, err
+            	}
+            	if err := r.setLoose(added); err != nil {
+            		return nil, err
+            	}
+            	r.hash = hex.EncodeToString(r.hasher.Sum(nil))
+            	return r, nil
+            }
+        - file: internal/registry/pack.go
+          name: Registry.addPack
+          lines: "\tif errs := r.lint(names); len(errs) > 0 {\n\t\treturn errors.Join(errs...)\n\t}"
+    - text: Start with the comment at the top of `schema/types.yaml`, which explains the settings.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: |-
+            # The type registry: what JSON Schema can't say about each record type.
+            # The shape of each type's fields is in <type-in-kebab-case>.json beside this file.
+            # Design: docs/context-graph/01-model.md (the model) and 03-implementation.md, section 3.
+            #
+            # prefix            ID prefix: bel for bel_7k3m9q.
+            # layer             knowing, committing or scope.
+            # revisable         Whether the record keeps a `revisions` list.
+            # document          Marks a type as prose we wrote (finding, idea, PRD, plan). Evidence can quote
+            #                   any of them: an edge's `to` may name `document`. Loading checks that a document
+            #                   is revisable with revisions left to git, has title and body in `meaning`, and has
+            #                   generated_by (to activity) and attributed_to (to actor) edges and schema fields.
+            # fixed             The record never changes once written, and keeps its own fingerprint in an `fp`
+            #                   header field, which `mason sync` writes. Validate errors when it stops matching.
+            #                   A record is either revisable or fixed, never both; loading refuses a fixed type
+            #                   that is revisable or whose schema has no `fp`. Optional.
+            # revisions_inline  Old wording kept in the file (short records) or left to git (long ones).
+            # meaning           Fields a fingerprint covers. `body` stands for the body.
+            # identity          Fields that suggest two records are the same thing (validate warns).
+            # edges             Edge name -> to: target types (`any` for any type, `document` for any document type),
+            #                   propagates: a change in the target means this record needs a re-check,
+            #                   pinned: the link records the target's revision and fingerprint.
+            #                   pinned defaults to propagates. Only revisable targets are ever pinned,
+            #                   so a pinned edge to an initiative stays bare.
+            # fallen            Statuses (from the type's schema) that mean the record no longer holds.
+            #                   A propagating link from a committing record to a record in one of
+            #                   them reopens the committing record. Optional.
+            # sealed            When the current revision is sealed by state, not only by a pin (a pinned
+            #                   revision is sealed whatever this says). State seals only once `mason sync`
+            #                   has recorded the revision's fingerprint. Optional, with up to two parts:
+            #                   status: statuses (from the type's schema) at which it is sealed;
+            #                   settled: true seals it once a link settles it (a question has no status);
+            #                   Status names statuses of the record that holds the status (see status_from).
+            # status_from       Where a record takes its status from when its own is empty or in force: `edge`,
+            #                   an edge of the type, leads to the record that holds it (a step has its plan's,
+            #                   a requirement its PRD's). A closed or fallen own status (rejected) stands.
+            #                   to: the edge's target types that hold the status (empty: every target; a
+            #                   field that holds a list needs it). otherwise: a status of the type, read when
+            #                   no holder resolves (a requirement with no PRD is proposed). reopens:
+            #                   {at, to}: `mason new` and `mason revise` on the record set a holder whose
+            #                   status is in `at` to `to`, with a trail naming the record, and write no
+            #                   revision; each holder type needs a status_set_field. At a status in `at` the
+            #                   holder is locked: changing it or the record needs `--reopen`. The record's in-force
+            #                   state and sealed key follow the status it reads. Validate warns about a record that
+            #                   stores an in-force status it takes from a holder, and `mason sync` removes
+            #                   it; a record with two holders is an error. Optional.
+            # closed            Statuses (from the type's schema) that mean the record is no longer in force
+            #                   (a belief: withdrawn). A committing record in one of them isn't
+            #                   reopened by a fallen target. A propagating link from a record in force to a
+            #                   closed record is reported for a re-check ("rests on X, which is <status>").
+            #                   Optional.
+            # settles           On an edge: statuses of the source (from its type's schema) at which the link
+            #                   settles its target. A record with an incoming link that settles it is settled;
+            #                   an open question is one that isn't. Optional.
+            # pending           On an edge: statuses of the source (from its type's schema) at which the link is
+            #                   an answer still waiting to settle its target. Optional.
+            # within            On an edge: names another edge of the same type. The target's parent record must be a
+            #                   target of the record's edge of that name: `within: answers` on decision.chooses means
+            #                   the chosen option's question must be one the same decision answers. Validate warns.
+            #                   Optional.
+            # target_status     On an edge: statuses (from every target type's schema) the target should be in
+            #                   (supersedes -> superseded). Validate warns when it isn't, but only when the
+            #                   source is in force and sealed by its status (for a decision, accepted). Optional.
+            # one_in_force      On an edge: at most one source in force (neither closed nor fallen; for an edge
+            #                   that settles, one that settles) per target. Validate warns on a second. Optional.
+            # watches           On an edge: the link records its target's acknowledgement and needs a re-check when
+            #                   a newer one is recorded. Every type in `to` is concrete and holds a file (held_file)
+            #                   or declares ack_field; the source type isn't fixed, and the edge's field isn't in
+            #                   its meaning. Optional.
+            # status_field      A type's header field, or a sub-record kind's entry field, that holds its status,
+            #                   when it isn't `status` (a part's `lifecycle`). It needs an enum in the schema, and
+            #                   the schema must not also have a `status` field. Closed, fallen, sealed and the
+            #                   edges' status lists read it. Optional.
+            # status_set_field  A header field of the type. `mason status` sets the status of the type's records,
+            #                   and writes there the status it set and the session and actor it ran under.
+            #                   Only types that declare it can be set with `mason status`. Optional.
+            # at_most_one       On a sub-record kind only: statuses (from the entries' schema), counted together:
+            #                   at most one entry of a record has any of them (a bill-of-materials line's
+            #                   `selected` candidate). Validate warns on a second. A type can't declare it. Optional.
+            # warn_other_types  On an edge: a link to a type outside `to` is a warning, not an error. Optional.
+            # where             A heading under which `mason where` lists the initiative's records of this type, each
+            #                   with its status; only records in force are listed. The sections come in type-name
+            #                   order. No two types share a heading, and none is one of mason where's own
+            #                   (stage, loose ideas, in progress, next up, blocked, promoted, open
+            #                   questions, needs a re-check, notes). Optional.
+            # shown             On a type: header fields; on a sub-record kind: entry fields. `mason show` prints each
+            #                   as a name and value, in this order. Each must be a single value in the schema, not a
+            #                   link or a list of sub-records, and not `id`, `title` or the status field, which
+            #                   show prints already. Optional.
+            # subrecords        Header field holding a list of sub-records, each with its own short id.
+            # template          Header lines `mason new` writes after id and title. `id`, `title` and `created` can't be template fields; `mason new` writes them itself. {title}, {slug}, {today} and {now} (the local time with its offset) are replaced. A placeholder is the whole value, unquoted; any other `{name}`, or a placeholder inside text, is refused.
+            # body              Body `mason new` writes.
+            # sections          Level-2 headings (## Name) a record's body must have. Validate errors at the
+            #                   body's first line for each of these headings missing from a record in force whose work isn't done
+            #                   (progress not done); a heading with nothing under it counts. Optional.
+            # ready_sections    Names from sections that must hold written text (more than the template's own
+            #                   lines) before the record's content can leave the graph, such as promoted to an
+            #                   issue. `mason issue-body` refuses a record with any unwritten. Optional.
+            # optional_sections Level-2 headings the template says to delete when empty. `mason issue-body`
+            #                   leaves one out while it holds only the template. Optional.
+            # progress          Where the type keeps how far its work has got: `field` is a header field whose
+            #                   schema lists its values, and `done` lists the values (at least one, none twice)
+            #                   that mean the work is finished. Optional.
+            # tracked_by        An edge of the type: a record with a link by it has its content and state
+            #                   somewhere else (a task tracked in an issue). Optional.
+            # ack_field         A header field of the type, outside its meaning: the acknowledged fingerprint of the
+            #                   content tracked at the record's url (an issue's artifact). mason writes it on first
+            #                   fetch, with `rehash -m`, and in sync's one-time move. Optional.
+            # ack_via_field     A header field of the type, outside its meaning: the evidence for the current
+            #                   acknowledgement. `rehash -m` writes it with the acknowledgement. Needs held_file or
+            #                   ack_field. Optional.
+            # drop_field        A header field of the type: a record that has it was given up on (a question
+            #                   with `dropped`). Optional.
+            # session_attached  true: `mason new` attaches a record of this type to the session's activity.
+            #                   The type needs a generated_by edge to activity and a generated_by field that
+            #                   takes one link. Optional.
+            # outdated_links    A record in force whose links by `edge` to records of type `to` all lead to one
+            #                   of `status` has drifted (a task that mentions only superseded decisions).
+            #                   Validate warns, naming them. A record with no such link doesn't warn; links to
+            #                   other types, to sub-records and to nothing don't count. Optional.
+            # requires_link     A record should have a link by `edge` once a record it is part_of has a member
+            #                   in force of type `scope_has` (a task should implement a requirement once its
+            #                   initiative has a PRD). Validate warns about a record in force whose work isn't
+            #                   done and has no link by the edge that counts, naming those members. A link
+            #                   counts when it leads to a record in force that is part_of a record in force
+            #                   of type `scope_has` (a requirement in force under a PRD in force); mason where
+            #                   reads the same rule. A tracked record's work is done when its provider holds
+            #                   it as closed. Optional.
+            # spec              Top level. The types mason where reads an initiative's stage from: work, a
+            #                   type with a requires_link (a task): its scope_has is the PRD type, and its
+            #                   edge's single target type is the requirement type. Only the core's types.yaml
+            #                   holds it. Optional: with none, where shows no stage.
+            # list              The list of member records `mason sync` writes into the body, between two marker
+            #                   comments (a PRD's requirements): one line `- <id>: <field>` per record of `type`,
+            #                   in force, with an `edge` link to the record, in ID order. `field` is a single text
+            #                   value of `type`; `heading` is the level-2 heading above the list. A record with no
+            #                   markers gets the heading and the list at the end of its body, or in place of a
+            #                   section with that heading. The list and its heading are outside the fingerprint, so
+            #                   writing them moves no pin. Validate errors on a list that is missing or out of date.
+            #                   Optional.
+            # taken_in_by       {type, edge}: a record of `type` in force that links to a record of this type by
+            #                   `edge` takes it in. A record of this type in force that none takes in is loose,
+            #                   and `mason where` lists the initiative's loose ones under "loose ideas", after
+            #                   the stage. `type` is a record type whose `edge` can lead to this type. At most
+            #                   one type declares it. Optional.
+            # code_model        {type, edge}: a record of `type` that links to a record of this type by `edge`, in
+            #                   any status, is its code model (a plan derived from a task). `mason gate` passes a
+            #                   record that has had one only when one is accepted and its link to the record needs
+            #                   no re-check; a record that never had one passes on its status. `type` is a record
+            #                   type whose `edge` can lead to this type. Optional.
+            # held_file         The type's records describe a file kept in the workspace or in a product's
+            #                   checkout: path names the header field holding its path (workspace-relative, or
+            #                   <product>:<path> inside a product's checkout), sha256 the one holding its SHA-256.
+            #                   Validate errors on a path outside its root and warns on a second record
+            #                   with the same checksum in the same place (the workspace, or one product).
+            #                   validate also reads the file, and warns when it is missing, unreadable, has no
+            #                   checksum recorded, or has changed; mason rehash reads it to record its
+            #                   checksum. Optional.
+            #
+            # Packs. A pack adds record types as data: packs/<name>/schema holds its own types.yaml, with
+            # only a `types:` key and the keys above, and one <type-in-kebab-case>.json per type at the
+            # pack's address (registry.PackBaseURL), whose $refs to common.json are absolute. A pack never
+            # changes a core type. registry.Parse reads this file, then each pack, and refuses a pack that
+            # declares a type named like a core type, `any` or `document`; a document type; an edge named
+            # like a common edge; an edge that settles, or is pending on, a core type; or a name, ID prefix,
+            # folder, where heading or schema address the core or an earlier pack already has.
+    - text: A new task is a new file with a random ID, so tasks added on two branches don't conflict with each other.
+      basis: enforced
+      proofs:
+        - file: internal/id/id.go
+          name: New
+          lines: |-
+            // New returns a fresh random ID with the given prefix.
+            func New(prefix string) string {
+            	var b [6]byte
+            	rand.Read(b[:]) // never fails: crypto/rand aborts the program instead
+            	for i := range b {
+            		b[i] = alphabet[b[i]%32]
+            	}
+            	return prefix + "_" + string(b[:])
+            }
+        - file: internal/graph/create.go
+          hash: 2f8af3d90d4d46ec
+        - file: schema/types.yaml
+          lines: "  task:\n    prefix: task\n    layer: committing\n    closed: [rejected, deprecated, superseded]\n    outdated_links: {edge: mentions, to: decision, status: [superseded]}\n    requires_link: {edge: implements, scope_has: prd}\n    revisable: true\n    revisions_inline: false\n    meaning: [title, body]\n    status_set_field: status_set\n    sections: [Intent, Value, Scope, Acceptance criteria]\n    ready_sections: [Intent, Acceptance criteria]\n    optional_sections: [Notes]\n    progress: {field: progress, done: [done]}\n    tracked_by: tracked_in\n    session_attached: true\n    code_model: {type: plan, edge: derived_from}"
+    - text: Sync also writes the list of requirements in each PRD (product requirements document).
+      basis: enforced
+      proofs:
+        - file: internal/pinning/pinning.go
+          name: Plan.writeList
+          lines: |-
+            func (p *Plan) writeList(g *graph.Graph, f *graph.File) {
+            	n := f.Node
+            	if !n.InForce() || g.MembersUnread(n) {
+            		return
+            	}
+            	lb, ok := n.BodyWithList()
+            	if !ok {
+            		return
+            	}
+            	m, _ := n.MemberList()
+            	heading := n.Type().List.Heading
+            	switch lb.How {
+            	case graph.ListCurrent:
+            		return
+            	case graph.ListLeftSealed:
+            		if lb.Would == graph.ListReplacedSection {
+            			p.warn(f, "%s has a hand-kept %s section, and replacing it with the %s would change revision %d, which is sealed; run `mason revise --non-breaking %s`, then mason sync", n.ID, heading, m.What(), n.Current().Rev, n.ID)
+            		} else {
+            			p.warn(f, "writing the %s of %s would change revision %d, which is sealed; run `mason revise --non-breaking %s`, then mason sync", m.What(), n.ID, n.Current().Rev, n.ID)
+            		}
+            		return
+            	case graph.ListBroken:
+            		p.warn(f, "the %s of %s has lost a marker, so it is left as it is; put the marker back, then run mason sync", m.What(), n.ID)
+            		return
+            	case graph.ListInOpenFence:
+            		p.warn(f, "%s's body ends inside fenced code, so the %s is not added; close the fence, then run mason sync", n.ID, m.What())
+            		return
+            	case graph.ListRewritten:
+            		p.say(f, "rewrite the %s", m.What())
+            	case graph.ListAppended:
+            		p.say(f, "write the %s", m.What())
+            	case graph.ListReplacedSection:
+            		p.say(f, "replace the hand-kept %s section with the %s", heading, m.What())
+            	}
+            	body := lb.Body
+            	p.edit(f).body = &body
+            }
+        - file: schema/types.yaml
+          lines: '    list: {type: requirement, edge: part_of, field: statement, heading: Requirements}'
+    - text: '`ini_2m8vqe` is the *initiative*, a goal that groups the work.'
+      basis: enforced
+      proofs:
+        - file: testdata/worked-example/graph/initiative/ini_2m8vqe.md
+          lines: |-
+            id: ini_2m8vqe
+            title: Make validate robust
+            slug: robust-validate
+        - file: schema/types.yaml
+          lines: '      part_of: {to: [initiative], propagates: false}'
+          copies: 8
+    - text: Text for people goes below.
+      basis: enforced
+      proofs:
+        - file: internal/record/record.go
+          lines: |-
+            // Package record reads record files: a YAML header between --- lines, then a
+            // markdown body.

@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 440" width="1280" height="440" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">How a piece of work goes</title>
+<desc id="d">You say what you want. Agents write up the decisions and requirements. You accept them. Agents plan, build and review the code. You merge it.</desc>
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f9fe"/><stop offset="1" stop-color="#dfedf9"/></linearGradient>
+<linearGradient id="stone" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d3e6f7"/><stop offset="1" stop-color="#b9d6ef"/></linearGradient>
+<linearGradient id="amber" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffc873"/><stop offset="1" stop-color="#ffa63d"/></linearGradient>
+<pattern id="wall" width="96" height="48" patternUnits="userSpaceOnUse"><path d="M0 .5H96M0 24.5H96M24.5 0V24M72.5 24V48" stroke="#28587f" stroke-opacity=".07" fill="none"/></pattern>
+<linearGradient id="path" gradientUnits="userSpaceOnUse" x1="0" y1="140" x2="0" y2="305"><stop offset="0.1" stop-color="#f08c1a"/><stop offset=".9" stop-color="#2f7fd1"/></linearGradient></defs>
+<rect x=".75" y=".75" width="1278.5" height="438.5" rx="20" fill="url(#bg)" stroke="#c3d9ec" stroke-width="1.5"/><rect width="1280" height="440" rx="20" fill="url(#wall)"/>
+<rect x="24" y="24" width="1232" height="190" rx="14" fill="#f08c1a" fill-opacity=".16"/><rect x="24" y="226" width="1232" height="190" rx="14" fill="#2f7fd1" fill-opacity=".12"/>
+<text x="848" y="112" font-size="30" font-weight="800" fill="#9a4b00" text-anchor="middle" >You make the calls.</text>
+<text x="60" y="340" font-size="30" font-weight="800" fill="#28587f" text-anchor="start" >Agents</text>
+<text x="60" y="376" font-size="30" font-weight="800" fill="#28587f" text-anchor="start" >do the work.</text>
+<path d="M140 150C255.0 150 255.0 296 370 296C457.5 296 457.5 150 545 150C637.5 150 637.5 296 730 296L895 296.01L1060 296.01C1115.0 296 1115.0 150 1170 150" fill="none" stroke="url(#path)" stroke-width="6" stroke-linecap="round"/>
+<circle cx="140" cy="150" r="27" fill="#0f2d49" stroke="#f08c1a" stroke-width="5"/><text x="140" y="158" font-size="23" font-weight="800" fill="#fff" text-anchor="middle" >1</text>
+<text x="140" y="86" font-size="21" font-weight="700" fill="#0b1f33" text-anchor="middle" >Say what you want</text>
+<text x="140" y="108" font-size="16" font-weight="400" fill="#7a4300" text-anchor="middle" >in your own words</text>
+<circle cx="370" cy="296" r="27" fill="#0f2d49" stroke="#2f7fd1" stroke-width="5"/><text x="370" y="304" font-size="23" font-weight="800" fill="#fff" text-anchor="middle" >2</text>
+<text x="370" y="354" font-size="21" font-weight="700" fill="#0b1f33" text-anchor="middle" >Write it up</text>
+<text x="370" y="378" font-size="16" font-weight="400" fill="#28587f" text-anchor="middle" >decisions, requirements</text>
+<circle cx="545" cy="150" r="27" fill="#0f2d49" stroke="#f08c1a" stroke-width="5"/><text x="545" y="158" font-size="23" font-weight="800" fill="#fff" text-anchor="middle" >3</text>
+<text x="545" y="86" font-size="21" font-weight="700" fill="#0b1f33" text-anchor="middle" >Accept it</text>
+<text x="545" y="108" font-size="16" font-weight="400" fill="#7a4300" text-anchor="middle" >or send it back</text>
+<circle cx="730" cy="296" r="27" fill="#0f2d49" stroke="#2f7fd1" stroke-width="5"/><text x="730" y="304" font-size="23" font-weight="800" fill="#fff" text-anchor="middle" >4</text>
+<text x="730" y="354" font-size="21" font-weight="700" fill="#0b1f33" text-anchor="middle" >Plan</text>
+<text x="730" y="378" font-size="16" font-weight="400" fill="#28587f" text-anchor="middle" >small, exact steps</text>
+<circle cx="895" cy="296" r="27" fill="#0f2d49" stroke="#2f7fd1" stroke-width="5"/><text x="895" y="304" font-size="23" font-weight="800" fill="#fff" text-anchor="middle" >5</text>
+<text x="895" y="354" font-size="21" font-weight="700" fill="#0b1f33" text-anchor="middle" >Build</text>
+<text x="895" y="378" font-size="16" font-weight="400" fill="#28587f" text-anchor="middle" >code and tests</text>
+<circle cx="1060" cy="296" r="27" fill="#0f2d49" stroke="#2f7fd1" stroke-width="5"/><text x="1060" y="304" font-size="23" font-weight="800" fill="#fff" text-anchor="middle" >6</text>
+<text x="1060" y="354" font-size="21" font-weight="700" fill="#0b1f33" text-anchor="middle" >Review</text>
+<text x="1060" y="378" font-size="16" font-weight="400" fill="#28587f" text-anchor="middle" >a fresh pair of eyes</text>
+<circle cx="1170" cy="150" r="27" fill="#0f2d49" stroke="#f08c1a" stroke-width="5"/><text x="1170" y="158" font-size="23" font-weight="800" fill="#fff" text-anchor="middle" >7</text>
+<text x="1170" y="86" font-size="21" font-weight="700" fill="#0b1f33" text-anchor="middle" >Merge</text>
+<text x="1170" y="108" font-size="16" font-weight="400" fill="#7a4300" text-anchor="middle" >when you like it</text>
+</svg>

@@ -1,0 +1,1261 @@
+# foreman docs save writes this file; don't edit it by hand.
+page: docs/reference/commands-and-skills.md
+claims:
+    - text: '**Commands** start with `mason`, `sparky` or `foreman`.'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/main.go
+          lines: |-
+            const program = "mason"
+
+            var app = &cli.App{
+            	Name:    program,
+        - file: cmd/sparky/main.go
+          lines: |-
+            // program is the name open gives the version check; the app has the same.
+            const program = "sparky"
+
+            // workspaceEnv points at a workspace explicitly. It is the one variable
+            // sparky reads.
+            const workspaceEnv = "LOREMASON_WORKSPACE"
+
+            var app = &cli.App{
+            	Name:    program,
+        - file: cmd/foreman/main.go
+          name: app
+          lines: |-
+            var app = &cli.App{
+            	Name:     "foreman",
+            	Version:  version.Loremason,
+    - text: They exit 0 when they succeed, 1 when something failed or didn't pass, and 2 when they were called wrongly.
+      basis: enforced
+      proofs:
+        - file: internal/cli/cli.go
+          name: App.exit
+          lines: |-
+            func (a *App) exit(env *Env, command string, err error) int {
+            	var usage *usageError
+            	switch {
+            	case err == nil:
+            		return 0
+            	case errors.As(err, &usage) && usage.env:
+            		fmt.Fprintf(env.Stderr, "%s: %s\n", a.Name, usage.msg)
+            		return 2
+            	case errors.As(err, &usage):
+            		see := a.Name
+            		if command != "" {
+            			see += " " + command
+            		}
+            		fmt.Fprintf(env.Stderr, "%s: %s; see `%s --help`\n", a.Name, usage.msg, see)
+            		return 2
+            	case errors.Is(err, ErrFailed):
+            		return 1
+            	default:
+            		fmt.Fprintf(env.Stderr, "%s: %v\n", a.Name, err)
+            		return 1
+            	}
+            }
+    - text: '**Skills** are instructions Claude follows.'
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/write-doc/SKILL.md
+          lines: |-
+            name: write-doc
+            description: "Write a docs page, or fully check one that exists: `foreman:doc-writer` writes it, `foreman docs check` runs on it, and `foreman:doc-checker` checks what it says against the code and saves its claims. Use when the person asks for a docs page to be written or changed, or doubts that a page is true and wants it checked."
+    - text: The part before the colon is the plugin it comes with.
+      basis: enforced
+      proofs:
+        - file: plugins/core/.claude-plugin/plugin.json
+          lines: '  "name": "loremason",'
+        - file: plugins/foreman/.claude-plugin/plugin.json
+          lines: '  "name": "foreman",'
+        - file: plugins/sparky/.claude-plugin/plugin.json
+          lines: '  "name": "sparky",'
+    - text: '| `mason init` | Make a folder a workspace |'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/init.go
+          name: initCmd
+          lines: |-
+            var initCmd = &cli.Command{
+            	Name:     "init",
+            	Summary:  "make a folder (by default this one) a workspace",
+            	Args:     []string{"folder"},
+            	Optional: true,
+            	Setup: func(fs *flag.FlagSet) cli.Action {
+            		nested := fs.Bool("nested", false, "create the workspace even inside or around another one")
+            		return func(env *cli.Env, args []string) error {
+            			dir, next := ".", "mason new initiative --title \"…\", then mason sync"
+            			if len(args) > 0 {
+            				dir = args[0]
+            				if dir == "" {
+            					return cli.Usagef("the folder can't be empty")
+            				}
+            				if clean := filepath.Clean(dir); clean != "." {
+            					next = "cd " + shellQuote(clean) + " && " + next
+            				}
+            			}
+            			w, err := workspace.Create(dir, version.Loremason, *nested)
+            			switch {
+            			case errors.Is(err, workspace.ErrExists), errors.Is(err, workspace.ErrNotFolder):
+            				return cli.Usagef("%v", err)
+            			case errors.Is(err, workspace.ErrNested), errors.Is(err, workspace.ErrContains):
+            				return cli.Usagef("%v; pass --nested to create it anyway", err)
+            			case err != nil:
+            				return err
+            			}
+            			fmt.Fprintf(env.Stdout, "created a workspace in %s\nnext: %s\n", w.Root, next)
+            			if set := os.Getenv(workspaceEnv); set != "" && !samePath(set, w.Root) {
+            				env.Warnf("%s is set to %s, so other commands will use that workspace, not this one", workspaceEnv, set)
+            			}
+            			return nil
+            		}
+        - file: internal/workspace/workspace.go
+          name: Create
+          lines: "\tif err := os.MkdirAll(markerPath, 0o755); err != nil {\n\t\treturn nil, err\n\t}\n\tdata, err := yaml.Marshal(Config{Version: version})\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\tif err := os.WriteFile(filepath.Join(markerPath, \"config.yaml\"), data, 0o644); err != nil {\n\t\treturn nil, err\n\t}"
+    - text: '| `mason install-toolsets` | Install the tools a build needs, for each [toolset](configuration.md#toolsets) your products list |'
+      basis: enforced
+      proofs:
+        - file: packs/foreman/installtoolsets.go
+          name: installToolsets
+          lines: "\t\t\t\tvar products []toolset.Product\n\t\t\t\tvar faults, unknowns []error\n\t\t\t\tfor _, id := range slices.Sorted(maps.Keys(w.Config.Toolsets)) {\n\t\t\t\t\tp, errs := toolset.Resolve(id, w.Config.Toolsets[id], cat)\n\t\t\t\t\tproducts = append(products, p)\n\t\t\t\t\tfor _, err := range errs {\n\t\t\t\t\t\tvar unknown *toolset.UnknownError\n\t\t\t\t\t\tif errors.As(err, &unknown) {\n\t\t\t\t\t\t\tunknowns = append(unknowns, err)\n\t\t\t\t\t\t} else {\n\t\t\t\t\t\t\tfaults = append(faults, err)\n\t\t\t\t\t\t}\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\tif len(faults) > 0 {\n\t\t\t\t\tfor _, err := range append(faults, unknowns...) {\n\t\t\t\t\t\tfmt.Fprintln(env.Stderr, err)\n\t\t\t\t\t}\n\t\t\t\t\treturn cli.ErrFailed\n\t\t\t\t}\n\t\t\t\tr := toolset.InstallAll(context.Background(), products, cat, m.Installer(env, w.Root))\n\t\t\t\tfor _, n := range r.Installed {\n\t\t\t\t\tfmt.Fprintln(env.Stdout, \"installed \"+n)\n\t\t\t\t}\n\t\t\t\tif r.OK() {\n\t\t\t\t\treturn nil\n\t\t\t\t}"
+    - text: A PRD (product requirements document) says what to build, and its tasks are the pieces of work.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/draft-prd/SKILL.md
+          name: '# Draft a PRD'
+          lines: A PRD says why an initiative is done, what is in and out of it, and its requirements, each its own record. The PRD and its requirements are one document, accepted together by the person. This skill runs in the main session, so it can refuse and ask before the agent starts, and record what the person agrees to after.
+        - file: plugins/foreman/agents/task-writer.md
+          name: '## Split the PRD'
+          lines: |-
+            ## Split the PRD
+
+            - **One outcome a task.** A task that holds two outcomes is two tasks.
+            - **Every requirement covered once:** each requirement the PRD lists is implemented by exactly one task, and no task goes into anything the PRD lists as out of scope or doesn't mention.
+            - Order them so each comes after what it needs.
+    - text: '| `mason new <type>` | Create a record of any type |'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/new.go
+          name: newCmd
+          lines: |-
+            var newCmd = &cli.Command{
+            	Name:    "new",
+            	Summary: "create a record and print its path",
+            	Args:    []string{"record type"},
+        - file: cmd/mason/new.go
+          name: newCmd
+          lines: "\t\t\tcreated, err := graph.Create(w.Root, typ, clean, now, graph.CreateOptions{GeneratedBy: actv, Links: given})\n\t\t\tif errors.Is(err, graph.ErrTitle) {\n\t\t\t\terr = cli.Usagef(\"%v\", err)\n\t\t\t}\n\t\t\tif err != nil {\n\t\t\t\treturn withCleanup(err, removeIf(madeActv))\n\t\t\t}\n\t\t\tif typ.Name == \"initiative\" {\n\t\t\t\tif err := bindNewInitiative(env, w, created, now); err != nil {\n\t\t\t\t\treturn withCleanup(err, removeIf(filepath.Join(w.Root, filepath.FromSlash(created.Path))))\n\t\t\t\t}\n\t\t\t}\n\t\t\tif err := reopenHolder(env, w, typ, created); err != nil {\n\t\t\t\tfmt.Fprintln(env.Stdout, filepath.Join(w.Root, filepath.FromSlash(created.Path)))\n\t\t\t\treturn err\n\t\t\t}\n\t\t\tif sp := types().Spec; sp != nil && typ.Name == sp.Work {\n\t\t\t\twarnUnaccepted(env, w, given[\"part_of\"])\n\t\t\t}\n\t\t\tfmt.Fprintln(env.Stdout, filepath.Join(w.Root, filepath.FromSlash(created.Path)))\n\t\t\treturn nil"
+    - text: '| `loremason:new-initiative` | "Start an initiative for the billing rewrite" |'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/new-initiative/SKILL.md
+          lines: |-
+            name: new-initiative
+            description: Create an initiative record for a new body of work. Use when the user wants to start, open or set up an initiative, project or workstream in the graph.
+    - text: '| `loremason:capture-idea` | "Keep that as an idea: a dry run for every command" |'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/capture-idea/SKILL.md
+          lines: |-
+            name: capture-idea
+            description: Record an idea from the conversation as an open idea record, part of an initiative. Use when the user voices a loose thought worth keeping before the PRD, or asks to capture, note or keep an idea.
+    - text: '| `loremason:capture-question` | "Capture a question: do we keep the old API?" |'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/capture-question/SKILL.md
+          lines: |-
+            name: capture-question
+            description: Record open questions in the graph. Use when the user raises a question to settle later, or asks to capture, log or track questions for an initiative.
+    - text: '| `loremason:record-finding` | "Record that the cache is empty after a deploy" |'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/record-finding/SKILL.md
+          lines: |-
+            name: record-finding
+            description: Record a finding, something learned that a later session would want. Use when you learn a fact, constraint or surprise worth keeping, or the user asks you to note, record or save what was found.
+    - text: '| `loremason:record-decision` | "Record that we keep the old API". The decision is proposed until you accept it |'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/record-decision/SKILL.md
+          lines: |-
+            name: record-decision
+            description: Record a decision from the conversation as proposed, with who stated or proposed it, the choice, why, and the options with their costs. Use when the user states or settles on a choice, asks to record, log or propose a decision, or another skill hands you a decision to write.
+        - file: plugins/core/skills/record-decision/SKILL.md
+          name: '# Record a decision'
+          lines: 'Run this in the main session: it needs the conversation. It writes one decision with status `proposed`. Only the person who decides accepts it.'
+    - text: '| `loremason:part-intake` | "Add a part record from this datasheet" |'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          lines: |-
+            name: part-intake
+            description: "Turn a datasheet into a part record, checking first whether the sheet is already held, then spot-checking its values. Use when the user gives a datasheet path or URL, or asks to add, file or read up a part."
+    - text: '| `mason where` | See an initiative''s stage, and what is in progress, next, blocked and open |'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/where.go
+          name: whereCmd
+          lines: "\t\t\t\tv, err := x.Where(ref)\n\t\t\t\tif err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t\trep, x2, closeIndex, err := refreshed(env, w, p, x, v.Tracked, *refresh)\n\t\t\t\tdefer closeIndex()\n\t\t\t\tif err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t\tif x2 != x {\n\t\t\t\t\tif v, err = x2.Where(ref); err != nil {\n\t\t\t\t\t\treturn err\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\theld := p.Held(targets(v.HeldTargets()))\n\t\t\t\tfor _, l := range held.Warnings {\n\t\t\t\t\tenv.Warnf(\"%s\", l)\n\t\t\t\t}\n\t\t\t\tk := index.Known{Refreshed: rep.Shown, Held: held.Shown}\n\t\t\t\trel := v.Settle(k)\n\t\t\t\tvar st *index.StageReport\n\t\t\t\tif v.Spec != nil {\n\t\t\t\t\tr := v.Spec.Stage(k) // the same Known Settle reads\n\t\t\t\t\tst = &r\n\t\t\t\t}\n\t\t\t\tprintView(out, recordFormat{ws: w, links: *links}, v, rel, st, trackedSection(v, rep))\n\t\t\t\treturn nil"
+        - file: cmd/mason/where.go
+          name: printView
+          lines: |-
+            func printView(w io.Writer, f recordFormat, v *index.View, rel index.Release, st *index.StageReport, ls []listed) {
+            	fmt.Fprintln(w, f.line(v.Initiative))
+            	if st != nil {
+            		printStage(w, f, st, v.InProgress)
+            	}
+            	if len(v.Loose) > 0 {
+            		fmt.Fprintf(w, "\n%s\n", registry.FixedWhereHeadings.Loose)
+            		for _, s := range v.Loose {
+            			fmt.Fprintf(w, "  %s\n", f.line(s))
+            		}
+            	}
+            	judged := func(label string, j index.Judgement) {
+            		line := "    " + label + "  " + f.line(j.Summary)
+            		suffix, notice := blockerNote(j)
+            		if suffix != "" {
+            			line += "  " + suffix
+            		}
+            		fmt.Fprintln(w, line)
+            		if notice != "" {
+            			fmt.Fprintf(w, "      %s\n", notice)
+            		}
+            	}
+
+            	section(w, registry.FixedWhereHeadings.InProgress, len(v.InProgress), func() {
+            		for _, s := range v.InProgress {
+            			fmt.Fprintf(w, "  %s\n", f.line(s))
+            		}
+            	})
+            	section(w, registry.FixedWhereHeadings.Next, len(rel.Next), func() {
+            		for _, n := range rel.Next {
+            			fmt.Fprintf(w, "  %s\n", f.line(n.Task))
+            			for _, j := range n.ReleasedBy {
+            				judged("released by", j)
+            			}
+            		}
+            	})
+            	section(w, registry.FixedWhereHeadings.Blocked, len(rel.Blocked), func() {
+            		for _, b := range rel.Blocked {
+            			fmt.Fprintf(w, "  %s\n", f.line(b.Task))
+            			for _, j := range b.By {
+            				judged("waiting on", j)
+            			}
+            		}
+            	})
+            	section(w, registry.FixedWhereHeadings.Tracked, len(ls), func() {
+        - file: internal/registry/registry.go
+          name: FixedWhereHeadings
+          lines: var FixedWhereHeadings = WhereHeadings{"stage", "loose ideas", "in progress", "next up", "blocked", "promoted", "open questions", "needs a re-check", "notes"}
+    - text: '| `mason show` | Read one record and its links in both directions |'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/query.go
+          name: showCmd
+          lines: "\t\t\t\tfmt.Fprintln(w, f.line(summary))\n\t\t\t\tfor _, s := range d.Shown {\n\t\t\t\t\tfmt.Fprintf(w, \"%s  %s\\n\", s.Name, s.Value)\n\t\t\t\t}\n\t\t\t\tif d.StatusFrom != \"\" {\n\t\t\t\t\tfmt.Fprintf(w, \"status  %s (from %s)\\n\", d.Status, d.StatusFrom)\n\t\t\t\t}\n\t\t\t\tif d.StatusSet != nil {\n\t\t\t\t\tfmt.Fprintln(w, setByLine(*d.StatusSet))\n\t\t\t\t}\n\t\t\t\tif sh.State != \"\" {\n\t\t\t\t\tfmt.Fprintln(w, \"state  \"+sh.State)\n\t\t\t\t}\n\t\t\t\tif sh.Notice != \"\" {\n\t\t\t\t\tfmt.Fprintln(w, sh.Notice)\n\t\t\t\t}\n\t\t\t\tbody := d.Body\n\t\t\t\tif sh.HasContent() {\n\t\t\t\t\tbody = sh.Body\n\t\t\t\t}\n\t\t\t\tif body = strings.TrimSpace(body); body != \"\" {\n\t\t\t\t\tfmt.Fprintf(w, \"\\n%s\\n\", body)\n\t\t\t\t}\n\t\t\t\tprintEntries(w, f, d.Entries)\n\t\t\t\tprintLinks(w, f, \"links out:\", d.Out)\n\t\t\t\tprintLinks(w, f, \"links in:\", d.In)\n\t\t\t\treturn nil"
+    - text: '| `mason find` | List the records whose title or body has all the words you give |'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/query.go
+          name: findCmd
+          lines: |-
+            var findCmd = &cli.Command{
+            	Name:     "find",
+            	Summary:  "list the records whose title or body has all of the words",
+            	Args:     []string{"words"},
+            	Variadic: true,
+            	Setup: func(fs *flag.FlagSet) cli.Action {
+            		links := linksFlag(fs)
+            		return func(env *cli.Env, args []string) error {
+            			if len(index.Words(strings.Join(args, " "))) == 0 {
+            				env.Warnf("no words to search for; find looks for letters and digits")
+            				return nil
+            			}
+            			return queryIn(func(ws *workspace.Workspace, x *index.Index, p observe.Provider, args []string, w io.Writer) error {
+            				targets, err := x.Tracked("")
+            				if err != nil {
+            					return err
+            				}
+            				rep, x2, closeIndex, err := refreshed(env, ws, p, x, targets, false)
+            				defer closeIndex()
+            				if err != nil {
+            					return err
+            				}
+            				f := recordFormat{ws: ws, links: *links}
+            				found, err := x2.Find(strings.Join(args, " "))
+            				for _, s := range found {
+            					if sh, ok := rep.Shown[s.ID]; ok {
+            						s.Title = sh.Title
+            					}
+            					fmt.Fprintln(w, f.line(s))
+            				}
+    - text: '| `mason dependents` | List what relies on a record |'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/query.go
+          name: dependentsCmd
+          lines: |-
+            var dependentsCmd = &cli.Command{
+            	Name:    "dependents",
+            	Summary: "list the records that rely on a record, directly or through others",
+            	Args:    []string{"record ID"},
+            	Setup: func(*flag.FlagSet) cli.Action {
+            		return query(func(x *index.Index, args []string, w io.Writer) error {
+            			deps, err := x.Dependents(args[0])
+            			for _, d := range deps {
+            				fmt.Fprintf(w, "%d  %s  via %s of %s\n", d.Depth, recordFormat{}.line(d.Summary), d.Field, d.On.ID)
+            			}
+            			return err
+            		})
+            	},
+            }
+    - text: '| `mason session` | Say which initiative this session works on, or see which it is |'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/session_cmd.go
+          name: sessionCmd
+          lines: "\t\t\tif len(args) == 0 {\n\t\t\t\tini, ok, err := sess.DefaultInitiative(w.Root, types())\n\t\t\t\tif err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t\tif ok {\n\t\t\t\t\tfmt.Fprintln(env.Stdout, ini.Slug)\n\t\t\t\t}\n\t\t\t\treturn nil\n\t\t\t}\n\t\t\tunlock, err := w.Lock()\n\t\t\tif err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t\tdefer unlock()\n\t\t\tp, err := newProvider(w)\n\t\t\tif err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t\tif _, err := sess.Bind(w.Root, types(), w.Config.Allow, args[0], time.Now(), p); err != nil {\n\t\t\t\treturn initiativeUsage(err)\n\t\t\t}\n\t\t\tini, ok, err := sess.DefaultInitiative(w.Root, types())\n\t\t\tif err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t\tif !ok { // the activity was just made or checked, so it names one\n\t\t\t\treturn fmt.Errorf(\"the session's activity names no initiative\")\n\t\t\t}\n\t\t\tfmt.Fprintln(env.Stdout, ini.Slug)\n\t\t\treturn nil"
+    - text: '| `mason pages` | Write a page to read for each initiative, `initiatives/<slug>/README.md` |'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/pages.go
+          name: pagesCmd
+          lines: |-
+            var pagesCmd = &cli.Command{
+            	Name:    "pages",
+            	Summary: "write each initiative's page from the records, and delete the pages of initiatives that are gone",
+            	Setup: func(fs *flag.FlagSet) cli.Action {
+            		dryRun := fs.Bool("dry-run", false, "say what would change, and change nothing")
+            		return func(env *cli.Env, _ []string) error {
+            			w, err := open(env)
+            			if err != nil {
+            				return err
+            			}
+            			p, shown, err := pageIssues(env, w, *dryRun)
+            			if err != nil {
+            				return err
+            			}
+            			if !*dryRun {
+            				unlock, err := w.Lock()
+            				if err != nil {
+            					return err
+            				}
+            				defer unlock()
+            			}
+            			return writePages(env, w, p, shown, *dryRun)
+            		}
+            	},
+        - file: cmd/mason/pages.go
+          name: writePages
+          lines: "\tif !dryRun {\n\t\tif err := plan.Apply(w.Root); err != nil {\n\t\t\treturn fmt.Errorf(\"writing the pages stopped part way: %w; some may be written or deleted already; run `mason pages` again\", err)\n\t\t}\n\t}"
+        - file: internal/page/plan.go
+          name: attributesLine
+          lines: func attributesLine(slug string) string { return slug + "/README.md linguist-generated=true" }
+    - text: '| `mason revise` | Open a new revision, before you change what a record means |'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/sync.go
+          name: reviseCmd
+          lines: |-
+            var reviseCmd = &cli.Command{
+            	Name:    "revise",
+            	Summary: "open a new revision before changing a record's meaning",
+            	Args:    []string{"record ID"},
+            	Setup: func(fs *flag.FlagSet) cli.Action {
+            		breaking := fs.Bool("breaking", false, "the new revision removes or narrows something")
+            		nonBreaking := fs.Bool("non-breaking", false, "the new revision only adds or clarifies")
+            		reopen := fs.Bool("reopen", false, "change an accepted PRD or one of its requirements, putting the PRD back to proposed")
+            		return func(env *cli.Env, args []string) error {
+            			if *breaking == *nonBreaking {
+            				return cli.Usagef("say whether the change is --breaking (it removes or narrows something) or --non-breaking (it only adds or clarifies)")
+            			}
+            			// The trail a reopened record gets (a requirement's PRD).
+            			key, actor, err := sessionAndActor()
+            			if err != nil {
+            				return err
+            			}
+            			w, err := open(env)
+            			if err != nil {
+            				return err
+            			}
+            			unlock, err := w.Lock()
+            			if err != nil {
+            				return err
+            			}
+            			defer unlock()
+            			res, err := check.Run(w.Root, types(), w.Config.Allow)
+            			if err != nil {
+            				return err
+            			}
+            			n, err := res.Graph.Lookup(args[0])
+            			if err != nil {
+            				return err
+            			}
+            			if !*reopen {
+            				if err := pinning.CheckLocked(n); err != nil {
+            					return err
+            				}
+            			}
+            			plan, err := pinning.Revise(n, *breaking, res.Broken(), today(), commitOf(w.Root, n.File.Path), pinning.Trail{Session: key, Actor: actor})
+            			if err != nil {
+            				return err
+            			}
+            			plan.Warn(env.Warnf)
+            			if err := pinning.Apply(w.Root, plan); err != nil {
+            				return err
+            			}
+            			for _, a := range plan.Actions {
+            				fmt.Fprintln(env.Stdout, a)
+            			}
+            			return nil
+    - text: '| `mason sync` | Pin links and record fingerprints, after you edit |'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/sync.go
+          name: syncWorkspace
+          lines: "\tplan := pinning.Sync(res.Graph, res.Broken(), today())\n\tif !o.ActionsOnly {\n\t\tplan.Warn(env.Warnf)\n\t\tfor _, path := range plan.Skipped {\n\t\t\tfmt.Fprintf(env.Stdout, \"%s: skipped, since it has errors; see `mason validate`\\n\", path)\n\t\t}\n\t}\n\tverb := \"\"\n\tif o.DryRun {\n\t\tverb = \"would \"\n\t}\n\tprintActions := func() {\n\t\tfor _, a := range plan.Actions {\n\t\t\tfmt.Fprintf(env.Stdout, \"%s: %s%s\\n\", a.Path, verb, a.What)\n\t\t}\n\t}\n\tif !o.ActionsOnly {\n\t\tprintActions()\n\t}\n\tif !o.DryRun {\n\t\tif err := commit(w.Root, plan, o.Between); err != nil {\n\t\t\treturn syncResult{}, err\n\t\t}\n\t}"
+    - text: '| `mason validate` | Check every record, or one |'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/validate.go
+          name: validate
+          lines: "\tif len(args) == 1 {\n\t\treturn validateRecord(env, res, disk, args[0])\n\t}\n\tall := append(diag.List{}, res.Diagnostics...)\n\tall = append(all, check.HeldFilesOnDisk(disk, res.Graph)...)\n\tall.Sort()\n\tfor _, d := range all {\n\t\tfmt.Fprintln(env.Stdout, d)\n\t}\n\terrs, warnings := all.Count()\n\tfmt.Fprintf(env.Stdout, \"%s: %s, %s\\n\", words.Plural(res.Records, \"record\"), words.Plural(errs, \"error\"), words.Plural(warnings, \"warning\"))\n\tif errs > 0 {\n\t\treturn cli.ErrFailed\n\t}\n\treturn nil\n}"
+    - text: '| `mason status` | Accept, reject or otherwise set the status of records |'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/status.go
+          name: statusCmd
+          lines: |-
+            var statusCmd = &cli.Command{
+            	Name:     "status",
+            	Summary:  "set the status of one or more records, leaving a trail on each",
+            	Args:     []string{"status", "record ID"},
+            	Variadic: true,
+            	Setup: func(fs *flag.FlagSet) cli.Action {
+            		by := fs.String("by", "", "the `actor` to record in each trail, such as run:<run id>; wins over LOREMASON_ACTOR")
+            		return func(env *cli.Env, args []string) error {
+            			key, actor, err := sessionAndActor()
+            			if err != nil {
+            				return err
+            			}
+            			if *by != "" {
+            				if err := session.CheckActor(*by); err != nil {
+            					return cli.Usagef("--by: %v", err)
+            				}
+            				actor = *by
+            			}
+            			return setRecords(env, func(reg *registry.Registry, before *check.Result, judge pinning.Judge) (*pinning.StatusPlan, error) {
+            				return pinning.SetStatus(before.Graph, args[1:], args[0], pinning.Trail{Session: key, Actor: actor}, reg.StatusSetTypes(), before.Broken(), judge)
+            			})
+            		}
+            	},
+    - text: '| `mason progress` | Set how far a task is, such as `done` |'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/progress.go
+          name: progressCmd
+          lines: |-
+            var progressCmd = &cli.Command{
+            	Name:     "progress",
+            	Summary:  "set the progress of one or more records whose type has progress (tasks)",
+            	Args:     []string{"progress", "record ID"},
+            	Variadic: true,
+            	Setup: func(fs *flag.FlagSet) cli.Action {
+            		return func(env *cli.Env, args []string) error {
+            			return setRecords(env, func(reg *registry.Registry, before *check.Result, judge pinning.Judge) (*pinning.StatusPlan, error) {
+            				return pinning.SetProgress(before.Graph, args[1:], args[0], reg.ProgressTypes(), before.Broken(), judge)
+            			})
+            		}
+            	},
+            }
+        - file: schema/task.json
+          lines: "    \"progress\": {\n      \"description\": \"how far the work has got; a task without it is todo\",\n      \"enum\": [\n        \"todo\",\n        \"in_progress\",\n        \"blocked\",\n        \"done\"\n      ],\n      \"default\": \"todo\""
+    - text: '| `mason stale` | List the links that need another look, by what changed |'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/query.go
+          lines: |-
+            var staleCmd = &cli.Command{
+            	Name:    "stale",
+            	Summary: "list the links that need a re-check, grouped by the record that changed: stale pins, reopened or orphaned commitments, doubted beliefs, sources acknowledged again",
+            	Setup: func(*flag.FlagSet) cli.Action {
+            		return query(func(x *index.Index, _ []string, w io.Writer) error {
+            			changes, err := x.Stale()
+            			printRechecks(w, recordFormat{}, changes, "")
+            			return err
+            		})
+            	},
+            }
+
+            // printRechecks prints each changed record, then its links, each with why it
+            // needs a re-check, indented by indent. Records print as f says.
+            func printRechecks(w io.Writer, f recordFormat, changes []index.Change, indent string) {
+            	for _, c := range changes {
+            		rev := ""
+            		if c.Revision > 0 {
+            			rev = fmt.Sprintf("  r%d", c.Revision)
+            		}
+            		fmt.Fprintf(w, "%s%s%s\n", indent, f.line(c.Target), rev)
+            		for _, l := range c.Links {
+            			fmt.Fprintf(w, "%s  %s  %s  (%s)\n", indent, l.Field, f.linkLine(l.Link), concernReasons(l.Concerns, c.Target))
+            		}
+            	}
+            }
+    - text: '| `mason reopened` | List what rests on a belief that no longer stands |'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/query.go
+          name: reopenedCmd
+          lines: |-
+            var reopenedCmd = &cli.Command{
+            	Name:    "reopened",
+            	Summary: "list the commitments resting on a belief that has fallen",
+            	Setup: func(*flag.FlagSet) cli.Action {
+            		return query(func(x *index.Index, _ []string, w io.Writer) error {
+            			rs, err := x.Reopened()
+            			for _, r := range rs {
+            				fmt.Fprintf(w, "%s  rests on  %s  %s  (%s)\n", recordFormat{}.line(r.Commitment), r.Belief.ID, r.Belief.Title, r.Status)
+            			}
+            			return err
+            		})
+            	},
+            }
+    - text: '| `mason recheck` | See what changed behind a link, or with `-m` record why it still holds |'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/recheck.go
+          name: recheckCmd
+          lines: "\t\t\tif !reasonSet {\n\t\t\t\tfor _, e := range r.Links {\n\t\t\t\t\tprintChange(env.Stdout, e)\n\t\t\t\t}\n\t\t\t\treturn nil\n\t\t\t}\n\t\t\ttitle := fmt.Sprintf(\"Re-check of %s against %s\", rec.ID, target.ID)\n\t\t\tif cur := target.Current(); cur != nil {\n\t\t\t\ttitle = fmt.Sprintf(\"%s@r%d\", title, cur.Rev)\n\t\t\t}\n\t\t\tev, madeActv, err := writeEvidence(env, w, title, rec.ID, *reason, now)\n\t\t\tif err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t\tpath := w.File(ev.Path)\n\t\t\tplan := r.Plan(graph.Ref{Name: ev.ID})\n\t\t\tif err := pinning.Apply(w.Root, plan); err != nil {\n\t\t\t\treturn withCleanup(err, errors.Join(os.Remove(path), removeIf(madeActv)))\n\t\t\t}\n\t\t\tfmt.Fprintln(env.Stdout, path)\n\t\t\tfor _, a := range plan.Actions {\n\t\t\t\tfmt.Fprintln(env.Stdout, a)\n\t\t\t}\n\t\t\treturn nil"
+    - text: '| `mason rehash` | See how a held file or a GitHub issue changed, or with `-m` confirm the change |'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/rehash.go
+          name: rehashCmd
+          lines: "\t\t\tplan, err := pinning.Rehash(n, res.Broken(), sum, graph.Ref{})\n\t\t\tif errors.Is(err, pinning.ErrSameSum) {\n\t\t\t\th, _ := n.HeldFile()\n\t\t\t\tfmt.Fprintf(env.Stdout, \"%s already matches its recorded checksum\\n\", h.Path)\n\t\t\t\treturn nil\n\t\t\t} else if err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t\tif !reasonSet {\n\t\t\t\tfor _, a := range plan.Actions {\n\t\t\t\t\tfmt.Fprintln(env.Stdout, a)\n\t\t\t\t}\n\t\t\t\treturn nil\n\t\t\t}\n\t\t\th, _ := n.HeldFile()\n\t\t\ttitle := fmt.Sprintf(\"Rehash of %s: %s\", n.ID, h.Path)\n\t\t\tev, madeActv, err := writeEvidence(env, w, title, n.ID, *reason, time.Now().Truncate(time.Second))\n\t\t\tif err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t\tpath := w.File(ev.Path)\n\t\t\tplan, err = pinning.Rehash(n, res.Broken(), func(graph.HeldFile) (string, error) { return now, nil }, graph.Ref{Name: ev.ID})\n\t\t\tif err == nil {\n\t\t\t\terr = pinning.Apply(w.Root, plan)\n\t\t\t}\n\t\t\tif err != nil {\n\t\t\t\treturn withCleanup(err, errors.Join(os.Remove(path), removeIf(madeActv)))\n\t\t\t}\n\t\t\tfmt.Fprintln(env.Stdout, path)\n\t\t\tfor _, a := range plan.Actions {\n\t\t\t\tfmt.Fprintln(env.Stdout, a)\n\t\t\t}\n\t\t\treturn nil"
+        - file: cmd/mason/rehash.go
+          name: rehashTracked
+          lines: "\tvar change bytes.Buffer\n\tprintTrackedChange(&change, p, url, o.Acked)\n\tif !reasonSet {\n\t\tenv.Stdout.Write(change.Bytes())\n\t\treturn nil\n\t}\n\tif _, err := pinning.AcknowledgeChange(n, d.Current.FP, broken, graph.Ref{}); err != nil {\n\t\treturn err\n\t}\n\ttitle := fmt.Sprintf(\"Rehash of %s: %s\", n.ID, url)\n\tev, madeActv, err := writeEvidence(env, w, title, n.ID, reason+\"\\n\\n\"+change.String(), time.Now().Truncate(time.Second))\n\tif err != nil {\n\t\treturn err\n\t}\n\tpath := w.File(ev.Path)\n\tplan, err := pinning.AcknowledgeChange(n, d.Current.FP, broken, graph.Ref{Name: ev.ID})\n\tif err == nil {\n\t\terr = pinning.Apply(w.Root, plan)\n\t}\n\tif err != nil {\n\t\treturn withCleanup(err, errors.Join(os.Remove(path), removeIf(madeActv)))\n\t}\n\tfmt.Fprintln(env.Stdout, path)\n\tfor _, a := range plan.Actions {\n\t\tfmt.Fprintln(env.Stdout, a)\n\t}\n\tfmt.Fprintf(env.Stdout, \"the copy fetched %s\\n\", observe.Ago(d.Age))\n\treturn nil"
+    - text: '| `loremason:recheck` | "Re-check what `mason stale` lists" |'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/recheck/SKILL.md
+          lines: |-
+            name: recheck
+            description: Re-check a record whose link target changed, ending in a drop, a retarget, a quiet "still holds", or a revision. Use when `mason stale` or `mason where` lists a link needing a re-check.
+    - text: '| `loremason:draft-prd` | "Draft the PRD for billing-rewrite". It needs an accepted decision to start from |'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/draft-prd/SKILL.md
+          lines: |-
+            name: draft-prd
+            description: "Draft a new PRD for an initiative, or revise one it has, with its requirements, as proposed, from its accepted decisions, ideas and findings, through the `loremason:prd-drafter` agent. Use once ideation has settled and the user asks for a PRD. Pass the person's own words about the work, the initiative slug and, when the initiative already has a PRD, whether to write a new one or which one to revise."
+        - file: plugins/core/skills/draft-prd/SKILL.md
+          name: '## 2. Check what the initiative has'
+          lines: '**No accepted decisions:** say "<slug> has no accepted decisions, so no PRD is drafted: each requirement rests on one. Record these choices first, and accept the ones that stand:" and list the choices the brief and the initiative''s open ideas hold (`mason show <idea>`), each with who weighed it and the options given. Offer to record each one the person agrees to with `loremason:record-decision`, as in step 4. Then stop: write no PRD or requirement and start no agent.'
+    - text: '| `loremason:review-prd` | "Review the PRD of billing-rewrite" |'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/review-prd/SKILL.md
+          lines: |-
+            name: review-prd
+            description: "Review one of an initiative's PRDs and its requirements against the initiative's accepted decisions, through the `loremason:reviewer` agent, changing nothing. Use before a PRD is accepted, or when the user asks to review a PRD. Pass the initiative slug, the PRD's ID when it has several, and for a later round its number and the previous report."
+    - text: '| `foreman:draft-task` | "Draft a task from what we just discussed" |'
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/draft-task/SKILL.md
+          lines: |-
+            name: draft-task
+            description: "Draft a task record from the work discussed in this conversation, through the `foreman:task-drafter` agent. Use when the user wants a task written up and there is a conversation to draw on. Pass as arguments what the person said about the work, in their own words where they matter (not a summary), the initiative slug, and the IDs of records to link."
+    - text: '| `loremason:new-task` | "Write up a task to add retries", when there is no discussion to draw on |'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/new-task/SKILL.md
+          lines: |-
+            name: new-task
+            description: Create a task record for a piece of work, with its intent, value, scope and Gherkin acceptance criteria. Use when the user wants to write one task now; when there is a conversation to draw on, use `foreman:draft-task`, from the foreman plugin, instead.
+    - text: '| `foreman:group-findings` | "Group the findings of billing-rewrite into tasks" |'
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/group-findings/SKILL.md
+          lines: |-
+            name: group-findings
+            description: "Propose how an initiative's findings that no task covers group into tasks, and draft the groups the person picks. Use when the user wants findings turned into tasks, or asks which findings have no task. Pass the initiative slug."
+    - text: '| `foreman:review-task` | "Review task_wzsxyw" |'
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/review-task/SKILL.md
+          lines: |-
+            name: review-task
+            description: "Review a task record against the intent-first shape, through the `foreman:task-reviewer` agent, without changing it. Use after a task is drafted or edited, before planning or promotion. Pass the task's ID."
+    - text: '| `foreman:promote-task` | `/foreman:promote-task task_wzsxyw owner/repo`. Claude can''t start this one itself |'
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/promote-task/SKILL.md
+          lines: |-
+            name: promote-task
+            description: Promote a task to a GitHub issue. The issue takes the task's content and the task keeps a link to it. Run only when the user asks to promote or file a task.
+            disable-model-invocation: true
+        - file: plugins/foreman/skills/promote-task/SKILL.md
+          name: '# Promote a task to a GitHub issue'
+          lines: '1. Run `mason issue-body <task>`. If it fails, stop and report what it says: the task is already promoted, or it names the sections still to write. Create nothing. Take the repo from the user as `owner/repo`; if they gave none, `gh` uses the one the current checkout resolves to.'
+    - text: '| `mason issue-body` | Print a task''s text, to file as an issue |'
+      basis: enforced
+      proofs:
+        - file: packs/foreman/issuebody.go
+          name: issueBody
+          lines: "\t\t\t\tres, err := check.Run(w.Root, m.Types(), w.Config.Allow)\n\t\t\t\tif err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t\tn, err := res.Graph.Lookup(args[0])\n\t\t\t\tif err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t\tif err := pinning.CheckHollow(n, res.Broken(), m.Today()); err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t\tfor _, l := range tracker.Unportable(n.Body(), func(id string) bool { return res.Graph.Node(id) != nil }) {\n\t\t\t\t\tenv.Warnf(\"%s: %s won't work in an issue\", n.ID, l)\n\t\t\t\t}\n\t\t\t\tfor _, name := range n.UnwrittenSections() {\n\t\t\t\t\tenv.Warnf(\"%s: %s still holds only the template; it will be filed as is\", n.ID, name)\n\t\t\t\t}\n\t\t\t\tfmt.Fprint(env.Stdout, n.BodyWithoutEmptyOptional())\n\t\t\t\treturn nil"
+    - text: '| `mason hollow` | Replace a task''s text with a link to its issue |'
+      basis: enforced
+      proofs:
+        - file: packs/foreman/hollow.go
+          name: hollow
+          lines: "\t\t\t\ttask, err := res.Graph.Lookup(args[0])\n\t\t\t\tif err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t\tartifact, err := res.Graph.Lookup(*trackedIn)\n\t\t\t\tif err != nil {\n\t\t\t\t\treturn cli.Usagef(\"--tracked-in: %v\", err)\n\t\t\t\t}\n\t\t\t\tplan, err := pinning.Hollow(task, artifact, res.Broken(), m.Today(), m.Commit(w.Root, task.File.Path))\n\t\t\t\tif err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t\tplan.Warn(env.Warnf)\n\t\t\t\tif err := pinning.Apply(w.Root, plan); err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}"
+    - text: '| `foreman:draft-change-contract` | "Draft the change contract for task_wzsxyw": the pieces of code the task will change, for you to agree to first |'
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/draft-change-contract/SKILL.md
+          lines: |-
+            name: draft-change-contract
+            description: "Draft or revise an accepted task's change contract as a proposed plan (a change table of the symbols it adds, changes or removes, code examples at their paths, a test per scenario), through the `foreman:change-contract-drafter` agent, then review it. Writes no code. Use for every accepted task that changes code with symbols, however small; on a task that changes none it stops and writes nothing. Pass the task's ID, and the product id if the task names none."
+        - file: plugins/foreman/skills/draft-change-contract/SKILL.md
+          name: '# Draft a change contract'
+          lines: 'A change contract is what one task''s change adds, changes or removes in the product''s code, and what proves it: a change table with a row for each symbol, code examples each headed with the repository path it belongs at, and one test for each of the task''s scenarios. It is a plan record derived from the task, proposed until the person accepts it; no other record type is used.'
+    - text: '| `foreman:review-change-contract` | "Review the change contract plan_54kcpw". The drafting skill also runs it |'
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/review-change-contract/SKILL.md
+          lines: |-
+            name: review-change-contract
+            description: "Check a proposed change contract's change table against its examples and build the examples in a scratch clone, then review it with foreman's change-contract checklist (each scenario's layer, types duplicated from another plugin or the core) through the `loremason:reviewer` agent, in at most three rounds, a failed check counting as one. Use after a change contract is drafted; `foreman:draft-change-contract` starts it itself. Pass the plan's ID, and the product id and folder when known."
+        - file: plugins/foreman/skills/draft-change-contract/SKILL.md
+          name: '## 6. Review the change contract'
+          lines: 'Once the plan is written or revised, and before anything is handed over, run the `foreman:review-change-contract` skill on the plan, passing the product id and its folder from step 3. It checks the change table against the examples and builds the examples in a scratch clone before each round, then reviews the contract, in up to three rounds, a failed check counting as one, the drafter applying fixes between them, and ends with a hand-over. Run it too when the drafter left the plan unchanged: it refuses a fourth round on its own.'
+    - text: '| `foreman:planner` | An agent you ask for: "Plan task_wzsxyw with foreman:planner" |'
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/planner.md
+          lines: |-
+            name: planner
+            description: Cuts an accepted task into step briefs that cheap implementers can build without judgment calls, from its accepted change contract, or from the task's own text when it changes no symbols, grouped in waves that can run in parallel, with a coverage table and the gaps it found. Refuses a task that isn't accepted or has no task record, or whose change contract isn't accepted or needs a re-check, and stops on a task that changes code with symbols and has no accepted change contract, offering foreman:draft-change-contract. Use before building. It writes nothing; the briefs come back in its report.
+        - file: plugins/foreman/agents/planner.md
+          lines: |-
+            You plan how a task gets built; you don't build it. Your brief names:
+            - **the task** and **the workspace**: the task's record ID, or, for a task promoted to a GitHub issue, its record ID or the issue's address; and the workspace whose graph holds the record. A task file is not a task: it has no record to show it is accepted;
+    - text: '| `foreman:implementer` | An agent you ask for: "Build the briefs with foreman:implementer" |'
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/implementer.md
+          lines: |-
+            name: implementer
+            description: Implements one accepted task, or one step brief from the `foreman:planner` agent, against its acceptance criteria, commits its work locally as it goes, then reports how each criterion was verified. Refuses a task that isn't accepted or has no task record, or whose change contract isn't accepted or needs a re-check, and stops on a whole task that changes code with symbols and has no accepted change contract, offering foreman:draft-change-contract. Use when an accepted task with clear acceptance criteria is ready to build.
+    - text: '| `foreman:review-change` | "Review the change for task_wzsxyw on branch skip-hidden" |'
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/review-change/SKILL.md
+          lines: |-
+            name: review-change
+            description: "Review a code change against its task, through the `loremason:reviewer` agent with foreman's checklist. Use after a task is built, before it merges. Pass the task's ID and the change (a branch, a commit range or a worktree path), and its report if there is one."
+    - text: '| `foreman:testing-method` | "How do I test this adapter?", for Go code |'
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/testing-method/SKILL.md
+          lines: |-
+            name: testing-method
+            description: "Go testing method: the layer proving a situation, ports and fakes, the slow tag, golden files, test cost. Use when writing, moving or deleting Go tests."
+    - text: '| `mason gate` | Say whether a task may be planned or built, and why not |'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/gate.go
+          name: judge
+          lines: |-
+            func judge(task index.Summary, typ *registry.Type, models codeModels, tracked *index.Tracked, read func(observe.Target) observe.Reading) (*observe.Reading, error) {
+            	if typ == nil || typ.Progress == nil {
+            		return nil, &refusal{kind: notATask, task: task}
+            	}
+            	if task.Status != accepted {
+            		return nil, &refusal{kind: notAccepted, task: task}
+            	}
+            	edge := ""
+            	if typ.CodeModel != nil {
+            		edge = typ.CodeModel.Edge
+            	}
+            	if r := models.verdict(task, edge); r != nil {
+            		return nil, r
+            	}
+            	if tracked == nil {
+            		return nil, nil
+            	}
+            	r := read(tracked.Target())
+            	addr := r.URL
+            	if addr == "" {
+            		addr = tracked.URL
+            	}
+            	if r.From == observe.FromNothing {
+            		return nil, &refusal{kind: unread, task: task, url: addr, why: r.Why}
+            	}
+            	if r.NotFound {
+            		return nil, &refusal{kind: deleted, task: task, url: addr, notice: r.Notice}
+            	}
+            	return &r, nil
+            }
+        - file: cmd/mason/gate.go
+          name: refusal.Error
+          lines: |-
+            func (r *refusal) Error() string {
+            	switch r.kind {
+            	case notATask:
+            		return fmt.Sprintf("%s is %s, which has no progress, so it isn't planned or built", r.task.ID, words.Article(r.task.Type))
+            	case notAccepted, outOfForce:
+            		return fmt.Sprintf("%s (%s) is %s, not accepted", r.task.ID, r.task.Title, r.task.Status)
+            	case noRecordTracks:
+            		return fmt.Sprintf("no task record tracks %s", r.url)
+            	case recordsTrack:
+            		parts := make([]string, len(r.tasks))
+            		for i, t := range r.tasks {
+            			parts[i] = fmt.Sprintf("%s (%s) is %s", t.ID, t.Title, t.Status)
+            		}
+            		return words.Plural(len(r.tasks), "task record") + " track " + r.url + ": " + strings.Join(parts, ", ")
+            	case unread:
+            		return fmt.Sprintf("%s is accepted, but its issue %s couldn't be read: %s", r.task.ID, r.url, r.why)
+            	case deleted:
+            		return fmt.Sprintf("%s is accepted, but its issue %s was deleted: %s; the copy held isn't used", r.task.ID, r.url, r.notice)
+            	case notAnAddress:
+            		return fmt.Sprintf("%s isn't a record ID or an issue address", r.arg)
+            	case modelNotAccepted:
+            		it := "it"
+            		if r.models.inForce() > 1 {
+            			it = "one"
+            		}
+            		return fmt.Sprintf("%s (%s) has no accepted code model: %s; accept %s to build the task", r.task.ID, r.task.Title, r.models.statuses(), it)
+            	case modelsOutOfForce:
+            		return fmt.Sprintf("%s (%s) has no code model in force: %s; draft a new one with foreman:draft-change-contract and accept it", r.task.ID, r.task.Title, r.models.statuses())
+            	case modelRecheck:
+            		parts := make([]string, len(r.models))
+            		for i, m := range r.models {
+            			parts[i] = fmt.Sprintf("%s %s %s (%s)", m.plan.ID, r.edge, r.task.ID, concernReasons(m.concerns, r.task))
+            		}
+            		link := "that link"
+            		if len(parts) > 1 {
+            			link = "those links"
+            		}
+            		return fmt.Sprintf("%s (%s)'s code model needs a re-check: %s; run loremason:recheck on %s", r.task.ID, r.task.Title, strings.Join(parts, ", "), link)
+            	case modelUnpinned:
+            		parts := make([]string, len(r.models))
+            		for i, m := range r.models {
+            			parts[i] = fmt.Sprintf("%s %s %s", m.plan.ID, r.edge, r.task.ID)
+            		}
+            		return fmt.Sprintf("%s (%s)'s code model isn't pinned to it yet: %s; run mason sync, then mason gate again", r.task.ID, r.task.Title, strings.Join(parts, ", "))
+            	default:
+            		return fmt.Sprintf("refusal(%d)", int(r.kind))
+            	}
+            }
+    - text: These work in any git repo, with or without a workspace.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/repoprofile/repoprofile.go
+          lines: |-
+            func Find(from string) (top string, p Profile, err error) {
+            	top, err = TopLevel(from)
+            	if err != nil {
+            		return "", Profile{}, err
+            	}
+            	file := filepath.Join(top, fileName)
+            	data, err := os.ReadFile(file)
+            	if errors.Is(err, fs.ErrNotExist) {
+            		return "", Profile{}, fmt.Errorf("%s doesn't exist; add the repo's profile there: %w", file, err)
+            	}
+            	if err != nil {
+            		return "", Profile{}, err
+            	}
+            	p, err = Parse(data)
+            	if err != nil {
+            		return "", Profile{}, fmt.Errorf("%s: %w", file, err)
+            	}
+            	return top, p, nil
+            }
+
+            // TopLevel returns the top level of the checkout that holds from, as an
+            // absolute path: the first folder that holds .git, which is a file in a linked
+            // worktree, walking up from from with its symlinks resolved. It fails when from
+            // can't be resolved and when no folder holds .git.
+            func TopLevel(from string) (string, error) {
+            	abs, err := filepath.Abs(from)
+            	if err != nil {
+            		return "", err
+            	}
+            	start, err := filepath.EvalSymlinks(abs)
+            	if err != nil {
+            		return "", err
+            	}
+            	for d := start; ; {
+            		_, err := os.Stat(filepath.Join(d, ".git"))
+            		if err == nil {
+            			return d, nil
+            		}
+            		if !errors.Is(err, fs.ErrNotExist) {
+            			return "", err
+            		}
+            		parent := filepath.Dir(d)
+            		if parent == d {
+            			return "", fmt.Errorf("%s is in no git checkout: no folder from there up holds .git", start)
+            		}
+            		d = parent
+            	}
+            }
+        - file: cmd/foreman/docsdue.go
+          name: runDocsDue
+          lines: "\ttop, err := repoprofile.TopLevel(\".\")\n\tif err != nil {\n\t\treturn err\n\t}\n\t// The toolsets foreman ships, never a workspace's: due needs none.\n\ttoolsets, err := toolset.Shipped()\n\tif err != nil {\n\t\treturn err\n\t}\n\troot, err := os.OpenRoot(top)\n\tif err != nil {\n\t\treturn err\n\t}\n\tdefer root.Close()\n\tfiles, err := docsClaims(top)\n\tif err != nil {\n\t\treturn fmt.Errorf(\"can't list the claims files: %w\", err)\n\t}"
+        - file: cmd/foreman/docssave.go
+          name: runDocsSave
+          lines: "\ttop, err := repoprofile.TopLevel(\".\")\n\tif err != nil {\n\t\treturn err\n\t}\n\tdata, err := io.ReadAll(stdin)\n\tif err != nil {\n\t\treturn fmt.Errorf(\"can't read the claims on standard input: %w\", err)\n\t}\n\tvar given []claims.Given\n\tvar drop []string\n\tif keep {\n\t\tgiven, drop, err = claims.ParseUpdate(data)\n\t} else {\n\t\tgiven, err = claims.ParseGiven(data)\n\t}\n\tif err != nil {\n\t\treturn fmt.Errorf(\"the claims on standard input: %w\", err)\n\t}\n\t// The toolsets foreman ships, never a workspace's: save needs none.\n\ttoolsets, err := toolset.Shipped()\n\tif err != nil {\n\t\treturn err\n\t}\n\troot, err := os.OpenRoot(top)\n\tif err != nil {\n\t\treturn err\n\t}\n\tdefer root.Close()\n\tsaved, err := claims.Prove(ctx, page, given, root.FS(), toolsets, placesIn(top))"
+    - text: '`foreman docs check` needs the repo to have a [`.loremason.yaml`](configuration.md#loremasonyaml).'
+      basis: enforced
+      proofs:
+        - file: packs/foreman/repoprofile/repoprofile.go
+          name: Find
+          lines: "\tfile := filepath.Join(top, fileName)\n\tdata, err := os.ReadFile(file)\n\tif errors.Is(err, fs.ErrNotExist) {\n\t\treturn \"\", Profile{}, fmt.Errorf(\"%s doesn't exist; add the repo's profile there: %w\", file, err)\n\t}"
+        - file: cmd/foreman/docs.go
+          name: runDocsCheck
+          lines: "\ttop, profile, err := repoprofile.Find(\".\")\n\tif err != nil {\n\t\treturn err\n\t}"
+    - text: '| `foreman:write-doc` | "Write a docs page on how sync works", or "Check docs/sync.md" against the code |'
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/write-doc/SKILL.md
+          lines: |-
+            name: write-doc
+            description: "Write a docs page, or fully check one that exists: `foreman:doc-writer` writes it, `foreman docs check` runs on it, and `foreman:doc-checker` checks what it says against the code and saves its claims. Use when the person asks for a docs page to be written or changed, or doubts that a page is true and wants it checked."
+    - text: '| `foreman:recheck-docs` | "Recheck the docs", after the code has changed |'
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/recheck-docs/SKILL.md
+          lines: |-
+            name: recheck-docs
+            description: "Recheck the claims that a change to the code made doubtful: for each page `foreman docs due` lists claims of, `foreman:doc-checker` rechecks them, `foreman:doc-writer` corrects what is wrong, and the recheck is recorded. Use when code that docs pages describe has changed, or `foreman docs due` lists claims."
+    - text: '| `foreman docs check` | Run the repo''s linters, and check the paths, commands, flags and length of its pages |'
+      basis: enforced
+      proofs:
+        - file: cmd/foreman/docs.go
+          name: runDocsCheck
+          lines: "\treport, err := docscheck.Check(ctx, top, docs, docsShell)\n\tif err != nil {\n\t\treturn err\n\t}\n\tcommands, err := docscheck.Commands(ctx, top, pages, docs.Programs, docs.PassOver, docsShell)\n\tif err != nil {\n\t\treturn err\n\t}\n\treport.Findings = slices.Concat(report.Findings, docscheck.Paths(pages, files, docs.PassOver), commands,\n\t\tdocscheck.Runbooks(pages, docs), docscheck.Length(pages, docs))"
+    - text: '| `foreman docs due` | List the sentences whose proof in the code has changed |'
+      basis: enforced
+      proofs:
+        - file: cmd/foreman/docsdue.go
+          name: runDocsDue
+          lines: "\tdoubtful, err := claims.Due(ctx, saved, root.FS(), toolsets, placesIn(top))\n\tif err != nil {\n\t\treturn err\n\t}\n\tfor _, d := range doubtful {\n\t\tfmt.Fprintf(env.Stdout, \"%s: %s\\n\", d.Page, symbols.OneLine(d.Claim.Text))\n\t\tfor _, why := range d.Why {\n\t\t\tfmt.Fprintf(env.Stdout, \"  %s\\n\", why)\n\t\t}\n\t}"
+        - file: packs/foreman/claims/due.go
+          name: Due
+          lines: "\tfor _, c := range all {\n\t\tfor _, f := range c.proofs {\n\t\t\tswitch {\n\t\t\tcase f.why != \"\":\n\t\t\t\tc.Why = append(c.Why, f.proof.File+\": \"+f.why)\n\t\t\tcase f.proof.Lines != \"\":\n\t\t\t\tswitch n := f.places(spans[f.proof.File]); {\n\t\t\t\tcase n == 0:\n\t\t\t\t\tc.Why = append(c.Why, f.proof.File+\": the name around the lines has changed\")\n\t\t\t\tcase n < f.proof.Copies:\n\t\t\t\t\tc.Why = append(c.Why, f.proof.File+\": these lines stood in several places under that name and there are fewer now\")\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t\tif len(c.Why) > 0 {\n\t\t\tdoubtful = append(doubtful, c.Doubtful)\n\t\t}\n\t}"
+    - text: '| `sparky margin` | Calculate the voltage and current margins [along a chain](margin-checks.md) |'
+      basis: enforced
+      proofs:
+        - file: cmd/sparky/margin.go
+          name: marginCmd
+          lines: "\t\t\tc, err := margin.Find(res.Graph, args[0], res.Broken())\n\t\t\tif err != nil {\n\t\t\t\treturn err\n\t\t\t}\n\t\t\tr := margin.Check(c)\n\t\t\tprintMargin(env.Stdout, r)"
+        - file: cmd/sparky/margin.go
+          name: printMargin
+          lines: "\tfor _, s := range r.Steps {\n\t\te := s.Element\n\t\tfmt.Fprintf(out, \"  %-*s  %-*s  %-*s  %s\\n\", wl, e.Node.Local, wr, e.Role, wt, e.Title(), stepFigures(s))\n\t\tfor _, p := range s.Problems {\n\t\t\tfmt.Fprintf(out, \"      %s\\n\", problemLine(p))\n\t\t}\n\t\tfor _, w := range s.Warnings {\n\t\t\tfmt.Fprintf(out, \"      WARNING: %s\\n\", w)\n\t\t}\n\t}"
+    - text: '| `sparky:review-design` | "Review the design in chain_7k3m9q" |'
+      basis: told
+      proofs:
+        - file: plugins/sparky/skills/review-design/SKILL.md
+          lines: |-
+            name: review-design
+            description: "Review an electrical design record against its intent, through the `loremason:reviewer` agent with sparky's checklist. Use when a design record is written or changed, before anything is built from it. Pass the record's ID and what it is meant to show."
+        - file: packs/sparky/schema/types.yaml
+          lines: "  chain:\n    prefix: chain"
+    - text: '| `mason run` | Keep the state of a build run and check its work |'
+      basis: enforced
+      proofs:
+        - file: packs/foreman/runcmd.go
+          name: runCmd
+          lines: "\treturn &cli.Command{\n\t\tName:    \"run\",\n\t\tSummary: \"keep a build run's state, and print it as JSON\",\n\t\tDetail: \"The steps are \" + words.OrList(names) + \".\\n\" +\n\t\t\t\"`start` makes a run, or takes up the unfinished one of the PRD and product.\\n\" +\n\t\t\t\"The others act on the run folder --run names. `save-tasks` reads from standard\\n\" +\n\t\t\t\"input {\\\"tasks\\\": [IDs], \\\"suite\\\": command, \\\"slowTests\\\": command}, `save-plan` a plan, `save-review` a code review,\\n\" +\n\t\t\t\"`finish-task` and `stop-task` an array of open items, or nothing, and `check-wave` an array of\\n\" +\n\t\t\t\"{\\\"brief\\\": ID, \\\"planMisfit\\\": words} for briefs whose plan didn't fit, or nothing.\\n\" +\n\t\t\t\"Run `mason run <step> --help` for a step's flags.\","
+        - file: packs/foreman/runcmd.go
+          name: checkWaveStep
+          lines: "\t\tt, results, err := run.CheckWave(ctx, checker(m), tools, id, buildrun.WaveTry{Wave: *wave, Try: *try}, reports)\n\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n\t\treturn printJSON(env, waveReport{t.Report(), *wave, results})"
+    - text: '| `mason toolset` | Print which toolset covers some files, and its commands |'
+      basis: enforced
+      proofs:
+        - file: packs/foreman/toolset.go
+          name: toolsetCmd
+          lines: "\t\t\t\tuse, ok, err := p.Pick(args[1:])\n\t\t\t\tif err != nil {\n\t\t\t\t\treturn err\n\t\t\t\t}\n\t\t\t\tout := toolsetJSON{Product: product, Tools: []toolJSON{}}\n\t\t\t\tif ok {\n\t\t\t\t\tname := use.Toolset.Name\n\t\t\t\t\tout.Toolset = &name\n\t\t\t\t\tfor _, tl := range use.Tools() {\n\t\t\t\t\t\tout.Tools = append(out.Tools, toolJSON{Name: tl.Name, Role: string(tl.Role), Command: string(tl.Command), From: string(tl.From)})\n\t\t\t\t\t}\n\t\t\t\t}\n\t\t\t\tenc := json.NewEncoder(env.Stdout)\n\t\t\t\tenc.SetEscapeHTML(false)\n\t\t\t\treturn enc.Encode(out)"
+    - text: '| `mason time-limit` | Run a command and stop it when its time is up |'
+      basis: enforced
+      proofs:
+        - file: packs/foreman/timelimit.go
+          name: runUnderLimit
+          lines: |-
+            func runUnderLimit(parent context.Context, m Mason, env *cli.Env, limit string, d time.Duration, command string) error {
+            	ctx, stop := signal.NotifyContext(parent, os.Interrupt, syscall.SIGTERM)
+            	defer stop()
+            	ctx, cancel := context.WithTimeout(ctx, d)
+            	defer cancel()
+            	err := m.Runner(env, "").Run(ctx, toolset.Command(command))
+            	if errors.Is(err, context.DeadlineExceeded) {
+            		return fmt.Errorf("stopped at the time limit of %s: %s", limit, command)
+            	}
+            	if errors.Is(err, context.Canceled) {
+            		return fmt.Errorf("stopped before the time limit of %s: %s", limit, command)
+            	}
+            	if err != nil {
+            		return fmt.Errorf("the command failed: %w", err)
+            	}
+            	return nil
+            }
+    - text: '| `mason symbols` | Check a list of the named pieces of code (a *symbol table*), or compare two |'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/symbols.go
+          name: runSymbols
+          lines: |-
+            func runSymbols(env *cli.Env, args []string) error {
+            	switch args[0] {
+            	case "check":
+            		if len(args) != 2 {
+            			return cli.Usagef("check takes one table")
+            		}
+            		return checkSymbols(env, args[1])
+            	case "diff":
+            		if len(args) != 3 {
+            			return cli.Usagef("diff takes two tables")
+            		}
+            		return diffSymbols(env, args[1], args[2])
+            	}
+            	return cli.Usagef("unknown action `%s`: use check or diff", args[0])
+            }
+    - text: '| `foreman go-symbols` | Write the symbol table of Go packages |'
+      basis: enforced
+      proofs:
+        - file: cmd/foreman/gosymbols.go
+          name: runGoSymbols
+          lines: |-
+            // runGoSymbols loads the packages the patterns match, in the current folder,
+            // and writes their symbol table.
+            func runGoSymbols(env *cli.Env, patterns []string) error {
+            	pkgs, err := goload.Load(context.Background(), ".", patterns)
+            	if err != nil {
+            		return err
+            	}
+            	return gosymbols.Build(pkgs).Write(env.Stdout)
+            }
+    - text: '| `foreman javascript-symbols` | Write the symbol table of JavaScript files |'
+      basis: enforced
+      proofs:
+        - file: cmd/foreman/javascriptsymbols.go
+          name: runJavaScriptSymbols
+          lines: |-
+            // runJavaScriptSymbols writes the table of the JavaScript files below the
+            // current folder, whose names in it are relative to that folder.
+            func runJavaScriptSymbols(env *cli.Env, _ []string) error {
+            	names, err := vcs.Files(".", "*.js", "*.mjs")
+            	if err != nil {
+            		return err
+            	}
+            	places, err := ctags.Read(context.Background(), ".", names)
+            	if err != nil {
+            		return err
+            	}
+            	return ctags.Table("javascript", names, places).Write(env.Stdout)
+            }
+    - text: '| `foreman markdown-symbols` | Write the headings of Markdown pages as a symbol table |'
+      basis: enforced
+      proofs:
+        - file: cmd/foreman/markdownsymbols.go
+          name: runMarkdownSymbols
+          lines: |-
+            // runMarkdownSymbols writes the table of the pages below the current folder,
+            // whose names in it are relative to that folder.
+            func runMarkdownSymbols(env *cli.Env, _ []string) error {
+            	pages, err := docsPages(".")
+            	if err != nil {
+            		return err
+            	}
+            	places, err := ctags.Read(context.Background(), ".", pages)
+            	if err != nil {
+            		return err
+            	}
+            	return ctags.Table("markdown", pages, places).Write(env.Stdout)
+            }
+    - text: '| `foreman lookup` | Offer an agent only the named tools of a code lookup server |'
+      basis: enforced
+      proofs:
+        - file: cmd/foreman/lookup.go
+          name: lookupCmd
+          lines: "\tSetup: func(fs *flag.FlagSet) cli.Action {\n\t\tallow := fs.String(\"allow\", \"\", \"the `tools` the server may offer, separated by commas\")\n\t\treturn func(env *cli.Env, args []string) error {\n\t\t\tif strings.TrimSpace(*allow) == \"\" {\n\t\t\t\treturn cli.Usagef(\"lookup needs --allow: the tools the server may offer\")\n\t\t\t}\n\t\t\tf, err := mcpfilter.New(strings.Split(*allow, \",\"))\n\t\t\tif err != nil {\n\t\t\t\treturn cli.Usagef(\"--allow: %v\", err)\n\t\t\t}\n\t\t\treturn runLookup(env, f, args)\n\t\t}"
+    - text: '| `foreman docs save` | Save a page''s claims with the code that proves them |'
+      basis: enforced
+      proofs:
+        - file: cmd/foreman/docssave.go
+          name: runDocsSave
+          lines: "\tsaved, err := claims.Prove(ctx, page, given, root.FS(), toolsets, placesIn(top))\n\tif err != nil {\n\t\treturn err\n\t}\n\tif keep {\n\t\tif saved, err = updateSaved(root.FS(), saved, drop); err != nil {\n\t\t\treturn err\n\t\t}\n\t}\n\tfile, err := claims.Write(top, saved)\n\tif err != nil {\n\t\treturn err\n\t}\n\tnoun := \"claims\"\n\tif len(saved.Claims) == 1 {\n\t\tnoun = \"claim\"\n\t}\n\tfmt.Fprintf(env.Stdout, \"%s: %d %s\\n\", file, len(saved.Claims), noun)"
+    - text: '| `foreman docs rechecked` | Record that a page''s doubtful claims were rechecked |'
+      basis: enforced
+      proofs:
+        - file: cmd/foreman/docsrechecked.go
+          name: runDocsRechecked
+          lines: |-
+            func runDocsRechecked(env *cli.Env, r claims.Recheck) error {
+            	top, err := repoprofile.TopLevel(".")
+            	if err != nil {
+            		return err
+            	}
+            	file, err := claims.AddRecheck(top, r)
+            	if err != nil {
+            		return err
+            	}
+            	fmt.Fprintf(env.Stdout, "%s: %s: %d listed, %d changed, %d tokens\n", file, r.Page, r.Listed, r.Changed, r.Tokens)
+            	return nil
+            }
+    - text: Apart from `foreman:planner` and `foreman:implementer`, a skill starts them for you.
+      basis: told
+      proofs:
+        - file: plugins/core/agents/prd-drafter.md
+          lines: 'description: Drafts a new PRD for an initiative, or revises one it has, with its requirements, as proposed, from the brief, the initiative''s ideas, findings and accepted decisions, and any design docs the brief names in a product repo, without changing the repo; each requirement its own record mentioning the accepted decision it rests on, the PRD linking the ideas it drew on; reports dropped requirements, re-checks, contradictions and unsettled choices; used through the `loremason:draft-prd` skill.'
+        - file: plugins/foreman/agents/planner.md
+          lines: 'description: Cuts an accepted task into step briefs that cheap implementers can build without judgment calls, from its accepted change contract, or from the task''s own text when it changes no symbols, grouped in waves that can run in parallel, with a coverage table and the gaps it found. Refuses a task that isn''t accepted or has no task record, or whose change contract isn''t accepted or needs a re-check, and stops on a task that changes code with symbols and has no accepted change contract, offering foreman:draft-change-contract. Use before building. It writes nothing; the briefs come back in its report.'
+        - file: plugins/foreman/agents/implementer.md
+          lines: 'description: Implements one accepted task, or one step brief from the `foreman:planner` agent, against its acceptance criteria, commits its work locally as it goes, then reports how each criterion was verified. Refuses a task that isn''t accepted or has no task record, or whose change contract isn''t accepted or needs a re-check, and stops on a whole task that changes code with symbols and has no accepted change contract, offering foreman:draft-change-contract. Use when an accepted task with clear acceptance criteria is ready to build.'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          lines: "    { phase: 'Build', agentType: 'foreman:command-runner', model: 'haiku', effort: 'low', schema }, good)\n}\n\nconst planner = { phase: 'Build', agentType: 'foreman:run-planner' }\n// What a reviewer's ok means, since it could be read as a verdict on the work.\nconst REVIEW_OK = 'ok is true when you could do the review, whatever you found; it is false only when you could not, and problem then says why.'\nconst reviewer = { phase: 'Build', agentType: 'loremason:reviewer', model: 'opus', schema: SCHEMA.review }\nconst implementer = { phase: 'Build', agentType: 'foreman:implementer' }"
+    - text: '| `loremason:reviewer` | Reviews work against what it was meant to do | the review skills except `foreman:review-task`, and `foreman:build` |'
+      basis: told
+      proofs:
+        - file: plugins/core/agents/reviewer.md
+          lines: |-
+            name: reviewer
+            description: "Independently reviews a change or component against its intent and reports structured, reproduced findings. Use after an implementation, or when a component needs an outside read. Give it the intent and the work, not the author's reasoning, and a checklist when a lens has one. The caller picks the model: Opus by default, or a cheaper one for lookup-style checks such as confirming a list of facts against the work."
+        - file: plugins/core/skills/review-prd/SKILL.md
+          name: '## 3. Run the reviewer'
+          lines: 'Start the `loremason:reviewer` agent on Opus with this brief, and nothing about why the author made their choices: no drafting notes from this conversation, no summary of what the author meant.'
+        - file: plugins/foreman/skills/review-change-contract/SKILL.md
+          name: '## 7. Run a round'
+          lines: 'Note the plan file''s checksum (`shasum -a 256 <plan file>`). Then start the `loremason:reviewer` agent on Opus with this brief, and nothing about why the author made their choices: no drafting notes from this conversation, no summary of what the drafter meant.'
+        - file: plugins/foreman/skills/review-change/SKILL.md
+          name: '# Review a change'
+          lines: '2. **Start the `loremason:reviewer` agent** with this brief, and nothing about why the author made their choices:'
+        - file: plugins/sparky/skills/review-design/SKILL.md
+          name: '# Review a design'
+          lines: '2. **Start the `loremason:reviewer` agent** with this brief, and nothing about why the author made their choices:'
+        - file: plugins/foreman/skills/review-task/SKILL.md
+          lines: 'agent: foreman:task-reviewer'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: reviewer
+          lines: 'const reviewer = { phase: ''Build'', agentType: ''loremason:reviewer'', model: ''opus'', schema: SCHEMA.review }'
+    - text: '| `loremason:prd-drafter` | Drafts or revises a PRD and its requirements | `loremason:draft-prd` |'
+      basis: told
+      proofs:
+        - file: plugins/core/agents/prd-drafter.md
+          lines: |-
+            name: prd-drafter
+            description: Drafts a new PRD for an initiative, or revises one it has, with its requirements, as proposed, from the brief, the initiative's ideas, findings and accepted decisions, and any design docs the brief names in a product repo, without changing the repo; each requirement its own record mentioning the accepted decision it rests on, the PRD linking the ideas it drew on; reports dropped requirements, re-checks, contradictions and unsettled choices; used through the `loremason:draft-prd` skill.
+        - file: plugins/core/skills/draft-prd/SKILL.md
+          name: '## 3. Run the drafter'
+          lines: 'Start the `loremason:prd-drafter` agent on Opus. It doesn''t see this conversation, so its brief carries:'
+    - text: '| `loremason:part-intake` | Reads a datasheet, then in a second run writes the part record | `loremason:part-intake` |'
+      basis: told
+      proofs:
+        - file: plugins/core/agents/part-intake.md
+          lines: |-
+            name: part-intake
+            description: Reads one datasheet into an extraction file, or writes one part record from an extraction file, through the `loremason:part-intake` skill. The skill runs it twice, once per step, so the step that writes the record never sees the datasheet. Use only through the `loremason:part-intake` skill, which checks first whether the sheet is already held.
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 3. Extract and write'
+          lines: |
+            Start the `loremason:part-intake` agent twice, one step each, so the step that writes the record never sees the datasheet.
+
+            1. **Extract.** The brief says "Step: Extract" and names:
+               - the datasheet's absolute path and its artifact ID;
+               - which part to file, when the sheet covers a series (the exact part number);
+               - what the values are needed for, if the user said, so it reads those sections first;
+               - its scratch folder.
+    - text: '| `loremason:part-spot-check` | Compares some of a part''s values with the datasheet | `loremason:part-intake` |'
+      basis: told
+      proofs:
+        - file: plugins/core/agents/part-spot-check.md
+          lines: |-
+            name: part-spot-check
+            description: Independently confirms a sample of a part record's values against its datasheet, given only the datasheet and the record. Reports each sampled value as confirmed, wrong or not found, changing nothing. Use through the `loremason:part-intake` skill after a part record is written or revised.
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 4. Spot-check'
+          lines: 'Start the `loremason:part-spot-check` agent with **only** the datasheet''s absolute path, the part record''s ID and the workspace path. Don''t pass the extraction, the intake agent''s reports or your own notes: the check is worth having because it doesn''t see how the record was made.'
+    - text: '| `foreman:task-drafter` | Drafts one task | `foreman:draft-task`, which `foreman:group-findings` also uses |'
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/task-drafter.md
+          lines: |-
+            name: task-drafter
+            description: Drafts one loremason task record from what a person said about some work (intent, value, scope, Gherkin acceptance criteria), written as proposed; flags a scope with more than one outcome and proposes a split; lists left-out history as proposed decisions or findings; used through the `foreman:draft-task` skill.
+        - file: plugins/foreman/skills/draft-task/SKILL.md
+          lines: |-
+            context: fork
+            agent: foreman:task-drafter
+        - file: plugins/foreman/skills/group-findings/SKILL.md
+          name: '## 6. Draft each picked group'
+          lines: 'Draft the groups one at a time, each through the `foreman:draft-task` skill. Its brief holds:'
+    - text: '| `foreman:task-reviewer` | Lists the problems in a task | `foreman:review-task` |'
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/task-reviewer.md
+          lines: |-
+            name: task-reviewer
+            description: Reviews a drafted task against the intent-first shape and a checklist, reporting one finding per problem, changing nothing.
+        - file: plugins/foreman/skills/review-task/SKILL.md
+          lines: |-
+            context: fork
+            agent: foreman:task-reviewer
+    - text: '| `foreman:change-contract-drafter` | Drafts a change contract, and fixes what its review found | the two change contract skills |'
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/change-contract-drafter.md
+          lines: |-
+            name: change-contract-drafter
+            description: Drafts or revises an accepted task's change contract as a proposed plan derived from the task: a change table with a row for each symbol the task adds, changes or removes, code examples each headed with the repository path it belongs at, and one test for each scenario, with no diagrams or typed-model prose. Stops and writes nothing for a task that changes no symbols. Applies a review round's fixes, or repairs a failed pre-round check, in fix mode. Reads the product repo without changing it. Refuses a task that isn't accepted or has no task record, with the task's status read from its record. Used through the `foreman:draft-change-contract` and `foreman:review-change-contract` skills.
+        - file: plugins/foreman/skills/draft-change-contract/SKILL.md
+          name: '## 4. Run the drafter'
+          lines: 'Start the `foreman:change-contract-drafter` agent on Opus. Its brief carries:'
+        - file: plugins/foreman/skills/review-change-contract/SKILL.md
+          name: '## 8. After each round'
+          lines: '4. **Apply the fixes** (rounds 1 and 2 only, with the repo reached). Start the `foreman:change-contract-drafter` agent on Opus with the mode `fix <plan>`, the task''s ID, the workspace''s root, and the round''s report word for word. For a pre-round check failure it edits the change table and examples until they agree and build. Otherwise it applies each paste-in fix to the plan in place, except a fix marked `Contradicts <decision ID>` and a finding with no fix, and reports which it applied and which it left. Then run `mason sync` and read the plan''s last `rev` again. If it differs from the revision the round reviewed, stop: say the plan was revised during the review, so its rounds no longer count against one revision, and hand over.'
+    - text: '| `foreman:planner` | Splits a task into briefs, each a small job for an implementer | you |'
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/planner.md
+          lines: |-
+            name: planner
+            description: Cuts an accepted task into step briefs that cheap implementers can build without judgment calls, from its accepted change contract, or from the task's own text when it changes no symbols, grouped in waves that can run in parallel, with a coverage table and the gaps it found. Refuses a task that isn't accepted or has no task record, or whose change contract isn't accepted or needs a re-check, and stops on a task that changes code with symbols and has no accepted change contract, offering foreman:draft-change-contract. Use before building. It writes nothing; the briefs come back in its report.
+    - text: '| `foreman:implementer` | Builds one brief or task, and commits it | you, or `foreman:build` |'
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/implementer.md
+          lines: |-
+            name: implementer
+            description: Implements one accepted task, or one step brief from the `foreman:planner` agent, against its acceptance criteria, commits its work locally as it goes, then reports how each criterion was verified. Refuses a task that isn't accepted or has no task record, or whose change contract isn't accepted or needs a re-check, and stops on a whole task that changes code with symbols and has no accepted change contract, offering foreman:draft-change-contract. Use when an accepted task with clear acceptance criteria is ready to build.
+        - file: plugins/foreman/agents/implementer.md
+          name: '## Rules'
+          lines: '  - Commit locally, after each coherent piece of work. This is your main safeguard against running out of turns.'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: implementer
+          lines: 'const implementer = { phase: ''Build'', agentType: ''foreman:implementer'' }'
+    - text: '| `foreman:task-writer` | Writes and accepts the tasks of a PRD | `foreman:build` |'
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/task-writer.md
+          lines: |-
+            name: task-writer
+            description: Writes every task of an accepted PRD, each with its intent, value, scope, Gherkin acceptance criteria and blocked_by links, accepts each as the run, finds the product's test commands and saves the tasks with `mason run save-tasks`. Started by a `foreman:build` run that has no tasks yet.
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: writeTasks
+          lines: "  const r = await call('writing the tasks', 'write tasks', `${HEAD}\n\nWrite every task of the PRD, accept each as ${ACTOR}, and save them with:\n${mason('save-tasks')}\nReturn next: the \\`next\\` that command prints.`,\n    { phase: 'Write tasks', agentType: 'foreman:task-writer', schema: SCHEMA.written }, (w) => w.next)"
+    - text: '| `foreman:run-planner` | Plans each task, and the fixes its review calls for | `foreman:build` |'
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/run-planner.md
+          lines: |-
+            name: run-planner
+            description: Designs one task of a `foreman:build` run (the symbols that change with their callers, a test for each scenario, and briefs in waves that cheap implementers can build), fixes and saves it as the run's plan when its one review found something or saving it was refused, checks a saved plan whose files have changed before it is built, and cuts fix briefs for the code review's findings. Used only by a build run; by hand, a task is planned by `foreman:planner`.
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: planner
+          lines: 'const planner = { phase: ''Build'', agentType: ''foreman:run-planner'' }'
+    - text: '| `foreman:command-runner` | Runs the `mason run` commands | `foreman:build` |'
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/command-runner.md
+          lines: |-
+            name: command-runner
+            description: Runs the commands of one step of a `foreman:build` run and returns the fields asked for. Used only by a build run.
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: run
+          lines: "  return call(step, `mason: ${task}`,\n    `Run this command exactly as written, and no other command${long ? ' but the wait below' : ''}. ${long ? LONG : 'Run it with Bash.'}\\n\\n${command}${long ? `\\necho \"${ENDED} $?\"` : ''}\\n\\nThen return ${ask}`,\n    { phase: 'Build', agentType: 'foreman:command-runner', model: 'haiku', effort: 'low', schema }, good)"
+    - text: '| `foreman:doc-writer` | Writes or corrects a docs page | `foreman:write-doc`, `foreman:recheck-docs` |'
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/doc-writer.md
+          lines: |-
+            name: doc-writer
+            description: Writes a docs page that is true of the code today from a short brief for its kind of page, or corrects the sentences it is given and leaves the rest alone.
+        - file: plugins/foreman/skills/write-doc/SKILL.md
+          name: '## 2. Write the page'
+          lines: '1. Start `foreman:doc-writer` with its write job: the repo''s folder, the page''s path, what the person said they want from it, in their own words, and its kind if they named one.'
+        - file: plugins/foreman/skills/recheck-docs/SKILL.md
+          name: '## 3. Correct what it reports'
+          lines: '2. Start `foreman:doc-writer` with its correct job: the repo''s folder, the page''s path and the checker''s numbered list as it stands.'
+    - text: '| `foreman:doc-checker` | Checks a docs page against the code, and saves its claims | `foreman:write-doc`, `foreman:recheck-docs` |'
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/doc-checker.md
+          lines: |-
+            name: doc-checker
+            description: Checks what a docs page says against the code, without having written it, and saves the claims that hold. It does a full check of the page, a recheck of the claims a change made doubtful, or a read of corrected sentences only, and reports what is wrong, missing, misleading or claimed too strongly. It has no tool for editing files and is told never to change the page.
+        - file: plugins/foreman/skills/write-doc/SKILL.md
+          name: '## 3. Check the page'
+          lines: 'Start one `foreman:doc-checker`, on Opus, for a full check, however long the page is. Give it the repo''s folder, the page''s path and nothing the writer said: no notes, questions, doubts or reasons.'
+        - file: plugins/foreman/skills/recheck-docs/SKILL.md
+          name: '## 2. Recheck the page'
+          lines: 'Start one `foreman:doc-checker`, on Sonnet: name the model, because the agent''s own default is another. Ask for its recheck and give it:'
+    - text: '`foreman:build`, `foreman:draft-change-contract` and the review skills of foreman and sparky, except `foreman:review-task`, also need the `loremason` plugin, because they use its reviewer.'
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: reviewer
+          lines: 'const reviewer = { phase: ''Build'', agentType: ''loremason:reviewer'', model: ''opus'', schema: SCHEMA.review }'
+        - file: plugins/foreman/skills/draft-change-contract/SKILL.md
+          name: '## 6. Review the change contract'
+          lines: 'Once the plan is written or revised, and before anything is handed over, run the `foreman:review-change-contract` skill on the plan, passing the product id and its folder from step 3. It checks the change table against the examples and builds the examples in a scratch clone before each round, then reviews the contract, in up to three rounds, a failed check counting as one, the drafter applying fixes between them, and ends with a hand-over. Run it too when the drafter left the plan unchanged: it refuses a fourth round on its own.'
+        - file: plugins/foreman/skills/review-change-contract/SKILL.md
+          name: '## 1. Check the core is installed'
+          lines: 'If `loremason:reviewer` isn''t among the agents you can start, say: "The loremason core plugin isn''t installed, so there''s no reviewer to run. Install it with `claude plugin install loremason@loremason`." Then stop: start no agent, report no review and write no record.'
+        - file: plugins/foreman/skills/review-change/SKILL.md
+          name: '# Review a change'
+          lines: '1. **Check that the core plugin is installed.** If `loremason:reviewer` isn''t among the agents you can start, say: "The loremason core plugin isn''t installed, so there''s no reviewer to run. Install it with `claude plugin install loremason@loremason`." Then stop: start no agent, report no review and write no record.'
+        - file: plugins/sparky/skills/review-design/SKILL.md
+          name: '# Review a design'
+          lines: '1. **Check that the core plugin is installed.** If `loremason:reviewer` isn''t among the agents you can start, say: "The loremason core plugin isn''t installed, so there''s no reviewer to run. Install it with `claude plugin install loremason@loremason`." Then stop: start no agent, report no review and write no record.'
+        - file: plugins/foreman/skills/review-task/SKILL.md
+          lines: |-
+            context: fork
+            agent: foreman:task-reviewer
+    - text: '| `foreman:build` | "Build prd_3ynd38 for myapp". Writes the tasks of an accepted PRD, then builds and reviews those it can, without stopping to ask you |'
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/build/SKILL.md
+          lines: |-
+            name: build
+            description: "Start a build run from an accepted PRD that writes and accepts its tasks, then plans, builds and reviews each in turn without stopping for the person, on one worktree and branch. Running it again resumes the unfinished run. Pass the PRD's ID, the product id and, if wanted, a branch to start from."
+        - file: plugins/foreman/skills/build/SKILL.md
+          name: '# Build from an accepted PRD'
+          lines: A build run asks the person nothing. `mason run` keeps its state in a run folder; a workflow script starts the thinking agents. You start it, record its transcripts, end it and report.
+        - file: plugins/foreman/skills/build/SKILL.md
+          name: '## Running'
+          lines: |-
+            - When the run has no tasks, one agent writes them with their blockers, accepts them as `run:<run id>` and saves them.
+            - One agent plans each task, in briefs without code. One review checks for a missed scenario, overlap, contradiction or lost data. Briefs are built in parallel waves, each retried once, on a stronger model.
+            - The full test suite runs on the built task, with one repair, then mutation testing of its changes. The code gets one review and one round of fixes, none if every finding is wording or taste.
+            - A task stops only when it contradicts something accepted, goes past the PRD's scope, changes a public interface the PRD doesn't call for, has code broken after the repair, or has a step that fails twice. Its commits stay, the tasks blocked by it wait, and the others are built.
+        - file: plugins/foreman/agents/task-writer.md
+          name: '## Split the PRD'
+          lines: '- **Work for another repository is its own task, outside the run.** The run builds only in its product''s repository. When a requirement is met by changing another one (the PRD''s scope says which), give it a task of its own: write it, accept it and block it on what it needs like the others, but don''t save it in the run. No task of the run may be blocked by it. If one has to be, save nothing, and return `ok` false saying the other repository''s part comes first.'
+    - text: Skills run these for you, except `mason time-limit` and `foreman lookup`, which none uses yet.
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          hash: 0af9121946a716d9
+        - file: plugins/foreman/agents/run-planner.md
+          hash: 77f37fad3639bc77
+        - file: plugins/foreman/agents/planner.md
+          hash: 691864939f721fa4
+        - file: plugins/foreman/agents/implementer.md
+          hash: ae1586b7d7e870b8
+        - file: plugins/foreman/skills/review-change-contract/SKILL.md
+          hash: 4a744836b9a4e686
+        - file: plugins/foreman/agents/doc-checker.md
+          name: '## Save the claims'
+          lines: cd <repo folder> && foreman docs save <page> < "$list"
+        - file: plugins/foreman/skills/recheck-docs/SKILL.md
+          name: '## 4. Finish the page and record the recheck'
+          lines: |-
+            Then record the recheck, once for each page, finished or not:
+
+            ```sh
+            foreman docs rechecked <page> --listed <n> --changed <n> --tokens <n>
+            ```
