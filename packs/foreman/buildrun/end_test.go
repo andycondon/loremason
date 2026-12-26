@@ -118,6 +118,24 @@ func TestTheListShowsStoppedTasksAndWhatTheyHoldBack(t *testing.T) {
 	assert.Equal(t, buildrun.StatsTasks{Finished: 1, NotBuilt: 1}, got.Stats.Tasks)
 }
 
+func TestTheListShowsAWaitingPlanAsHeldBack(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.started(taskA, taskB)
+	f.planned(run, taskA)
+	f.beginBuild(run, taskA)
+	f.planned(run, taskB)
+	_, err := run.StopTask(f.git, taskA, buildrun.CodeBroken, "", nil)
+	require.NoError(t, err)
+
+	_, list := f.end(run)
+	assert.Contains(t, list, "## Held back\n\n- task_bbbbbb (task_bbbbbb): waiting on task_aaaaaa (task_aaaaaa)\n")
+
+	_, err = run.StopTask(f.git, taskB, buildrun.CodeBroken, "", nil)
+	require.NoError(t, err)
+	_, list = f.end(run)
+	assert.Contains(t, list, "task_bbbbbb (task_bbbbbb): the code is broken, while waiting to be built.")
+}
+
 func TestTheListSaysWhenNothingWasLeftOpen(t *testing.T) {
 	f := newFixture(t, nil)
 	run := f.started(taskA)

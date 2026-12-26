@@ -270,7 +270,8 @@ func (r *Run) head(git Git) (Commit, error) {
 }
 
 // BeginTask moves a waiting task to planning, from the branch's head, and
-// saves it. It refuses while a task of the run that blocks it isn't finished.
+// saves it. It refuses while a task of the run that blocks it isn't finished,
+// building or in review: a task may be planned while its blocker is built.
 // A task already planning is left as it is, so a planner that died can be
 // started again.
 func (r *Run) BeginTask(git Git, blockers Blockers, id RecordID) (*TaskState, error) {
@@ -281,8 +282,11 @@ func (r *Run) BeginTask(git Git, blockers Blockers, id RecordID) (*TaskState, er
 	if t.Status == Planning {
 		return t, nil
 	}
-	if b := r.unfinishedBlocker(blockers, id); b != nil && t.Status == Waiting {
-		return nil, t.refuse("begin planning", fmt.Sprintf("it is blocked by %s, which is %s", b.Task, b.Status))
+	for _, b := range blockers[id] {
+		o, err := r.Task(b)
+		if err == nil && t.Status == Waiting && o.Status != Finished && !o.beingBuilt() {
+			return nil, t.refuse("begin planning", fmt.Sprintf("it is blocked by %s, which is %s", o.Task, o.Status))
+		}
 	}
 	head, err := r.head(git)
 	if err != nil {
@@ -310,8 +314,7 @@ func (r *Run) BeginBuild(git Git, blockers Blockers, id RecordID) (*TaskState, e
 		if b := r.unfinishedBlocker(blockers, id); b != nil {
 			return nil, t.refuse("begin building", fmt.Sprintf("it is blocked by %s, which is %s", b.Task, b.Status))
 		}
-		built := func(o *TaskState) bool { return o.Status == Building || o.Status == InReview }
-		if i := slices.IndexFunc(r.Tasks, built); i >= 0 {
+		if i := slices.IndexFunc(r.Tasks, (*TaskState).beingBuilt); i >= 0 {
 			other := r.Tasks[i]
 			return nil, t.refuse("begin building", fmt.Sprintf("%s is %s", other.Task, other.Status))
 		}
@@ -396,10 +399,13 @@ func checkItems(items []OpenItem) error {
 	return nil
 }
 
-// StopTask stops a task, adding the items it leaves open, throws away the
-// worktree's uncommitted changes and saves it. Its commits stay on the run's
-// branch. The changes go before the
-// state is saved, so a run cut off between the two stops the task again.
+// StopTask stops a task, adding the items it leaves open, and saves it. Its
+// commits stay on the run's branch. The worktree's uncommitted changes are
+// thrown away when the task was building or in review, whatever the other
+// tasks are doing. A task stopped while planning or planned leaves them when
+// another task is building or in review, since they are that task's, and
+// otherwise throws them away too. They go before the state is saved, so a run
+// cut off between the two stops the task again.
 func (r *Run) StopTask(git Git, id RecordID, reason StopReason, detail string, open []OpenItem) (*TaskState, error) {
 	t, err := r.Task(id)
 	if err != nil {
@@ -411,12 +417,15 @@ func (r *Run) StopTask(git Git, id RecordID, reason StopReason, detail string, o
 	if err := r.onBranch(git); err != nil {
 		return nil, err
 	}
+	wasBuilt := t.beingBuilt()
 	if err := t.Stop(reason, detail); err != nil {
 		return nil, err
 	}
 	t.OpenItems = append(t.OpenItems, open...)
-	if err := git.Discard(r.Worktree); err != nil {
-		return nil, err
+	if wasBuilt || !slices.ContainsFunc(r.Tasks, (*TaskState).beingBuilt) {
+		if err := git.Discard(r.Worktree); err != nil {
+			return nil, err
+		}
 	}
 	return t, r.store().SaveTask(t)
 }

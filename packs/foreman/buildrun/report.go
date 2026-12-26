@@ -1,13 +1,14 @@
 package buildrun
 
 // Report is a run as `mason run` prints it: the run, each task's state in
-// words and as its value, in build order, the next task to build and the
-// tasks a stopped one holds back.
+// words and as its value, in build order, the next task to build, the task to
+// plan while that one is built and the tasks a stopped one holds back.
 type Report struct {
 	Run
 	RunFolder Path         `json:"runFolder"`
 	Tasks     []TaskReport `json:"tasks"`
-	Next      RecordID     `json:"next"` // "" when there is none
+	Next      RecordID     `json:"next"`  // "" when there is none
+	Ahead     RecordID     `json:"ahead"` // "" when there is none
 	HeldBack  []Held       `json:"heldBack"`
 }
 
@@ -64,6 +65,13 @@ func (r *Run) Report(blockers Blockers) (Report, error) {
 	}
 	if next != nil {
 		rep.Next = next.Task
+	}
+	ahead, err := r.Ahead(blockers)
+	if err != nil {
+		return Report{}, err
+	}
+	if ahead != nil {
+		rep.Ahead = ahead.Task
 	}
 	held, err := r.HeldBack(blockers)
 	if err != nil {

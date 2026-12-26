@@ -120,9 +120,13 @@ func proposedDecisions(records *graph.Graph, prd RecordID) []RecordID {
 	return slices.Compact(ids)
 }
 
+// during is what a person reads for the status a task stopped in.
 func during(s Status) string {
-	if s == InReview {
+	switch s {
+	case InReview:
 		return "in review"
+	case Planned:
+		return "waiting to be built"
 	}
 	return string(s)
 }

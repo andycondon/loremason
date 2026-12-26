@@ -20,27 +20,38 @@ func useStdin(t *testing.T, text string) {
 	t.Cleanup(func() { stdin = old })
 }
 
-// TestRunStatusGolden pins what `mason run status` prints. Run with -update
-// to rewrite testdata/foreman.
+// TestRunStatusGolden pins what `mason run status` prints: with a task being
+// built and the next one's plan ready, and with a stopped task holding another
+// back. Run with -update to rewrite testdata/foreman.
 func TestRunStatusGolden(t *testing.T) {
-	w := newWorkspace(t, map[string]string{
-		"task/task_aaaaaa.md": "---\nid: task_aaaaaa\ntitle: A\nstatus: accepted\ncreated: 2026-11-22\n---\n\nDo it.\n",
-		"task/task_bbbbbb.md": "---\nid: task_bbbbbb\ntitle: B\nstatus: accepted\nblocked_by: [task_aaaaaa]\ncreated: 2026-11-22\n---\n\nDo it.\n",
-	})
-	folder := filepath.Join(w.Root, ".loremason", "runs", "r")
-	s := buildrun.Store{Folder: folder}
-	require.NoError(t, s.SaveRun(&buildrun.Run{
-		ID: "r", PRD: "prd_aaaaaa", Product: "app", ProductFolder: "/app",
-		Workspace: buildrun.Path(w.Root), Worktree: "/wt", Branch: "r", BaseCommit: "c0", Loremason: testws.Version,
-		Suite: "make test", SlowTests: "make slow",
-	}))
-	require.NoError(t, s.SaveNewTasks([]*buildrun.TaskState{
-		{Task: "task_aaaaaa", Status: buildrun.Stopped, StartCommit: "c0", Stopped: &buildrun.Halt{Reason: buildrun.CodeBroken, During: buildrun.InReview}},
-		{Task: "task_bbbbbb", Status: buildrun.Waiting},
-	}))
-	var sb strings.Builder
-	goldenRun(t, &sb, "run", "status", "--run", folder)
-	checkGolden(t, filepath.Join("testdata", "foreman", "run-status.txt"), normalise(w, sb.String()))
+	status := func(golden string, tasks ...*buildrun.TaskState) {
+		w := newWorkspace(t, map[string]string{
+			"task/task_aaaaaa.md": "---\nid: task_aaaaaa\ntitle: A\nstatus: accepted\ncreated: 2026-11-22\n---\n\nDo it.\n",
+			"task/task_bbbbbb.md": "---\nid: task_bbbbbb\ntitle: B\nstatus: accepted\nblocked_by: [task_aaaaaa]\ncreated: 2026-11-22\n---\n\nDo it.\n",
+		})
+		folder := filepath.Join(w.Root, ".loremason", "runs", "r")
+		s := buildrun.Store{Folder: folder}
+		require.NoError(t, s.SaveRun(&buildrun.Run{
+			ID: "r", PRD: "prd_aaaaaa", Product: "app", ProductFolder: "/app",
+			Workspace: buildrun.Path(w.Root), Worktree: "/wt", Branch: "r", BaseCommit: "c0", Loremason: testws.Version,
+			Suite: "make test", SlowTests: "make slow",
+		}))
+		require.NoError(t, s.SaveNewTasks(tasks))
+		var sb strings.Builder
+		goldenRun(t, &sb, "run", "status", "--run", folder)
+		checkGolden(t, filepath.Join("testdata", "foreman", golden), normalise(w, sb.String()))
+	}
+	plan := func() *buildrun.Plan {
+		return &buildrun.Plan{Briefs: []buildrun.Brief{{ID: "b1", Wave: 1, Title: "Do it", Model: "sonnet"}}}
+	}
+	status("run-status.txt",
+		&buildrun.TaskState{Task: "task_aaaaaa", Status: buildrun.Building, StartCommit: "c0", BuildCommit: "c0", Plan: plan()},
+		&buildrun.TaskState{Task: "task_bbbbbb", Status: buildrun.Planned, StartCommit: "c0", Plan: plan()},
+	)
+	status("run-status-held.txt",
+		&buildrun.TaskState{Task: "task_aaaaaa", Status: buildrun.Stopped, StartCommit: "c0", Stopped: &buildrun.Halt{Reason: buildrun.CodeBroken, During: buildrun.InReview}},
+		&buildrun.TaskState{Task: "task_bbbbbb", Status: buildrun.Waiting},
+	)
 }
 
 // run takes its input from mason's standard input, and is wired to git, the
