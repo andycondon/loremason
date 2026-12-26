@@ -1,0 +1,846 @@
+# foreman docs save writes this file; don't edit it by hand.
+page: docs/reference/parts-and-boms.md
+claims:
+    - text: '`mason validate` checks only some of them.'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/validate.go
+          name: validate
+          lines: |-
+            func validate(env *cli.Env, args []string) error {
+            	w, err := open(env)
+            	if err != nil {
+            		return err
+            	}
+            	res, x, err := load(w)
+            	if err != nil {
+            		return err
+            	}
+            	defer x.Close()
+            	warnCache(env, x)
+            	p, err := newProvider(w)
+            	if err != nil {
+            		return err
+            	}
+            	ts, err := x.Tracked("")
+            	if err != nil {
+            		return err
+            	}
+            	res.Diagnostics = append(res.Diagnostics, check.RequiredLinks(res.Graph, trackedClosed(p, ts))...)
+            	res.Diagnostics.Sort()
+            	disk, closeDisk, err := openDisk(w)
+            	if err != nil {
+            		return err
+            	}
+            	defer closeDisk()
+            	if len(args) == 1 {
+            		return validateRecord(env, res, disk, args[0])
+            	}
+            	all := append(diag.List{}, res.Diagnostics...)
+            	all = append(all, check.HeldFilesOnDisk(disk, res.Graph)...)
+            	all.Sort()
+            	for _, d := range all {
+            		fmt.Fprintln(env.Stdout, d)
+            	}
+            	errs, warnings := all.Count()
+            	fmt.Fprintf(env.Stdout, "%s: %s, %s\n", words.Plural(res.Records, "record"), words.Plural(errs, "error"), words.Plural(warnings, "warning"))
+            	if errs > 0 {
+            		return cli.ErrFailed
+            	}
+            	return nil
+            }
+    - text: '| What the datasheet says | the part record |'
+      basis: told
+      proofs:
+        - file: schema/types.yaml
+          lines: '      _What the part is, in a sentence or two. Facts from the datasheet only: a design''s role for it and its derived numbers belong to that design''s records._'
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '# Part intake'
+          lines: 'A part record keeps one part''s datasheet facts together: ratings with their pages, package and pinout, errata, and what wasn''t read. It belongs to no initiative, so any board can use it. A design''s own numbers (a drop at our current, a margin against our supply, why we picked or rejected the part) don''t go in it; they go in that design''s records, which `mention` the part.'
+    - text: '| A reason that holds for any design, such as "obsolete" | the part record |'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '# Part intake'
+          lines: 'A part record keeps one part''s datasheet facts together: ratings with their pages, package and pinout, errata, and what wasn''t read. It belongs to no initiative, so any board can use it. A design''s own numbers (a drop at our current, a margin against our supply, why we picked or rejected the part) don''t go in it; they go in that design''s records, which `mention` the part.'
+        - file: schema/types.yaml
+          lines: '      _This design''s own numbers for the line (drops, margins, currents), and anything a candidate''s one-line reason can''t hold. Facts that hold for any board go on the part record._'
+    - text: '| The datasheet file | an artifact record, which the part''s `datasheets` links to |'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 2. File the sheet'
+          lines: '2. `mason new artifact --title "<Manufacturer> <part or series> datasheet"`. In the new file set `kind: file`, `url:` (where it was downloaded, or `""` when someone supplied it), and `path:` (the workspace-relative path). Then run `mason rehash <artifact> -m "filed from <source>"`, which writes `sha256:`; don''t compute the sum by hand.'
+        - file: plugins/core/agents/part-intake.md
+          name: '## Write'
+          lines: '1. Create the record: `mason new part --title "<Manufacturer> <part number>: <its main ratings in a few words>" --datasheets <artifact>`. To revise a record instead, open it, and run `mason revise <id>` first if `mason validate <id>` says it is sealed. When revising, write every Ratings cell in the form, including rows whose value didn''t change. Use `--non-breaking` when you only add values or change the form; `--breaking` when a value or what a label says changes, or you remove a value.'
+        - file: schema/types.yaml
+          lines: '      datasheets: {to: [artifact], propagates: false, watches: true}'
+    - text: '| Which part you chose, and why | the line of the bill of materials |'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '# Part intake'
+          lines: 'A part record keeps one part''s datasheet facts together: ratings with their pages, package and pinout, errata, and what wasn''t read. It belongs to no initiative, so any board can use it. A design''s own numbers (a drop at our current, a margin against our supply, why we picked or rejected the part) don''t go in it; they go in that design''s records, which `mention` the part.'
+        - file: schema/types.yaml
+          lines: "      candidates:\n        type: candidate\n        at_most_one: [selected]\n        shown: [quantity]\n        edges:\n          part: {to: [part], propagates: false, warn_other_types: true}"
+    - text: '| This design''s drops, margins and currents | the line, or a [chain](margin-checks.md) |'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '# Part intake'
+          lines: 'A part record keeps one part''s datasheet facts together: ratings with their pages, package and pinout, errata, and what wasn''t read. It belongs to no initiative, so any board can use it. A design''s own numbers (a drop at our current, a margin against our supply, why we picked or rejected the part) don''t go in it; they go in that design''s records, which `mention` the part.'
+        - file: schema/types.yaml
+          lines: '      _This design''s own numbers for the line (drops, margins, currents), and anything a candidate''s one-line reason can''t hold. Facts that hold for any board go on the part record._'
+    - text: A design record that isn't a line or a chain names a part with `mentions`.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '# Part intake'
+          lines: 'A part record keeps one part''s datasheet facts together: ratings with their pages, package and pinout, errata, and what wasn''t read. It belongs to no initiative, so any board can use it. A design''s own numbers (a drop at our current, a margin against our supply, why we picked or rejected the part) don''t go in it; they go in that design''s records, which `mention` the part.'
+    - text: To state a rating as a belief, support it with evidence `from` the datasheet's artifact, not from the part.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '      from: {to: [actor, artifact, document], propagates: false, pinned: true}'
+    - text: Create one with `mason new part`, or ask Claude to use the `loremason:part-intake` skill, which also files the datasheet.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '# Part intake'
+          lines: |-
+            ## 2. File the sheet
+
+            1. Copy it to the datasheet folder, named as above.
+            2. `mason new artifact --title "<Manufacturer> <part or series> datasheet"`. In the new file set `kind: file`, `url:` (where it was downloaded, or `""` when someone supplied it), and `path:` (the workspace-relative path). Then run `mason rehash <artifact> -m "filed from <source>"`, which writes `sha256:`; don't compute the sum by hand.
+            3. `mason sync`, then `mason validate <the artifact ID>`. The artifact must check clean.
+
+            ## 3. Extract and write
+
+            Start the `loremason:part-intake` agent twice, one step each, so the step that writes the record never sees the datasheet.
+
+            1. **Extract.** The brief says "Step: Extract" and names:
+               - the datasheet's absolute path and its artifact ID;
+               - which part to file, when the sheet covers a series (the exact part number);
+               - what the values are needed for, if the user said, so it reads those sections first;
+               - its scratch folder.
+
+               It returns the extraction file's path and the values it flagged `check`.
+            2. **Write.** A new run, whose brief says "Step: Write" and names only the extraction file, the workspace path (it runs `mason` there with `LOREMASON_WORKSPACE`) and, when the part was already filed, the part record to revise. It runs `mason validate <id>` on its own record and reports it done only when that is clean; otherwise it reports the record's ID, path and validate's output, and says the record is not done. It returns the part record's ID. The record labels every value in one form, `min`, `typ`, `nom`, `max` or `unlabelled` before the number; the part type's Ratings guide line is the one home of that form.
+    - text: '- **It belongs to no initiative**, so that any design can use it.'
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: "  part:\n    prefix: part\n    layer: knowing\n    revisable: true\n    revisions_inline: false\n    meaning: [title, manufacturer, part_number, lifecycle, body]\n    status_field: lifecycle\n    identity: [manufacturer, part_number]\n    edges:\n      datasheets: {to: [artifact], propagates: false, watches: true}\n    template: |\n      manufacturer: \"\"\n      part_number: \"\"\n      lifecycle: unknown\n      datasheets: []"
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '# Part intake'
+          lines: 'A part record keeps one part''s datasheet facts together: ratings with their pages, package and pinout, errata, and what wasn''t read. It belongs to no initiative, so any board can use it. A design''s own numbers (a drop at our current, a margin against our supply, why we picked or rejected the part) don''t go in it; they go in that design''s records, which `mention` the part.'
+    - text: '**The title** has the manufacturer and part number, because `mason find` searches only titles and body text.'
+      basis: told
+      proofs:
+        - file: plugins/core/agents/part-intake.md
+          name: '## Write'
+          lines: '1. Create the record: `mason new part --title "<Manufacturer> <part number>: <its main ratings in a few words>" --datasheets <artifact>`. To revise a record instead, open it, and run `mason revise <id>` first if `mason validate <id>` says it is sealed. When revising, write every Ratings cell in the form, including rows whose value didn''t change. Use `--non-breaking` when you only add values or change the form; `--breaking` when a value or what a label says changes, or you remove a value.'
+        - file: internal/index/build.go
+          name: tables
+          lines: CREATE VIRTUAL TABLE nodes_fts USING fts5(id UNINDEXED, title, body);
+        - file: internal/index/build.go
+          name: writer.nodes
+          lines: "\tfor _, f := range w.g.Files {\n\t\tfor _, n := range append([]*graph.Node{f.Node}, f.Node.Children...) {\n\t\t\tif !w.canonical(n) {\n\t\t\t\tcontinue\n\t\t\t}\n\t\t\ttitle, body, header := n.Fields.Text(\"title\"), \"\", \"\"\n\t\t\tif n.File.Record != nil && !n.IsSubrecord() {\n\t\t\t\tbody = n.File.Record.Body\n\t\t\t\tdata, err := json.Marshal(n.File.Record.Data) // sorted keys, so the same on every build\n\t\t\t\tif err != nil {\n\t\t\t\t\treturn fmt.Errorf(\"%s: %w\", n.File.Path, err)\n\t\t\t\t}\n\t\t\t\theader = string(data)\n\t\t\t}"
+    - text: 'Fill in `manufacturer` and `part_number` too: `mason validate` warns if two parts have the same ones.'
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '    identity: [manufacturer, part_number]'
+        - file: internal/check/check.go
+          name: checker.duplicates
+          lines: |-
+            func (c *checker) duplicates() {
+            	first := map[string]*graph.File{}
+            	for _, f := range c.g.Files {
+            		id, ok := f.Node.Identity()
+            		if !ok {
+            			continue
+            		}
+            		if earlier := first[id.Key]; earlier != nil {
+            			c.ds.Warnf(id.At, "same %s as %s; if they're the same thing, use that record instead", andList(id.Fields), earlier.Node.ID)
+            		} else {
+            			first[id.Key] = f
+            		}
+            	}
+            }
+    - text: '**`lifecycle`** is `active`, `not_recommended`, `obsolete` or `unknown`.'
+      basis: enforced
+      proofs:
+        - file: schema/part.json
+          lines: "    \"lifecycle\": {\n      \"enum\": [\n        \"active\",\n        \"not_recommended\",\n        \"obsolete\",\n        \"unknown\"\n      ]\n    },"
+    - text: Edit it in the file.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: "  part:\n    prefix: part\n    layer: knowing\n    revisable: true\n    revisions_inline: false\n    meaning: [title, manufacturer, part_number, lifecycle, body]\n    status_field: lifecycle\n    identity: [manufacturer, part_number]\n    edges:\n      datasheets: {to: [artifact], propagates: false, watches: true}\n    template: |\n      manufacturer: \"\"\n      part_number: \"\"\n      lifecycle: unknown\n      datasheets: []"
+        - file: cmd/mason/status.go
+          name: statusCmd
+          lines: "\t\t\treturn setRecords(env, func(reg *registry.Registry, before *check.Result, judge pinning.Judge) (*pinning.StatusPlan, error) {\n\t\t\t\treturn pinning.SetStatus(before.Graph, args[1:], args[0], pinning.Trail{Session: key, Actor: actor}, reg.StatusSetTypes(), before.Broken(), judge)\n\t\t\t})"
+    - text: '**Only facts from the datasheet** go in the body.'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## Rules'
+          lines: '- Datasheet facts only in a part record. A suggestion, a calculation or a substitute part is never written as a datasheet fact; check any substitute''s own ratings before proposing it.'
+        - file: schema/types.yaml
+          lines: '      _What the part is, in a sentence or two. Facts from the datasheet only: a design''s role for it and its derived numbers belong to that design''s records._'
+    - text: What the sheet doesn't say goes under `## Not read or not stated`.
+      basis: told
+      proofs:
+        - file: schema/types.yaml
+          lines: "      ## Not read or not stated\n\n      _What the datasheet doesn't say, and what wasn't read._"
+        - file: plugins/core/agents/part-intake.md
+          name: '## Write'
+          lines: '   - **Not read or not stated:** `not_stated` as "Not stated: …" bullets, then `not_read` as "Not read: …" bullets.'
+    - text: You can edit a part without `mason revise`.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          hash: 03131f396bf9df86
+    - text: 'Nothing then lists the designs that use it: `mason show <part>` names them, so check those yourself.'
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '      datasheets: {to: [artifact], propagates: false, watches: true}'
+        - file: schema/types.yaml
+          lines: '          part: {to: [part], propagates: false, warn_other_types: true}'
+        - file: internal/index/query.go
+          name: Index.in
+          lines: |-
+            // in returns the links to the record, without containment. A link made by
+            // an entry is reported as coming from the entry's record, with Local the
+            // entry's local name.
+            func (x *Index) in(id string) ([]Link, error) {
+            	rows, err := x.db.Query(`SELECT e.name, e.pinned_rev, e.pinned_fp, e.concerns, `+summaryCols+`, s.local
+            		FROM edges e
+            		JOIN nodes s ON s.id = e.src
+            		JOIN nodes n ON n.id = s.record
+            		WHERE e.dst = ?1 AND e.name != ?2 ORDER BY e.name, n.id, e.src`, id, Containment)
+            	if err != nil {
+            		return nil, err
+            	}
+            	defer rows.Close()
+            	var out []Link
+            	for rows.Next() {
+            		var l Link
+            		var rev sql.NullInt64
+            		var fp string
+            		if err := rows.Scan(&l.Field, &rev, &fp, &l.Concerns, &l.Other.ID, &l.Other.Type, &l.Other.Title, &l.Other.Status, &l.Other.Path, &l.Local); err != nil {
+            			return nil, err
+            		}
+            		if rev.Valid {
+            			l.Pin = &Pin{Rev: int(rev.Int64), FP: fp}
+            		}
+            		out = append(out, l)
+            	}
+            	return out, rows.Err()
+            }
+    - text: '| Item | the rating''s name, which chains cite as written |'
+      basis: told
+      proofs:
+        - file: schema/types.yaml
+          lines: '      _One row per value. Page is the PDF page (the viewer''s page number, not the printed footer). Read from: `text` (read from clean extracted text), `image` (read from a rendered page) or `check` (worth a second look: read from a drawing or graph and still unsure, unclear even when rendered, or its condition is unclear). Value: each value comes after its label (`min`, `typ`, `nom`, `max` or `unlabelled`); several go in that order, separated by ", ", never as a range: `min 4.5 V, max 5.5 V`. The label is what the sheet prints for that value: a Min, Typ, Nom or Max column, or a word or sign next to the value or in its item name ("typical", "nominal", `<` or `≤` for max, `>` or `≥` for min); a column or word next to the value wins over a table heading; a sign wins over a column. With neither, a table heading that says maximum (such as Absolute Maximum Ratings) makes it `max`, and one that says minimum makes it `min`. A range (a to b, a–b, a ~ b or a … b) with no label on its ends is `min` for the lower end and `max` for the higher, even under a heading that says maximum: `min -0.3 V, max 6.5 V`. `unlabelled` is a value nothing labels (no column, word, sign, heading or range), and never `typ`. A note follows in brackets: `max 9.2 V (falls to 8 V above 85 °C)`. The margin check reads this table: keep the Item, Value and Condition headings, and cite an Item as written._'
+        - file: packs/sparky/margin/check.go
+          name: citation
+          lines: "\titem, condition := collapse(v.Rating), collapse(v.Condition)\n\tvar named, matching []Rating // rows of the item; those also at the condition\n\tfor _, r := range rows {\n\t\tif collapse(r.Item) != item {"
+    - text: '| Value | a label, then the number: `max 30 mΩ`, or `min 4.5 V, max 5.5 V` |'
+      basis: told
+      proofs:
+        - file: schema/types.yaml
+          lines: '      _One row per value. Page is the PDF page (the viewer''s page number, not the printed footer). Read from: `text` (read from clean extracted text), `image` (read from a rendered page) or `check` (worth a second look: read from a drawing or graph and still unsure, unclear even when rendered, or its condition is unclear). Value: each value comes after its label (`min`, `typ`, `nom`, `max` or `unlabelled`); several go in that order, separated by ", ", never as a range: `min 4.5 V, max 5.5 V`. The label is what the sheet prints for that value: a Min, Typ, Nom or Max column, or a word or sign next to the value or in its item name ("typical", "nominal", `<` or `≤` for max, `>` or `≥` for min); a column or word next to the value wins over a table heading; a sign wins over a column. With neither, a table heading that says maximum (such as Absolute Maximum Ratings) makes it `max`, and one that says minimum makes it `min`. A range (a to b, a–b, a ~ b or a … b) with no label on its ends is `min` for the lower end and `max` for the higher, even under a heading that says maximum: `min -0.3 V, max 6.5 V`. `unlabelled` is a value nothing labels (no column, word, sign, heading or range), and never `typ`. A note follows in brackets: `max 9.2 V (falls to 8 V above 85 °C)`. The margin check reads this table: keep the Item, Value and Condition headings, and cite an Item as written._'
+    - text: '| Condition | when the value holds, such as `25 °C`, or nothing |'
+      basis: told
+      proofs:
+        - file: schema/types.yaml
+          lines: '      _One row per value. Page is the PDF page (the viewer''s page number, not the printed footer). Read from: `text` (read from clean extracted text), `image` (read from a rendered page) or `check` (worth a second look: read from a drawing or graph and still unsure, unclear even when rendered, or its condition is unclear). Value: each value comes after its label (`min`, `typ`, `nom`, `max` or `unlabelled`); several go in that order, separated by ", ", never as a range: `min 4.5 V, max 5.5 V`. The label is what the sheet prints for that value: a Min, Typ, Nom or Max column, or a word or sign next to the value or in its item name ("typical", "nominal", `<` or `≤` for max, `>` or `≥` for min); a column or word next to the value wins over a table heading; a sign wins over a column. With neither, a table heading that says maximum (such as Absolute Maximum Ratings) makes it `max`, and one that says minimum makes it `min`. A range (a to b, a–b, a ~ b or a … b) with no label on its ends is `min` for the lower end and `max` for the higher, even under a heading that says maximum: `min -0.3 V, max 6.5 V`. `unlabelled` is a value nothing labels (no column, word, sign, heading or range), and never `typ`. A note follows in brackets: `max 9.2 V (falls to 8 V above 85 °C)`. The margin check reads this table: keep the Item, Value and Condition headings, and cite an Item as written._'
+        - file: plugins/core/agents/part-intake.md
+          name: '### Only what the sheet says'
+          lines: '- Values, units and conditions as printed (for example "VCC = 4.5 V, TA = 25 °C"). Keep min, typ, nom, max and unlabelled apart. Don''t add "max" or "min" the sheet doesn''t print, other than the ends of a range as the label rule says.'
+    - text: '| Page | the page in the PDF viewer, not the number printed on it |'
+      basis: told
+      proofs:
+        - file: schema/types.yaml
+          lines: '      _One row per value. Page is the PDF page (the viewer''s page number, not the printed footer). Read from: `text` (read from clean extracted text), `image` (read from a rendered page) or `check` (worth a second look: read from a drawing or graph and still unsure, unclear even when rendered, or its condition is unclear). Value: each value comes after its label (`min`, `typ`, `nom`, `max` or `unlabelled`); several go in that order, separated by ", ", never as a range: `min 4.5 V, max 5.5 V`. The label is what the sheet prints for that value: a Min, Typ, Nom or Max column, or a word or sign next to the value or in its item name ("typical", "nominal", `<` or `≤` for max, `>` or `≥` for min); a column or word next to the value wins over a table heading; a sign wins over a column. With neither, a table heading that says maximum (such as Absolute Maximum Ratings) makes it `max`, and one that says minimum makes it `min`. A range (a to b, a–b, a ~ b or a … b) with no label on its ends is `min` for the lower end and `max` for the higher, even under a heading that says maximum: `min -0.3 V, max 6.5 V`. `unlabelled` is a value nothing labels (no column, word, sign, heading or range), and never `typ`. A note follows in brackets: `max 9.2 V (falls to 8 V above 85 °C)`. The margin check reads this table: keep the Item, Value and Condition headings, and cite an Item as written._'
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## Rules'
+          lines: '- Pages are PDF pages (the viewer''s page number), not the printed footer, which often differs.'
+    - text: '| Read from | `text`, `image`, or `check` if it needs a second look |'
+      basis: told
+      proofs:
+        - file: schema/types.yaml
+          lines: '      _One row per value. Page is the PDF page (the viewer''s page number, not the printed footer). Read from: `text` (read from clean extracted text), `image` (read from a rendered page) or `check` (worth a second look: read from a drawing or graph and still unsure, unclear even when rendered, or its condition is unclear). Value: each value comes after its label (`min`, `typ`, `nom`, `max` or `unlabelled`); several go in that order, separated by ", ", never as a range: `min 4.5 V, max 5.5 V`. The label is what the sheet prints for that value: a Min, Typ, Nom or Max column, or a word or sign next to the value or in its item name ("typical", "nominal", `<` or `≤` for max, `>` or `≥` for min); a column or word next to the value wins over a table heading; a sign wins over a column. With neither, a table heading that says maximum (such as Absolute Maximum Ratings) makes it `max`, and one that says minimum makes it `min`. A range (a to b, a–b, a ~ b or a … b) with no label on its ends is `min` for the lower end and `max` for the higher, even under a heading that says maximum: `min -0.3 V, max 6.5 V`. `unlabelled` is a value nothing labels (no column, word, sign, heading or range), and never `typ`. A note follows in brackets: `max 9.2 V (falls to 8 V above 85 °C)`. The margin check reads this table: keep the Item, Value and Condition headings, and cite an Item as written._'
+    - text: The labels are `min`, `typ`, `nom`, `max` and `unlabelled`.
+      basis: told
+      proofs:
+        - file: schema/types.yaml
+          lines: '      _One row per value. Page is the PDF page (the viewer''s page number, not the printed footer). Read from: `text` (read from clean extracted text), `image` (read from a rendered page) or `check` (worth a second look: read from a drawing or graph and still unsure, unclear even when rendered, or its condition is unclear). Value: each value comes after its label (`min`, `typ`, `nom`, `max` or `unlabelled`); several go in that order, separated by ", ", never as a range: `min 4.5 V, max 5.5 V`. The label is what the sheet prints for that value: a Min, Typ, Nom or Max column, or a word or sign next to the value or in its item name ("typical", "nominal", `<` or `≤` for max, `>` or `≥` for min); a column or word next to the value wins over a table heading; a sign wins over a column. With neither, a table heading that says maximum (such as Absolute Maximum Ratings) makes it `max`, and one that says minimum makes it `min`. A range (a to b, a–b, a ~ b or a … b) with no label on its ends is `min` for the lower end and `max` for the higher, even under a heading that says maximum: `min -0.3 V, max 6.5 V`. `unlabelled` is a value nothing labels (no column, word, sign, heading or range), and never `typ`. A note follows in brackets: `max 9.2 V (falls to 8 V above 85 °C)`. The margin check reads this table: keep the Item, Value and Condition headings, and cite an Item as written._'
+    - text: Use the one the datasheet gives, and never guess `typ`.
+      basis: told
+      proofs:
+        - file: schema/types.yaml
+          lines: '      _One row per value. Page is the PDF page (the viewer''s page number, not the printed footer). Read from: `text` (read from clean extracted text), `image` (read from a rendered page) or `check` (worth a second look: read from a drawing or graph and still unsure, unclear even when rendered, or its condition is unclear). Value: each value comes after its label (`min`, `typ`, `nom`, `max` or `unlabelled`); several go in that order, separated by ", ", never as a range: `min 4.5 V, max 5.5 V`. The label is what the sheet prints for that value: a Min, Typ, Nom or Max column, or a word or sign next to the value or in its item name ("typical", "nominal", `<` or `≤` for max, `>` or `≥` for min); a column or word next to the value wins over a table heading; a sign wins over a column. With neither, a table heading that says maximum (such as Absolute Maximum Ratings) makes it `max`, and one that says minimum makes it `min`. A range (a to b, a–b, a ~ b or a … b) with no label on its ends is `min` for the lower end and `max` for the higher, even under a heading that says maximum: `min -0.3 V, max 6.5 V`. `unlabelled` is a value nothing labels (no column, word, sign, heading or range), and never `typ`. A note follows in brackets: `max 9.2 V (falls to 8 V above 85 °C)`. The margin check reads this table: keep the Item, Value and Condition headings, and cite an Item as written._'
+    - text: The template that `mason new part` writes has the full rule.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: "    body: |\n      ## Summary\n\n      _What the part is, in a sentence or two. Facts from the datasheet only: a design's role for it and its derived numbers belong to that design's records._\n\n      ## Ratings\n\n      _One row per value. Page is the PDF page (the viewer's page number, not the printed footer). Read from: `text` (read from clean extracted text), `image` (read from a rendered page) or `check` (worth a second look: read from a drawing or graph and still unsure, unclear even when rendered, or its condition is unclear). Value: each value comes after its label (`min`, `typ`, `nom`, `max` or `unlabelled`); several go in that order, separated by \", \", never as a range: `min 4.5 V, max 5.5 V`. The label is what the sheet prints for that value: a Min, Typ, Nom or Max column, or a word or sign next to the value or in its item name (\"typical\", \"nominal\", `<` or `≤` for max, `>` or `≥` for min); a column or word next to the value wins over a table heading; a sign wins over a column. With neither, a table heading that says maximum (such as Absolute Maximum Ratings) makes it `max`, and one that says minimum makes it `min`. A range (a to b, a–b, a ~ b or a … b) with no label on its ends is `min` for the lower end and `max` for the higher, even under a heading that says maximum: `min -0.3 V, max 6.5 V`. `unlabelled` is a value nothing labels (no column, word, sign, heading or range), and never `typ`. A note follows in brackets: `max 9.2 V (falls to 8 V above 85 °C)`. The margin check reads this table: keep the Item, Value and Condition headings, and cite an Item as written._\n\n      | Item | Value | Condition | Page | Read from |\n      | --- | --- | --- | --- | --- |"
+    - text: Keep the Item, Value and Condition headings, because [the margin check](margin-checks.md) reads them.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '      _One row per value. Page is the PDF page (the viewer''s page number, not the printed footer). Read from: `text` (read from clean extracted text), `image` (read from a rendered page) or `check` (worth a second look: read from a drawing or graph and still unsure, unclear even when rendered, or its condition is unclear). Value: each value comes after its label (`min`, `typ`, `nom`, `max` or `unlabelled`); several go in that order, separated by ", ", never as a range: `min 4.5 V, max 5.5 V`. The label is what the sheet prints for that value: a Min, Typ, Nom or Max column, or a word or sign next to the value or in its item name ("typical", "nominal", `<` or `≤` for max, `>` or `≥` for min); a column or word next to the value wins over a table heading; a sign wins over a column. With neither, a table heading that says maximum (such as Absolute Maximum Ratings) makes it `max`, and one that says minimum makes it `min`. A range (a to b, a–b, a ~ b or a … b) with no label on its ends is `min` for the lower end and `max` for the higher, even under a heading that says maximum: `min -0.3 V, max 6.5 V`. `unlabelled` is a value nothing labels (no column, word, sign, heading or range), and never `typ`. A note follows in brackets: `max 9.2 V (falls to 8 V above 85 °C)`. The margin check reads this table: keep the Item, Value and Condition headings, and cite an Item as written._'
+        - file: packs/sparky/margin/ratings.go
+          lines: |-
+            const (
+            	ratingsSection  = "Ratings"
+            	itemColumn      = "Item"
+            	valueColumn     = "Value"
+            	conditionColumn = "Condition"
+            )
+        - file: packs/sparky/margin/ratings.go
+          name: ratingsOf
+          lines: "\tfor _, col := range []string{itemColumn, valueColumn, conditionColumn} {\n\t\tif !slices.Contains(t.Columns, col) {\n\t\t\treturn nil, true, fmt.Errorf(\"%s's Ratings table has no `%s` column\", part.ID, col)\n\t\t}\n\t}"
+    - text: A *held file* is a file, such as a datasheet, whose checksum loremason keeps so that it can notice a change.
+      basis: enforced
+      proofs:
+        - file: internal/check/heldfiles.go
+          name: heldFilesOnDisk
+          lines: |-
+            // heldFilesOnDisk is the pass behind HeldFilesOnDisk and HeldFilesOf.
+            func heldFilesOnDisk(d Disk, held []graph.HeldFile) diag.List {
+            	var ds diag.List
+            	for _, h := range held {
+            		if h.PathProblem() != "" {
+            			continue
+            		}
+            		now, err := d.Sum(h)
+            		switch {
+            		case err != nil:
+            			ds.Warnf(h.PathAt, "%s", err)
+            		case !h.SumSet:
+            			ds.Warnf(h.SumAt, "no checksum recorded for %s; check the file, then %s", h.Path, rehashHint(h))
+            		case !h.SumWellFormed():
+            			// The schema reports it.
+            		case now != h.SHA256:
+            			// A fixed record never changes, so re-reading it is pointless.
+            			var ids []string
+            			for _, n := range h.Node.LinkedFrom() {
+            				if !n.File.Type.Fixed {
+            					ids = append(ids, n.ID)
+            				}
+            			}
+            			reread := "the records that cite it"
+            			if len(ids) > 0 {
+            				reread = strings.Join(ids, ", ")
+            			}
+            			ds.Warnf(h.SumAt, "%s has changed since its checksum was recorded (recorded %s…, now %s…); re-read %s, then %s", h.Path, h.SHA256[:12], now[:12], reread, rehashHint(h))
+            		}
+            	}
+            	return ds
+            }
+    - text: 'Its record is an artifact:'
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '    held_file: {path: path, sha256: sha256}'
+        - file: schema/artifact.json
+          lines: "  \"allOf\": [\n    {\n      \"if\": {\n        \"properties\": {\n          \"kind\": {\n            \"const\": \"file\"\n          }\n        },\n        \"required\": [\n          \"kind\"\n        ]\n      },\n      \"then\": {\n        \"required\": [\n          \"path\"\n        ]\n      }\n    }\n  ],"
+    - text: '| `kind` | `file` |'
+      basis: enforced
+      proofs:
+        - file: schema/artifact.json
+          lines: "  \"allOf\": [\n    {\n      \"if\": {\n        \"properties\": {\n          \"kind\": {\n            \"const\": \"file\"\n          }\n        },\n        \"required\": [\n          \"kind\"\n        ]\n      },\n      \"then\": {\n        \"required\": [\n          \"path\"\n        ]\n      }\n    }\n  ],"
+    - text: '| `path` | the file''s path from the workspace''s top folder, or `<product>:<path>` |'
+      basis: enforced
+      proofs:
+        - file: internal/graph/heldfile.go
+          name: HeldFile
+          lines: |-
+            // HeldFile is a file a record says is kept in the workspace or in a product's
+            // checkout, as its header gives it; nothing here has looked at the disk. A
+            // path of the form "<product>:<rel>" names a file in that product's checkout;
+            // any other path is from the workspace root.
+            type HeldFile struct {
+        - file: internal/graph/heldfile.go
+          name: splitProduct
+          lines: |-
+            // splitProduct splits a held path at its first colon when the text before it
+            // is a ProductID; otherwise the path is a workspace path and product is "".
+            // Not a split: a URL (the text after the colon starts "//"), and a drive
+            // letter (one letter, then ":/" or ":\"); PathProblem words both.
+            func splitProduct(path string) (product, rel string) {
+            	before, after, ok := strings.Cut(path, ":")
+            	if !ok || !ProductID(before) || strings.HasPrefix(after, "//") || isDriveLetter(before, after) {
+            		return "", path
+            	}
+            	return before, after
+            }
+    - text: '| `url` | where it came from, or `""` |'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 2. File the sheet'
+          lines: '2. `mason new artifact --title "<Manufacturer> <part or series> datasheet"`. In the new file set `kind: file`, `url:` (where it was downloaded, or `""` when someone supplied it), and `path:` (the workspace-relative path). Then run `mason rehash <artifact> -m "filed from <source>"`, which writes `sha256:`; don''t compute the sum by hand.'
+    - text: '| `sha256` | the checksum, which `mason rehash` writes |'
+      basis: enforced
+      proofs:
+        - file: schema/artifact.json
+          lines: "    \"sha256\": {\n      \"$ref\": \"common.json#/$defs/sha256\"\n    },"
+        - file: internal/pinning/pinning.go
+          name: Rehash
+          lines: |-
+            func Rehash(n *graph.Node, broken Broken, sum func(graph.HeldFile) (string, error), via graph.Ref) (*Plan, error) {
+            	h, ok := n.HeldFile()
+            	switch {
+            	case !ok:
+            		return nil, fmt.Errorf("%s holds no file", n.ID)
+            	case broken[n.File.Path]:
+            		return nil, fmt.Errorf("%s has errors; fix them first (see `mason validate`)", n.File.Path)
+            	case n.File.Type.Fixed:
+            		return nil, fmt.Errorf("%s is a fixed record, which never changes once written", n.ID)
+            	case n.Revisable() && n.Sealed(n.Current().Rev):
+            		return nil, fmt.Errorf("revision %d of %s is sealed; run mason revise %s first", n.Current().Rev, n.ID, n.ID)
+            	}
+            	now, err := sum(h)
+            	if err != nil {
+            		return nil, err
+            	}
+            	if h.SHA256 == now {
+            		return nil, ErrSameSum
+            	}
+            	p := newPlan()
+            	set := map[string]string{h.SumField: record.Render(h.SumField, record.Quoted(now))}
+            	if field := n.Type().AckViaField; field != "" && via.Name != "" {
+            		set[field] = record.Render(field, record.Quoted(via.String()))
+            	}
+            	p.edit(n.File).set = set
+            	old := h.SHA256
+            	if old == "" {
+            		old = "none"
+            	}
+            	p.say(n.File, "set %s to %s (recorded: %s)", h.SumField, now, old)
+    - text: '- **Folder:** datasheets go in `datasheets/`, unless the workspace''s `CLAUDE.md` names another.'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## Before you start'
+          lines: '- Held sheets go in `datasheets/` at the workspace root, unless the workspace''s CLAUDE.md names another folder, and are named `<manufacturer>-<part or series>.pdf`, lowercase, with hyphens.'
+    - text: '- **Name:** `<manufacturer>-<part or series>.pdf`, in lowercase with hyphens.'
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## Before you start'
+          lines: '- Held sheets go in `datasheets/` at the workspace root, unless the workspace''s CLAUDE.md names another folder, and are named `<manufacturer>-<part or series>.pdf`, lowercase, with hyphens.'
+    - text: '`mason validate` warns about a second with the same checksum in the same place.'
+      basis: enforced
+      proofs:
+        - file: internal/check/heldfiles.go
+          name: checker.sameHeldFile
+          lines: |-
+            func (c *checker) sameHeldFile() {
+            	type key struct{ product, sum string }
+            	first := map[key]graph.HeldFile{}
+            	for _, h := range c.g.HeldFiles() {
+            		if !h.SumWellFormed() {
+            			continue
+            		}
+            		k := key{h.Product, h.SHA256}
+            		if earlier, seen := first[k]; seen {
+            			c.ds.Warnf(h.SumAt, "same file as %s (%s %s…); if it's the same document, use that record instead", earlier.Node.ID, h.SumField, h.SHA256[:12])
+            		} else {
+            			first[k] = h
+            		}
+            	}
+            }
+    - text: '**A file in a product''s repo** has a path such as `firmware:docs/pinout.pdf`.'
+      basis: enforced
+      proofs:
+        - file: internal/graph/heldfile.go
+          name: splitProduct
+          lines: |-
+            // splitProduct splits a held path at its first colon when the text before it
+            // is a ProductID; otherwise the path is a workspace path and product is "".
+            // Not a split: a URL (the text after the colon starts "//"), and a drive
+            // letter (one letter, then ":/" or ":\"); PathProblem words both.
+            func splitProduct(path string) (product, rel string) {
+            	before, after, ok := strings.Cut(path, ":")
+            	if !ok || !ProductID(before) || strings.HasPrefix(after, "//") || isDriveLetter(before, after) {
+            		return "", path
+            	}
+            	return before, after
+            }
+    - text: The [configuration](configuration.md) says where `firmware` is.
+      basis: enforced
+      proofs:
+        - file: cmd/mason/disk.go
+          name: openDisk
+          lines: "\td := check.Disk{Workspace: root.FS()}\n\tif len(w.Config.Products) > 0 {\n\t\tbase, ok := vcs.MainCheckout(w.Root)\n\t\tif !ok {\n\t\t\tbase = w.Root\n\t\t}\n\t\td.Products = map[string]check.Checkout{}\n\t\tfor id, p := range w.Products(base) {\n\t\t\tc := check.Checkout{Folder: p.Folder, Given: p.Given}\n\t\t\tif r, err := os.OpenRoot(p.Folder); err != nil {\n\t\t\t\tc.Err = err\n\t\t\t} else {\n\t\t\t\troots = append(roots, r)\n\t\t\t\tc.FS = r.FS()\n\t\t\t}\n\t\t\td.Products[id] = c\n\t\t}"
+    - text: 1. Copy the file into place, and create the record with `mason new artifact`.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 2. File the sheet'
+          lines: |-
+            1. Copy it to the datasheet folder, named as above.
+            2. `mason new artifact --title "<Manufacturer> <part or series> datasheet"`. In the new file set `kind: file`, `url:` (where it was downloaded, or `""` when someone supplied it), and `path:` (the workspace-relative path). Then run `mason rehash <artifact> -m "filed from <source>"`, which writes `sha256:`; don't compute the sum by hand.
+    - text: 2. Fill in `kind`, `path` and `url`.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 2. File the sheet'
+          lines: '2. `mason new artifact --title "<Manufacturer> <part or series> datasheet"`. In the new file set `kind: file`, `url:` (where it was downloaded, or `""` when someone supplied it), and `path:` (the workspace-relative path). Then run `mason rehash <artifact> -m "filed from <source>"`, which writes `sha256:`; don''t compute the sum by hand.'
+    - text: Run `mason rehash <artifact> -m "<where it came from>"`.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 2. File the sheet'
+          lines: '2. `mason new artifact --title "<Manufacturer> <part or series> datasheet"`. In the new file set `kind: file`, `url:` (where it was downloaded, or `""` when someone supplied it), and `path:` (the workspace-relative path). Then run `mason rehash <artifact> -m "filed from <source>"`, which writes `sha256:`; don''t compute the sum by hand.'
+    - text: Never work out the checksum yourself.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 2. File the sheet'
+          lines: '2. `mason new artifact --title "<Manufacturer> <part or series> datasheet"`. In the new file set `kind: file`, `url:` (where it was downloaded, or `""` when someone supplied it), and `path:` (the workspace-relative path). Then run `mason rehash <artifact> -m "filed from <source>"`, which writes `sha256:`; don''t compute the sum by hand.'
+    - text: 4. Run `mason sync`.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 2. File the sheet'
+          lines: 3. `mason sync`, then `mason validate <the artifact ID>`. The artifact must check clean.
+    - text: A new version replaces the old file, under the same record.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 1. Is it already held?'
+          lines: '3. **By name.** If a held sheet has the name you''d give this one but a different checksum, it is probably another version of the same document. Tell the user both versions (the dates or revisions printed on them) and ask whether to replace the held one. A revised sheet replaces the held one in place, under the same artifact: copy it over the old file, and `mason validate` then warns on the artifact, naming the records that cite it. Run `mason rehash <artifact> -m "<why>"` to record the new file''s checksum; each part citing it is then flagged. Re-read each of those ("Extract and write", revising the part record), then close its flag with `mason recheck <part> <artifact> -m "<why>"`. Don''t hold two versions side by side.'
+    - text: '`mason validate` warns when a held file is missing, can''t be read or has changed.'
+      basis: enforced
+      proofs:
+        - file: internal/check/heldfiles.go
+          name: heldFilesOnDisk
+          lines: |-
+            // heldFilesOnDisk is the pass behind HeldFilesOnDisk and HeldFilesOf.
+            func heldFilesOnDisk(d Disk, held []graph.HeldFile) diag.List {
+            	var ds diag.List
+            	for _, h := range held {
+            		if h.PathProblem() != "" {
+            			continue
+            		}
+            		now, err := d.Sum(h)
+            		switch {
+            		case err != nil:
+            			ds.Warnf(h.PathAt, "%s", err)
+            		case !h.SumSet:
+            			ds.Warnf(h.SumAt, "no checksum recorded for %s; check the file, then %s", h.Path, rehashHint(h))
+            		case !h.SumWellFormed():
+            			// The schema reports it.
+            		case now != h.SHA256:
+            			// A fixed record never changes, so re-reading it is pointless.
+            			var ids []string
+            			for _, n := range h.Node.LinkedFrom() {
+            				if !n.File.Type.Fixed {
+            					ids = append(ids, n.ID)
+            				}
+            			}
+            			reread := "the records that cite it"
+            			if len(ids) > 0 {
+            				reread = strings.Join(ids, ", ")
+            			}
+            			ds.Warnf(h.SumAt, "%s has changed since its checksum was recorded (recorded %s…, now %s…); re-read %s, then %s", h.Path, h.SHA256[:12], now[:12], reread, rehashHint(h))
+            		}
+            	}
+            	return ds
+            }
+    - text: Run `mason rehash <artifact> -m "<why>"`.
+      basis: told
+      proofs:
+        - file: plugins/core/skills/part-intake/SKILL.md
+          name: '## 1. Is it already held?'
+          lines: '3. **By name.** If a held sheet has the name you''d give this one but a different checksum, it is probably another version of the same document. Tell the user both versions (the dates or revisions printed on them) and ask whether to replace the held one. A revised sheet replaces the held one in place, under the same artifact: copy it over the old file, and `mason validate` then warns on the artifact, naming the records that cite it. Run `mason rehash <artifact> -m "<why>"` to record the new file''s checksum; each part citing it is then flagged. Re-read each of those ("Extract and write", revising the part record), then close its flag with `mason recheck <part> <artifact> -m "<why>"`. Don''t hold two versions side by side.'
+    - text: '`mason stale` then lists each part that links to it.'
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '      datasheets: {to: [artifact], propagates: false, watches: true}'
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: |-
+            func (e *Edge) Concerns() Concern {
+            	var reack Concern
+            	if e.Watches() && e.From.InForce() && !e.State.Acked.IsZero() {
+            		if o, ok := e.Target.Outside(); ok && !o.Acked.IsZero() && e.State.Acked != o.Acked {
+            			reack = Reacknowledged
+            		}
+            	}
+            	if !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {
+            		return reack
+            	}
+        - file: internal/pinning/pinning.go
+          name: Rehash
+          lines: "\tif h.SumWellFormed() {\n\t\to, _ := n.Outside()\n\t\tif err := p.stamp(o, o.Acked, broken, false); err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t}"
+    - text: Run `mason recheck <part> <artifact> -m "<why>"`, then `mason sync`.
+      basis: enforced
+      proofs:
+        - file: internal/pinning/pinning.go
+          name: NewRecheck
+          lines: "\tfor _, e := range r.Links {\n\t\tls := e.State\n\t\treack := e.Concerns().Has(graph.Reacknowledged)\n\t\tvar acked fingerprint.FP\n\t\tif reack {\n\t\t\to, _ := e.Target.Outside()\n\t\t\tacked = o.Acked\n\t\t}\n\t\tif e.State.Pin == nil {\n\t\t\tif e.Concerns() != graph.Reacknowledged || !e.Watches() {\n\t\t\t\treturn nil, fmt.Errorf(\"`%s` in %s isn't a pinned link\", e.Item.Path, e.From.File.Path)\n\t\t\t}\n\t\t\tls.Acked = acked\n\t\t\tr.links[e] = ls\n\t\t\tcontinue"
+    - text: Beliefs that rest on the old file aren't listed.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '      from: {to: [actor, artifact, document], propagates: false, pinned: true}'
+        - file: schema/types.yaml
+          lines: '          evidence: {to: [evidence], propagates: false}'
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: |-
+            func (e *Edge) Concerns() Concern {
+            	var reack Concern
+            	if e.Watches() && e.From.InForce() && !e.State.Acked.IsZero() {
+            		if o, ok := e.Target.Outside(); ok && !o.Acked.IsZero() && e.State.Acked != o.Acked {
+            			reack = Reacknowledged
+            		}
+            	}
+            	if !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {
+            		return reack
+            	}
+        - file: internal/check/heldfiles.go
+          name: heldFilesOnDisk
+          lines: "\t\tcase now != h.SHA256:\n\t\t\t// A fixed record never changes, so re-reading it is pointless.\n\t\t\tvar ids []string\n\t\t\tfor _, n := range h.Node.LinkedFrom() {\n\t\t\t\tif !n.File.Type.Fixed {\n\t\t\t\t\tids = append(ids, n.ID)\n\t\t\t\t}\n\t\t\t}\n\t\t\treread := \"the records that cite it\"\n\t\t\tif len(ids) > 0 {\n\t\t\t\treread = strings.Join(ids, \", \")\n\t\t\t}"
+    - text: Find their evidence with `mason show <artifact>`, and check them yourself.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '      from: {to: [actor, artifact, document], propagates: false, pinned: true}'
+        - file: internal/index/query.go
+          name: Index.in
+          lines: |-
+            // in returns the links to the record, without containment. A link made by
+            // an entry is reported as coming from the entry's record, with Local the
+            // entry's local name.
+            func (x *Index) in(id string) ([]Link, error) {
+            	rows, err := x.db.Query(`SELECT e.name, e.pinned_rev, e.pinned_fp, e.concerns, `+summaryCols+`, s.local
+            		FROM edges e
+            		JOIN nodes s ON s.id = e.src
+            		JOIN nodes n ON n.id = s.record
+            		WHERE e.dst = ?1 AND e.name != ?2 ORDER BY e.name, n.id, e.src`, id, Containment)
+            	if err != nil {
+            		return nil, err
+            	}
+            	defer rows.Close()
+            	var out []Link
+            	for rows.Next() {
+            		var l Link
+            		var rev sql.NullInt64
+            		var fp string
+            		if err := rows.Scan(&l.Field, &rev, &fp, &l.Concerns, &l.Other.ID, &l.Other.Type, &l.Other.Title, &l.Other.Status, &l.Other.Path, &l.Local); err != nil {
+            			return nil, err
+            		}
+            		if rev.Valid {
+            			l.Pin = &Pin{Rev: int(rev.Int64), FP: fp}
+            		}
+            		out = append(out, l)
+            	}
+            	return out, rows.Err()
+            }
+    - text: A bill of materials is the lines of one initiative.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '    where: bill of materials'
+        - file: schema/types.yaml
+          lines: '      part_of: {to: [initiative], propagates: false}'
+          copies: 8
+        - file: internal/index/where.go
+          name: Index.Where
+          lines: "\tfor _, t := range x.reg.WhereTypes() {\n\t\trecs, err := x.summaries(`SELECT `+summaryCols+` FROM nodes n JOIN members m ON m.id = n.id\n\t\t\tWHERE m.initiative = ? AND n.type = ? AND n.in_force = 1 ORDER BY n.id`, id, t.Name)\n\t\tif err != nil {\n\t\t\treturn nil, err\n\t\t}\n\t\tif len(recs) > 0 {\n\t\t\tv.ByType = append(v.ByType, TypeList{Heading: t.Where, Records: recs})\n\t\t}\n\t}"
+    - text: Create one with `mason new bom_line`.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: "  bom_line:\n    prefix: bom\n    layer: committing\n    revisable: true\n    revisions_inline: false\n    meaning: [title, quantity, candidates, body]\n    where: bill of materials\n    shown: [quantity]\n    edges:\n      part_of: {to: [initiative], propagates: false}\n      serves: {to: [requirement], propagates: false}\n    subrecords:\n      candidates:\n        type: candidate\n        at_most_one: [selected]\n        shown: [quantity]\n        edges:\n          part: {to: [part], propagates: false, warn_other_types: true}\n    template: |\n      status: decide\n      quantity: 1\n      part_of: []\n      serves: []\n      candidates: []\n    body: |\n      _This design's own numbers for the line (drops, margins, currents), and anything a candidate's one-line reason can't hold. Facts that hold for any board go on the part record._"
+    - text: '| `status` | `have` (in hand), `need` (chosen, to buy) or `decide` (not chosen) |'
+      basis: enforced
+      proofs:
+        - file: schema/bom-line.json
+          lines: "    \"status\": {\n      \"enum\": [\n        \"have\",\n        \"need\",\n        \"decide\"\n      ]\n    },"
+    - text: '| `quantity` | how many the design uses |'
+      basis: enforced
+      proofs:
+        - file: schema/bom-line.json
+          lines: "    \"quantity\": {\n      \"type\": \"integer\",\n      \"minimum\": 1\n    },"
+    - text: '| `serves` | the requirement it''s for, if any |'
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '      serves: {to: [requirement], propagates: false}'
+    - text: '| `candidates` | the parts that might fill the role |'
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: "      candidates:\n        type: candidate\n        at_most_one: [selected]\n        shown: [quantity]\n        edges:\n          part: {to: [part], propagates: false, warn_other_types: true}"
+    - text: 'A line looks like this when a part is chosen (shortened):'
+      basis: enforced
+      proofs:
+        - file: schema/bom-line.json
+          lines: "    \"status\": {\n      \"enum\": [\n        \"have\",\n        \"need\",\n        \"decide\"\n      ]\n    },\n    \"quantity\": {\n      \"type\": \"integer\",\n      \"minimum\": 1\n    },"
+        - file: schema/bom-line.json
+          lines: "    \"candidates\": {\n      \"description\": \"a list of candidate parts for the line\",\n      \"type\": \"array\",\n      \"items\": {\n        \"description\": \"a map with id, title, part, status. The title is the one-line reason for the candidate's status.\",\n        \"type\": \"object\",\n        \"required\": [\n          \"id\",\n          \"title\",\n          \"part\",\n          \"status\"\n        ],\n        \"properties\": {\n          \"id\": {\n            \"$ref\": \"common.json#/$defs/local_id\"\n          },\n          \"title\": {\n            \"$ref\": \"common.json#/$defs/line\"\n          },\n          \"part\": {\n            \"$ref\": \"common.json#/$defs/ref\"\n          },\n          \"status\": {\n            \"enum\": [\n              \"candidate\",\n              \"selected\",\n              \"set_aside\"\n            ]\n          },\n          \"quantity\": {\n            \"type\": \"integer\",\n            \"minimum\": 1\n          }\n        },\n        \"additionalProperties\": false\n      }\n    },"
+    - text: '- {id: c1, title: Lowest contact resistance, part: part_a1b2c3, status: selected}'
+      basis: enforced
+      proofs:
+        - file: schema/bom-line.json
+          lines: "    \"candidates\": {\n      \"description\": \"a list of candidate parts for the line\",\n      \"type\": \"array\",\n      \"items\": {\n        \"description\": \"a map with id, title, part, status. The title is the one-line reason for the candidate's status.\",\n        \"type\": \"object\",\n        \"required\": [\n          \"id\",\n          \"title\",\n          \"part\",\n          \"status\"\n        ],\n        \"properties\": {\n          \"id\": {\n            \"$ref\": \"common.json#/$defs/local_id\"\n          },\n          \"title\": {\n            \"$ref\": \"common.json#/$defs/line\"\n          },\n          \"part\": {\n            \"$ref\": \"common.json#/$defs/ref\"\n          },\n          \"status\": {\n            \"enum\": [\n              \"candidate\",\n              \"selected\",\n              \"set_aside\"\n            ]\n          },\n          \"quantity\": {\n            \"type\": \"integer\",\n            \"minimum\": 1\n          }\n        },\n        \"additionalProperties\": false\n      }\n    },"
+        - file: schema/types.yaml
+          lines: '          part: {to: [part], propagates: false, warn_other_types: true}'
+    - text: '- {id: c2, title: Too tall for the case, part: part_d4e5f6, status: set_aside}'
+      basis: enforced
+      proofs:
+        - file: schema/bom-line.json
+          lines: "    \"candidates\": {\n      \"description\": \"a list of candidate parts for the line\",\n      \"type\": \"array\",\n      \"items\": {\n        \"description\": \"a map with id, title, part, status. The title is the one-line reason for the candidate's status.\",\n        \"type\": \"object\",\n        \"required\": [\n          \"id\",\n          \"title\",\n          \"part\",\n          \"status\"\n        ],\n        \"properties\": {\n          \"id\": {\n            \"$ref\": \"common.json#/$defs/local_id\"\n          },\n          \"title\": {\n            \"$ref\": \"common.json#/$defs/line\"\n          },\n          \"part\": {\n            \"$ref\": \"common.json#/$defs/ref\"\n          },\n          \"status\": {\n            \"enum\": [\n              \"candidate\",\n              \"selected\",\n              \"set_aside\"\n            ]\n          },\n          \"quantity\": {\n            \"type\": \"integer\",\n            \"minimum\": 1\n          }\n        },\n        \"additionalProperties\": false\n      }\n    },"
+        - file: schema/types.yaml
+          lines: '          part: {to: [part], propagates: false, warn_other_types: true}'
+    - text: '**A candidate''s `title`** is the reason for its status, in one line.'
+      basis: enforced
+      proofs:
+        - file: schema/bom-line.json
+          lines: '        "description": "a map with id, title, part, status. The title is the one-line reason for the candidate''s status.",'
+    - text: Longer reasons go in the line's body.
+      basis: told
+      proofs:
+        - file: schema/types.yaml
+          lines: '      _This design''s own numbers for the line (drops, margins, currents), and anything a candidate''s one-line reason can''t hold. Facts that hold for any board go on the part record._'
+    - text: '**A candidate''s `status`** is `candidate`, `selected` or `set_aside`.'
+      basis: enforced
+      proofs:
+        - file: schema/bom-line.json
+          lines: "          \"status\": {\n            \"enum\": [\n              \"candidate\",\n              \"selected\",\n              \"set_aside\"\n            ]\n          },"
+    - text: '**A candidate''s `quantity`** is optional.'
+      basis: enforced
+      proofs:
+        - file: schema/bom-line.json
+          lines: "          \"quantity\": {\n            \"type\": \"integer\",\n            \"minimum\": 1\n          }"
+    - text: '`mason show <line>` prints it.'
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '        shown: [quantity]'
+        - file: cmd/mason/query.go
+          name: printEntries
+          lines: |-
+            // printEntries prints each list of a record's entries: the list's name, then
+            // per entry its local name, status, title when it has one and shown fields,
+            // then the links it holds.
+            func printEntries(w io.Writer, f recordFormat, lists []index.EntryList) {
+            	for _, l := range lists {
+            		fmt.Fprintf(w, "\n%s:\n", l.List)
+            		for _, it := range l.Entries {
+            			parts := []string{it.Local, words.OrDash(it.Status)}
+            			if it.Title != "" {
+            				parts = append(parts, it.Title)
+            			}
+            			for _, s := range it.Shown {
+            				parts = append(parts, s.Name+" "+s.Value)
+            			}
+            			fmt.Fprintf(w, "  %s\n", strings.Join(parts, "  "))
+            			for _, k := range it.Links {
+            				fmt.Fprintf(w, "    %s  %s\n", k.Field, f.linkLine(k))
+            			}
+            		}
+            	}
+            }
+    - text: '**Select at most one.**'
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '        at_most_one: [selected]'
+    - text: '`mason validate` warns about a second, and about a candidate that isn''t a part.'
+      basis: enforced
+      proofs:
+        - file: internal/check/consistency.go
+          name: checker.atMostOne
+          lines: |-
+            func (c *checker) atMostOne(f *graph.File) {
+            	if f.Misplaced() {
+            		return
+            	}
+            	for _, list := range slices.Sorted(maps.Keys(f.Type.Subrecords)) {
+            		only := f.Type.Subrecords[list].AtMostOne
+            		var held []*graph.Node
+            		for _, e := range f.Node.Entries(list) {
+            			if slices.Contains(only, e.Status()) {
+            				held = append(held, e)
+            			}
+            		}
+            		if len(held) < 2 {
+            			continue
+            		}
+            		var locals []string
+            		for _, e := range held {
+            			locals = append(locals, e.Local)
+            		}
+            		second := held[1]
+            		c.ds.Warnf(f.At(second.Fields.KeyLine(second.Kind.StatusName())), "`%s` has %d entries with status %s (%s); keep at most one", list, len(held), words.OrList(only), strings.Join(locals, ", "))
+            	}
+            }
+        - file: schema/types.yaml
+          lines: '          part: {to: [part], propagates: false, warn_other_types: true}'
+        - file: internal/check/check.go
+          name: checker.target
+          lines: "\tn := e.Target\n\tswitch {\n\tcase n == nil:\n\t\tc.ds.Errorf(e.At.Pos, \"`%s` points at `%s`, which doesn't exist%s\", e.At.Field, e.To, c.missingHint(e.To))\n\tcase !e.Def.Allows(n.Kind) && e.Def.WarnOtherTypes:\n\t\tc.ds.Warnf(e.At.Pos, \"`%s` points at `%s`, which is of type %s; it should point at %s\", e.At.Field, e.To, n.Kind.Name, words.OrList(e.Def.To))\n\tcase !e.Def.Allows(n.Kind):\n\t\tc.ds.Errorf(e.At.Pos, \"`%s` points at `%s`, which is of type %s; it must point at %s\", e.At.Field, e.To, n.Kind.Name, words.OrList(e.Def.To))\n\t}\n}"
+    - text: '`mason show <line>` shows it.'
+      basis: enforced
+      proofs:
+        - file: cmd/mason/query.go
+          name: printEntries
+          lines: |-
+            // printEntries prints each list of a record's entries: the list's name, then
+            // per entry its local name, status, title when it has one and shown fields,
+            // then the links it holds.
+            func printEntries(w io.Writer, f recordFormat, lists []index.EntryList) {
+            	for _, l := range lists {
+            		fmt.Fprintf(w, "\n%s:\n", l.List)
+            		for _, it := range l.Entries {
+            			parts := []string{it.Local, words.OrDash(it.Status)}
+            			if it.Title != "" {
+            				parts = append(parts, it.Title)
+            			}
+            			for _, s := range it.Shown {
+            				parts = append(parts, s.Name+" "+s.Value)
+            			}
+            			fmt.Fprintf(w, "  %s\n", strings.Join(parts, "  "))
+            			for _, k := range it.Links {
+            				fmt.Fprintf(w, "    %s  %s\n", k.Field, f.linkLine(k))
+            			}
+            		}
+            	}
+            }
+        - file: schema/types.yaml
+          lines: '    status_field: lifecycle'
+    - text: '`mason status` doesn''t set a line''s status, and no change here needs `mason revise`.'
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          hash: 03131f396bf9df86
+    - text: If the requirement in `serves` changes, `mason stale` doesn't list the line.
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '      serves: {to: [requirement], propagates: false}'
+        - file: internal/graph/graph.go
+          name: Edge.Concerns
+          lines: "\tif !e.Def.Propagates || e.Target == nil || e.From.Layer() != registry.Committing || !e.From.InForce() {\n\t\treturn reack\n\t}"
+    - text: '`mason where <initiative>` lists the lines under "bill of materials".'
+      basis: enforced
+      proofs:
+        - file: schema/types.yaml
+          lines: '    where: bill of materials'
+        - file: cmd/mason/where.go
+          name: printView
+          lines: "\tfor _, ts := range v.ByType {\n\t\tfmt.Fprintf(w, \"\\n%s\\n\", ts.Heading)\n\t\tfor _, r := range ts.Records {\n\t\t\tfmt.Fprintf(w, \"  %s\\n\", f.line(r))\n\t\t}\n\t}"
