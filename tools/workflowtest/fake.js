@@ -23,7 +23,7 @@ function setup(tasks, opts) {
 
 function briefOf(b) { return { id: b.id, wave: b.wave, title: 'do ' + b.id, model: b.model || 'sonnet' } }
 function pending(t) {
-  var briefs = t.status === 'building' ? t.briefs : t.status === 'in_review' ? t.fixes : []
+  var briefs = t.status === 'planned' || t.status === 'building' ? t.briefs : t.status === 'in_review' ? t.fixes : []
   return briefs.filter(function (b) { return !t.done[b.id] })
 }
 
@@ -53,7 +53,7 @@ function fed(prompt, step) {
 
 function stepOf(label, prompt) {
   if (label.indexOf('mason: ') !== 0) return ''
-  var steps = ['stop-task', 'finish-task', 'check-wave', 'check-task', 'save-plan']
+  var steps = ['stop-task', 'finish-task', 'check-wave', 'check-task', 'save-plan', 'begin-build']
   for (var i = 0; i < steps.length; i++) if (prompt.indexOf('mason run ' + steps[i] + ' ') >= 0) return steps[i]
   return 'unknown'
 }
@@ -91,7 +91,7 @@ function answerOf(label, step, prompt) {
   if (t.stop && t.stop.at === part) return { ok: false, problem: '', stop: { reason: t.stop.reason, detail: t.stop.detail }, briefs: [] }
   if (part === 'plan') { t.status = 'planning'; return yes }
   if (part === 'review plan') return with_({ findings: t.planFindings })
-  if (part === 'fix plan') { t.status = 'building'; t.done = {}; t.briefs = t.fixed || t.briefs; return with_({ briefs: t.briefs.map(briefOf) }) }
+  if (part === 'fix plan') { t.status = 'planned'; t.done = {}; t.briefs = t.fixed || t.briefs; return with_({ briefs: t.briefs.map(briefOf) }) }
   if (part === 'build') return with_({ planMisfit: t.misfit[rest[1]] || NOTHING.planMisfit })
   if (part === 'repair') return yes
   if (part === 'review code') return with_({ findings: t.findings })
@@ -100,8 +100,12 @@ function answerOf(label, step, prompt) {
     var refused = ''
     if (t.status !== 'planning') refused = 'cannot save a plan: task ' + t.task + ' is ' + t.status
     else if (t.refuses) refused = t.refuses
-    else { t.status = 'building'; t.done = {} }
+    else { t.status = 'planned'; t.done = {} }
     return with_({ status: t.status, briefs: pending(t).map(briefOf), refused: refused })
+  }
+  if (step === 'begin-build') {
+    if (t.status === 'planned') t.status = 'building'
+    return with_({ status: t.status, briefs: pending(t).map(briefOf) })
   }
   if (step === 'check-wave') {
     var left = pending(t)

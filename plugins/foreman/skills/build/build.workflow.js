@@ -46,6 +46,7 @@ const SCHEMA = {
   codeReview: answer({ findings: CODE_FINDINGS }),
   briefs: answer({ briefs: BRIEFS }, STOP),
   saved: answer({ status: STR, briefs: BRIEFS, refused: STR }),
+  begun: answer({ status: STR, briefs: BRIEFS }),
   built: answer({ planMisfit: shape({ flag: BOOL, reason: STR }) }),
   repaired: answer({}),
   wave: answer({ remaining: list(STR) }),
@@ -131,6 +132,7 @@ Return next: the \`next\` that command prints.`,
   return r.next
 }
 
+// plan leaves a task with its plan reviewed and saved: it is then planned.
 async function plan(task) {
   const F = folderOf(task)
   const draft = `${F}/plan-draft.json`
@@ -156,11 +158,11 @@ Return findings, each with severity, text (the problem and its fix) and file; no
 
   // fix starts the planner to correct the draft and save it.
   const save = `${mason('save-plan', task)} < ${sh(draft)}`
-  const fix = async (job) => (await call('fixing and saving the plan', `fix plan: ${task}`, `${about}
+  const fix = (job) => call('fixing and saving the plan', `fix plan: ${task}`, `${about}
 
 Mode: fix. ${job}
 Return briefs: each saved brief's id, wave, title and model.`,
-    { ...planner, schema: SCHEMA.briefs }, (r) => r.briefs.length > 0)).briefs
+    { ...planner, schema: SCHEMA.briefs }, (r) => r.briefs.length > 0)
 
   if (review.findings.length) {
     return fix(`The plan in ${draft} was reviewed once. Apply the fixes, put what you leave unfixed in the plan's \`open\`, and save it with:
@@ -169,19 +171,28 @@ Findings:
 ${JSON.stringify(review.findings)}`)
   }
 
-  // With nothing to fix, a command step saves the plan. A plan that is building
-  // is saved whatever refused says: a second try is refused when the first one
-  // saved.
-  const building = (r) => r.status === 'building' && r.briefs.length > 0
+  // With nothing to fix, a command step saves the plan. A planned task with
+  // briefs is saved whatever refused says: a second try is refused when the
+  // first one saved.
+  const planned = (r) => r.status === 'planned' && r.briefs.length > 0
   const refused = (r) => r.status === 'planning' && r.refused.trim() !== ''
   const saved = await run('save-plan', task, `${save}\n${mason('status')}`,
     `status: the \`status\` of ${task} in the last output; briefs: its \`remainingBriefs\`; refused: what save-plan printed when it refused, whole, and empty when it saved. ok is true whenever the last command printed the run, a refused save included.`,
-    SCHEMA.saved, (r) => building(r) || refused(r))
-  if (building(saved)) return saved.briefs
+    SCHEMA.saved, (r) => planned(r) || refused(r))
+  if (planned(saved)) return
   return fix(`The review of the plan in ${draft} found nothing, but saving it was refused. Correct only what the save refused, and save the plan with:
 ${save}
 The save refused:
 ${saved.refused}`)
+}
+
+// beginBuild moves a planned task to building and gives the briefs to build.
+// Running it again on a task that is building changes nothing.
+async function beginBuild(task) {
+  const r = await run('begin-build', task, `${mason('begin-build', task)}\n${mason('status')}`,
+    `status: the \`status\` of ${task} in the last output; briefs: its \`remainingBriefs\`. An earlier command may refuse because it was already done; the last output decides.`,
+    SCHEMA.begun, (b) => b.status === 'building' && b.briefs.length > 0)
+  return r.briefs
 }
 
 // A brief's second try goes to a stronger model than its first.
@@ -306,9 +317,11 @@ Return briefs: each fix brief's id, wave, title and model; none when nothing is 
 async function buildTask(task, was, at) {
   const inPlan = (folder, id) => `\`briefs\` of ${folder}/plan.json, the entry with id ${id}`
   if (at.planning) {
-    const briefs = await plan(task)
+    await plan(task)
     at.planning = false
-    await build(task, briefs, inPlan)
+  }
+  if (['waiting', 'planning', 'planned'].includes(was.status)) {
+    await build(task, await beginBuild(task), inPlan)
   } else if (was.status === 'building') {
     await build(task, was.remainingBriefs, inPlan)
   }

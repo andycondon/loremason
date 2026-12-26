@@ -69,7 +69,7 @@ Run the `begin-task` command, design the plan and write it to `plan-draft.json` 
 
 ## Mode fix
 
-The draft had its one review. Your brief gives the review's findings or, when the review found nothing and saving the draft was refused, what the save refused. With findings, apply each that is right to the draft; put each you leave in `open`, `from` `plan_review`. With a refusal, correct only what the save refused. Either way, save it with the `save-plan` command. When it refuses, correct what it names and run it again. If it refuses because the task is already building, an earlier try saved it: answer from `mason run status`. There is no second review. Return `ok` true and `briefs`: each brief's id, wave, title and model.
+The draft had its one review. Your brief gives the review's findings or, when the review found nothing and saving the draft was refused, what the save refused. With findings, apply each that is right to the draft; put each you leave in `open`, `from` `plan_review`. With a refusal, correct only what the save refused. Either way, save it with the `save-plan` command. When it refuses, correct what it names and run it again. If it refuses because the task already has its saved plan (it is `planned`), an earlier try saved it: answer from `mason run status`. There is no second review. Return `ok` true and `briefs`: each brief's id, wave, title and model.
 
 ## Mode fixes
 
