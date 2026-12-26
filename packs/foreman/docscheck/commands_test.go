@@ -162,6 +162,19 @@ func TestAFlagShownOnceTheCommandHasAnArgumentPasses(t *testing.T) {
 	assert.Empty(t, commands(t, helps(), code("tool new --title x task --blocked-by y")))
 }
 
+func TestAFlagPassesWhenAPlaceholderStandsForTheArgumentThatBringsIt(t *testing.T) {
+	assert.Empty(t, commands(t, helps(), code("tool new <type> --blocked-by <record>")))
+}
+
+func TestAPlaceholderAfterAnUnknownFlagHidesNothing(t *testing.T) {
+	assert.Len(t, commands(t, helps(), code("tool where --bogus <x>")), 1)
+	assert.Len(t, commands(t, helps(), code("tool new task --bogus <x>")), 1)
+}
+
+func TestAFlagGivenBeforeTheArgumentThatBringsItPasses(t *testing.T) {
+	assert.Empty(t, commands(t, helps(), code("tool new --blocked-by abc task")))
+}
+
 func TestEachHelpIsAskedForOnce(t *testing.T) {
 	s := helps()
 	assert.Empty(t, commands(t, s, "`tool where --help` `tool where y` `tool --help` `tool`"))

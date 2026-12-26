@@ -272,7 +272,7 @@ func plain(err error) error {
 // profile is read there and nowhere else. It fails when from can't be resolved,
 // when no folder holds .git and when the top level has no profile.
 func Find(from string) (top string, p Profile, err error) {
-	top, err = topLevel(from)
+	top, err = TopLevel(from)
 	if err != nil {
 		return "", Profile{}, err
 	}
@@ -291,9 +291,11 @@ func Find(from string) (top string, p Profile, err error) {
 	return top, p, nil
 }
 
-// topLevel returns the first folder that holds .git, which is a file in a
-// linked worktree, walking up from from with its symlinks resolved.
-func topLevel(from string) (string, error) {
+// TopLevel returns the top level of the checkout that holds from, as an
+// absolute path: the first folder that holds .git, which is a file in a linked
+// worktree, walking up from from with its symlinks resolved. It fails when from
+// can't be resolved and when no folder holds .git.
+func TopLevel(from string) (string, error) {
 	abs, err := filepath.Abs(from)
 	if err != nil {
 		return "", err

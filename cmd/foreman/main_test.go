@@ -10,16 +10,17 @@ import (
 )
 
 // This is foreman's own help, which is part of its documentation.
-const help = "foreman holds the go toolset's symbol producer and code lookup filter and the markdown toolset's symbol producer, and checks a repo's docs.\n" +
+const help = "foreman holds the go toolset's symbol producer and code lookup filter and the markdown and javascript toolsets' symbol producers, and checks a repo's docs, saves their claims and lists the doubtful ones.\n" +
 	"\n" +
 	"Usage:\n" +
 	"  foreman <command> [arguments]\n" +
 	"\n" +
 	"Commands:\n" +
-	"  go-symbols         write the symbol table of the Go packages the patterns match to stdout, as JSON\n" +
-	"  markdown-symbols   write the headings of the Markdown pages below the current folder to stdout, as a JSON symbol table\n" +
-	"  lookup             run an MCP server on stdio, offering only the tools --allow names\n" +
-	"  docs               check a repo's docs as its .loremason.yaml says\n" +
+	"  go-symbols           write the symbol table of the Go packages the patterns match to stdout, as JSON\n" +
+	"  markdown-symbols     write the headings of the Markdown pages below the current folder to stdout, as a JSON symbol table\n" +
+	"  javascript-symbols   write the top-level names of the JavaScript files below the current folder to stdout, as a JSON symbol table\n" +
+	"  lookup               run an MCP server on stdio, offering only the tools --allow names\n" +
+	"  docs                 check a repo's docs as its .loremason.yaml says, save a page's claims, list the doubtful ones or record a recheck\n" +
 	"\n" +
 	"Run `foreman <command> --help` for a command's arguments and flags.\n" +
 	"\n" +

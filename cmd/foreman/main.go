@@ -1,6 +1,7 @@
 // Command foreman holds the go toolset's symbol producer, the filter in front
-// of its code lookup server, the markdown toolset's symbol producer and the
-// check of a repo's docs; foreman's other commands run in mason.
+// of its code lookup server, the markdown and javascript toolsets' symbol
+// producers, the check of a repo's docs, the saving of a page's claims and the
+// list of the doubtful ones; foreman's other commands run in mason.
 package main
 
 import (
@@ -14,8 +15,8 @@ import (
 var app = &cli.App{
 	Name:     "foreman",
 	Version:  version.Loremason,
-	Summary:  "foreman holds the go toolset's symbol producer and code lookup filter and the markdown toolset's symbol producer, and checks a repo's docs.",
-	Commands: []*cli.Command{goSymbolsCmd, markdownSymbolsCmd, lookupCmd, docsCmd},
+	Summary:  "foreman holds the go toolset's symbol producer and code lookup filter and the markdown and javascript toolsets' symbol producers, and checks a repo's docs, saves their claims and lists the doubtful ones.",
+	Commands: []*cli.Command{goSymbolsCmd, markdownSymbolsCmd, javascriptSymbolsCmd, lookupCmd, docsCmd},
 }
 
 func main() {

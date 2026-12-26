@@ -1,0 +1,12 @@
+{
+  "format": "loremason-symbols/1",
+  "language": "javascript",
+  "symbols": [
+    {"name": "app.js#start", "kind": "function", "signature": "export function start() { return new Server(port); }", "source_hash": "41c26cf403579635", "callers": []},
+    {"name": "app.js#Server", "kind": "class", "signature": "class Server {}", "source_hash": "71195738868e9ed5", "callers": []},
+    {"name": "app.js#port", "kind": "constant", "signature": "const port = 8080;", "source_hash": "36d3a53511cb3724", "callers": []},
+    {"name": "lib/util.mjs#format", "kind": "function", "signature": "export function format(v) { return pad + v; }", "source_hash": "63fe6b732f7e7fb3", "callers": []},
+    {"name": "lib/util.mjs#Formatter", "kind": "class", "signature": "export class Formatter { run(v) { return format(v); } }", "source_hash": "b5fdc62624dea417", "callers": []},
+    {"name": "lib/util.mjs#pad", "kind": "constant", "signature": "export const pad = ' ';", "source_hash": "9711d79fe4a22b71", "callers": []}
+  ]
+}

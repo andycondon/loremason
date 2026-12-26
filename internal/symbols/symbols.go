@@ -6,6 +6,9 @@
 // The package holds no language's code, so a table written for any language
 // is checked the same way. `mason symbols --help` states the format for the
 // programs that produce tables.
+//
+// A table has no line numbers. Span gives the lines a named place of one file
+// takes up, and Around the name of the place round some lines.
 package symbols
 
 import (
@@ -14,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode"
 
 	"github.com/andycondon/loremason/internal/diag"
 	"github.com/andycondon/loremason/internal/record"
@@ -146,6 +150,25 @@ func (t *Table) Write(w io.Writer) error {
 	}
 	_, err := io.WriteString(w, b.String())
 	return err
+}
+
+// OneLine joins the lines of s with spaces, trimming each and dropping the
+// empty ones. A control character, U+FFFE or U+FFFF becomes a space, since a
+// table's reader refuses them or some of them.
+func OneLine(s string) string {
+	var lines []string
+	for line := range strings.SplitSeq(s, "\n") {
+		line = strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) || r == '\uFFFE' || r == '\uFFFF' {
+				return ' '
+			}
+			return r
+		}, line)
+		if line = strings.TrimSpace(line); line != "" {
+			lines = append(lines, line)
+		}
+	}
+	return strings.Join(lines, " ")
 }
 
 // quote writes s as a JSON string, leaving <, & and / and characters outside

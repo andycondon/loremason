@@ -1,0 +1,993 @@
+# foreman docs save writes this file; don't edit it by hand.
+page: docs/how-it-works/build-runs.md
+claims:
+    - text: A build run takes a PRD (product requirements document) you've accepted and leaves the code for it on a branch for you to merge.
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/build/SKILL.md
+          name: '## Reporting'
+          lines: Name the run's branch and worktree, and the workspace that holds its records (`branch`, `worktree` and `workspace` in what `start` printed). Merging the branch is the person's.
+    - text: It writes the tasks itself, tests and reviews what it builds, and doesn't stop to ask questions.
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: writeTasks
+          lines: "  const r = await call('writing the tasks', 'write tasks', `${HEAD}\n\nWrite every task of the PRD, accept each as ${ACTOR}, and save them with:\n${mason('save-tasks')}\nReturn next: the \\`next\\` that command prints.`,\n    { phase: 'Write tasks', agentType: 'foreman:task-writer', schema: SCHEMA.written }, (w) => w.next)"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: "      return call(`brief ${b.id}`, `build: ${task}/${b.id}`, `${HEAD}\n\nThis is a run brief. Task: ${task}. Brief: ${b.id} (${b.title}).\nRead the brief in ${where(F, b.id)}. End each commit message with the line \\`Brief: ${task}/${b.id}\\`.${second}`,\n        { ...implementer, model: b.model || 'sonnet', schema: SCHEMA.built })\n        .then((r) => ({ id: b.id, r }), (e) => ({ e }))"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: checkAndRepair
+          lines: |-
+            async function checkAndRepair(task) {
+              let checked = await checkTask(task)
+              if (checked.passed) return checked
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: reviewAndFix
+          lines: "  const F = folderOf(task)\n  const review = await call('the code review', `review code: ${task}`, `${HEAD}\n\nReview the code of task ${task}, once. Change nothing.\n- Intent: the task's Intent and Acceptance criteria (mason show ${task}).\n- Change: the commits \\`git -C ${RUN.worktree} log --reverse -p --grep='^Brief: ${task}/' ${RUN.baseCommit}..HEAD\\` shows.\n- The approved plan: ${F}/plan.json. Compare the change with it."
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: buildTask
+          lines: "    const briefs = await plan(task)\n    at.planning = false\n    await build(task, briefs, inPlan)\n  } else if (was.status === 'building') {\n    await build(task, was.remainingBriefs, inPlan)\n  }\n  return reviewAndFix(task, await checkAndRepair(task))"
+    - text: It writes the tasks itself, tests and reviews what it builds, and doesn't stop to ask questions.
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: HEAD
+          lines: const HEAD = `This is build run ${RUN.id} of PRD ${RUN.prd}. It asks the person nothing.
+        - file: plugins/foreman/skills/build/SKILL.md
+          name: '# Build from an accepted PRD'
+          lines: A build run asks the person nothing. `mason run` keeps its state in a run folder; the workflow script in this skill's base directory starts the agents that do the thinking. Your part is to start it, record where its transcripts are, end it and tell the person what happened.
+    - text: A finished task can still have a part that was never completed, or a failing slow test if your project runs those separately.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/checktask.go
+          name: Run.CheckTask
+          lines: "\tsuite := SuiteResult{Commit: head, Passed: err == nil}"
+        - file: packs/foreman/buildrun/checktask.go
+          name: Run.CheckTask
+          lines: "\tif !suite.Passed || r.SlowTests == \"\" {\n\t\treturn t, slow, nil"
+        - file: packs/foreman/buildrun/checktask.go
+          name: Run.CheckTask
+          lines: "\tslow = SlowResult{Ran: true, Passed: err == nil, Stopped: errors.Is(err, context.DeadlineExceeded), Output: tail(out)}\n\treturn t, slow, nil"
+        - file: packs/foreman/buildrun/taskstate.go
+          name: TaskState.Finish
+          lines: |-
+            func (t *TaskState) Finish(head Commit) error {
+            	const asked = "finish"
+            	switch {
+            	case t.Status != InReview:
+            		return t.refuse(asked, "")
+            	case t.Review == nil:
+            		return t.refuse(asked, "its code review isn't saved")
+            	case !t.allFinal(t.Review.Fixes):
+            		return t.refuse(asked, "the code review's fixes aren't all built")
+            	case t.Suite == nil:
+            		return t.refuse(asked, "the full test suite hasn't run")
+            	case !t.Suite.Passed:
+            		why := "the last full test suite failed"
+            		if t.Suite.Failure != "" {
+            			why += ": " + t.Suite.Failure
+            		}
+            		return t.refuse(asked, why)
+            	case t.Suite.Commit != head:
+            		return t.refuse(asked, fmt.Sprintf("the full test suite passed on %s, and the branch is now at %s", t.Suite.Commit, head))
+            	}
+            	t.Status = Finished
+            	return nil
+            }
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: checkTask
+          lines: "  const why = r.slow === 'failed' ? 'failed' : r.slow === 'stopped' ? 'were stopped at their time limit' : ''\n  return { passed: r.suitePassed, slow: why && { severity: 'high', text: `the slow tests ${why}: their output is in ${out}, under slowTests.output`, file: out } }"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: reviewAndFix
+          lines: '  const findings = checked.slow ? [...review.findings, checked.slow] : review.findings'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: reviewAndFix
+          lines: "  const slowOpen = (c) => (c.slow ? [{ from: 'slow_tests', severity: c.slow.severity, text: c.slow.text }] : [])\n  if (!fixes.briefs.length) return finish(task, slowOpen(checked))\n  await build(task, fixes.briefs, (folder, id) => `\\`review.fixes\\` of ${folder}/state.json, the entry with id ${id}`)\n\n  const last = await checkAndRepair(task)\n  return finish(task, slowOpen(last))"
+    - text: That gives the run its tools for formatting, compiling and mapping the code.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/toolset/toolsets/go.yaml
+          lines: |-
+            install: go install github.com/andycondon/loremason/cmd/foreman@latest && go install golang.org/x/tools/gopls@latest
+            gate:
+              format: |
+        - file: packs/foreman/toolset/toolsets/go.yaml
+          lines: "  build: go build ./...\n  check: go vet ./..."
+        - file: packs/foreman/toolset/toolsets/go.yaml
+          lines: |-
+            fixers:
+              - name: gofmt
+                run: go fmt ./...
+              - name: tidy
+                run: go mod tidy
+            symbols: foreman go-symbols ./...
+        - file: packs/foreman/buildrun/checkwave.go
+          name: waveCheck.brief
+          lines: "\tvar fixers, gates []toolset.Tool\n\tif covered {\n\t\tfor _, tl := range use.Tools() {\n\t\t\tswitch {\n\t\t\tcase tl.Role == toolset.RoleFixer:\n\t\t\t\tfixers = append(fixers, tl)\n\t\t\t// The brief's own test stands in for the toolset's, and the symbol\n\t\t\t// table of the api step checks nothing.\n\t\t\tcase tl.Role == toolset.RoleGate && tl.Name != \"test\" && tl.Name != \"api\":\n\t\t\t\tgates = append(gates, tl)\n\t\t\t}\n\t\t}\n\t}"
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## Map the code'
+          lines: 'Make the map fresh in the worktree as it is now, since earlier tasks of the run have changed it. `mason toolset <product> <file>...` prints the toolset that covers files, and its tools: when it has a symbols tool, run that in the product''s folder of the worktree and read the table it prints, saving it in the task''s folder. Where there is none, map the code by reading it. Then read the source for what the map doesn''t answer: a body, a test layout, a helper to reuse.'
+    - text: /foreman:build <prd ID> <product id>
+      basis: told
+      proofs:
+        - file: plugins/foreman/.claude-plugin/plugin.json
+          lines: '  "name": "foreman",'
+        - file: plugins/foreman/skills/build/SKILL.md
+          lines: 'name: build'
+        - file: plugins/foreman/skills/build/SKILL.md
+          lines: 'argument-hint: "<prd ID> <product id>"'
+        - file: plugins/foreman/skills/build/SKILL.md
+          name: '## Starting'
+          lines: '1. **Check the arguments.** Exactly two: the PRD''s ID and the product id. If one is missing, say which and stop. If there is any other, such as `--from`, `--to` or `--task`, say "<argument> is not an option: a build run takes a PRD ID and a product id, and running it again resumes where it stopped" and stop before running anything.'
+    - text: You can ask Claude how it's going at any point.
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/build/SKILL.md
+          name: '## Running'
+          lines: '**Status updates.** When the person asks how the run is going, run `mason run status --run <run folder>` and report each task by its `state`, in those words. Never call a task done or finished unless its state is `finished`: a task that is "built, in review" is neither.'
+    - text: When it finishes, read `end-of-run.md` in the run folder, which is under `.loremason/runs/` in your workspace.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/end.go
+          name: listFile
+          lines: "\tlistFile  = \"end-of-run.md\""
+        - file: packs/foreman/buildrun/end.go
+          name: Run.End
+          lines: "\tend := Ending{List: Path(filepath.Join(string(r.Folder), listFile)), MissingPasses: missing}\n\tif err := writeFile(string(end.List), []byte(list)); err != nil {\n\t\treturn Ending{}, err\n\t}"
+        - file: packs/foreman/buildrun/run.go
+          name: newRun
+          lines: "\t\tFolder:        Path(filepath.Join(req.MainCheckout, \".loremason\", \"runs\", string(id))),"
+        - file: plugins/foreman/skills/build/SKILL.md
+          name: '## Reporting'
+          lines: |-
+            1. Run `mason run end --run <run folder>`. It writes `<run folder>/end-of-run.md` and the run's line of stats, and marks the run finished only when every task is, so the others can still be taken up.
+            2. Read `end-of-run.md` and tell the person the result from it: what stopped and why, what that holds back, what was left open, and the decisions to make: every proposed decision on the PRD's requirements. Those are theirs to accept or reject.
+    - text: If you started the run from a git worktree of the workspace, look in the main checkout instead.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/runcmd.go
+          name: startStep
+          lines: "\t\tmain, ok := m.MainCheckout(w.Root)\n\t\tif !ok {\n\t\t\tmain = w.Root\n\t\t}\n\t\trun, err := buildrun.Start(buildrun.StartRequest{\n\t\t\tPRD:          *prd,\n\t\t\tProduct:      buildrun.ProductID(*product),\n\t\t\tWorkspace:    w,\n\t\t\tTypes:        m.Types(),\n\t\t\tMainCheckout: main,"
+        - file: packs/foreman/buildrun/run.go
+          name: newRun
+          lines: "\t\tFolder:        Path(filepath.Join(req.MainCheckout, \".loremason\", \"runs\", string(id))),"
+        - file: internal/vcs/vcs.go
+          name: MainCheckout
+          lines: "\tif gitDir == commonDir {\n\t\treturn filepath.Join(top, prefix), true\n\t}\n\tif filepath.Base(commonDir) != \".git\" {\n\t\treturn \"\", false\n\t}\n\t// A non-zero exit means core.bare is unset, which is not bare.\n\tif bare, err := exec.Command(\"git\", \"-C\", root, \"config\", \"--bool\", \"core.bare\").Output(); err == nil && strings.TrimSpace(string(bare)) == \"true\" {\n\t\treturn \"\", false\n\t}\n\treturn filepath.Join(filepath.Dir(commonDir), prefix), true"
+    - text: '*Agents* plan, write code and review it. A script starts them and controls the order of the steps. A command called `mason run` tests the work and keeps the records.'
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          lines: |-
+            const planner = { phase: 'Build', agentType: 'foreman:run-planner' }
+            const reviewer = { phase: 'Build', agentType: 'loremason:reviewer', model: 'opus', schema: SCHEMA.review }
+            const implementer = { phase: 'Build', agentType: 'foreman:implementer' }
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: plan
+          lines: "  await call('the plan', `plan: ${task}`, `${about}\n\nMode: draft. First run:\n${mason('begin-task', task)}\nThen design the task and write the plan to ${draft}.`, { ...planner, schema: SCHEMA.planned })"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: plan
+          lines: "  const review = await call('the plan\\'s review', `review plan: ${task}`, `${HEAD}\n\nReview the plan drafted for task ${task}, before anything is built from it. Change nothing."
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: "      return call(`brief ${b.id}`, `build: ${task}/${b.id}`, `${HEAD}\n\nThis is a run brief. Task: ${task}. Brief: ${b.id} (${b.title}).\nRead the brief in ${where(F, b.id)}. End each commit message with the line \\`Brief: ${task}/${b.id}\\`.${second}`,\n        { ...implementer, model: b.model || 'sonnet', schema: SCHEMA.built })"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: reviewAndFix
+          lines: "  const review = await call('the code review', `review code: ${task}`, `${HEAD}\n\nReview the code of task ${task}, once. Change nothing."
+    - text: '*Agents* plan, write code and review it. A script starts them and controls the order of the steps. A command called `mason run` tests the work and keeps the records.'
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: call
+          lines: "    try {\n      r = await agent(tries === 1 ? prompt : `${prompt}\\n\\n${AGAIN}`, { label, ...opts })"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: buildTask
+          lines: |-
+            // buildTask takes a task from where it stands to finished.
+            async function buildTask(task, was, at) {
+              const inPlan = (folder, id) => `\`briefs\` of ${folder}/plan.json, the entry with id ${id}`
+              if (at.planning) {
+                const briefs = await plan(task)
+                at.planning = false
+                await build(task, briefs, inPlan)
+              } else if (was.status === 'building') {
+                await build(task, was.remainingBriefs, inPlan)
+              }
+              return reviewAndFix(task, await checkAndRepair(task))
+            }
+        - file: plugins/foreman/skills/build/build.workflow.js
+          lines: |-
+            const taken = new Set()
+            while (next) {
+              const task = next
+              if (taken.has(task)) return failed(`${task} was named next again after the run was done with it`)
+              taken.add(task)
+              // A task this pass hasn't touched stands as it did when the run was started.
+              const was = RUN.tasks.find((t) => t.task === task) || { status: 'waiting' }
+              const at = { planning: was.status === 'waiting' || was.status === 'planning' }
+              let end
+              try {
+                end = await buildTask(task, was, at)
+        - file: plugins/foreman/skills/build/build.workflow.js
+          lines: "  next = end.next\n}"
+        - file: plugins/foreman/skills/build/SKILL.md
+          name: '# Build from an accepted PRD'
+          lines: A build run asks the person nothing. `mason run` keeps its state in a run folder; the workflow script in this skill's base directory starts the agents that do the thinking. Your part is to start it, record where its transcripts are, end it and tell the person what happened.
+    - text: The script can only start agents. It can't run a command or read a file, so when it needs `mason run`, it starts a small agent to run the command and pass back the result.
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          hash: 4053c3d8a3c49587
+    - text: '| Planner | Opus | works out how to build a task |'
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/run-planner.md
+          lines: You design how one task of a build run gets built; you don't build it. Each brief you write goes to an implementer that sees nothing but the brief and the code, and the cheaper the model the more it guesses. So make the choices now, from the code.
+    - text: '| Implementer | Haiku or Sonnet | writes the code for one part of the plan |'
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## The plan'
+          lines: '- `briefs`: `steps` is at most five numbered steps in one string. `symbols` are the ones to touch, `callers` the files affected by them, `readFirst` the files and symbols to read before editing, `reuse` the helpers to use instead of writing new ones, as symbol (file). Name what to copy by `file:line`. `files` are all the files it changes, tests included. `model` is `haiku` when every edit is exact and inside the named files, `sonnet` when it needs judgment across files.'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: BRIEFS
+          lines: 'const BRIEFS = list(shape({ id: STR, wave: { type: ''number'' }, title: STR, model: STR }))'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: implementer
+          lines: 'const implementer = { phase: ''Build'', agentType: ''foreman:implementer'' }'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: plan
+          lines: 'Return briefs: each saved brief''s id, wave, title and model.`,'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: '        { ...implementer, model: b.model || ''sonnet'', schema: SCHEMA.built })'
+        - file: plugins/foreman/agents/implementer.md
+          lines: 'model: sonnet'
+    - text: '| Implementer | Haiku or Sonnet | writes the code for one part of the plan |'
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## The plan'
+          lines: '- `briefs`: `steps` is at most five numbered steps in one string. `symbols` are the ones to touch, `callers` the files affected by them, `readFirst` the files and symbols to read before editing, `reuse` the helpers to use instead of writing new ones, as symbol (file). Name what to copy by `file:line`. `files` are all the files it changes, tests included. `model` is `haiku` when every edit is exact and inside the named files, `sonnet` when it needs judgment across files.'
+    - text: '| Implementer | Haiku or Sonnet | writes the code for one part of the plan |'
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: "    const now = left.filter((b) => b.wave === wave)\n    const ended = await Promise.all(now.map((b) => {"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: "      return call(`brief ${b.id}`, `build: ${task}/${b.id}`, `${HEAD}\n\nThis is a run brief. Task: ${task}. Brief: ${b.id} (${b.title}).\nRead the brief in ${where(F, b.id)}. End each commit message with the line \\`Brief: ${task}/${b.id}\\`.${second}`,\n        { ...implementer, model: b.model || 'sonnet', schema: SCHEMA.built })\n        .then((r) => ({ id: b.id, r }), (e) => ({ e }))\n    }))"
+    - text: '`mason run` refuses tasks that wait on each other in a circle, but nothing checks that together they cover the whole PRD.'
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/records.go
+          hash: c0ab2520e93f9bbc
+        - file: plugins/foreman/skills/build/build.workflow.js
+          hash: 4053c3d8a3c49587
+        - file: packs/foreman/buildrun/endlist.go
+          hash: 27aa87712792ccf6
+        - file: plugins/foreman/agents/task-writer.md
+          lines: You write all the tasks a build run builds, in one pass, and save them in the run. No one reviews them after you, so check your own work. You design no code.
+    - text: A run builds in one repository.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/types.go
+          name: Run
+          lines: "\tProduct       ProductID `json:\"product\"`\n\tProductFolder Path      `json:\"productFolder\"`"
+        - file: packs/foreman/buildrun/types.go
+          name: Run
+          lines: "\tWorktree   Path    `json:\"worktree\"`\n\tBranch     string  `json:\"branch\"`"
+        - file: packs/foreman/buildrun/run.go
+          name: newRun
+          lines: "\trun := &Run{\n\t\tID:            id,\n\t\tPRD:           prd,\n\t\tProduct:       req.Product,\n\t\tProductFolder: productFolder,\n\t\tWorkspace:     Path(req.Workspace.Root),\n\t\tWorktree:      Path(filepath.Join(req.MainCheckout, \".worktrees\", string(id))),\n\t\tBranch:        string(id),\n\t\tBaseCommit:    base,\n\t\tLoremason:     req.Version,\n\t\tFolder:        Path(filepath.Join(req.MainCheckout, \".loremason\", \"runs\", string(id))),\n\t}\n\tif err := git.AddWorktree(productFolder, run.Worktree, run.Branch, base); err != nil {\n\t\treturn nil, err\n\t}"
+        - file: plugins/foreman/agents/task-writer.md
+          name: '## Split the PRD'
+          lines: '- **Work for another repository is its own task, outside the run.** The run builds only in its product''s repository. When a requirement is met by changing another one (the PRD''s scope says which), give it a task of its own: write it, accept it and block it on what it needs like the others, but don''t save it in the run. No task of the run may be blocked by it. If one has to be, save nothing, and return `ok` false saying the other repository''s part comes first.'
+    - text: The planner has to name a test for it, and the reviewers check the plan and the code against it.
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: plan
+          lines: |-
+            - Intent: the task's Intent, Scope and Acceptance criteria (mason show ${task}).
+            - Work: the plan in ${draft}, against the code in the worktree.
+            - Checklist: every scenario has a test that would fail without the change, at the lowest layer that proves it (${skillFile('testing-method')}); every symbol's callers are all listed; each brief can be built by an agent that sees only it, naming the symbols to touch, the callers affected, what to read first and the helpers to reuse; no two briefs of a wave share a file; each brief's test command is fast and passes once that brief and the earlier waves are built; the plan stays inside the task and contradicts no accepted decision or requirement.
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: reviewAndFix
+          lines: '- Intent: the task''s Intent and Acceptance criteria (mason show ${task}).'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: reviewAndFix
+          lines: '- Checklist: the one under step 2 of ${skillFile(''review-change'')}; the testing method it names is ${skillFile(''testing-method'')}.'
+        - file: plugins/foreman/skills/review-change/SKILL.md
+          name: '# Review a change'
+          lines: '   - **Intent:** the task''s Intent and Acceptance criteria, read with `mason show <task>`.'
+        - file: plugins/foreman/skills/review-change/SKILL.md
+          name: '# Review a change'
+          lines: '     5. Each acceptance criterion of the task has a verification in the change''s report; name any that hasn''t.'
+    - text: '`mason run` puts them in order, and they''re built one at a time.'
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          lines: |-
+            while (next) {
+              const task = next
+              if (taken.has(task)) return failed(`${task} was named next again after the run was done with it`)
+              taken.add(task)
+              // A task this pass hasn't touched stands as it did when the run was started.
+              const was = RUN.tasks.find((t) => t.task === task) || { status: 'waiting' }
+              const at = { planning: was.status === 'waiting' || was.status === 'planning' }
+              let end
+              try {
+                end = await buildTask(task, was, at)
+        - file: plugins/foreman/skills/build/build.workflow.js
+          lines: "  next = end.next\n}"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: "    const now = left.filter((b) => b.wave === wave)\n    const ended = await Promise.all(now.map((b) => {\n      const second = tries[b.id]\n        ? `\\nThis is the brief's second try. Its commits are on the branch; read why it failed in ${state}, under \\`briefs\\`, its \\`failure\\`.${misfit[b.id] ? ' The last try flagged that the plan does not fit the code: read its reason there, under `planMisfit`.' : ''}`\n        : ''\n      tries[b.id] = (tries[b.id] || 0) + 1\n      return call(`brief ${b.id}`, `build: ${task}/${b.id}`, `${HEAD}\n\nThis is a run brief. Task: ${task}. Brief: ${b.id} (${b.title}).\nRead the brief in ${where(F, b.id)}. End each commit message with the line \\`Brief: ${task}/${b.id}\\`.${second}`,\n        { ...implementer, model: b.model || 'sonnet', schema: SCHEMA.built })\n        .then((r) => ({ id: b.id, r }), (e) => ({ e }))\n    }))"
+        - file: packs/foreman/buildrun/order.go
+          name: Run.Next
+          lines: "\tfor _, t := range tasks {\n\t\tif t.Status == Finished || t.Status == Stopped {\n\t\t\tcontinue\n\t\t}\n\t\tif r.unfinishedBlocker(blockers, t.Task) == nil {\n\t\t\treturn t, nil\n\t\t}\n\t}"
+    - text: Agents do the yellow steps. `mason run` does the others.
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: run
+          lines: |-
+            function run(step, task, command, ask, schema, good, opts) {
+              const long = opts && opts.long
+              return call(step, `mason: ${task}`,
+                `Run this command exactly as written, and no other command${long ? ' but the wait below' : ''}. ${long ? LONG : 'Run it with Bash.'}\n\n${command}${long ? `\necho "${ENDED} $?"` : ''}\n\nThen return ${ask}`,
+                { phase: 'Build', model: 'sonnet', effort: 'low', schema }, good)
+            }
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: plan
+          lines: '  await call(''the plan'', `plan: ${task}`, `${about}'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: plan
+          lines: 'Then design the task and write the plan to ${draft}.`, { ...planner, schema: SCHEMA.planned })'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: plan
+          lines: '  const review = await call(''the plan\''s review'', `review plan: ${task}`, `${HEAD}'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: plan
+          lines: '  const fixed = await call(''fixing and saving the plan'', `fix plan: ${task}`, `${about}'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: '      return call(`brief ${b.id}`, `build: ${task}/${b.id}`, `${HEAD}'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: '        { ...implementer, model: b.model || ''sonnet'', schema: SCHEMA.built })'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: '    const checked = await run(`check-wave, wave ${wave}`, task, mason(''check-wave'', task, which) + feed(said.length ? said : undefined),'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: checkTask
+          lines: '  const r = await run(''check-task'', task, `${mason(''check-task'', task)} > ${sh(out)} && cat ${sh(out)}`,'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: checkAndRepair
+          lines: '  await call(''the repair'', `repair: ${task}`, `${HEAD}'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: checkAndRepair
+          lines: '    { ...implementer, schema: SCHEMA.repaired })'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: reviewAndFix
+          lines: '  const review = await call(''the code review'', `review code: ${task}`, `${HEAD}'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: reviewAndFix
+          lines: '  const fixes = await call(''the fix briefs'', `plan fixes: ${task}`, `${HEAD}'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: reviewAndFix
+          lines: '    { ...planner, schema: SCHEMA.briefs })'
+    - text: '  planfix --> build["Build a wave of briefs"]:::think --> check["Check the wave"]'
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: plan
+          lines: "    { ...planner, schema: SCHEMA.briefs }, (r) => r.briefs.length > 0)\n  return fixed.briefs"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: "  while (left.length) {\n    const wave = Math.min(...left.map((b) => b.wave))\n    const now = left.filter((b) => b.wave === wave)\n    const ended = await Promise.all(now.map((b) => {\n      const second = tries[b.id]\n        ? `\\nThis is the brief's second try. Its commits are on the branch; read why it failed in ${state}, under \\`briefs\\`, its \\`failure\\`.${misfit[b.id] ? ' The last try flagged that the plan does not fit the code: read its reason there, under `planMisfit`.' : ''}`\n        : ''\n      tries[b.id] = (tries[b.id] || 0) + 1\n      return call(`brief ${b.id}`, `build: ${task}/${b.id}`, `${HEAD}\n\nThis is a run brief. Task: ${task}. Brief: ${b.id} (${b.title}).\nRead the brief in ${where(F, b.id)}. End each commit message with the line \\`Brief: ${task}/${b.id}\\`.${second}`,\n        { ...implementer, model: b.model || 'sonnet', schema: SCHEMA.built })\n        .then((r) => ({ id: b.id, r }), (e) => ({ e }))\n    }))"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: '    const checked = await run(`check-wave, wave ${wave}`, task, mason(''check-wave'', task, which) + feed(said.length ? said : undefined),'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: buildTask
+          lines: "    const briefs = await plan(task)\n    at.planning = false\n    await build(task, briefs, inPlan)"
+    - text: '  review -->|"something to fix"| fix["Build and check the fixes"]:::think'
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: reviewAndFix
+          lines: "  const findings = checked.slow ? [...review.findings, checked.slow] : review.findings\n  if (!findings.length) return finish(task, [], { findings: 0, fixes: [], open: [] })\n\n  const fixes = await call('the fix briefs', `plan fixes: ${task}`, `${HEAD}\n\nTask: ${task}, its folder ${F}\nMode: fixes. The code review is over. Cut fix briefs for these findings, put what you won't fix in \\`open\\`, and save the review with:\n${mason('save-review', task)}\nFindings, ${findings.length}:\n${JSON.stringify(findings)}\nReturn briefs: each fix brief's id, wave, title and model; none when nothing is to be fixed.`,\n    { ...planner, schema: SCHEMA.briefs })"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: reviewAndFix
+          lines: "  if (!fixes.briefs.length) return finish(task, slowOpen(checked))\n  await build(task, fixes.briefs, (folder, id) => `\\`review.fixes\\` of ${folder}/state.json, the entry with id ${id}`)"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: "  while (left.length) {\n    const wave = Math.min(...left.map((b) => b.wave))\n    const now = left.filter((b) => b.wave === wave)\n    const ended = await Promise.all(now.map((b) => {\n      const second = tries[b.id]\n        ? `\\nThis is the brief's second try. Its commits are on the branch; read why it failed in ${state}, under \\`briefs\\`, its \\`failure\\`.${misfit[b.id] ? ' The last try flagged that the plan does not fit the code: read its reason there, under `planMisfit`.' : ''}`\n        : ''\n      tries[b.id] = (tries[b.id] || 0) + 1\n      return call(`brief ${b.id}`, `build: ${task}/${b.id}`, `${HEAD}\n\nThis is a run brief. Task: ${task}. Brief: ${b.id} (${b.title}).\nRead the brief in ${where(F, b.id)}. End each commit message with the line \\`Brief: ${task}/${b.id}\\`.${second}`,\n        { ...implementer, model: b.model || 'sonnet', schema: SCHEMA.built })\n        .then((r) => ({ id: b.id, r }), (e) => ({ e }))\n    }))"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: "    const checked = await run(`check-wave, wave ${wave}`, task, mason('check-wave', task, which) + feed(said.length ? said : undefined),\n      'remaining: the id of each brief in `remainingBriefs`.', SCHEMA.wave, null, { long: true })\n    left = left.filter((b) => checked.remaining.includes(b.id) && !(tries[b.id] >= 2))\n  }"
+    - text: The planner decides what will change in the code, and cuts the work into *briefs*. A brief is a set of instructions for one implementer.
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/run-planner.md
+          lines: You design how one task of a build run gets built; you don't build it. Each brief you write goes to an implementer that sees nothing but the brief and the code, and the cheaper the model the more it guesses. So make the choices now, from the code.
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## The plan'
+          lines: '- `symbols`: each named declaration the task adds, changes or removes. `op` is `add`, `change_body`, `change_signature` or `remove`. `callers` lists every file that calls it.'
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## The plan'
+          lines: '- `briefs`: `steps` is at most five numbered steps in one string. `symbols` are the ones to touch, `callers` the files affected by them, `readFirst` the files and symbols to read before editing, `reuse` the helpers to use instead of writing new ones, as symbol (file). Name what to copy by `file:line`. `files` are all the files it changes, tests included. `model` is `haiku` when every edit is exact and inside the named files, `sonnet` when it needs judgment across files.'
+    - text: The planner has to find all of this in advance, or an implementer will run into it halfway through.
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/run-planner.md
+          lines: You design how one task of a build run gets built; you don't build it. Each brief you write goes to an implementer that sees nothing but the brief and the code, and the cheaper the model the more it guesses. So make the choices now, from the code.
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## The plan'
+          lines: '- `symbols`: each named declaration the task adds, changes or removes. `op` is `add`, `change_body`, `change_signature` or `remove`. `callers` lists every file that calls it.'
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## The plan'
+          lines: '- `briefs`: `steps` is at most five numbered steps in one string. `symbols` are the ones to touch, `callers` the files affected by them, `readFirst` the files and symbols to read before editing, `reuse` the helpers to use instead of writing new ones, as symbol (file). Name what to copy by `file:line`. `files` are all the files it changes, tests included. `model` is `haiku` when every edit is exact and inside the named files, `sonnet` when it needs judgment across files.'
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## Rules for briefs'
+          lines: '- **Enough on its own.** A brief says what to build, where, what to reuse and what result its test gives, leaving no choice open. Split anything that needs more than five steps.'
+    - text: The planner writes a brief as if the implementer will see nothing else, so that a cheaper model can follow it.
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/run-planner.md
+          lines: You design how one task of a build run gets built; you don't build it. Each brief you write goes to an implementer that sees nothing but the brief and the code, and the cheaper the model the more it guesses. So make the choices now, from the code.
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## Rules for briefs'
+          lines: '- **Enough on its own.** A brief says what to build, where, what to reuse and what result its test gives, leaving no choice open. Split anything that needs more than five steps.'
+    - text: 'It picks the model as well: Haiku when the brief spells out the edits, and Sonnet when the work needs some judgment.'
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## The plan'
+          lines: '- `briefs`: `steps` is at most five numbered steps in one string. `symbols` are the ones to touch, `callers` the files affected by them, `readFirst` the files and symbols to read before editing, `reuse` the helpers to use instead of writing new ones, as symbol (file). Name what to copy by `file:line`. `files` are all the files it changes, tests included. `model` is `haiku` when every edit is exact and inside the named files, `sonnet` when it needs judgment across files.'
+    - text: It doesn't check that the tests are any good. That's left to the reviewers.
+      basis: told
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: plan
+          lines: '- Checklist: every scenario has a test that would fail without the change, at the lowest layer that proves it (${skillFile(''testing-method'')}); every symbol''s callers are all listed; each brief can be built by an agent that sees only it, naming the symbols to touch, the callers affected, what to read first and the helpers to reuse; no two briefs of a wave share a file; each brief''s test command is fast and passes once that brief and the earlier waves are built; the plan stays inside the task and contradicts no accepted decision or requirement.'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: reviewAndFix
+          lines: '- Checklist: the one under step 2 of ${skillFile(''review-change'')}; the testing method it names is ${skillFile(''testing-method'')}.'
+        - file: plugins/foreman/skills/review-change/SKILL.md
+          name: '# Review a change'
+          lines: '     3. Tests: is each rule proven in the package that owns it; is an integration test the only proof of a rule; would a test still pass without its rule; does each test the change adds, moves or deletes follow the method in the `foreman:testing-method` skill, with the repository''s development guide giving the repo''s own departures from it (name each that departs, with the skill''s section heading or the guide''s file:line).'
+    - text: A *wave* is a set of briefs that implementers build at the same time.
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: "    const wave = Math.min(...left.map((b) => b.wave))\n    const now = left.filter((b) => b.wave === wave)\n    const ended = await Promise.all(now.map((b) => {\n      const second = tries[b.id]\n        ? `\\nThis is the brief's second try. Its commits are on the branch; read why it failed in ${state}, under \\`briefs\\`, its \\`failure\\`.${misfit[b.id] ? ' The last try flagged that the plan does not fit the code: read its reason there, under `planMisfit`.' : ''}`\n        : ''\n      tries[b.id] = (tries[b.id] || 0) + 1\n      return call(`brief ${b.id}`, `build: ${task}/${b.id}`, `${HEAD}\n\nThis is a run brief. Task: ${task}. Brief: ${b.id} (${b.title}).\nRead the brief in ${where(F, b.id)}. End each commit message with the line \\`Brief: ${task}/${b.id}\\`.${second}`,\n        { ...implementer, model: b.model || 'sonnet', schema: SCHEMA.built })\n        .then((r) => ({ id: b.id, r }), (e) => ({ e }))\n    }))"
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## Rules for briefs'
+          lines: '- **Waves** number from 1. Briefs of a wave are built at the same time in one worktree, so no two share a file, and each builds and passes without the others of its wave. A brief that needs another''s code goes in a later wave. A change that breaks callers takes those callers in the same brief.'
+    - text: The implementers in a wave share one folder and one branch.
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: HEAD
+          lines: '- worktree: ${RUN.worktree}, a checkout of the product''s repository on branch ${RUN.branch}: read, build and commit there, never in the product folder. Where the product folder is below its repository''s root, the product is at the same place below the worktree''s root.'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: '    const ended = await Promise.all(now.map((b) => {'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: "      return call(`brief ${b.id}`, `build: ${task}/${b.id}`, `${HEAD}\n\nThis is a run brief. Task: ${task}. Brief: ${b.id} (${b.title}).\nRead the brief in ${where(F, b.id)}. End each commit message with the line \\`Brief: ${task}/${b.id}\\`.${second}`,\n        { ...implementer, model: b.model || 'sonnet', schema: SCHEMA.built })\n        .then((r) => ({ id: b.id, r }), (e) => ({ e }))\n    }))"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: implementer
+          lines: 'const implementer = { phase: ''Build'', agentType: ''foreman:implementer'' }'
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## Rules for briefs'
+          lines: '- **Waves** number from 1. Briefs of a wave are built at the same time in one worktree, so no two share a file, and each builds and passes without the others of its wave. A brief that needs another''s code goes in a later wave. A change that breaks callers takes those callers in the same brief.'
+        - file: plugins/foreman/agents/implementer.md
+          name: '## In a build run'
+          lines: '- **Commit** on the branch the run names, in its worktree. End each commit message with the `Brief:` line your brief gives; no other trailer is needed. Other briefs commit in the same worktree at once, so commit only your files: `git add <your files>` (git doesn''t know a new file until then), then `git commit --only -- <your files>`. When git says `index.lock` exists, another brief is committing: wait a moment and try again, and never delete the lock.'
+    - text: They're told to change and commit only the files in their brief, but nothing stops them from going further, and they can see each other's unfinished work.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/checkwave.go
+          hash: 08d01f2d52052c58
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: |-
+            async function build(task, briefs, where) {
+              const F = folderOf(task)
+              const state = `${F}/state.json`
+              const tries = {}
+              const misfit = {}
+              let left = briefs
+              while (left.length) {
+                const wave = Math.min(...left.map((b) => b.wave))
+                const now = left.filter((b) => b.wave === wave)
+                const ended = await Promise.all(now.map((b) => {
+                  const second = tries[b.id]
+                    ? `\nThis is the brief's second try. Its commits are on the branch; read why it failed in ${state}, under \`briefs\`, its \`failure\`.${misfit[b.id] ? ' The last try flagged that the plan does not fit the code: read its reason there, under `planMisfit`.' : ''}`
+                    : ''
+                  tries[b.id] = (tries[b.id] || 0) + 1
+                  return call(`brief ${b.id}`, `build: ${task}/${b.id}`, `${HEAD}
+
+            This is a run brief. Task: ${task}. Brief: ${b.id} (${b.title}).
+            Read the brief in ${where(F, b.id)}. End each commit message with the line \`Brief: ${task}/${b.id}\`.${second}`,
+                    { ...implementer, model: b.model || 'sonnet', schema: SCHEMA.built })
+                    .then((r) => ({ id: b.id, r }), (e) => ({ e }))
+                }))
+                // Every implementer has ended before anything else touches the worktree.
+                const failed = ended.find((x) => x.e)
+                if (failed) throw failed.e
+
+                const said = ended.filter((x) => x.r.planMisfit.flag)
+                  .map((x) => ({ brief: x.id, planMisfit: x.r.planMisfit.reason || 'no reason given' }))
+                for (const s of said) misfit[s.brief] = true
+                // The wave and the try let the command be run again without counting twice.
+                const which = ` --wave ${wave} --try ${Math.max(...now.map((b) => tries[b.id]))}`
+                const checked = await run(`check-wave, wave ${wave}`, task, mason('check-wave', task, which) + feed(said.length ? said : undefined),
+                  'remaining: the id of each brief in `remainingBriefs`.', SCHEMA.wave, null, { long: true })
+                left = left.filter((b) => checked.remaining.includes(b.id) && !(tries[b.id] >= 2))
+              }
+            }
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: implementer
+          lines: 'const implementer = { phase: ''Build'', agentType: ''foreman:implementer'' }'
+        - file: plugins/foreman/agents/implementer.md
+          lines: |-
+            ---
+            name: implementer
+            description: Implements one accepted task, or one step brief from the `foreman:planner` agent, against its acceptance criteria, commits its work locally as it goes, then reports how each criterion was verified. Refuses a task that isn't accepted or has no task record, or whose change contract isn't accepted or needs a re-check, and stops on a whole task that changes code with symbols and has no accepted change contract, offering foreman:draft-change-contract. Use when an accepted task with clear acceptance criteria is ready to build.
+            tools: Read, Edit, Write, Bash, Grep, Glob
+            skills:
+              - foreman:testing-method
+            model: sonnet
+            effort: medium
+            maxTurns: 40
+            autoCompactWindow: 100000
+            ---
+    - text: They're told to change and commit only the files in their brief, but nothing stops them from going further, and they can see each other's unfinished work.
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: HEAD
+          lines: '- worktree: ${RUN.worktree}, a checkout of the product''s repository on branch ${RUN.branch}: read, build and commit there, never in the product folder. Where the product folder is below its repository''s root, the product is at the same place below the worktree''s root.'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: implementer
+          lines: 'const implementer = { phase: ''Build'', agentType: ''foreman:implementer'' }'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: '    const ended = await Promise.all(now.map((b) => {'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: "      return call(`brief ${b.id}`, `build: ${task}/${b.id}`, `${HEAD}\n\nThis is a run brief. Task: ${task}. Brief: ${b.id} (${b.title}).\nRead the brief in ${where(F, b.id)}. End each commit message with the line \\`Brief: ${task}/${b.id}\\`.${second}`,\n        { ...implementer, model: b.model || 'sonnet', schema: SCHEMA.built })\n        .then((r) => ({ id: b.id, r }), (e) => ({ e }))\n    }))"
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## Rules for briefs'
+          lines: '- **Waves** number from 1. Briefs of a wave are built at the same time in one worktree, so no two share a file, and each builds and passes without the others of its wave. A brief that needs another''s code goes in a later wave. A change that breaks callers takes those callers in the same brief.'
+        - file: plugins/foreman/agents/implementer.md
+          name: '## In a build run'
+          lines: '- **Commit** on the branch the run names, in its worktree. End each commit message with the `Brief:` line your brief gives; no other trailer is needed. Other briefs commit in the same worktree at once, so commit only your files: `git add <your files>` (git doesn''t know a new file until then), then `git commit --only -- <your files>`. When git says `index.lock` exists, another brief is committing: wait a moment and try again, and never delete the lock.'
+    - text: They search the code as text. In two small trials, a tool for looking up symbols made the work no cheaper and no more accurate, so they don't get one.
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/agents/implementer.md
+          hash: 546162c34f44a953
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: HEAD
+          lines: |-
+            const HEAD = `This is build run ${RUN.id} of PRD ${RUN.prd}. It asks the person nothing.
+            - workspace: ${RUN.workspace}; run mason with LOREMASON_WORKSPACE=${RUN.workspace}
+            - product: ${RUN.product}, its folder ${RUN.productFolder}
+            - worktree: ${RUN.worktree}, a checkout of the product's repository on branch ${RUN.branch}: read, build and commit there, never in the product folder. Where the product folder is below its repository's root, the product is at the same place below the worktree's root.
+            - run folder: ${FOLDER}`
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: implementer
+          lines: 'const implementer = { phase: ''Build'', agentType: ''foreman:implementer'' }'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: "      return call(`brief ${b.id}`, `build: ${task}/${b.id}`, `${HEAD}\n\nThis is a run brief. Task: ${task}. Brief: ${b.id} (${b.title}).\nRead the brief in ${where(F, b.id)}. End each commit message with the line \\`Brief: ${task}/${b.id}\\`.${second}`,\n        { ...implementer, model: b.model || 'sonnet', schema: SCHEMA.built })"
+    - text: When the implementers have finished, `mason run` makes a fresh copy of the branch and checks the briefs there.
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: '    const ended = await Promise.all(now.map((b) => {'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: '      return call(`brief ${b.id}`, `build: ${task}/${b.id}`, `${HEAD}'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: "        { ...implementer, model: b.model || 'sonnet', schema: SCHEMA.built })\n        .then((r) => ({ id: b.id, r }), (e) => ({ e }))\n    }))\n    // Every implementer has ended before anything else touches the worktree.\n    const failed = ended.find((x) => x.e)\n    if (failed) throw failed.e"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: '    const checked = await run(`check-wave, wave ${wave}`, task, mason(''check-wave'', task, which) + feed(said.length ? said : undefined),'
+    - text: A brief that fails gets a second try from a new implementer, which is told where to find the error and the earlier commits.
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: "  let left = briefs\n  while (left.length) {\n    const wave = Math.min(...left.map((b) => b.wave))\n    const now = left.filter((b) => b.wave === wave)\n    const ended = await Promise.all(now.map((b) => {\n      const second = tries[b.id]\n        ? `\\nThis is the brief's second try. Its commits are on the branch; read why it failed in ${state}, under \\`briefs\\`, its \\`failure\\`.${misfit[b.id] ? ' The last try flagged that the plan does not fit the code: read its reason there, under `planMisfit`.' : ''}`\n        : ''\n      tries[b.id] = (tries[b.id] || 0) + 1\n      return call(`brief ${b.id}`, `build: ${task}/${b.id}`, `${HEAD}\n\nThis is a run brief. Task: ${task}. Brief: ${b.id} (${b.title}).\nRead the brief in ${where(F, b.id)}. End each commit message with the line \\`Brief: ${task}/${b.id}\\`.${second}`,\n        { ...implementer, model: b.model || 'sonnet', schema: SCHEMA.built })\n        .then((r) => ({ id: b.id, r }), (e) => ({ e }))\n    }))"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: '    left = left.filter((b) => checked.remaining.includes(b.id) && !(tries[b.id] >= 2))'
+        - file: packs/foreman/buildrun/types.go
+          name: triesAllowed
+          lines: const triesAllowed = 2
+        - file: packs/foreman/buildrun/types.go
+          name: BriefResult.Final
+          lines: func (r BriefResult) Final() bool { return r.Passed || r.Tries >= triesAllowed }
+    - text: Next, `mason run` runs all of the product's tests, with a limit of 20 minutes.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/checktask.go
+          name: Run.CheckTask
+          lines: "\tout, err := with.Shell.run(suiteCtx, co.product, r.Suite)"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: checkTask
+          lines: '  const r = await run(''check-task'', task, `${mason(''check-task'', task)} > ${sh(out)} && cat ${sh(out)}`,'
+        - file: packs/foreman/runcmd.go
+          name: checkTaskStep
+          lines: "\t\tt, result, err := run.CheckTask(ctx, checker(m), id, buildrun.Limits{Suite: *suite, Slow: *slow})"
+    - text: Next, `mason run` runs all of the product's tests, with a limit of 20 minutes.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/runcmd.go
+          name: checkTaskStep
+          lines: "\tsuite := fs.Duration(\"suite-limit\", 20*time.Minute, \"how long the full test suite may run, as a `duration` such as 20m\")"
+        - file: packs/foreman/runcmd.go
+          name: checkTaskStep
+          lines: "\t\tt, result, err := run.CheckTask(ctx, checker(m), id, buildrun.Limits{Suite: *suite, Slow: *slow})"
+        - file: packs/foreman/buildrun/checktask.go
+          name: Run.CheckTask
+          lines: "\tsuiteCtx, cancelSuite := context.WithTimeout(ctx, limit.Suite)\n\tdefer cancelSuite()\n\tout, err := with.Shell.run(suiteCtx, co.product, r.Suite)"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: checkTask
+          lines: '  const r = await run(''check-task'', task, `${mason(''check-task'', task)} > ${sh(out)} && cat ${sh(out)}`,'
+    - text: Some products keep their slow tests separate. Those run after the suite.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/checktask.go
+          name: Run.CheckTask
+          lines: "\tout, err := with.Shell.run(suiteCtx, co.product, r.Suite)"
+        - file: packs/foreman/buildrun/checktask.go
+          name: Run.CheckTask
+          lines: "\tif !suite.Passed || r.SlowTests == \"\" {\n\t\treturn t, slow, nil\n\t}\n\n\tlimited, cancel := context.WithTimeout(ctx, limit.Slow)\n\tdefer cancel()\n\tout, err = with.Shell.run(limited, co.product, r.SlowTests)"
+        - file: packs/foreman/buildrun/types.go
+          name: Run
+          lines: "\tSlowTests Command `json:\"slowTests,omitempty\"`"
+        - file: plugins/foreman/agents/task-writer.md
+          name: '## Accept and save'
+          lines: '4. Save, with the command your brief gives, feeding it on standard input:'
+    - text: If they fail, the task goes on, and the run handles the failure along with the review's findings.
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: checkTask
+          lines: "  const r = await run('check-task', task, `${mason('check-task', task)} > ${sh(out)} && cat ${sh(out)}`,\n    'suitePassed: `suite.passed`; slow: \"none\" when `slowTests.ran` is false, else \"stopped\" when `slowTests.stopped`, \"passed\" when `slowTests.passed`, and \"failed\" otherwise. ok is true whenever the command printed its result, a failed suite included.',\n    SCHEMA.checked, null, { long: true })\n  const why = r.slow === 'failed' ? 'failed' : r.slow === 'stopped' ? 'were stopped at their time limit' : ''\n  return { passed: r.suitePassed, slow: why && { severity: 'high', text: `the slow tests ${why}: their output is in ${out}, under slowTests.output`, file: out } }"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: checkAndRepair
+          lines: "  let checked = await checkTask(task)\n  if (checked.passed) return checked"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: reviewAndFix
+          lines: "  const findings = checked.slow ? [...review.findings, checked.slow] : review.findings\n  if (!findings.length) return finish(task, [], { findings: 0, fixes: [], open: [] })\n\n  const fixes = await call('the fix briefs', `plan fixes: ${task}`, `${HEAD}\n\nTask: ${task}, its folder ${F}\nMode: fixes. The code review is over. Cut fix briefs for these findings, put what you won't fix in \\`open\\`, and save the review with:\n${mason('save-review', task)}\nFindings, ${findings.length}:\n${JSON.stringify(findings)}"
+        - file: packs/foreman/buildrun/checktask.go
+          name: Run.CheckTask
+          lines: "\tif err := r.store().SaveTask(t); err != nil {\n\t\treturn nil, slow, err\n\t}\n\tif !suite.Passed || r.SlowTests == \"\" {\n\t\treturn t, slow, nil"
+        - file: packs/foreman/buildrun/checktask.go
+          name: Run.CheckTask
+          lines: "\tout, err = with.Shell.run(limited, co.product, r.SlowTests)\n\tif ctx.Err() != nil {\n\t\treturn nil, slow, fmt.Errorf(\"stopped while running the slow tests: %w\", ctx.Err())\n\t}\n\tslow = SlowResult{Ran: true, Passed: err == nil, Stopped: errors.Is(err, context.DeadlineExceeded), Output: tail(out)}\n\treturn t, slow, nil"
+    - text: They run again after the fixes. If they still fail, the run leaves it there and puts the failure on your list.
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: checkTask
+          lines: '  const r = await run(''check-task'', task, `${mason(''check-task'', task)} > ${sh(out)} && cat ${sh(out)}`,'
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: checkAndRepair
+          lines: |-
+            async function checkAndRepair(task) {
+              let checked = await checkTask(task)
+              if (checked.passed) return checked
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: reviewAndFix
+          lines: "  if (!fixes.briefs.length) return finish(task, slowOpen(checked))\n  await build(task, fixes.briefs, (folder, id) => `\\`review.fixes\\` of ${folder}/state.json, the entry with id ${id}`)\n\n  const last = await checkAndRepair(task)"
+        - file: packs/foreman/buildrun/checktask.go
+          name: Run.CheckTask
+          lines: "\tif !suite.Passed || r.SlowTests == \"\" {\n\t\treturn t, slow, nil\n\t}\n\n\tlimited, cancel := context.WithTimeout(ctx, limit.Slow)\n\tdefer cancel()\n\tout, err = with.Shell.run(limited, co.product, r.SlowTests)"
+    - text: The findings go to the planner. It writes fix briefs for the ones it wants fixed, and they're built and checked like the others.
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: async function build(task, briefs, where) {
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: "  let left = briefs\n  while (left.length) {\n    const wave = Math.min(...left.map((b) => b.wave))\n    const now = left.filter((b) => b.wave === wave)\n    const ended = await Promise.all(now.map((b) => {\n      const second = tries[b.id]\n        ? `\\nThis is the brief's second try. Its commits are on the branch; read why it failed in ${state}, under \\`briefs\\`, its \\`failure\\`.${misfit[b.id] ? ' The last try flagged that the plan does not fit the code: read its reason there, under `planMisfit`.' : ''}`\n        : ''\n      tries[b.id] = (tries[b.id] || 0) + 1\n      return call(`brief ${b.id}`, `build: ${task}/${b.id}`, `${HEAD}\n\nThis is a run brief. Task: ${task}. Brief: ${b.id} (${b.title}).\nRead the brief in ${where(F, b.id)}. End each commit message with the line \\`Brief: ${task}/${b.id}\\`.${second}`,\n        { ...implementer, model: b.model || 'sonnet', schema: SCHEMA.built })\n        .then((r) => ({ id: b.id, r }), (e) => ({ e }))\n    }))"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: build
+          lines: "    const checked = await run(`check-wave, wave ${wave}`, task, mason('check-wave', task, which) + feed(said.length ? said : undefined),\n      'remaining: the id of each brief in `remainingBriefs`.', SCHEMA.wave, null, { long: true })\n    left = left.filter((b) => checked.remaining.includes(b.id) && !(tries[b.id] >= 2))\n  }"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: reviewAndFix
+          lines: '  await build(task, fixes.briefs, (folder, id) => `\`review.fixes\` of ${folder}/state.json, the entry with id ${id}`)'
+        - file: packs/foreman/buildrun/checkwave.go
+          name: TaskState.planned
+          lines: |-
+            func (t *TaskState) planned() []Brief {
+            	switch {
+            	case t.Review != nil:
+            		return t.Review.Fixes
+            	case t.Plan != nil:
+        - file: plugins/foreman/agents/run-planner.md
+          name: '## Mode fixes'
+          lines: 'The code review is over. Read the plan and the code, then cut fix briefs for the findings by the rules above, ids F1, F2 and so on, waves from 1. What you won''t fix goes in `open`, `from` `code_review`, or `slow_tests` for the slow tests. Feed the `save-review` command on standard input:'
+    - text: It's told to put the findings it decides against on your list, but nothing checks that it does.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/taskstate.go
+          hash: a42b5bbb22e46911
+        - file: plugins/foreman/skills/build/build.workflow.js
+          hash: 4053c3d8a3c49587
+        - file: packs/foreman/buildrun/run.go
+          name: Run.SaveReview
+          lines: |-
+            // SaveReview records a task's code review and saves it.
+            func (r *Run) SaveReview(id RecordID, review CodeReview) (*TaskState, error) {
+            	t, err := r.Task(id)
+            	if err != nil {
+            		return nil, err
+            	}
+            	if err := t.SaveReview(review); err != nil {
+            		return nil, err
+            	}
+            	return t, r.store().SaveTask(t)
+            }
+    - text: The fixes don't get a review of their own.
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          hash: 4053c3d8a3c49587
+    - text: The branch has the code. The run folder keeps the plans, the test results and `end-of-run.md`, which help when you want to know why something was built the way it was.
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: HEAD
+          lines: '- worktree: ${RUN.worktree}, a checkout of the product''s repository on branch ${RUN.branch}: read, build and commit there, never in the product folder. Where the product folder is below its repository''s root, the product is at the same place below the worktree''s root.'
+        - file: packs/foreman/buildrun/types.go
+          name: Run
+          lines: "\tWorktree   Path    `json:\"worktree\"`\n\tBranch     string  `json:\"branch\"`"
+        - file: plugins/foreman/agents/implementer.md
+          name: '## In a build run'
+          lines: '- **Commit** on the branch the run names, in its worktree. End each commit message with the `Brief:` line your brief gives; no other trailer is needed. Other briefs commit in the same worktree at once, so commit only your files: `git add <your files>` (git doesn''t know a new file until then), then `git commit --only -- <your files>`. When git says `index.lock` exists, another brief is committing: wait a moment and try again, and never delete the lock.'
+    - text: The branch has the code. The run folder keeps the plans, the test results and `end-of-run.md`, which help when you want to know why something was built the way it was.
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/store.go
+          lines: |-
+            const (
+            	runFile   = "run.json"
+            	tasksDir  = "tasks"
+            	stateFile = "state.json"
+            	planFile  = "plan.json"
+            )
+        - file: packs/foreman/buildrun/store.go
+          name: saveTask
+          lines: |-
+            func saveTask(dir string, t *TaskState) error {
+            	if t.Plan != nil {
+            		if err := write(filepath.Join(dir, planFile), t.Plan); err != nil {
+            			return err
+            		}
+            	}
+            	return write(filepath.Join(dir, stateFile), t)
+            }
+        - file: packs/foreman/buildrun/types.go
+          name: TaskState
+          lines: |-
+            type TaskState struct {
+            	Task        RecordID      `json:"task"`
+            	Status      Status        `json:"status"`
+            	StartCommit Commit        `json:"startCommit,omitempty"`
+            	Plan        *Plan         `json:"-"`
+            	Briefs      []BriefResult `json:"briefs,omitempty"` // of the plan's briefs and the review's fixes
+            	Suite       *SuiteResult  `json:"suite,omitempty"`  // the last full test suite
+            	Review      *CodeReview   `json:"review,omitempty"`
+            	OpenItems   []OpenItem    `json:"openItems,omitempty"`
+            	Stopped     *Halt         `json:"stop,omitempty"` // why it stopped, while it is stopped
+        - file: packs/foreman/buildrun/types.go
+          name: SuiteResult
+          lines: |-
+            type SuiteResult struct {
+            	Commit  Commit `json:"commit"`
+            	Passed  bool   `json:"passed"`
+            	Failure string `json:"failure,omitempty"`
+            }
+        - file: packs/foreman/buildrun/end.go
+          name: listFile
+          lines: "\tlistFile  = \"end-of-run.md\""
+        - file: packs/foreman/buildrun/end.go
+          name: Run.End
+          lines: "\tend := Ending{List: Path(filepath.Join(string(r.Folder), listFile)), MissingPasses: missing}\n\tif err := writeFile(string(end.List), []byte(list)); err != nil {\n\t\treturn Ending{}, err\n\t}"
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: checkTask
+          lines: "  const out = `${folderOf(task)}/check.json`\n  const r = await run('check-task', task, `${mason('check-task', task)} > ${sh(out)} && cat ${sh(out)}`,"
+    - text: The run doesn't mark its tasks as done, because the work isn't merged yet.
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          hash: 4053c3d8a3c49587
+        - file: packs/foreman/buildrun/run.go
+          hash: 06a31bac460eda36
+        - file: packs/foreman/buildrun/end.go
+          hash: 335047762f6057a3
+        - file: packs/foreman/runcmd.go
+          name: finishTaskStep
+          lines: |-
+            func finishTaskStep(m Mason, fs *flag.FlagSet) func(*cli.Env) error {
+            	return taskStep(fs, "finish-task", func(run *buildrun.Run, id buildrun.RecordID) (*buildrun.TaskState, error) {
+            		open, err := openItems(m)
+            		if err != nil {
+            			return nil, err
+            		}
+            		return run.FinishTask(m.Git, id, open)
+            	})
+            }
+        - file: packs/foreman/runcmd.go
+          name: endStep
+          lines: |-
+            func endStep(m Mason, fs *flag.FlagSet) func(*cli.Env) error {
+            	load := runFlag(fs)
+            	return func(env *cli.Env) error {
+            		run, err := load("end")
+            		if err != nil {
+            			return err
+            		}
+            		records, err := run.Records(m.Types())
+            		if err != nil {
+            			return err
+            		}
+            		ending, err := run.End(records, m.Now())
+            		if err != nil {
+            			return err
+            		}
+            		return printJSON(env, ending)
+            	}
+            }
+        - file: plugins/foreman/skills/build/SKILL.md
+          name: '## Reporting'
+          lines: |-
+            The workflow returns `ok`, `problem` and `runFolder`. When it returns, or ends without a result:
+
+            1. Run `mason run end --run <run folder>`. It writes `<run folder>/end-of-run.md` and the run's line of stats, and marks the run finished only when every task is, so the others can still be taken up.
+            2. Read `end-of-run.md` and tell the person the result from it: what stopped and why, what that holds back, what was left open, and the decisions to make: every proposed decision on the PRD's requirements. Those are theirs to accept or reject.
+            3. When `ok` is false, or there was no result, give the problem too.
+            4. When a task isn't finished, say that running the build again takes up the same run.
+            5. Run `mason show <prd>`. For each of its requirements, name any task that implements it and isn't in the run: it is for another repository, and still to build.
+
+            Name the run's branch and worktree, and the workspace that holds its records (`branch`, `worktree` and `workspace` in what `start` printed). Merging the branch is the person's.
+    - text: '`mason run` isn''t involved here, so there''s no separate check of a brief on a fresh copy.'
+      basis: told
+      proofs:
+        - file: plugins/foreman/agents/planner.md
+          hash: 691864939f721fa4
+        - file: plugins/foreman/agents/implementer.md
+          hash: 546162c34f44a953
+        - file: plugins/foreman/skills/review-change/SKILL.md
+          hash: 56744d1f1fe511aa
+    - text: By hand, you approve the design of a task before it's built. In a build run nobody waits for you to read the plan.
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          hash: 4053c3d8a3c49587
+    - text: '`plugins/foreman/skills/build/build.workflow.js` has the order of the steps and what the agents are asked. It reads top to bottom and is the best place to start.'
+      basis: enforced
+      proofs:
+        - file: plugins/foreman/skills/build/build.workflow.js
+          lines: |-
+            // This script starts agents and passes names between them. It keeps no state
+            // and writes no file: `mason run` keeps the run's state in the run folder, and
+            // the agents read plans, briefs and failures from there.
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: writeTasks
+          lines: |-
+            async function writeTasks() {
+              const r = await call('writing the tasks', 'write tasks', `${HEAD}
+
+            Write every task of the PRD, accept each as ${ACTOR}, and save them with:
+            ${mason('save-tasks')}
+            Return next: the \`next\` that command prints.`,
+                { phase: 'Write tasks', agentType: 'foreman:task-writer', schema: SCHEMA.written }, (w) => w.next)
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: plan
+          lines: |-
+            async function plan(task) {
+              const F = folderOf(task)
+              const draft = `${F}/plan-draft.json`
+              const about = `${HEAD}\n\nTask: ${task}, its folder ${F}`
+              await call('the plan', `plan: ${task}`, `${about}
+
+            Mode: draft. First run:
+            ${mason('begin-task', task)}
+            Then design the task and write the plan to ${draft}.`, { ...planner, schema: SCHEMA.planned })
+        - file: plugins/foreman/skills/build/build.workflow.js
+          name: buildTask
+          lines: |-
+            // buildTask takes a task from where it stands to finished.
+            async function buildTask(task, was, at) {
+              const inPlan = (folder, id) => `\`briefs\` of ${folder}/plan.json, the entry with id ${id}`
+              if (at.planning) {
+                const briefs = await plan(task)
+                at.planning = false
+                await build(task, briefs, inPlan)
+              } else if (was.status === 'building') {
+                await build(task, was.remainingBriefs, inPlan)
+              }
+              return reviewAndFix(task, await checkAndRepair(task))
+            }
+        - file: plugins/foreman/skills/build/build.workflow.js
+          lines: |-
+            const taken = new Set()
+            while (next) {
+              const task = next
+              if (taken.has(task)) return failed(`${task} was named next again after the run was done with it`)
+              taken.add(task)
+              // A task this pass hasn't touched stands as it did when the run was started.
+              const was = RUN.tasks.find((t) => t.task === task) || { status: 'waiting' }
+              const at = { planning: was.status === 'waiting' || was.status === 'planning' }
+              let end
+              try {
+                end = await buildTask(task, was, at)
+              } catch (e) {
+                if (!(e instanceof Stop)) throw e
+                log(`${task} stops: ${e.message}`)
+                try {
+                  end = await stopTask(task, e, at.planning)
+                } catch (again) {
+                  if (!(again instanceof Stop)) throw again
+                  return failed(`${task} could not be stopped (${again.detail}); it had stopped for ${e.message}`)
+                }
+              }
+              next = end.next
+            }
+        - file: plugins/foreman/skills/build/SKILL.md
+          name: '# Build from an accepted PRD'
+          lines: A build run asks the person nothing. `mason run` keeps its state in a run folder; the workflow script in this skill's base directory starts the agents that do the thinking. Your part is to start it, record where its transcripts are, end it and tell the person what happened.
+    - text: '`packs/foreman/buildrun/` has the checking and the saved state, and `packs/foreman/gosymbols/` has the tool that maps Go code.'
+      basis: enforced
+      proofs:
+        - file: packs/foreman/buildrun/checkwave.go
+          name: Run.CheckWave
+          lines: func (r *Run) CheckWave(ctx context.Context, with Checker, tools toolset.Product, id RecordID, at WaveTry, reports []ImplementerReport) (*TaskState, []BriefResult, error) {
+        - file: packs/foreman/buildrun/checkwave.go
+          name: Run.checkBriefs
+          lines: "\t\tif err := t.RecordBrief(result); err != nil {\n\t\t\treturn err\n\t\t}\n\t\tif err := r.store().SaveTask(t); err != nil {\n\t\t\treturn err\n\t\t}"
+        - file: packs/foreman/buildrun/checktask.go
+          name: Run.CheckTask
+          lines: func (r *Run) CheckTask(ctx context.Context, with Checker, id RecordID, limit Limits) (*TaskState, SlowResult, error) {
+        - file: packs/foreman/buildrun/checktask.go
+          name: Run.CheckTask
+          lines: "\tout, err := with.Shell.run(suiteCtx, co.product, r.Suite)"
+        - file: packs/foreman/buildrun/checktask.go
+          name: Run.CheckTask
+          lines: "\tif err := t.RecordSuite(suite); err != nil {\n\t\treturn nil, slow, err\n\t}\n\tif err := r.store().SaveTask(t); err != nil {\n\t\treturn nil, slow, err\n\t}"
+        - file: packs/foreman/buildrun/store.go
+          name: Store
+          lines: |-
+            type Store struct {
+            	Folder string
+            }
+        - file: packs/foreman/buildrun/store.go
+          name: Store.SaveTask
+          lines: |-
+            func (s Store) SaveTask(t *TaskState) error {
+            	return saveTask(filepath.Join(s.Folder, tasksDir, string(t.Task)), t)
+            }
+        - file: packs/foreman/buildrun/types.go
+          lines: |-
+            // Package buildrun is a build run's state, kept by `mason run`: the run, each
+            // task's state and the plan it builds from, the transitions between a task's
+            // statuses, the order the tasks are built in, and the files of the run folder.
+            // docs/build/03-run-model.md describes the model.

@@ -219,3 +219,39 @@ func TestShippedMarkdownHasTheDocsCheckItsFixerAndSymbols(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, covered)
 }
+
+func TestShippedJavaScriptHasOnlySymbols(t *testing.T) {
+	c, err := toolset.Shipped()
+	require.NoError(t, err)
+	p, err := toolset.ForProduct("iot", []workspace.ToolsetUse{{Toolset: "javascript", Paths: []string{"."}}}, c)
+	require.NoError(t, err)
+
+	for _, file := range []string{"web/app.js", "web/app.mjs"} {
+		use, covered, err := p.Pick([]string{file})
+		require.NoError(t, err)
+		require.True(t, covered, file)
+		assert.Equal(t, "javascript", use.Toolset.Name, file)
+		assert.Equal(t, []toolset.Tool{{Name: "symbols", Role: toolset.RoleSymbols, Command: "foreman javascript-symbols", From: toolset.FromToolset}}, use.Tools(), file)
+	}
+
+	_, covered, err := p.Pick([]string{"web/app.ts"})
+	require.NoError(t, err)
+	assert.False(t, covered)
+}
+
+func TestForFilePicksTheToolsetByTheFilesName(t *testing.T) {
+	c, err := toolset.NewCatalogue(
+		toolset.Toolset{Name: "beta", Files: []string{"*.x", "*.b"}},
+		toolset.Toolset{Name: "alpha", Files: []string{"*.x"}},
+	)
+	require.NoError(t, err)
+	for file, want := range map[string]string{
+		"dir/a.x": "alpha", // both match: the first by name
+		"a.b":     "beta",
+		"x.b/a.c": "", // no toolset covers it, whatever the folder is named
+	} {
+		got, ok := c.ForFile(file)
+		assert.Equal(t, want, got.Name, file)
+		assert.Equal(t, want != "", ok, file)
+	}
+}

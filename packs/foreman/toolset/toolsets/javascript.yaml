@@ -1,0 +1,5 @@
+name: javascript
+files: ["*.js", "*.mjs"]
+symbols: foreman javascript-symbols
+# The symbols come from Universal Ctags.
+install: go install github.com/andycondon/loremason/cmd/foreman@latest && (brew install universal-ctags || sudo apt-get install -y universal-ctags)

@@ -21,7 +21,7 @@ func TestForemanWiresTheToolsetsAndTheInstaller(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, _, errOut := mason("install-toolsets")
-	if code != 1 || !strings.Contains(errOut, "foreman ships no toolset named nope; it ships: go, markdown (listed by iot)") {
+	if code != 1 || !strings.Contains(errOut, "foreman ships no toolset named nope; it ships: go, javascript, markdown (listed by iot)") {
 		t.Errorf("exit %d, stderr %q", code, errOut)
 	}
 	in, ok := toolsetInstaller(&cli.Env{Stdout: io.Discard, Stderr: io.Discard}, "/w").(shell.Installer)

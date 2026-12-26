@@ -246,9 +246,3 @@ func TestDocsCheckWarnsOfAPageOverItsWordLimit(t *testing.T) {
 		})
 	}
 }
-
-func TestDocsRefusesAnythingButCheck(t *testing.T) {
-	code, _, stderr := foreman("docs", "lint")
-	assert.Equal(t, 2, code)
-	assert.Contains(t, stderr, "give check")
-}

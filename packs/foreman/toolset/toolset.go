@@ -100,6 +100,16 @@ func (t Toolset) Tool(name string) (Tool, bool) {
 	return Tool{}, false
 }
 
+// matches reports whether the file's base name matches one of the toolset's
+// patterns.
+func (t Toolset) matches(file string) bool {
+	base := path.Base(file)
+	return slices.ContainsFunc(t.Files, func(pat string) bool {
+		ok, _ := path.Match(pat, base)
+		return ok
+	})
+}
+
 type wire struct {
 	Name    string            `yaml:"name"`
 	Files   []string          `yaml:"files"`
@@ -226,6 +236,17 @@ func (c Catalogue) Lookup(name string) (Toolset, bool) {
 // Names lists the toolset names, sorted.
 func (c Catalogue) Names() []string {
 	return slices.Sorted(maps.Keys(c.byName))
+}
+
+// ForFile returns the toolset whose patterns match the file's base name, the
+// first by name if several do.
+func (c Catalogue) ForFile(file string) (Toolset, bool) {
+	for _, name := range c.Names() {
+		if t := c.byName[name]; t.matches(file) {
+			return t, true
+		}
+	}
+	return Toolset{}, false
 }
 
 //go:embed toolsets
