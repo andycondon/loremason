@@ -102,9 +102,8 @@ These work in any git repo, with or without a workspace. `foreman docs check` ne
 | Name | What it's for |
 |---|---|
 | `foreman:write-doc` | "Write a docs page on how sync works", or "Check docs/sync.md" against the code |
-| `foreman:recheck-docs` | "Recheck the docs", after the code has changed |
+| `foreman:recheck-docs` | "Recheck the docs", after a change to the code |
 | `foreman docs check` | Run the repo's linters, and check the paths, commands, flags and length of its pages |
-| `foreman docs due` | List the sentences whose proof in the code has changed |
 
 ## Check a circuit
 
@@ -127,8 +126,6 @@ Skills run these for you, except `mason time-limit` and `foreman lookup`, which 
 | `foreman javascript-symbols` | Write the symbol table of JavaScript files |
 | `foreman markdown-symbols` | Write the headings of Markdown pages as a symbol table |
 | `foreman lookup` | Offer an agent only the named tools of a code lookup server |
-| `foreman docs save` | Save a page's claims with the code that proves them |
-| `foreman docs rechecked` | Record that a page's doubtful claims were rechecked |
 
 ## Agents
 
@@ -149,4 +146,4 @@ An agent works apart from your conversation and reports back. Apart from `forema
 | `foreman:run-planner` | Plans each task, and the fixes its review calls for | `foreman:build` |
 | `foreman:command-runner` | Runs the `mason run` commands | `foreman:build` |
 | `foreman:doc-writer` | Writes or corrects a docs page | `foreman:write-doc`, `foreman:recheck-docs` |
-| `foreman:doc-checker` | Checks a docs page against the code and saves its claims, or reads several pages together | `foreman:write-doc`, `foreman:recheck-docs` |
+| `foreman:doc-checker` | Checks a docs page against the code, all the docs against a change, or several pages together | `foreman:write-doc`, `foreman:recheck-docs` |

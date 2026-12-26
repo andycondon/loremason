@@ -5,9 +5,6 @@ name: Docs
 # hold for that whole workflow and skip changes to docs. This one has no filter:
 # a change to code alone can also break a page, by removing a command it names.
 #
-# It also shows the saved claims that may no longer hold, as tools/docsdue.sh
-# lists them, in a warning that never fails it.
-#
 # The markdown toolset's install command pins the same versions of lychee, Vale
 # and Mermaid's command, and internal/slowtest of Vale: change them together,
 # and lychee's SHA-256 with its version.
@@ -33,15 +30,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Before the later installs and the docs check, so that the list shows
-      # when one of them fails. foreman needs ctags for claims that a page or
-      # JavaScript proves.
-      - name: Install ctags
-        continue-on-error: true
-        run: sudo apt-get update && sudo apt-get install -y universal-ctags
-      - name: Show the doubtful claims
-        continue-on-error: true
-        run: tools/docsdue.sh
       # From its release: building it with cargo takes minutes.
       - name: Install lychee
         run: |

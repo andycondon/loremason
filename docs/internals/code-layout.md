@@ -124,7 +124,7 @@ Start with `internal/graph/graph.go`, then `load.go` beside it, then `internal/c
 | Issues: fetching, keeping and showing them | `foreman/tracker`, `foreman/issuecache`, `foreman/issues` |
 | What `mason run` does in a build | `foreman/buildrun` |
 | Which tools a language uses | `foreman/toolset` |
-| `foreman docs` | `foreman/docscheck`, `foreman/claims`, `foreman/repoprofile` |
+| `foreman docs` | `foreman/docscheck`, `foreman/repoprofile` |
 | `foreman`'s lists of symbols, and its code lookup | `foreman/gosymbols`, `foreman/ctags`, `foreman/mcpfilter` |
 | The margin check | `sparky/margin`, `sparky/schema` |
 
