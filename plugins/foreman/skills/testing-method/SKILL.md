@@ -18,6 +18,7 @@ Prove each behaviour once, in the layer that owns it, with fast tests by default
 | Code that reads the clock or the environment | the domain, given the value as an argument; main, or an adapter, reads it | no port | not needed | not needed |
 | A new output mode or output flag on a command | the command | no new port | not needed | needed for the new output mode |
 | That a command calls the domain and prints what it returns | the command, in its one wiring test | no new port | not needed | not needed |
+| What a doc says, or what an agent or a skill is told or does | none: no test reads them | no port | not needed | not needed |
 
 A situation that fits no row is placed by the same four questions in order: where its answer comes from, whether that is a port, whether its test is slow, whether it adds an output mode.
 

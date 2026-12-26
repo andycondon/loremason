@@ -67,6 +67,8 @@ const AGAIN = 'An earlier try at this gave no result and may have done part of i
 // call starts an agent. One that gives no result (it returns nothing, throws,
 // returns ok false without a reason to stop, or returns what `good` refuses)
 // is started once more, and the second time the task stops, naming the step.
+// A review with findings is a result whatever its ok says: some reviewers put
+// false there because the work they read isn't.
 async function call(step, label, prompt, opts, good) {
   let problem = ''
   for (let tries = 1; tries <= 2; tries++) {
@@ -79,7 +81,8 @@ async function call(step, label, prompt, opts, good) {
     }
     const reason = r && r.stop && r.stop.reason
     if (reason && PLANNER_STOPS.includes(reason)) throw new Stop(reason, r.stop.detail)
-    if (r && r.ok && !reason && (!good || good(r))) return r
+    const found = r && r.findings && r.findings.length > 0
+    if (r && (r.ok || found) && !reason && (!good || good(r))) return r
     if (reason) problem = `"${reason}" is not a reason a planner may stop for`
     log(`${label}: no result from ${step}: ${problem}`)
   }
@@ -105,6 +108,8 @@ function run(step, task, command, ask, schema, good, opts) {
 }
 
 const planner = { phase: 'Build', agentType: 'foreman:run-planner' }
+// What a reviewer's ok means, since it could be read as a verdict on the work.
+const REVIEW_OK = 'ok is true when you could do the review, whatever you found; it is false only when you could not, and problem then says why.'
 const reviewer = { phase: 'Build', agentType: 'loremason:reviewer', model: 'opus', schema: SCHEMA.review }
 const implementer = { phase: 'Build', agentType: 'foreman:implementer' }
 
@@ -141,7 +146,7 @@ Review the plan drafted for task ${task}, before anything is built from it. Chan
   3. a contradiction of an accepted decision or requirement;
   4. something that would lose the user's data.
 - The plan leaves the code to its builders on purpose. A choice it leaves open is not a fault, and neither is a corner case the task doesn't name. Faults in how the code behaves are for the code review, which comes later.
-Return findings, each with severity, text (the problem and its fix) and file; none when there are none.`, reviewer)
+Return findings, each with severity, text (the problem and its fix) and file; none when there are none. ${REVIEW_OK}`, reviewer)
 
   const fixed = await call('fixing and saving the plan', `fix plan: ${task}`, `${about}
 
@@ -240,7 +245,7 @@ Review the code of task ${task}, once. Change nothing.
 - The approved plan: ${F}/plan.json. Compare the change with it.
 - Mutation test: \`mutation\` in ${F}/state.json, when it is there. A tool made small changes to the task's lines, and \`uncaught\` is what it printed: the changes no fast test noticed. Report one only when it matters, because wrong behaviour could go in unnoticed; most don't. Its "Not covered" count takes in code that only slow tests reach. When \`stopped\` is true the list is partial, and with a \`failure\` there may be none: go on without it, and don't run the tool yourself.
 - Checklist: the one under step 2 of ${skillFile('review-change')}; the testing method it names is ${skillFile('testing-method')}.
-Return findings, each with severity, text (the problem and its fix) and file; none when there are none.`, reviewer)
+Return findings, each with severity, text (the problem and its fix) and file; none when there are none. ${REVIEW_OK}`, reviewer)
 
   const findings = checked.slow ? [...review.findings, checked.slow] : review.findings
   if (!findings.length) return finish(task, [], { findings: 0, fixes: [], open: [] })

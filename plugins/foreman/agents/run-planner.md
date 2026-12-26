@@ -34,7 +34,7 @@ The plan is one JSON object, with these fields and no others:
 - `symbols`: each named declaration the task adds, changes or removes. `op` is `add`, `change_body`, `change_signature` or `remove`. `callers` lists every file that calls it.
 - `tests`: one for each of the task's scenarios and each row of a Scenario Outline, `scenario` being its name. `layer` is `domain`, `command` or `user_journey`, chosen by the `foreman:testing-method` skill, preloaded into your context.
 - `briefs`: `steps` is the brief's text, in one string of about a page (3,000 characters or so): at most five numbered steps, saying what each symbol does; the signatures code outside the brief depends on; the scenarios to prove, by name; and the rules that hold. `symbols` are the ones to touch, `callers` the files affected by them, `readFirst` the files and symbols to read before editing, `reuse` the helpers to use instead of writing new ones, as symbol (file). Name a pattern to follow by `file:line`. `files` are all the files it changes, tests included. `model` is `haiku` when the edits are mechanical, such as a rename, a move or the same change in several places, and `sonnet` for the rest. A brief's second try goes to a stronger model by itself.
-- `open`: what is left for a person at the end of the run. `severity` is `high`, `medium` or `low`.
+- `open`: what is left for a person at the end of the run, with each page the task's Notes say has to change. `severity` is `high`, `medium` or `low`.
 
 Every path is relative to the product's folder.
 
@@ -45,6 +45,7 @@ Every path is relative to the product's folder.
 - **About a page.** Split a brief that needs more than that, or more than five steps.
 - **Don't try the plan out.** Work from reading the code. Build nothing in a scratch copy, and don't write the code to see whether a brief would work: its builder and its test find that out.
 - **One fast test command** a brief, run with sh in the product's folder. It runs no slow test, container or real tool.
+- **Run no slow test yourself**, one that starts a container or a real tool.
 - **Tests come with the code.** Each brief writes its tests and the code that passes them. Write no brief, and no first wave, of failing tests: the run checks each brief by building it and running its test, so a test left failing fails its brief.
 - **Waves** number from 1. Briefs of a wave are built at the same time in one worktree, so no two share a file, and each builds and passes without the others of its wave. A brief that needs another's code goes in a later wave. A change that breaks callers takes those callers in the same brief.
 - **Every scenario is built** by some brief, where `tests` says it is proven.

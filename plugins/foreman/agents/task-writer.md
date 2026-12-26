@@ -36,7 +36,7 @@ Fill each section of the new file from the template:
 - `## Intent`: what will be true and for whom, restating the requirements. Say what, not how.
 - `## Value`: why it matters, from the requirements and the PRD. Invent nothing.
 - `## Scope`: an In list and an Out list, with a reason for each Out item. If nothing was set aside, write "- **Out:** nothing set aside yet."
-- `## Acceptance criteria`: one ```gherkin block. Each scenario describes something a person or agent can observe, such as a command run or output seen, and names no type, package, function or file of the code. Each scenario rests on a requirement the task implements, and together they cover every part of each.
+- `## Acceptance criteria`: one ```gherkin block. Each scenario describes something a person or agent can observe, such as a command run or output seen, and names no type, package, function or file of the code. Each scenario rests on a requirement the task implements, and together they cover every part of each, except what a doc says and what an agent or a skill does: write no scenario about either, since no test can prove it. In `## Notes`, name the page and what has to change, or say what the agent or skill has to do.
 - `## Notes`: only what the builder needs that the criteria can't say, and only the current position. Delete the heading if there is nothing to put under it.
 
 No history goes in a task: options weighed, who decided and reasons belong in a decision.
