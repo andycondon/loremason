@@ -31,7 +31,8 @@ type Git interface {
 	// folder that isn't the top of a worktree.
 	Discard(worktree Path) error
 
-	// Prefix returns where dir is inside its work tree, "" at the top.
+	// Prefix returns where dir is inside its work tree, "" at the top, with no
+	// slash at its end.
 	Prefix(dir Path) (Path, error)
 	// Log lists the commits of dir's head that since doesn't hold, the oldest
 	// first.

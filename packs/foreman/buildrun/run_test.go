@@ -839,7 +839,7 @@ func TestASecondChangeIsCheckedFromTheLastCheck(t *testing.T) {
 func TestAPlanOfAProductBelowTheRootIsChecked(t *testing.T) {
 	f := newFixture(t, nil)
 	run := f.started(taskA)
-	f.git.Within = "app/"
+	f.git.Within = "app"
 	f.planned(run, taskA)
 	f.commit(run, "a.go", "other/b.go")
 	f.commit(run, "app/b.go")

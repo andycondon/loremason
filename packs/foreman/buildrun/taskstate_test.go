@@ -187,6 +187,19 @@ func TestATaskResumedWithNoPlanBeginsPlanningAfresh(t *testing.T) {
 	assert.Error(t, ts.BeginPlanning("c6"))
 }
 
+func TestAPlanIsntSavedBeforePlanningHasBegun(t *testing.T) {
+	ts := stateIn(t, buildrun.Planning)
+	require.NoError(t, ts.Resume())
+
+	assert.ErrorContains(t, ts.SavePlan(plan(), scenarios), "begin-task")
+	assert.Equal(t, buildrun.Planning, ts.Status)
+	assert.Nil(t, ts.Plan)
+
+	require.NoError(t, ts.BeginPlanning("c5"))
+	require.NoError(t, ts.SavePlan(plan(), scenarios))
+	assert.Equal(t, buildrun.Planned, ts.Status)
+}
+
 func TestAResumedBuildKeepsWhereItBegan(t *testing.T) {
 	ts := stateIn(t, buildrun.Building)
 	require.NoError(t, ts.Stop(buildrun.CodeBroken, ""))

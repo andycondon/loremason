@@ -27,11 +27,16 @@ func (t *TaskState) BeginPlanning(head Commit) error {
 
 // SavePlan gives a planning task its reviewed plan and moves it to planned.
 // A planned task whose check isn't done takes one too, which replaces its plan
-// and does the check. It refuses a plan with problems (Plan.Check, given the task's scenarios),
-// and names each.
+// and does the check. It refuses a planning task with no start commit, one
+// resumed with no plan that hasn't begun planning again: what has changed since
+// would never be found. It refuses a plan with problems (Plan.Check, given the
+// task's scenarios), and names each.
 func (t *TaskState) SavePlan(p *Plan, scenarios []string) error {
 	if t.Status != Planning && (t.Status != Planned || !t.checkDue()) {
 		return t.refuse("save a plan", "")
+	}
+	if t.Status == Planning && t.StartCommit == "" {
+		return t.refuse("save a plan", "its planning hasn't begun; run mason run begin-task first")
 	}
 	if problems := p.Check(scenarios); len(problems) > 0 {
 		return t.refuse("save the plan", list(problems))

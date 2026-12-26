@@ -355,8 +355,7 @@ func (r *Run) changedInPlan(git Git, t *TaskState) ([]Path, error) {
 	if err != nil {
 		return nil, err
 	}
-	// git writes a folder's prefix with a slash at its end.
-	within := strings.TrimSuffix(string(prefix), "/")
+	within := string(prefix)
 	var named []Path
 	for _, f := range changed {
 		if within != "" {
@@ -374,7 +373,8 @@ func (r *Run) changedInPlan(git Git, t *TaskState) ([]Path, error) {
 }
 
 // SavePlan saves a task's reviewed plan in the run folder and moves it to
-// planned. The plan is checked against the scenarios of the task's record,
+// planned. It also takes the corrected plan of a planned task whose check is
+// due (TaskState.SavePlan). The plan is checked against the scenarios of the task's record,
 // read from records.
 func (r *Run) SavePlan(records *graph.Graph, id RecordID, p *Plan) (*TaskState, error) {
 	t, err := r.Task(id)
