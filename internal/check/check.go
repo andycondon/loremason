@@ -159,7 +159,7 @@ func (c *checker) duplicates() {
 			continue
 		}
 		if earlier := first[id.Key]; earlier != nil {
-			c.ds.Warnf(id.At, "same %s as %s; if they're the same thing, use that record instead", andList(id.Fields), earlier.Node.ID)
+			c.ds.Warnf(id.At, "same %s as %s; if they're the same thing, use that record instead", words.AndList(id.Fields), earlier.Node.ID)
 		} else {
 			first[id.Key] = f
 		}

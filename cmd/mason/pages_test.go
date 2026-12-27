@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -112,6 +113,9 @@ func TestPagesKeepsThePageOfABrokenRecord(t *testing.T) {
 }
 
 func TestPagesSaysWhenItStoppedPartWay(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a folder that refuses writes")
+	}
 	w := pagesWorkspace(t)
 	two := filepath.Join(w.Root, "initiatives", "two")
 	require.NoError(t, os.Chmod(two, 0o555))

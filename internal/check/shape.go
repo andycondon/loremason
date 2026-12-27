@@ -163,7 +163,7 @@ func missing(fl failure, names []string) string {
 	if len(fl.at) > 0 {
 		where = fmt.Sprintf(" in `%s`", fl.at)
 	}
-	return fmt.Sprintf("%s %s missing%s", andList(quoted), verb, where)
+	return fmt.Sprintf("%s %s missing%s", words.AndList(quoted), verb, where)
 }
 
 func notAllowed(fl failure, k *kind.Enum) string {

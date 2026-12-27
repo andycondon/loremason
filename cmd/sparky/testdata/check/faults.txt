@@ -1,0 +1,14 @@
+$ sparky check board.kicad_sch
+exit 1
+--- stdout
+intended circuit  board.circuit.yaml
+
+line 4: C3 needs a BOM line, and it gives none; write the line's ID, such as `C3: bom_3k7m2q`
+line 7: U1's pins are written by name, and 3 is 1Y
+line 7: U1: the selected part's record has no pin 9Z
+line 8: R2.1 is given twice: on net SIGNAL (line 6) and again as unconnected; a pin goes in one place
+
+R2's pins aren't checked by name: bom_r2r2r2 has no selected part
+
+result: 4 faults in the intended circuit; the drawing wasn't compared with it or with the records, and will be once they are fixed
+--- stderr

@@ -110,7 +110,10 @@ These work in any git repo, with or without a workspace. `foreman docs check` ne
 | Name | What it's for |
 |---|---|
 | `sparky margin` | Calculate the voltage and current margins [along a chain](margin-checks.md) |
+| `sparky check` | Check a board's intended circuit (`<board>.circuit.yaml`) against the records, and its drawing against both, with `kicad-cli`. `--swap` also says whether a part swap is finished |
+| `sparky accept` | Show the drawing's changes to that file, and write them once you type yes in a terminal. Claude can only see the changes. A new part needs `--line part=line` |
 | `sparky:review-design` | "Review the design in chain_7k3m9q" |
+| `sparky:swap-part` | "Swap the new buffer into the board", once you've selected the part. Claude is told to leave the result uncommitted for you to review |
 
 ## Commands you rarely need
 

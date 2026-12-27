@@ -1,0 +1,10 @@
+$ sparky accept board.kicad_sch
+exit 1
+--- stdout
+intended circuit  board.circuit.yaml
+
+nothing can be accepted yet:
+R11 is new, and needs a line of the bill of materials
+
+give a new part its BOM line with --line, as in --line R11=<BOM line>
+--- stderr

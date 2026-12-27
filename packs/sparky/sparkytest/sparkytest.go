@@ -1,4 +1,5 @@
-// Package sparkytest gives sparky's tests their registry.
+// Package sparkytest gives sparky's tests their registry, and stand-ins for
+// KiCad's command-line program and for git.
 package sparkytest
 
 import (

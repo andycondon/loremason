@@ -84,9 +84,9 @@ flowchart BT
   end
   subgraph sparky["sparky"]
     direction LR
-    splugin["<b>sparky plugin</b><br/>a checklist for<br/>reviewing designs"]:::agent
+    splugin["<b>sparky plugin</b><br/>skills to review<br/>a design, and to<br/>swap a part in a<br/>drawing and its<br/>intended circuit"]:::agent
     chain["<b>Record type</b><br/>chain, the path<br/>power takes"]:::mason
-    scmd["<b>sparky</b><br/>checks voltage<br/>along a chain"]:::mason
+    scmd["<b>sparky</b><br/>checks voltage<br/>along a chain,<br/>and a drawing<br/>against the part<br/>records and the<br/>intended circuit;<br/>writes the<br/>circuit once a<br/>person approves"]:::mason
   end
   fplugin -->|uses the reviewer| coreplugin
   splugin -->|uses the reviewer| coreplugin
@@ -98,6 +98,8 @@ flowchart BT
   style foreman fill:none,stroke:#888
   style sparky fill:none,stroke:#888
 ```
+
+The *intended circuit* says how a board should be wired.
 
 The arrows go one way. Both packs need the core, and the core's code in `internal/` never imports a pack's, which a lint rule enforces. `mason` also refuses to load a pack that redefines one of the core's record types.
 

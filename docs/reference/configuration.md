@@ -5,7 +5,7 @@ loremason reads its settings from three places:
 | Where | What it sets | Read by |
 |---|---|---|
 | [`.loremason/config.yaml`](#loremasonconfigyaml), in the workspace | Products, toolsets, GitHub and review settings | `mason` and `sparky` |
-| [Environment variables](#environment-variables) | The workspace, the session and who is working | `mason`, and one by `sparky` |
+| [Environment variables](#environment-variables) | The workspace, the session and who is working | `mason`, and some by `sparky` |
 | [`.loremason.yaml`](#loremasonyaml), at the top of any git repo | How that repo's docs are checked | `foreman docs check` |
 
 ## `.loremason/config.yaml`
@@ -101,7 +101,7 @@ The product has to be under `products` too. A toolset or tool that foreman doesn
 
 ## Environment variables
 
-`mason` reads all of these, `sparky` only the first, and `foreman` none.
+`mason` reads all of these, `sparky` the first and those named below the table, and `foreman` none.
 
 | Variable | What it sets | When unset |
 |---|---|---|
@@ -110,6 +110,8 @@ The product has to be under `products` too. A toolset or tool that foreman doesn
 | `CLAUDE_CODE_SESSION_ID` | The same, set by Claude Code | No session: ideas and tasks need `--part-of`, and findings and evidence stay unattached |
 | `LOREMASON_ACTOR` | Who is working, noted in the session and when a status is set. It can't contain spaces. `mason status --by` wins over it | Nobody is noted |
 | `LOREMASON_ISSUES_FETCH` | `on` or `off`, in place of `issues.fetch`. Most `mason` commands refuse any other value | `issues.fetch` decides |
+
+`sparky accept` takes no approval while any of these is set, even to nothing: `CLAUDE_CODE_SESSION_ID`, `CLAUDECODE`, `AI_AGENT`, `CODEX_SANDBOX`, `CODEX_SANDBOX_NETWORK_DISABLED`, `CURSOR_AGENT` and `GEMINI_CLI`.
 
 `mason` asks GitHub through the `gh` program, which uses its own login and settings.
 

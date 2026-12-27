@@ -12,12 +12,15 @@ An arrow means "imports". Blue marks the programs.
 flowchart TD
   foremancmd["<b>cmd/foreman</b><br/>tools for code<br/>and docs"]:::cmd
   mason["<b>cmd/mason</b><br/>the commands<br/>for records"]:::cmd
-  sparkycmd["<b>cmd/sparky</b><br/>the margin check"]:::cmd
+  sparkycmd["<b>cmd/sparky</b><br/>checks margins<br/>and drawings,<br/>accepts drawings"]:::cmd
   foreman["<b>packs/foreman</b><br/>issues, toolsets,<br/>build runs, docs"]
   subgraph sparky["packs/sparky"]
     direction LR
     schema["<b>schema</b><br/>the chain type"]
     margin["<b>margin</b><br/>its calculations"]
+    kicad["<b>kicad</b><br/>reads a KiCad<br/>drawing"]
+    circuit["<b>circuit</b><br/>the intended<br/>circuit, and<br/>its checks"]
+    kicad --> circuit
   end
   core["<b>the core</b><br/>internal/ (its code)<br/>and schema/ (its<br/>record types)"]
   foremancmd --> foreman
@@ -25,6 +28,8 @@ flowchart TD
   mason --> schema
   sparkycmd --> schema
   sparkycmd --> margin
+  sparkycmd --> kicad
+  sparkycmd --> circuit
   foreman --> core
   sparky --> core
   mason --> core
@@ -99,7 +104,7 @@ flowchart LR
 
 So the core's code never calls GitHub, and a test can put a stand-in at either interface.
 
-The adapters are `internal/vcs` for git, `internal/index` for SQLite, and foreman's `tracker/github`, `toolset/shell`, `gosymbols/goload`, `ctags` and `buildrun/gitrepo`. Two packages break the rule: `page` and `session` import `index`, and a comment in each leaves that for later.
+The adapters are `internal/vcs` for git, `internal/index` for SQLite, foreman's `tracker/github`, `toolset/shell`, `gosymbols/goload`, `ctags` and `buildrun/gitrepo`, and sparky's `kicad`, which runs `kicad-cli`. Two packages break the rule: `page` and `session` import `index`, and a comment in each leaves that for later.
 
 ## Where to look in the code
 
@@ -127,5 +132,7 @@ Start with `internal/graph/graph.go`, then `load.go` beside it, then `internal/c
 | `foreman docs` | `foreman/docscheck`, `foreman/repoprofile` |
 | `foreman`'s lists of symbols, and its code lookup | `foreman/gosymbols`, `foreman/ctags`, `foreman/mcpfilter` |
 | The margin check | `sparky/margin`, `sparky/schema` |
+| `sparky check`, with its part swap, and `sparky accept` | `sparky/circuit` |
+| How a KiCad drawing is read | `sparky/kicad` |
 
 `cmd/mason/foreman.go` and `cmd/mason/provider.go` join foreman to `mason`, and `cmd/mason/types.go` adds the record types.

@@ -1,6 +1,9 @@
 package check
 
-import "github.com/andycondon/loremason/internal/graph"
+import (
+	"github.com/andycondon/loremason/internal/graph"
+	"github.com/andycondon/loremason/internal/words"
+)
 
 // statusFrom checks a record whose type takes its status from another
 // (Type.StatusFrom, read through graph.Node.HeldStatus): a stored status in
@@ -20,7 +23,7 @@ func (c *checker) statusFrom(f *graph.File) {
 			ids[i] = s.ID
 		}
 		c.ds.Errorf(f.At(n.Fields.KeyLine(from.Edge)), "%s takes its status from one record, but `%s` leads to %d: %s; keep one",
-			n.ID, from.Edge, len(src), andList(ids))
+			n.ID, from.Edge, len(src), words.AndList(ids))
 	}
 	h := n.HeldStatus()
 	if !h.StoredInForce() {

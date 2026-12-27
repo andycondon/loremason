@@ -1,0 +1,14 @@
+$ sparky accept board.kicad_sch --line R11=bom_r2r2r2
+exit 0
+--- stdout
+intended circuit  board.circuit.yaml
+
+what accepting the drawing would change:
+give R2 value 10k in place of 4k7
+add R11 on BOM line bom_r2r2r2 ("A line"), with the value 330
+net SIGNAL: gain R11.1
+
+Everything shown is accepted at once, so a slip made in the same drawing would be
+written too. Type yes to write these changes: 
+wrote board.circuit.yaml; now run `sparky check board.kicad_sch`
+--- stderr

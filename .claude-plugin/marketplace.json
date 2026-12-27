@@ -15,7 +15,7 @@
     {
       "name": "sparky",
       "source": "./plugins/sparky",
-      "description": "The sparky pack for loremason: review an electrical design for cited values and worst-case limits."
+      "description": "The sparky pack for loremason: review an electrical design for cited values and worst-case limits, and swap a selected part into a KiCad drawing and its intended circuit."
     }
   ]
 }

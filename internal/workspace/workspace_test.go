@@ -436,6 +436,24 @@ func TestReviewCommand(t *testing.T) {
 	}
 }
 
+func TestShellQuote(t *testing.T) {
+	for name, tc := range map[string]struct{ in, want string }{
+		"plain path":           {"/work/ws/board.kicad_sch", "/work/ws/board.kicad_sch"},
+		"space":                {"my board", "'my board'"},
+		"dollar":               {"rev$2", "'rev$2'"},
+		"backtick":             {"a`b", "'a`b'"},
+		"command substitution": {"$(id)", "'$(id)'"},
+		"double quote":         {`a"b`, `'a"b'`},
+		"single quote":         {"it's", `'it'\''s'`},
+		"star":                 {"*.kicad_sch", "'*.kicad_sch'"},
+		"empty":                {"", "''"},
+	} {
+		if got := ShellQuote(tc.in); got != tc.want {
+			t.Errorf("%s: got %s, want %s", name, got, tc.want)
+		}
+	}
+}
+
 func TestReviewCommandNeedsTheSetting(t *testing.T) {
 	for _, review := range []string{"", "  "} {
 		w := &Workspace{Root: "/w", Config: Config{Review: review}}

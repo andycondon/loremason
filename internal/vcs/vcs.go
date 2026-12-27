@@ -1,4 +1,5 @@
-// Package vcs asks git about a workspace's files.
+// Package vcs asks git about a workspace's files, and about a board's file in
+// whichever repository that file is in.
 package vcs
 
 import (
@@ -106,4 +107,59 @@ func MainCheckout(root string) (dir string, ok bool) {
 		return "", false
 	}
 	return filepath.Join(filepath.Dir(commonDir), prefix), true
+}
+
+// Committed is a file's text as the commit at HEAD holds it, and the commit
+// that last changed the file.
+type Committed struct {
+	Text    []byte
+	Hash    string // short
+	Date    string // the author's date, YYYY-MM-DD
+	Author  string
+	Subject string
+}
+
+// LastCommitted reads the file at path as last committed, byte for byte, in the
+// repository that the file is in. What is staged or only on disk doesn't
+// count. It changes nothing in the repository.
+func LastCommitted(path string) (Committed, error) {
+	if _, err := exec.LookPath("git"); err != nil {
+		return Committed{}, errors.New("git isn't installed, or isn't on the PATH")
+	}
+	dir, name := filepath.Dir(path), filepath.Base(path)
+	git := func(args ...string) ([]byte, error) {
+		cmd := exec.Command("git", append([]string{"-C", dir, "--literal-pathspecs"}, args...)...)
+		// GIT_DIR and the like, which a git hook sets, would have git ask
+		// another repository than the file's.
+		cmd.Env = slices.DeleteFunc(cmd.Environ(), func(v string) bool {
+			key, _, _ := strings.Cut(v, "=")
+			switch key {
+			case "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_NAMESPACE":
+				return true
+			}
+			return false
+		})
+		out, err := cmd.Output()
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			err = errors.New(strings.TrimSpace(string(exit.Stderr)))
+		}
+		return out, err
+	}
+	if _, err := git("rev-parse", "--git-dir"); err != nil {
+		return Committed{}, fmt.Errorf("%s isn't in a git repository: %w", path, err)
+	}
+	text, err := git("cat-file", "blob", "HEAD:./"+name)
+	if err != nil {
+		return Committed{}, fmt.Errorf("%s isn't committed: %w", path, err)
+	}
+	log, err := git("log", "-1", "--no-show-signature", "--date=short", "--format=%h%x00%ad%x00%an%x00%s", "HEAD", "--", name)
+	if err != nil {
+		return Committed{}, fmt.Errorf("read the commit that last changed %s: %w", path, err)
+	}
+	fields := strings.Split(strings.TrimSuffix(string(log), "\n"), "\x00")
+	if len(fields) != 4 {
+		return Committed{}, fmt.Errorf("read the commit that last changed %s: git gave %q", path, log)
+	}
+	return Committed{Text: text, Hash: fields[0], Date: fields[1], Author: fields[2], Subject: fields[3]}, nil
 }

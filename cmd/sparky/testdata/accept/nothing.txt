@@ -1,0 +1,7 @@
+$ sparky accept board.kicad_sch
+exit 0
+--- stdout
+intended circuit  board.circuit.yaml
+
+nothing to accept: the drawing already matches the intended circuit
+--- stderr
