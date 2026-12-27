@@ -8,20 +8,22 @@ In our made-up example, an adapter feeds a buffer, a chip that needs at least 4.
 
 ### From a PDF to a part record
 
-Claude is told to file the PDF, then run three *agents*, one after the other. Yellow is for agents, blue for a command and orange for a person.
+Claude is told to file the PDF, then run four *agents*, one after the other. Yellow is for agents, blue for a command and orange for a person.
 
 ```mermaid
 flowchart TD
   pdf[("PDF")]
   extract["<b>Extract</b><br/>reads the PDF"]:::agent
   mark["<b>Claude</b><br/>records the sheet's<br/>decimal marker"]:::agent
+  complete["<b>Complete</b><br/>reads the PDF again<br/>for what was missed"]:::agent
   write["<b>Write</b><br/>isn't given the PDF"]:::agent
   part[("Part record")]
   validate["<b>mason validate</b><br/>checks the form,<br/>not the numbers"]:::mason
   spot["<b>Spot check</b><br/>compares a sample<br/>with the PDF"]:::agent
   claude["<b>Claude</b><br/>settles it from<br/>the PDF page,<br/>or holds it"]:::agent
   user["<b>The user</b><br/>is asked about each<br/>held number"]:::person
-  pdf --> extract --> mark -->|"temporary file<br/>of values"| write --> part
+  pdf --> extract --> mark -->|"temporary file<br/>of values"| complete --> write --> part
+  pdf --> complete
   part --> validate
   part --> spot
   pdf --> spot
@@ -33,9 +35,9 @@ flowchart TD
   classDef person fill:#ffd8a8,stroke:#e8590c,color:#1a1a1a
 ```
 
-The writer isn't given the PDF, so that the record holds only what was extracted. The spot check isn't given the first agent's notes, so that it reads the page for itself. These are instructions: both agents could open any file.
+The writer isn't given the PDF, so that the record holds only what was extracted. The second reader gets the first one's file, to add what isn't there. The spot check isn't given the readers' notes, so that it reads the page for itself. These are instructions: the agents could open any file.
 
-The spot check is told to look at every value the first agent was unsure of, and at least eight others. No agent reads the rest again.
+The spot check is told to look at every value the readers were unsure of, and at least eight others. The rest get no independent check. When a part is read again, Claude is told to compare the new record with the old one first, so that what it puts back can be sampled.
 
 Claude is told to record the sheet's *decimal marker*, a point or a comma, on the PDF's own record. A number that can still be read two ways is *held*, as in `1,250? V (unsettled)`. A check that cites it can't pass until it's settled.
 
