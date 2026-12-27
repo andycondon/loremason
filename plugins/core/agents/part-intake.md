@@ -28,7 +28,7 @@ Write nothing in the workspace. Your only output is the extraction file, in your
 
 ### What to read
 
-Find these sections first, through the table of contents or by searching the text: absolute maximum ratings; recommended operating conditions; electrical characteristics; thermal data; pin configuration and functions; package, dimensions and footprint; application notes on unused pins, power up and bypassing; ordering information and device status; errata and revision history. When the brief says what the values are needed for, read those first.
+Find these sections first, through the table of contents or by searching the text: absolute maximum ratings; recommended operating conditions; electrical characteristics; thermal data; pin configuration and functions; package, dimensions and footprint; application notes on unused pins, power up and bypassing; ordering information and device status; errata and revision history. When the brief says what the values are needed for, read those first. That only guides what you read first: never write it in the extraction file.
 
 On a long sheet (over about 100 pages), read the sections above and the chapters the brief names, and list in `not_read` what you left. Don't read every page.
 
