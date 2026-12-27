@@ -56,7 +56,7 @@ elements:
 
 **A part record's number** needs `rating`, the row's Item. Copy the row's condition, if any, into `condition`, and into `accepts` to say your design meets it (sparky doesn't check). Put quotes around a condition with a comma. sparky ignores Value column notes like "falls to 3 A above 70 °C".
 
-**Any other number** needs a `source`, and must be the worst case: the lowest voltage the supply gives or the chip works at, the highest resistance or drop. sparky doesn't check this.
+**Any other number** needs a `source`, and must be the worst case: the lowest voltage (nearest zero on a negative rail) the supply gives or the chip works at, the highest resistance or drop. sparky doesn't check this.
 
 ## Run the check
 
@@ -72,7 +72,7 @@ Any margin from zero up passes; decide whether yours is enough. [Other results](
 
 - **`short`**: too little voltage arrives or too much current flows. Change the design.
 - **`not checked`**: a number is missing or can't be used. A `NOT CHECKED` line says why.
-- **`pass, with 1 warning`**: a part record's number has no label. Find out if it's the worst case.
+- **`pass, with 1 warning`**: check by hand what each `WARNING` line describes.
 
 ## What a pass doesn't say
 

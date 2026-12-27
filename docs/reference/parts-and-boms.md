@@ -39,6 +39,10 @@ You can edit a part without `mason revise`. Nothing then lists the designs that 
 
 The labels are `min`, `typ`, `nom`, `max` and `unlabelled`. Use the one the datasheet gives, and never guess `typ`. The template that `mason new part` writes has the full rule. Keep the Item, Value and Condition headings, because [the margin check](margin-checks.md) reads them.
 
+Write the number in every value, wherever it stands in the record, in digits, with a point for decimals, nothing between groups of digits and no exponent: `1250 V`, `0.125 A`. Don't copy `1,250 V` or `1.5×10^3 ohm` as printed: sparky, which runs the margin check, doesn't read such a number. Keep the unit as printed.
+
+If you can't tell whether a printed `1,250 V` means 1250 V or 1.25 V, don't guess. Copy the number with a `?` after its digits, as in `min 1,250? V (unsettled)`, and put `check` under Read from. Give both readings under `## Extraction`. sparky doesn't read this number either, until you settle it and rewrite it.
+
 ## Held files
 
 A *held file* is a file, such as a datasheet, whose checksum loremason keeps so that it can notice a change. Its record is an artifact:
@@ -49,6 +53,7 @@ A *held file* is a file, such as a datasheet, whose checksum loremason keeps so 
 | `path` | the file's path from the workspace's top folder, or `<product>:<path>` |
 | `url` | where it came from, or `""` |
 | `sha256` | the checksum, which `mason rehash` writes |
+| `conventions` | how the file writes decimals: `{decimal_marker: point}` or `{decimal_marker: comma}`. Leave it out if that isn't clear. Part intake fills it in, and reads the file's other parts by it. |
 
 - **Folder:** datasheets go in `datasheets/`, unless the workspace's `CLAUDE.md` names another.
 - **Name:** `<manufacturer>-<part or series>.pdf`, in lowercase with hyphens.
@@ -67,8 +72,9 @@ To file one:
 A new version replaces the old file, under the same record. Don't keep both. `mason validate` warns when a held file is missing, can't be read or has changed.
 
 1. Run `mason rehash <artifact> -m "<why>"`. `mason stale` then lists each part that links to it.
-2. Read the part's values again, and correct the record.
-3. Run `mason recheck <part> <artifact> -m "<why>"`, then `mason sync`.
+2. Remove `conventions` from the artifact, if it's there. It describes the old file, and part intake would read the new one by it.
+3. Read the part's values again, and correct the record.
+4. Run `mason recheck <part> <artifact> -m "<why>"`, then `mason sync`.
 
 Beliefs that rest on the old file aren't listed. Find their evidence with `mason show <artifact>`, and check them yourself.
 

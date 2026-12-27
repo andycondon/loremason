@@ -1,0 +1,1 @@
+graph/chain/chain_000001.md:9: error: `elements[1].other_rail` points at `part_000001`, which is of type part; it must point at chain

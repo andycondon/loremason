@@ -1,0 +1,15 @@
+$ sparky margin chain_c1c1c1
+exit 1
+--- stdout
+chain_c1c1c1  chain  -  Positive rail
+current  20 mA
+
+  e1  supply  Rail    5 V  stated: bench measurement  current 20 mA
+  e2  series  Cable   drop 300 mV (stated: bench measurement)  leaves 4.7 V  current 20 mA
+  e3  load    Op-amp  4.7 V reaches it  9.4 V in total reaches it  needs 10 V (Supply voltage, part_a1b2c3)  margin -600 mV  current 20 mA
+      SHORT: e3 (Op-amp): 9.4 V in total reaches it, below the 10 V it needs in total, short by 600 mV
+      WARNING: e3 (Op-amp) gives only `total`, so nothing checked each rail's own limit: if the part has one, give it as the load's `voltage`
+      WARNING: e3 (Op-amp): the other rail's chain, chain_n1n1n1, has warnings, and this total rests on its numbers: look at them with `sparky margin chain_n1n1n1`
+
+result: short at e3 (Op-amp), with 2 warnings
+--- stderr

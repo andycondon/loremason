@@ -1,0 +1,4 @@
+graph/artifact/art_000003.md:6: error: `conventions.decimal_marker` is `dot`; it must be one of point, comma
+graph/artifact/art_000004.md:6: error: unknown field `language` in `conventions`; known fields are decimal_marker
+graph/artifact/art_000006.md:5: error: `conventions` is text; it must be a map of how the document writes numbers
+graph/artifact/art_000007.md:6: error: `conventions.decimal_marker` is empty; it must be one of point, comma

@@ -1,0 +1,12 @@
+$ sparky margin chain_c1c1c1
+exit 0
+--- stdout
+chain_c1c1c1  chain  -  Positive rail
+current  20 mA
+
+  e1  supply  Rail    12 V  stated: bench measurement  current 20 mA
+  e2  series  Cable   drop 500 mV (stated: bench measurement)  leaves 11.5 V  current 20 mA
+  e3  load    Op-amp  11.5 V reaches it  needs 4 V (stated: datasheet)  margin 7.5 V  23 V in total reaches it  needs 10 V (Supply voltage, part_a1b2c3)  margin 13 V  current 20 mA
+
+result: pass
+--- stderr

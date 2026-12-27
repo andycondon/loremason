@@ -4,33 +4,40 @@ loremason keeps the numbers from a datasheet in a *part record*, a markdown file
 
 ## How it works
 
-Our example is a made-up circuit. An adapter feeds a buffer, a small chip that needs at least 4.5 V. The current goes through a jack, the socket the adapter plugs into, and then a cable. Both resist the current, so some voltage is lost on the way.
+In our made-up example, an adapter feeds a buffer, a chip that needs at least 4.5 V. The current goes through a jack, the socket the adapter plugs into, and then a cable. Both resist the current, so some voltage is lost on the way.
 
 ### From a PDF to a part record
 
-Claude is told to file the PDF in the workspace, then run three *agents*, one after the other. Yellow is for agents and blue for a command.
+Claude is told to file the PDF, then run three *agents*, one after the other. Yellow is for agents, blue for a command and orange for a person.
 
 ```mermaid
 flowchart TD
   pdf[("PDF")]
   extract["<b>Extract</b><br/>reads the PDF"]:::agent
+  mark["<b>Claude</b><br/>records the sheet's<br/>decimal marker"]:::agent
   write["<b>Write</b><br/>isn't given the PDF"]:::agent
   part[("Part record")]
   validate["<b>mason validate</b><br/>checks the form,<br/>not the numbers"]:::mason
   spot["<b>Spot check</b><br/>compares a sample<br/>with the PDF"]:::agent
-  claude["<b>Claude</b><br/>settles it from<br/>the PDF page"]:::agent
-  pdf --> extract -->|"temporary file<br/>of values"| write --> part
+  claude["<b>Claude</b><br/>settles it from<br/>the PDF page,<br/>or holds it"]:::agent
+  user["<b>The user</b><br/>is asked about each<br/>held number"]:::person
+  pdf --> extract --> mark -->|"temporary file<br/>of values"| write --> part
   part --> validate
   part --> spot
   pdf --> spot
   spot -->|"what differs"| claude
+  claude -->|"if held"| user
+  part -->|"if held"| user
   classDef agent fill:#ffe9bf,stroke:#b37400,color:#111
   classDef mason fill:#cfe3ff,stroke:#2f6db5,color:#111
+  classDef person fill:#ffd8a8,stroke:#e8590c,color:#1a1a1a
 ```
 
-The writer isn't given the PDF, so that the record holds only what was extracted. The spot check isn't given the first agent's notes, so that it reads the page for itself. These are instructions: both agents have tools that could open any file.
+The writer isn't given the PDF, so that the record holds only what was extracted. The spot check isn't given the first agent's notes, so that it reads the page for itself. These are instructions: both agents could open any file.
 
 The spot check is told to look at every value the first agent was unsure of, and at least eight others. No agent reads the rest again.
+
+Claude is told to record the sheet's *decimal marker*, a point or a comma, on the PDF's own record. A number that can still be read two ways is *held*, as in `1,250? V (unsettled)`. A check that cites it can't pass until it's settled.
 
 This is the jack's row in the record:
 
@@ -40,7 +47,7 @@ This is the jack's row in the record:
 
 30 mΩ is 30 thousandths of an ohm, the unit of resistance. `max` is the label the datasheet gives the number. Sheets often print a typical value beside the maximum, and the jack you buy may be worse than typical. A number with no label is written as `unlabelled`.
 
-`Page` counts from the start of the PDF, as a viewer does. The number printed on the page often differs. `Read from` is `text`, `image` for a picture of the page, or `check` if the agent was unsure.
+`Page` counts from the start of the PDF, as a viewer does. `Read from` is `text`, `image` for a picture of the page, or `check` if the agent was unsure.
 
 No program compares the row with the PDF. We emptied `Page` and changed `text` to `check`, and `mason validate` and `sparky margin` both accepted it.
 
@@ -56,14 +63,14 @@ A *chain* record lists what the current passes through, in order. This is the ja
   resistance: {value: 30 mohm, rating: Contact resistance, condition: 25 °C}
 ```
 
-`rating` and `condition` name a row in the part record, and sparky looks it up. A number can have a `source` instead, which is any text. Orange marks what is left to a person.
+`rating` and `condition` name a row in the part record, and sparky looks it up. A number can have a `source` instead, which is any text.
 
 ```mermaid
 flowchart TD
   start(["Does the number name a row or a source?"])
   row(["Is there a row with that item, condition and number?"])
   accepts(["Does the chain accept the condition, if there is one?<br/>Does the design meet it?"]):::person
-  label(["Is it labelled as the worst case?"])
+  label(["Does the row give it as the worst case?"])
   source["Used as it is.<br/>Is it true, and the worst case?"]:::person
   used["Used.<br/>Is it the right row, and read correctly?"]:::person
   warn["Used, with a warning.<br/>Is it the worst case?"]:::person
@@ -73,22 +80,22 @@ flowchart TD
   row -->|yes| accepts
   accepts -->|yes| label
   label -->|yes| used
-  label -->|unlabelled| warn
+  label -->|"unlabelled, or its<br/>sign leaves doubt"| warn
   row -->|no| no
   accepts -->|no| no
-  label -->|"typical, or<br/>the wrong end"| no
+  label -->|"typical, or the wrong<br/>end by label or size"| no
   classDef person fill:#ffd8a8,stroke:#e8590c,color:#1a1a1a
 ```
 
-The worst case is the maximum for a resistance, a voltage drop or a current rating, and the minimum for a voltage. The number has to be written as in the row, in the same unit and size: `0.03 ohm` doesn't match `30 mΩ`.
+The worst case is the maximum for a resistance, a voltage drop or a current rating, and the minimum for a voltage. Both go by size, the distance from zero: in `min -5.5 V, max -4.5 V`, the minimum is -4.5 V, whatever the labels say. A lone `max -4.5 V` [leaves doubt](../reference/margin-checks.md#which-label-each-number-needs) about which end it is, and `min -5 A, max 5 A` about which end is the limit.
 
-The chain accepts a condition by listing it under `accepts`. Whether the design meets it is for a person to judge.
+The number needs the row's sign, unit and prefix: `0.03 ohm` doesn't match `30 mΩ`, and `0.3 V` doesn't match `min -0.3 V`.
 
-sparky can't tell whether the row is the right one, and it ignores notes beside the number, such as "falls to 3 A above 70 °C". It also ignores a minus sign in the row. A chip's absolute maximum ratings might say `min -0.3 V`. We cited that as the buffer's lowest voltage, written `0.3 V`, and the check passed.
+The chain accepts a condition by listing it under `accepts`. sparky ignores notes beside the number, such as "falls to 3 A above 70 °C".
 
 ### What is calculated
 
-The voltage lost in a resistance is the resistance times the current. At 4 A, the jack loses 0.03 × 4 = 0.12 V. sparky takes each loss from the voltage before it.
+The voltage lost in a resistance is the resistance times the current. At 4 A, the jack loses 0.03 × 4 = 0.12 V.
 
 ```mermaid
 flowchart LR
@@ -102,7 +109,7 @@ flowchart LR
 
 What is left over is the *margin*. Zero or more passes.
 
-The chain gives the cable's loss in volts, so sparky doesn't work it out from the current. At 6 A it still takes off 0.11 V, though a real cable would lose more.
+The cable's loss is given in volts, so at 6 A sparky still takes off 0.11 V, though a real cable would lose more.
 
 sparky also compares the chain's current with each current rating it's given. At 6 A, the result is (shortened):
 
@@ -122,7 +129,7 @@ If the row said that the jack's number was typical, sparky wouldn't use it. The 
 
 sparky compares the buffer only with its lowest voltage. With a 12 V adapter, 11.77 V reaches it and the check passes. That would destroy many 5 V chips.
 
-Each chain is checked alone. Two chains of 3 A can both pass on one 5 A adapter. Heat, and short dips or spikes, aren't considered at all.
+Each chain is checked alone, except for a load's [`total`](../reference/margin-checks.md), what its part needs across a positive and a negative supply. sparky adds what reaches it on both supplies' chains, by size. If the other chain doesn't pass, its own totals aside, the total is `not checked`. Two chains of 3 A can both pass on one 5 A adapter. Heat, and short dips or spikes, aren't considered.
 
 ### When the datasheet changes
 
@@ -132,4 +139,4 @@ It never lists the chain, and `mason validate` doesn't run the margin check. `sp
 
 ## Where to look in the code
 
-Start with `Check` in `packs/sparky/margin/check.go`. `quantity.go` beside it reads numbers and labels, and `cmd/sparky/margin.go` prints the report. The steps for a datasheet are in `plugins/core/skills/part-intake/SKILL.md`, and its agents in `plugins/core/agents/`. The example is adapted from `cmd/sparky/margin_test.go`.
+Start with `Check` in `packs/sparky/margin/check.go`. `quantity.go` beside it reads numbers and labels, and `cmd/sparky/margin.go` prints the report. The steps for a datasheet are in `plugins/core/skills/part-intake/SKILL.md`, and its agents in `plugins/core/agents/`.

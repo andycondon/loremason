@@ -47,14 +47,18 @@ func notChecked(texts []string) []Problem {
 
 // Step is one element's result.
 type Step struct {
-	Element  Element
-	In       *Quantity // the voltage reaching it (a supply's own voltage); nil when it isn't known
-	Current  *Quantity // the chain's current, when it parses
-	Rating   *Quantity // its current rating, when it has a usable one
-	Drop     *Quantity // a series element's drop
-	How      string    // the values as written: "30 mohm × 4 A; Contact resistance, part_x", or "stated: <source>"
-	Out      *Quantity // the voltage after a series element
-	Margin   *Quantity // a load's In less its lowest voltage
+	Element     Element
+	In          *Quantity // the voltage reaching it (a supply's own voltage); nil when it isn't known
+	Current     *Quantity // the chain's current, when it parses
+	Rating      *Quantity // its current rating, when it has a usable one, with the sign the chain gives
+	Drop        *Quantity // a series element's drop, with the sign the chain gives
+	How         string    // the values as written: "30 mohm × 4 A; Contact resistance, part_x", or "stated: <source>"
+	Out         *Quantity // the voltage after a series element: In brought closer to zero by the drop, never past it
+	Margin      *Quantity // the size of a load's In less the size of its lowest voltage: spare is positive on either rail
+	Total       *Quantity // what reaches the part on both rails, added by size; nil when not added up
+	TotalMargin *Quantity // Total less what the part needs; nil when Total is
+	TotalHow    string    // where the needed total comes from, written as How is
+
 	Status   Status    // NotChecked when any problem is, or the role is unknown; else Short when any is; else Pass
 	Problems []Problem // why it is short or not checked
 	Warnings []string  // what to check by hand; a warning never changes the status
@@ -77,9 +81,16 @@ func (r Report) Warnings() int {
 	return n
 }
 
-// Check computes the chain. It reads only records: the chain and the part
-// records its elements link to.
-func Check(c Chain) Report {
+// Check computes the chain. It reads only records: the chain, the part records
+// its elements link to, and the chains in Linked.
+func Check(c Chain) Report { return checkWith(c, true) }
+
+// checkWith is Check. totals false judges the chain as the other rail's (see
+// total.go): every load's total is left out of its problems and figures, but not
+// out of its warnings, and no warning is added about the chains its loads link
+// to. Those loads usually link back to the chain Check was asked about, and a
+// chain's own warnings don't come back to it through the other rail.
+func checkWith(c Chain, totals bool) Report {
 	r := Report{Chain: c}
 	r.Problems = notChecked(orderProblems(c))
 	cur, problems := currentOf(c)
@@ -87,8 +98,11 @@ func Check(c Chain) Report {
 	var in *Quantity // the voltage reaching the next element
 	for i := range c.Elements {
 		var s Step
-		s, in = stepOf(c, i, in, cur)
+		s, in = stepOf(c, i, in, cur, totals)
 		r.Steps = append(r.Steps, s)
+	}
+	if totals {
+		warnOfOtherRails(c, r.Steps)
 	}
 	r.Result = resultOf(r)
 	return r
@@ -130,18 +144,23 @@ func orderProblems(c Chain) []string {
 var takes = map[Role][]string{
 	Supply: {fieldVoltage, fieldCurrentRating},
 	Series: {fieldResistance, fieldDrop, fieldCurrentRating},
-	Load:   {fieldVoltage},
+	Load:   {fieldVoltage, fieldTotal},
 }
 
 // needs says what is missing, not taken or unusable among the element's
 // values. An element with no known role has none: the order check names it.
-func needs(e Element) []string {
+// totals false leaves a load's total unjudged, though it still counts as given.
+func needs(e Element, totals bool) []string {
 	name := e.Name()
 	var out []string
 	switch e.Role {
-	case Supply, Load:
+	case Supply:
 		if e.Voltage == nil {
 			out = append(out, fmt.Sprintf("%s needs `%s`", name, fieldVoltage))
+		}
+	case Load:
+		if e.Voltage == nil && e.Total == nil {
+			out = append(out, fmt.Sprintf("%s needs `%s` or `%s`", name, fieldVoltage, fieldTotal))
 		}
 	case Series:
 		switch {
@@ -151,7 +170,7 @@ func needs(e Element) []string {
 			out = append(out, fmt.Sprintf("%s has both `%s` and `%s`; give one", name, fieldResistance, fieldDrop))
 		}
 	}
-	for _, c := range e.Given() {
+	for _, c := range judged(e, totals) {
 		if !slices.Contains(takes[e.Role], c.Field) {
 			if e.Role != 0 {
 				out = append(out, fmt.Sprintf("%s is a %s, which takes no `%s`", name, e.Role, c.Field))
@@ -162,22 +181,39 @@ func needs(e Element) []string {
 			out = append(out, p)
 		}
 	}
+	if e.OtherRail != nil && e.Role != Load && e.Role != 0 {
+		out = append(out, fmt.Sprintf("%s is a %s, which takes no `%s`", name, e.Role, fieldOtherRail))
+	}
 	return out
 }
 
+// judged returns the values of e to judge, in the order of Given: all of them,
+// but a load's total only when totals is true. It doesn't bound the warnings,
+// which stepOf takes from every value.
+func judged(e Element, totals bool) []*Cited {
+	given := e.Given()
+	if totals || e.Role != Load {
+		return given
+	}
+	return slices.DeleteFunc(given, func(c *Cited) bool { return c == e.Total })
+}
+
 // valueProblem says why a value can't be used: it doesn't parse, it is in the
-// wrong unit, or it is below zero (or zero, where zero is refused). subject
-// names it in the message.
+// wrong unit, it is a resistance, total or the chain's current below zero, or it
+// is zero where zero is refused. A voltage, drop or current rating may be
+// negative. subject names it in the message.
 func valueProblem(subject string, c *Cited) string {
 	switch {
 	case c.Err != nil:
 		return fmt.Sprintf("%s: %v", subject, c.Err)
 	case c.Quantity.Unit != fieldUnit(c.Field):
 		return fmt.Sprintf("%s is %s, not in %s", subject, c.Raw, fieldUnit(c.Field).symbol())
-	case c.Quantity.Value < 0:
+	case c.Quantity.Value < 0 && (c.Field == fieldResistance || c.Field == fieldCurrent):
 		return fmt.Sprintf("%s is %s, below zero", subject, c.Raw)
-	case c.Quantity.Value == 0 && (c.Field == fieldVoltage || c.Field == fieldCurrentRating || c.Field == fieldCurrent):
+	case c.Quantity.Value <= 0 && (c.Field == fieldCurrent || c.Field == fieldTotal):
 		return fmt.Sprintf("%s is %s; it must be above zero", subject, c.Raw)
+	case c.Quantity.Value == 0 && (c.Field == fieldVoltage || c.Field == fieldCurrentRating):
+		return fmt.Sprintf("%s is %s; it can't be zero", subject, c.Raw)
 	}
 	return ""
 }
@@ -186,8 +222,7 @@ func valueProblem(subject string, c *Cited) string {
 func valueSubject(name string, c *Cited) string { return fmt.Sprintf("`%s` of %s", c.Field, name) }
 
 // usable returns the value's quantity when the element's role takes the field
-// and the value has no problem and wasn't refused for its label; nil
-// otherwise.
+// and the value has no problem and wasn't refused; nil otherwise.
 func usable(e Element, c *Cited, cites citeSet) *Quantity {
 	if c == nil || !slices.Contains(takes[e.Role], c.Field) || unusable(c, cites) {
 		return nil
@@ -197,7 +232,7 @@ func usable(e Element, c *Cited, cites citeSet) *Quantity {
 }
 
 // unusable is the one home of "this value can't be used": it has a problem, or
-// its label is not the worst case for its use.
+// its citation was refused.
 func unusable(c *Cited, cites citeSet) bool {
 	return valueProblem("", c) != "" || cites[c].Refused
 }
@@ -214,11 +249,15 @@ func conditionName(s string) string {
 
 // citeResult is what checking one value's citation found. It is one of: a
 // Problem alone, which leaves the element not checked; a Problem with Refused,
-// which says the cited number's label is not the worst case for its use, so
-// the value is not used; or a Warning alone, which doesn't stop the check.
-// Refused blocks the voltage after the element, as a missing value does,
-// because a wrong label is a known non-worst value. A Problem without Refused
-// (a mismatch with the part) doesn't block it: it is likely a typo of a right
+// which says the cited number is not fit for its use (its label is not the
+// worst case, it is the wrong end by size of a negative rating, or it is a
+// total from a cell that also gives limits for each rail or has a voltage that
+// isn't read and may be a limit), so the value is not used; or a Warning alone,
+// which says the number may not be the worst case and doesn't stop the check.
+// Refused blocks the voltage after the element, as a missing value does, because
+// the cited number is known not to be the worst case or, for a total, can't be
+// told from one rail's limit. A Problem without Refused (a
+// mismatch with the part) doesn't block it: it is likely a typo of a right
 // value, and the value is still used.
 type citeResult struct {
 	Problem, Warning string
@@ -229,10 +268,13 @@ type citeResult struct {
 type citeSet map[*Cited]citeResult
 
 // worst is the label a cited value must have to be the worst case for its
-// field: the highest resistance, drop or current rating, and the lowest
-// voltage (a supply's lowest, a load's lowest supply).
+// field, by size (the distance from zero): the highest resistance, drop or
+// current rating, and the lowest voltage (a supply's lowest, a load's lowest
+// supply, on one rail or in total). A negative rating whose cell gives both its
+// ends is judged by size, whatever its labels say, and a drop or current rating
+// from a cell with ends on both sides of zero may not be it (see labelResult).
 func worst(field string) label {
-	if field == fieldVoltage {
+	if field == fieldVoltage || field == fieldTotal {
 		return labelMin
 	}
 	return labelMax
@@ -253,9 +295,11 @@ func citations(c Chain, e Element) citeSet {
 }
 
 // citation checks one value: rating or source, then the part's row, condition,
-// accepts and value, then the label of the number. It returns one of three
-// outcomes: a Problem (the first one found), a Refused Problem (the label is
-// not the worst case), or a Warning (the number has no label); the zero
+// accepts and value, then, for a total, the cell it comes from, then whether the
+// number is the worst case. It returns one of three outcomes: a Problem (the first one
+// found), a Refused Problem (a total's cell gives limits for each rail or has a
+// voltage that isn't read and may be a limit, or the number isn't the worst
+// case), or a Warning (the number may not be the worst case); the zero
 // citeResult when the value is fine.
 func citation(c Chain, e Element, v *Cited) citeResult {
 	el := e.Name()
@@ -309,49 +353,198 @@ func citation(c Chain, e Element, v *Cited) citeResult {
 	if v.Err != nil {
 		return citeResult{} // the value doesn't parse: the Needs check says so
 	}
-	problem, labels := holds(x, v, matching)
+	problem, found := holds(x, v, matching)
 	if problem != "" {
 		return citeResult{Problem: problem}
 	}
-	return labelResult(x, subject, v, labels)
-}
-
-// labelResult judges the labels a part's cells give a cited number. A number
-// that is also labelled with the worst case for its field is fine. If every
-// label is missing the number is used, with a warning to check it by hand;
-// otherwise it is refused.
-func labelResult(x, subject string, v *Cited, labels []label) citeResult {
-	need := worst(v.Field)
-	if slices.Contains(labels, need) {
-		return citeResult{}
-	}
-	var found []string
-	for _, l := range labels {
-		if l != unlabelled && !slices.Contains(found, l.String()) {
-			found = append(found, l.String())
+	if v.Field == fieldTotal {
+		if r := totalCellResult(x, subject, v, matching); r.Refused {
+			return r
 		}
 	}
-	if len(found) == 0 {
-		return citeResult{Warning: fmt.Sprintf("%s is %s, which %s gives in `%s` with no min, typ or max; the chain needs its %s: if the datasheet labels it %s, add `%s` to the cell (with `mason revise` if the part is sealed); otherwise state the value with `source:`", subject, v.Raw, x, v.Rating, need, need.word(), need.word())}
+	return labelResult(x, subject, v, found)
+}
+
+// verdictKind is what one cell says of a cited number. The kinds are declared in
+// the order that decides when several cells hold the number: the first one any
+// cell gives wins. So a number some cell surely gives as the worst case is fine;
+// else one with ends of mixed signs, or else in doubt, is warned of; else a cell
+// that says it isn't the worst case gets it refused; and only a number with no
+// label in every cell is used with a warning to check it by hand.
+type verdictKind int
+
+const (
+	sure        verdictKind = iota // the worst case for its field
+	mixedSigns                     // a cell with ends of mixed signs: either end may be the limit
+	inDoubt                        // it may not be the worst case
+	wrongBySize                    // the other end of a negative rating
+	wrongLabel                     // labelled as something else
+	noLabel
+)
+
+// verdict is one cellValue judged for a field.
+type verdict struct {
+	kind  verdictKind
+	label label  // what the number is instead, when wrongBySize or wrongLabel
+	other bool   // inDoubt or noLabel because of another negative number in the cell, so labelling this one can't settle it
+	cell  string // the cell that says so
+}
+
+// judge says what t's cell says of it as the cited number of field. A drop or
+// current rating from a cell with a negative and a positive end is mixedSigns,
+// whatever its label, unless it is a typ or nom. Elsewhere, where a cell gives
+// both ends of a negative rating, size decides which the number is, whatever its
+// label: the end nearest zero is the minimum, the other the maximum. Where only
+// the first of two ends is sure, the second is wrong by size when it is the wrong
+// end beside the first. Otherwise, where it gives no second end, a negative
+// voltage labelled min or max is in doubt, and so is a negative drop or current
+// rating labelled max in a cell with a negative min that isn't taken as its other
+// end. Otherwise the label decides.
+func judge(field string, cited float64, t cellValue) verdict {
+	need := worst(field)
+	// the end that is the worst case, what the other one is, and what says by
+	// size alone that a number isn't the worst case
+	wanted, other, beyond := atNearest, labelMax, pastFirst
+	if need == labelMax {
+		wanted, other, beyond = atFarthest, labelMin, shortOfFirst
 	}
-	return citeResult{Refused: true, Problem: fmt.Sprintf("%s is %s, which %s labels %s in `%s`; the chain needs its %s: cite the cell's %s, or state the value with `source:` saying why", subject, v.Raw, x, strings.Join(found, " and "), v.Rating, need, need)}
+	otherSide := negativeEnd
+	if cited < 0 {
+		otherSide = positiveEnd
+	}
+	l, minus := t.label, t.Number < 0
+	of := func(kind verdictKind) verdict { return verdict{kind: kind, cell: t.cell} }
+	insteadOf := func(kind verdictKind, l label) verdict { return verdict{kind: kind, label: l, cell: t.cell} }
+	another := func(kind verdictKind, has bool) verdict { return verdict{kind: kind, other: has, cell: t.cell} }
+	switch {
+	case (field == fieldDrop || field == fieldCurrentRating) && t.ends&otherSide != 0:
+		if l != labelTyp && l != labelNom {
+			return of(mixedSigns)
+		}
+		return insteadOf(wrongLabel, l)
+	case t.ends&(atNearest|atFarthest) != 0:
+		if t.ends&wanted != 0 {
+			return of(sure)
+		}
+		return insteadOf(wrongBySize, other)
+	case t.ends&beyond != 0:
+		return insteadOf(wrongBySize, other)
+	case minus && field == fieldVoltage && (l == labelMin || l == labelMax):
+		return another(inDoubt, t.ends&anotherNegative != 0)
+	case t.ends&leftOutMin != 0 && l == labelMax && need == labelMax:
+		return another(inDoubt, true)
+	case l == need:
+		return of(sure)
+	case l != unlabelled:
+		return insteadOf(wrongLabel, l)
+	case field == fieldVoltage:
+		return another(noLabel, t.ends&anotherNegative != 0)
+	}
+	return another(noLabel, need == labelMax && t.ends&leftOutMin != 0)
+}
+
+// labelResult judges a cited number by what each cell that holds it says of it
+// (see judge), and words the verdict that decides (see verdictKind). A refusal
+// for a label names every label found.
+func labelResult(x, subject string, v *Cited, found []cellValue) citeResult {
+	need := worst(v.Field)
+	decides := verdict{kind: noLabel}
+	var labels []string // what the number is instead of the worst case
+	var negative bool
+	for _, t := range found {
+		negative = negative || t.Number < 0
+		got := judge(v.Field, v.Quantity.Number, t)
+		// Of two alike, the one that tells of another negative number is worded.
+		if got.kind < decides.kind || got.kind == decides.kind && !decides.other {
+			decides = got
+		}
+		if (got.kind == wrongBySize || got.kind == wrongLabel) && !slices.Contains(labels, got.label.String()) {
+			labels = append(labels, got.label.String())
+		}
+	}
+	end := "nearest zero"
+	if need == labelMax {
+		end = "farthest from zero"
+	}
+	warning := func(format string, args ...any) citeResult {
+		head := fmt.Sprintf("%s is %s, which %s gives in `%s`", subject, v.Raw, x, v.Rating)
+		return citeResult{Warning: head + fmt.Sprintf(format, args...)}
+	}
+	refusal := func(format string, args ...any) citeResult {
+		head := fmt.Sprintf("%s is %s, which ", subject, v.Raw)
+		return citeResult{Refused: true, Problem: head + fmt.Sprintf(format, args...)}
+	}
+	switch {
+	case decides.kind == sure:
+		return citeResult{}
+	case decides.kind == mixedSigns:
+		return warning(" as `%s`, a cell with ends of mixed signs, so the other end may be the worst case: check the datasheet, then state the value with `source:`, or give each direction a row of its own, its limit labelled max, and cite that row (with `mason revise` if the part is sealed)", decides.cell)
+	case decides.other && (decides.kind == inDoubt || decides.kind == noLabel):
+		var rewrites string
+		if r := negativeRewrites(decides.cell, v.Quantity.Unit); r != nil {
+			rewrites = "; the cell has a number that isn't read: " + strings.Join(r, "; ")
+		}
+		return warning(" as `%s`, a cell with another negative number that isn't read as the rating's other end, so it may not be the rating's %s by size, the end %s: check the datasheet, and if it gives both ends, write the two alone as min and max, in the form `min -5.5 V, max -4.5 V`, with any condition in brackets after both (with `mason revise` if the part is sealed); otherwise state the value with `source:`%s", decides.cell, need, end, rewrites)
+	case decides.kind == inDoubt:
+		return warning(" with no second negative end, so it may not be the rating's %s by size, the end %s: check the datasheet, and if it gives both ends, write both in the cell, as min and max (with `mason revise` if the part is sealed); otherwise state the value with `source:`", need, end)
+	case decides.kind == noLabel && negative && v.Field == fieldVoltage:
+		return warning(" with no min, typ or max; the chain needs its %s by size, the end %s: if the datasheet gives both ends, write both in the cell, as min and max (with `mason revise` if the part is sealed); otherwise state the value with `source:`", need, end)
+	case decides.kind == noLabel:
+		return warning(" with no min, typ or max; the chain needs its %s: if the datasheet labels it %s, add `%s` to the cell (with `mason revise` if the part is sealed); otherwise state the value with `source:`", need, need.word(), need.word())
+	case decides.kind == wrongBySize:
+		return refusal("is the %s by size of the negative rating %s gives in `%s`; the chain needs its %s: cite the end %s, or state the value with `source:` saying why", decides.label, x, v.Rating, need, end)
+	}
+	return refusal("%s labels %s in `%s`; the chain needs its %s: cite the cell's %s, or state the value with `source:` saying why", x, strings.Join(labels, " and "), v.Rating, need, need)
+}
+
+// isCited reports whether the cell's value t is the cited number q: the same
+// unit, prefix, size and sign. A plus-or-minus number has either sign, and zero
+// none.
+func isCited(t cellValue, q Quantity) bool {
+	return t.Unit == q.Unit && t.Prefix == q.Prefix && math.Abs(t.Number) == math.Abs(q.Number) && (t.plusMinus || t.Number == q.Number)
 }
 
 // holds checks the cited value against the cells of the rows that match: it
-// passes when some cell has a number with the value's unit, prefix and size,
-// and then returns the labels those cells give it. Otherwise it says which is
-// wrong, the most telling first: no value in the unit, the same number in
-// another prefix, or no such number.
-func holds(x string, v *Cited, matching []Rating) (string, []label) {
+// passes when some cell has the cited number, as isCited reads it, and then
+// returns those numbers, each with what its own cell says of it. Otherwise it
+// says which is wrong, the most telling first: no value in the unit, the other
+// sign, the same number in another prefix, or no such number. A number a cell
+// has only as a rate doesn't pass, and it says so first. When a cell has a
+// number in the unit that isn't read, it never says there is no value in the
+// unit, and it also says how to rewrite that number, or that it is unsettled.
+func holds(x string, v *Cited, matching []Rating) (string, []cellValue) {
 	q := v.Quantity
 	unit := q.Unit.symbol()
-	var inUnit bool      // some cell has a value in the unit
-	var written []string // the prefixes the first cell with the number writes it in
-	var writtenIn string // that cell
-	var labels []label   // the labels of the number, as the cited value has it
+	var inUnit bool          // some cell has a value in the unit
+	var written []string     // the prefixes the first cell with the number writes it in
+	var writtenIn string     // that cell
+	var found []cellValue    // the number, as the cited value has it
+	var otherSign string     // the number with the other sign, as the first such cell has it
+	var signIn string        // that cell
+	var rate *cellRate       // the first rate that has the cited number
+	var unreadCells []string // each cell with a number in the unit that isn't read, and how to rewrite it
 	for _, r := range matching {
 		var prefixes []string
-		for _, t := range cellValues(r.Value) {
+		read, unread, rates := cellValues(r.Value)
+		for _, t := range rates {
+			if t.Unit != q.Unit {
+				continue
+			}
+			inUnit = true
+			if rate == nil && isCited(cellValue{Quantity: t.Quantity, plusMinus: t.plusMinus}, q) {
+				rate = &t
+			}
+		}
+		var rewrites []string
+		for _, n := range unread {
+			if n.unit == q.Unit {
+				rewrites = append(rewrites, n.rewrite())
+			}
+		}
+		if rewrites != nil {
+			unreadCells = append(unreadCells, fmt.Sprintf("`%s` has a number that isn't read: %s", r.Value, strings.Join(rewrites, "; ")))
+		}
+		for _, t := range read {
 			if t.Unit != q.Unit {
 				continue
 			}
@@ -360,7 +553,12 @@ func holds(x string, v *Cited, matching []Rating) (string, []label) {
 				continue
 			}
 			if t.Prefix == q.Prefix {
-				labels = append(labels, t.label)
+				switch {
+				case isCited(t, q):
+					found = append(found, t)
+				case otherSign == "":
+					otherSign, signIn = strconv.FormatFloat(t.Number, 'f', -1, 64), r.Value
+				}
 				continue
 			}
 			if !slices.Contains(prefixes, t.Prefix) {
@@ -371,18 +569,30 @@ func holds(x string, v *Cited, matching []Rating) (string, []label) {
 			written, writtenIn = prefixes, r.Value
 		}
 	}
+	if found != nil {
+		return "", found
+	}
+	var problem string
 	switch {
-	case labels != nil:
-		return "", labels
-	case !inUnit:
-		return fmt.Sprintf("%s's value for `%s` is `%s`, which gives no value in %s", x, v.Rating, matching[0].Value, unit), nil
+	case rate != nil:
+		problem = fmt.Sprintf("%s's value for `%s` is `%s`, where %s %s is a rate, per %s: work out the value for the design and state it with `source:`, or, if it isn't a rate, write the two apart in the part record (with `mason revise` if it is sealed)",
+			x, v.Rating, rate.cell, strconv.FormatFloat(rate.Number, 'f', -1, 64), rate.Prefix+unit, rate.per)
+	case !inUnit && unreadCells == nil:
+		problem = fmt.Sprintf("%s's value for `%s` is `%s`, which gives no value in %s", x, v.Rating, matching[0].Value, unit)
+	case otherSign != "":
+		problem = fmt.Sprintf("%s's value for `%s` is `%s`, where the sign differs: it gives %s %s, not %s %s", x, v.Rating, signIn, otherSign, q.Prefix+unit, strconv.FormatFloat(q.Number, 'f', -1, 64), q.Prefix+unit)
 	case written != nil:
 		for i, p := range written {
 			written[i] = p + unit
 		}
-		return fmt.Sprintf("%s's value for `%s` is `%s`, in %s, not %s", x, v.Rating, writtenIn, strings.Join(written, ", "), q.Prefix+unit), nil
+		problem = fmt.Sprintf("%s's value for `%s` is `%s`, in %s, not %s", x, v.Rating, writtenIn, strings.Join(written, ", "), q.Prefix+unit)
+	default:
+		problem = fmt.Sprintf("%s's value for `%s` is `%s`, which doesn't hold %s %s", x, v.Rating, matching[0].Value, strconv.FormatFloat(q.Number, 'f', -1, 64), q.Prefix+unit)
 	}
-	return fmt.Sprintf("%s's value for `%s` is `%s`, which doesn't hold %s %s", x, v.Rating, matching[0].Value, strconv.FormatFloat(q.Number, 'f', -1, 64), q.Prefix+unit), nil
+	if unreadCells != nil {
+		problem += "; " + strings.Join(unreadCells, "; ") + ", in the part record (with `mason revise` if it is sealed)"
+	}
+	return problem, nil
 }
 
 // ---- Current ----
@@ -422,18 +632,26 @@ func blocksVoltage(e Element, cites citeSet) bool {
 
 // stepOf computes element i given the voltage reaching it (nil when unknown)
 // and the chain's current (nil when unknown). It returns the step and the
-// voltage reaching the next element.
-func stepOf(c Chain, i int, in, cur *Quantity) (Step, *Quantity) {
+// voltage reaching the next element. totals is as for checkWith.
+func stepOf(c Chain, i int, in, cur *Quantity, totals bool) (Step, *Quantity) {
 	e := c.Elements[i]
 	name := e.Name()
 	cites := citations(c, e)
-	s := Step{Element: e, Current: cur, Problems: notChecked(needs(e)), Rating: usable(e, e.CurrentRating, cites)}
-	for _, v := range e.Given() {
+	s := Step{Element: e, Current: cur, Problems: notChecked(needs(e, totals)), Rating: usable(e, e.CurrentRating, cites)}
+	for _, v := range judged(e, totals) {
 		if r := cites[v]; r.Problem != "" {
 			s.Problems = append(s.Problems, Problem{NotChecked, r.Problem})
-		} else if r.Warning != "" {
+		}
+	}
+	// Every value's warning is kept, a total's even when it is left unjudged, since a
+	// total on the other rail rests on it.
+	for _, v := range e.Given() {
+		if r := cites[v]; r.Warning != "" {
 			s.Warnings = append(s.Warnings, r.Warning)
 		}
+	}
+	if e.Role == Load && e.Total != nil && e.Voltage == nil {
+		s.Warnings = append(s.Warnings, fmt.Sprintf("%s gives only `%s`, so nothing checked each rail's own limit: if the part has one, give it as the load's `%s`", name, fieldTotal, fieldVoltage))
 	}
 	blocked := blocksVoltage(e, cites)
 	next := in
@@ -483,7 +701,10 @@ func stepOf(c Chain, i int, in, cur *Quantity) (Step, *Quantity) {
 				s.Drop = drop
 				next = nil
 				if in != nil {
-					out := volts(in.Value - drop.Value)
+					out, ranOut := towardZero(*in, *drop)
+					if ranOut {
+						addProblem(Short, fmt.Sprintf("its drop of %s is bigger in size than the %s reaching it, so the voltage runs out and leaves 0 V", size(*drop), in))
+					}
 					s.Out = &out
 					next = &out
 				}
@@ -492,14 +713,26 @@ func stepOf(c Chain, i int, in, cur *Quantity) (Step, *Quantity) {
 	case Load:
 		s.In = in
 		s.How = how(e, e.Voltage, "")
+		floor, supply := usable(e, e.Voltage, cites), supplyVoltage(c)
+		otherSide := floor != nil && supply != nil && (floor.Value < 0) != (supply.Value < 0)
+		if otherSide {
+			addProblem(NotChecked, fmt.Sprintf("%s needs %s, but the supply gives %s: their signs differ", name, floor, supply))
+		}
 		if in == nil {
 			addProblem(NotChecked, fmt.Sprintf("%s can't be checked because the voltage reaching it isn't known", name))
-		} else if floor := usable(e, e.Voltage, cites); floor != nil {
-			m := volts(in.Value - floor.Value)
+		} else if floor != nil && !otherSide {
+			m := volts(math.Abs(in.Value) - math.Abs(floor.Value))
 			s.Margin = &m
 			if Below(m, volts(0)) {
-				addProblem(Short, fmt.Sprintf("%s reaches it, below its %s minimum, short by %s", in, floor, volts(-m.Value)))
+				short := "%s reaches it, below its %s minimum, short by %s"
+				if floor.Value < 0 { // "below" would read backwards
+					short = "%s reaches it, closer to zero than the %s it needs, short by %s"
+				}
+				addProblem(Short, fmt.Sprintf(short, in, floor, volts(-m.Value)))
 			}
+		}
+		if totals && e.Total != nil {
+			checkTotal(c, &s, cites, addProblem)
 		}
 	}
 
@@ -507,13 +740,40 @@ func stepOf(c Chain, i int, in, cur *Quantity) (Step, *Quantity) {
 		switch {
 		case cur == nil:
 			needCurrent()
-		case Below(*s.Rating, *cur):
-			addProblem(Short, fmt.Sprintf("%s runs through it, above its %s rating", cur, s.Rating))
+		case Below(size(*s.Rating), *cur):
+			addProblem(Short, fmt.Sprintf("%s runs through it, above its %s rating", cur, size(*s.Rating)))
 		}
 	}
 
 	s.Status = statusOf(e.Role == 0, s.Problems)
 	return s, next
+}
+
+// size is q's distance from zero, which is what sums and comparisons go by.
+func size(q Quantity) Quantity {
+	q.Value, q.Number = math.Abs(q.Value), math.Abs(q.Number)
+	return q
+}
+
+// towardZero is the voltage left after a drop of either sign: in brought closer
+// to zero by the drop's size. It never crosses zero. ranOut says the drop is
+// bigger than a voltage that wasn't already zero.
+func towardZero(in, drop Quantity) (out Quantity, ranOut bool) {
+	left := size(in).Value - size(drop).Value
+	if left <= tolerance {
+		return volts(0), in.Value != 0 && left < -tolerance
+	}
+	return volts(math.Copysign(left, in.Value)), false
+}
+
+// supplyVoltage is the voltage of the supply that starts the chain; nil when
+// there is none that can be used.
+func supplyVoltage(c Chain) *Quantity {
+	if len(c.Elements) == 0 || c.Elements[0].Role != Supply {
+		return nil
+	}
+	e := c.Elements[0]
+	return usable(e, e.Voltage, citations(c, e))
 }
 
 // statusOf is NotChecked when any problem is, or the role is unknown; else
