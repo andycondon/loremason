@@ -76,6 +76,13 @@
 # at_most_one       On a sub-record kind only: statuses (from the entries' schema), counted together:
 #                   at most one entry of a record has any of them (a bill-of-materials line's
 #                   `selected` candidate). Validate warns on a second. A type can't declare it. Optional.
+# cites_rows        On a sub-record kind only: {edge, item, condition, accepts}. An entry cites a row
+#                   of the record its `edge` links to (a chain element, a row of its part's
+#                   ratings): a value of the entry that is a map names the row by the keys `item`
+#                   and `condition`. `accepts` is the record's header field listing the conditions
+#                   it accepts; leave it out for none. `edge` is one of the kind's edges, one field
+#                   of the entries' schema has both keys, and `accepts` is a list field of the
+#                   record's schema. A type can't declare it. Optional.
 # warn_other_types  On an edge: a link to a type outside `to` is a warning, not an error. Optional.
 # where             A heading under which `mason where` lists the initiative's records of this type, each
 #                   with its status; only records in force are listed. The sections come in type-name

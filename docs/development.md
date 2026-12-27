@@ -4,13 +4,13 @@ Read this before you change loremason's code or docs. [How the code is organised
 
 ## Check your work
 
-| Command | What it does |
-|---|---|
-| `make check` | Everything a commit must pass, with the linters and the fast tests. It needs Go, `jq` and the `claude` command. |
-| `make test` | The fast tests alone, with the race detector. |
-| `make test-slow` | Every test, including those that run other programs. |
-| `make bench` | Compares the benchmarks with those where your branch left `main`. |
-| `make install` | Installs `mason`, `sparky` and `foreman` from your clone. |
+| Command          | What it does                                                                                                    |
+| ---------------- | --------------------------------------------------------------------------------------------------------------- |
+| `make check`     | Everything a commit must pass, with the linters and the fast tests. It needs Go, `jq` and the `claude` command. |
+| `make test`      | The fast tests alone, with the race detector.                                                                   |
+| `make test-slow` | Every test, including those that run other programs.                                                            |
+| `make bench`     | Compares the benchmarks with those where your branch left `main`.                                               |
+| `make install`   | Installs `mason`, `sparky` and `foreman` from your clone.                                                       |
 
 Run `make check` before you commit. CI (continuous integration) runs it and `make test-slow` on a pull request, unless only `docs/` and the Markdown files at the top of the repo changed.
 
@@ -42,42 +42,46 @@ Run `make check` before you commit. CI (continuous integration) runs it and `mak
 
 Each of these is decided in one place, and other code calls it.
 
-| What | Where |
-|---|---|
-| A reference, such as `bel_7k3m9q/s1@r2` | `internal/graph/ref.go` |
-| Where a record's file is | `internal/graph/layout.go` |
-| A pinned link: `to`, `rev`, `fp`, `acked`, `via` | `internal/graph/pin.go` |
-| An entry in `revisions` | `internal/graph/revision.go` |
-| The trail `mason status` leaves on a record | `internal/graph/statusset.go` |
-| A status taken from another record, such as a requirement's from its PRD (product requirements document) | `internal/graph/heldstatus.go` |
-| Whether something a task waits on is finished | `internal/graph/work.go` |
-| Whether a task's link to a requirement counts | `internal/graph/requiredlink.go` |
-| Headings and code fences in a body | `internal/graph/headings.go` |
-| A table in a body | `internal/graph/table.go` |
-| The list of requirements in a PRD's body | `internal/graph/list.go` |
-| A held file's path and product, such as `iot:docs/a.pdf` | `internal/graph/heldfile.go` |
-| A field's path, such as `support[0].direction` | `record.Path` in `internal/record` |
-| A quantity with its unit, and the values in a rating cell | `packs/sparky/margin/quantity.go` |
+| What                                                                                                     | Where                              |
+| -------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| A reference, such as `bel_7k3m9q/s1@r2`                                                                  | `internal/graph/ref.go`            |
+| Where a record's file is                                                                                 | `internal/graph/layout.go`         |
+| A pinned link: `to`, `rev`, `fp`, `acked`, `via`                                                         | `internal/graph/pin.go`            |
+| An entry in `revisions`                                                                                  | `internal/graph/revision.go`       |
+| The trail `mason status` leaves on a record                                                              | `internal/graph/statusset.go`      |
+| A status taken from another record, such as a requirement's from its PRD (product requirements document) | `internal/graph/heldstatus.go`     |
+| Whether something a task waits on is finished                                                            | `internal/graph/work.go`           |
+| Whether a task's link to a requirement counts                                                            | `internal/graph/requiredlink.go`   |
+| Headings and code fences in a body                                                                       | `internal/graph/headings.go`       |
+| A table in a body                                                                                        | `internal/graph/table.go`          |
+| The list of requirements in a PRD's body                                                                 | `internal/graph/list.go`           |
+| A held file's path and product, such as `iot:docs/a.pdf`                                                 | `internal/graph/heldfile.go`       |
+| A field's path, such as `support[0].direction`                                                           | `record.Path` in `internal/record` |
+| A number in text, in whatever form it is written                                                         | `internal/number`                  |
+| The label words, ranges and notes of a rating cell                                                       | `internal/ratingcell`              |
+| A volt, amp or ohm quantity, and those in a rating cell                                                  | `packs/sparky/margin/quantity.go`  |
+| A part record's sections, tables and columns                                                             | `internal/partrecord`              |
+| The extraction file's format                                                                             | `internal/extraction/format.yaml`  |
 
-When a schema states the same rule, a test keeps the two in agreement, as `TestParseRefAgreesWithTheSchema` does.
+When a schema states the same rule, a test keeps the two in agreement, as `TestParseRefAgreesWithTheSchema` does. `TestCellValuesAgreesWithRatingcell` does the same for the two readers of a rating cell.
 
 ## Names that stay in Go
 
 These are the exceptions in the four packages named above. Move one into `types.yaml` when a pack or another store needs a different name, not before.
 
-| File | Names |
-|---|---|
-| `internal/graph/belief.go` | Beliefs are in Go on purpose: `support`, `direction`, `evidence`, `supports`, `disputes`, `undercuts`, `undermines` |
-| `internal/graph/create.go` | `initiative`, `slug`, `generated_by` |
-| `internal/graph/graph.go` | `part_of`, `activity`, `generated_by`, `observed_at` |
-| `internal/graph/load.go` | `evidence` |
-| `internal/graph/outside.go` | `url`, where an artifact's content is tracked |
-| `internal/index/build.go` | `initiative`, `slug`, `purpose`, `goals`, and a link's `role` |
-| `internal/index/stage.go` | `accepted`, `part_of` |
-| `internal/index/where.go` | the types `initiative`, `idea`, `prd`, `task`, `finding` and `bom_line`; the links `blocked_by`, `mentions` and `part`; the progress values `todo`, `in_progress` and `blocked`; and a bill of materials line's `quantity`, `candidates`, `selected` and `decide` |
-| `internal/check/consistency.go` | `observed_at` |
-| `internal/check/tracked.go` | `artifact`, its `kind`, and the kind `issue` |
-| `internal/pinning/pinning.go` | `artifact`, its `kind` and `url`, and the kind `issue` |
+| File                            | Names                                                                                                                                                                                                                                                             |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `internal/graph/belief.go`      | Beliefs are in Go on purpose: `support`, `direction`, `evidence`, `supports`, `disputes`, `undercuts`, `undermines`                                                                                                                                               |
+| `internal/graph/create.go`      | `initiative`, `slug`, `generated_by`                                                                                                                                                                                                                              |
+| `internal/graph/graph.go`       | `part_of`, `activity`, `generated_by`, `observed_at`                                                                                                                                                                                                              |
+| `internal/graph/load.go`        | `evidence`                                                                                                                                                                                                                                                        |
+| `internal/graph/outside.go`     | `url`, where an artifact's content is tracked                                                                                                                                                                                                                     |
+| `internal/index/build.go`       | `initiative`, `slug`, `purpose`, `goals`, and a link's `role`                                                                                                                                                                                                     |
+| `internal/index/stage.go`       | `accepted`, `part_of`                                                                                                                                                                                                                                             |
+| `internal/index/where.go`       | the types `initiative`, `idea`, `prd`, `task`, `finding` and `bom_line`; the links `blocked_by`, `mentions` and `part`; the progress values `todo`, `in_progress` and `blocked`; and a bill of materials line's `quantity`, `candidates`, `selected` and `decide` |
+| `internal/check/consistency.go` | `observed_at`                                                                                                                                                                                                                                                     |
+| `internal/check/tracked.go`     | `artifact`, its `kind`, and the kind `issue`                                                                                                                                                                                                                      |
+| `internal/pinning/pinning.go`   | `artifact`, its `kind` and `url`, and the kind `issue`                                                                                                                                                                                                            |
 
 If you declare `url`, declare it together with `held_file`, because both say where an artifact's content is. `internal/session` and `cmd/mason` name initiatives and activities too, and the rule doesn't cover them.
 

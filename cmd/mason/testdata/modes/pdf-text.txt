@@ -1,0 +1,24 @@
+$ mason pdf-text sheet.pdf
+exit 0
+--- stdout
+=== page 1 ===
+   Regulator
+
+                    5
+=== page 2: no text ===
+=== page 3 ===
+Ratings       Max
+Input         12 V
+--- stderr
+$ mason pdf-text --page 3 sheet.pdf
+exit 0
+--- stdout
+=== page 3 ===
+Ratings       Max
+Input         12 V
+--- stderr
+$ mason pdf-text drawing.pdf
+exit 0
+--- stdout
+The sheet has no text: read it from its pages' images.
+--- stderr

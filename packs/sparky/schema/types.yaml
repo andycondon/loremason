@@ -14,6 +14,7 @@ types:
       elements:
         type: element
         shown: [role]
+        cites_rows: {edge: part, item: rating, condition: condition, accepts: accepts}
         edges:
           part: {to: [part], propagates: false, warn_other_types: true}
           other_rail: {to: [chain], propagates: false}

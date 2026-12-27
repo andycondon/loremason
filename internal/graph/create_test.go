@@ -233,6 +233,39 @@ func TestRenderRefusesAValueTheTemplateHas(t *testing.T) {
 	Render(activity, "actv_000000", "Ran", day, CreateOptions{Values: map[string]record.Out{"started_at": record.Str("k")}})
 }
 
+func TestRenderReplacesAFixedTemplateValueInPlace(t *testing.T) {
+	typ := &registry.Type{Template: []registry.TemplateField{
+		{Name: "maker", Value: record.Str("")},
+		{Name: "state", Value: record.Str("unknown")},
+		{Name: "tags", Value: record.List()},
+	}}
+	got := Render(typ, "x_000000", "T", day, CreateOptions{Values: map[string]record.Out{
+		"state": record.Str("active"),
+		"extra": record.Str("k"),
+	}})
+	want := "---\nid: x_000000\ntitle: T\nmaker: \"\"\nstate: active\ntags: []\nextra: k\ncreated: 2026-11-25\n---\n"
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestRenderRefusesAValueALinkWrites(t *testing.T) {
+	task, _ := coretypes.Registry().Find("task")
+	for _, name := range []string{"part_of", "mentions"} { // in the template, and not
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s: no panic", name)
+				}
+			}()
+			Render(task, "task_000000", "T", day, CreateOptions{
+				Links:  map[string][]string{name: {"ini_a1b2c3"}},
+				Values: map[string]record.Out{name: record.Str("k")},
+			})
+		}()
+	}
+}
+
 func TestRenderPanicsOnAPlaceholderItDoesNotKnow(t *testing.T) {
 	typ := &registry.Type{Template: []registry.TemplateField{{Name: "x", Placeholder: registry.Placeholder("bogus")}}}
 	defer func() {

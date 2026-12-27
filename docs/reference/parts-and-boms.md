@@ -6,13 +6,13 @@ These rules are for people and agents who write records for an electronics desig
 
 ## What goes where
 
-| Fact | Where it goes |
-|---|---|
-| What the datasheet says | the part record |
-| A reason that holds for any design, such as "obsolete" | the part record |
-| The datasheet file | an artifact record, which the part's `datasheets` links to |
-| Which part you chose, and why | the line of the bill of materials |
-| This design's drops, margins and currents | the line, or a [chain](margin-checks.md) |
+| Fact                                                   | Where it goes                                              |
+| ------------------------------------------------------ | ---------------------------------------------------------- |
+| What the datasheet says                                | the part record                                            |
+| A reason that holds for any design, such as "obsolete" | the part record                                            |
+| The datasheet file                                     | an artifact record, which the part's `datasheets` links to |
+| Which part you chose, and why                          | the line of the bill of materials                          |
+| This design's drops, margins and currents              | the line, or a [chain](margin-checks.md)                   |
 
 A design record that isn't a line or a chain names a part with `mentions`. To state a rating as a belief, support it with evidence `from` the datasheet's artifact, not from the part.
 
@@ -29,13 +29,13 @@ You can edit a part without `mason revise`. Nothing then lists the designs that 
 
 ### The Ratings table
 
-| Column | Holds |
-|---|---|
-| Item | the rating's name, which chains cite as written |
-| Value | a label, then the number: `max 30 mΩ`, or `min 4.5 V, max 5.5 V` |
-| Condition | when the value holds, such as `25 °C`, or nothing |
-| Page | the page in the PDF viewer, not the number printed on it |
-| Read from | `text`, `image`, or `check` if it needs a second look |
+| Column    | Holds                                                            |
+| --------- | ---------------------------------------------------------------- |
+| Item      | the rating's name, which chains cite as written                  |
+| Value     | a label, then the number: `max 30 mΩ`, or `min 4.5 V, max 5.5 V` |
+| Condition | when the value holds, such as `25 °C`, or nothing                |
+| Page      | the page in the PDF viewer, not the number printed on it         |
+| Read from | `text`, `image`, or `check` if it needs a second look            |
 
 The labels are `min`, `typ`, `nom`, `max` and `unlabelled`. Use the one the datasheet gives, and never guess `typ`. A guideline or other fact with no value has no label. The template that `mason new part` writes has the full rule. Keep the Item, Value and Condition headings, because [the margin check](margin-checks.md) reads them.
 
@@ -47,12 +47,12 @@ If you can't tell whether a printed `1,250 V` means 1250 V or 1.25 V, don't gues
 
 A *held file* is a file, such as a datasheet, whose checksum loremason keeps so that it can notice a change. Its record is an artifact:
 
-| Field | Holds |
-|---|---|
-| `kind` | `file` |
-| `path` | the file's path from the workspace's top folder, or `<product>:<path>` |
-| `url` | where it came from, or `""` |
-| `sha256` | the checksum, which `mason rehash` writes |
+| Field         | Holds                                                                                                                                                                                    |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kind`        | `file`                                                                                                                                                                                   |
+| `path`        | the file's path from the workspace's top folder, or `<product>:<path>`                                                                                                                   |
+| `url`         | where it came from, or `""`                                                                                                                                                              |
+| `sha256`      | the checksum, which `mason rehash` writes                                                                                                                                                |
 | `conventions` | how the file writes decimals: `{decimal_marker: point}` or `{decimal_marker: comma}`. Leave it out if that isn't clear. Part intake fills it in, and reads the file's other parts by it. |
 
 - **Folder:** datasheets go in `datasheets/`, unless the workspace's `CLAUDE.md` names another.
@@ -82,12 +82,12 @@ Beliefs that rest on the old file aren't listed. Find their evidence with `mason
 
 A bill of materials is the lines of one initiative. Each line is a role to fill, such as "input fuse", and a record of its own. Create one with `mason new bom_line`, or let [part intake](#candidates-that-part-intake-adds) make it.
 
-| Field | Holds |
-|---|---|
-| `status` | `have` (in hand), `need` (chosen, to buy) or `decide` (not chosen) |
-| `quantity` | how many the design uses |
-| `serves` | the requirement it's for, if any |
-| `candidates` | the parts that might fill the role |
+| Field        | Holds                                                              |
+| ------------ | ------------------------------------------------------------------ |
+| `status`     | `have` (in hand), `need` (chosen, to buy) or `decide` (not chosen) |
+| `quantity`   | how many the design uses                                           |
+| `serves`     | the requirement it's for, if any                                   |
+| `candidates` | the parts that might fill the role                                 |
 
 A line looks like this when a part is chosen (shortened):
 
@@ -112,13 +112,21 @@ Edit all of these in the file. `mason status` doesn't set a line's status, and n
 
 ### Candidates that part intake adds
 
-Name an initiative and a role in a request to `loremason:part-intake`, and it adds the part to that initiative's line whose title is the role, ignoring case. If you name only one of the two, Claude asks for the other. With neither, no line is made or changed. A newly read part is added only once its record is written and passes `mason validate`. If that fails, no line is made or changed for it, and the report says why. A part already filed is added without reading its datasheet again. The report names the line.
+Name an initiative and a role in a request to `loremason:part-intake`, and it adds the part to that initiative's line whose title is the role, ignoring case. If you name only one of the two, Claude asks for the other. With neither, no line is made or changed. A part already filed is added without reading its datasheet again. The report names the line.
+
+A newly read part is added only once it is done:
+
+- The spot check, which compares a sample of its values with the datasheet, is filed as evidence.
+- The datasheet's artifact, that evidence and the part record each pass `mason validate`.
+- The artifact's decimal marker, or its lack of one, is still what the record was written from. If not, the part is read again first.
+
+If a part can't be done, it gets no entry and no new line, and the report says why.
 
 The entry links the part. Its `status` is always `candidate`, even for a part read in only to rule it out, and its `title` gives the request's reason for reading the part in. If the request gives none, the title says just that: Claude is told not to invent a reason or ask for one. A part already on the line isn't added again, and its entry stays as it is.
 
 If no title is the role but one is close, such as "Level-shifting buffer" for "level shifter", Claude names each close line and asks which you mean, or whether to make a new one. It asks before it writes anything, the part record included, and never adds to a close line without asking. A line you pick keeps its title.
 
-If no title is close, or you ask for a new line, part intake makes one once the part record is written and passes `mason validate`, or straight away for a part already filed. The report says that the line is new. It starts with:
+If no title is close, or you ask for a new line, part intake makes one once the part is done, or straight away for a part already filed. The report says that the line is new. It starts with:
 
 - **title:** the role as you worded it, without a leading "the", "a" or "an", and with a capital first letter
 - **`quantity`:** 1

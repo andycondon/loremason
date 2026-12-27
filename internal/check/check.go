@@ -159,11 +159,41 @@ func (c *checker) duplicates() {
 			continue
 		}
 		if earlier := first[id.Key]; earlier != nil {
-			c.ds.Warnf(id.At, "same %s as %s; if they're the same thing, use that record instead", andList(id.Fields), earlier.Node.ID)
+			warnDuplicate(&c.ds, id, earlier.Node)
 		} else {
 			first[id.Key] = f
 		}
 	}
+}
+
+// warnDuplicate warns, at id's place, that other has the same identity.
+func warnDuplicate(ds *diag.List, id graph.Identity, other *graph.Node) {
+	ds.Warnf(id.At, "same %s as %s; if they're the same thing, use that record instead", andList(id.Fields), other.ID)
+}
+
+// duplicatesAfter returns the warnings duplicates reports at later files about
+// n, turned round to stand at n's own file. It returns none when n isn't the
+// first of its identity, since duplicates already warns at n's file then.
+func (r *Result) duplicatesAfter(n *graph.Node) (ds diag.List) {
+	own, ok := n.Identity()
+	if !ok {
+		return nil
+	}
+	first := false
+	for _, f := range r.Graph.Files {
+		if other, ok := f.Node.Identity(); !ok || other.Key != own.Key {
+			continue
+		}
+		switch {
+		case f.Node == n:
+			first = true
+		case !first:
+			return nil
+		default:
+			warnDuplicate(&ds, own, f.Node)
+		}
+	}
+	return ds
 }
 
 // uniqueNodes returns nodes without repeats, in order.
@@ -181,7 +211,9 @@ func uniqueNodes(nodes []*graph.Node) []*graph.Node {
 
 // About returns the file that holds the record a name (an ID or alias, or
 // parent/local for a sub-record) refers to, and that record's diagnostics,
-// sorted: Graph's at its file, and the held-file diagnostics, as the files
+// sorted: Graph's at its file; the warning that another record has the same
+// identity, turned round to stand at this file when Graph put it at the other's;
+// and the held-file diagnostics, as the files
 // are on d, of its own held file (if its type holds one) and of the files
 // held by the records it links to, such as a part's datasheets; those are
 // at the linked records' files, and are the only held files read. A link
@@ -208,6 +240,7 @@ func (r *Result) About(d Disk, name string) (path string, ds diag.List, err erro
 			ds = append(ds, x)
 		}
 	}
+	ds = append(ds, r.duplicatesAfter(n.Record())...)
 	nodes := []*graph.Node{n.Record()}
 	for _, e := range n.Record().Outgoing {
 		if e.Target != nil { // a link that names no record holds no file; Graph reports it

@@ -490,7 +490,7 @@ func labelResult(x, subject string, v *Cited, found []cellValue) citeResult {
 	case decides.kind == noLabel && negative && v.Field == fieldVoltage:
 		return warning(" with no min, typ or max; the chain needs its %s by size, the end %s: if the datasheet gives both ends, write both in the cell, as min and max (with `mason revise` if the part is sealed); otherwise state the value with `source:`", need, end)
 	case decides.kind == noLabel:
-		return warning(" with no min, typ or max; the chain needs its %s: if the datasheet labels it %s, add `%s` to the cell (with `mason revise` if the part is sealed); otherwise state the value with `source:`", need, need.word(), need.word())
+		return warning(" with no min, typ or max; the chain needs its %s: if the datasheet labels it %s, add `%s` to the cell (with `mason revise` if the part is sealed); otherwise state the value with `source:`", need, need.Word(), need.Word())
 	case decides.kind == wrongBySize:
 		return refusal("is the %s by size of the negative rating %s gives in `%s`; the chain needs its %s: cite the end %s, or state the value with `source:` saying why", decides.label, x, v.Rating, need, end)
 	}

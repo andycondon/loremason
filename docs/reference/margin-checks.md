@@ -57,7 +57,7 @@ sparky reads every number in a Value cell that has a unit and is written like `5
 
 Other forms, such as `1,5 V`, `1e3 ohm`, `1 000 ohm` and `.5 V`, aren't read. Nor is a number marked unsettled with a `?`, such as `1.250? V`. Citing one is `not checked`, and the message says what to do.
 
-A number needs its own unit, except in a range, so `min 4.5, max 5.5 V` gives only 5.5 V. So does `4.5 ~ 5.5 V`, because a range is written with `to`, a dash, `..` or `...`.
+A number needs its own unit, except in a range, so `min 4.5, max 5.5 V` gives only 5.5 V. So does `4.5 ~ 5.5 V`, because a range is written with `to`, a dash, `..`, `...` or `…`, and a `~` can also mean "about".
 
 A number per unit of length, area, temperature or time, or per amp, volt, watt, ohm, hertz or rpm, can't be cited. For one such as `max 13 mΩ/m`, work out the value and give it a `source`.
 

@@ -71,6 +71,8 @@ const help = "mason creates and checks the records of a context graph, keeps the
 	"  init               make a folder (by default this one) a workspace\n" +
 	"  validate           check every record in the workspace, or only the one named\n" +
 	"  new                create a record and print its path\n" +
+	"  write-part         write or update the record of a part from an extraction file\n" +
+	"  file-spot-check    file what a spot check of a part's record found\n" +
 	"  issue-body         print a task's body, to file as an issue\n" +
 	"  hollow             replace a task's content with a link to the issue that now holds it\n" +
 	"  toolset            print the toolset that covers a product's files, and each of its tools' commands, as JSON\n" +
@@ -85,6 +87,8 @@ const help = "mason creates and checks the records of a context graph, keeps the
 	"  recheck            show what changed in a link's target, or with -m record that it still holds: re-pins each pinned link and records the current acknowledgement on each link that follows an outside source; a closed or fallen target is refused\n" +
 	"  rehash             show how the source an artifact names changed since it was acknowledged, or with -m acknowledge the change, with the reason as evidence: a held file or an issue\n" +
 	"  find               list the records whose title or body has all of the words\n" +
+	"  held               say whether the workspace already holds a PDF\n" +
+	"  pdf-text           print a PDF's text, page by page\n" +
 	"  show               print a record's text and its links in both directions\n" +
 	"  gate               say whether a task may be planned or built: print its content and exit 0 when it may go ahead (accepted, and its code model accepted if it has had one), else print why not and exit 1\n" +
 	"  dependents         list the records that rely on a record, directly or through others\n" +
@@ -101,8 +105,8 @@ const help = "mason creates and checks the records of a context graph, keeps the
 	"\n" +
 	"To name a session, set LOREMASON_SESSION (inside Claude Code, CLAUDE_CODE_SESSION_ID names it).\n" +
 	"`new` attaches the record it writes to the session's activity when its type takes\n" +
-	"--initiative (see `new <type> --help`), and `recheck -m` and `rehash -m` attach the\n" +
-	"evidence they write. LOREMASON_ACTOR says who ran it.\n" +
+	"--initiative (see `new <type> --help`), and `recheck -m`, `rehash -m` and\n" +
+	"`file-spot-check` attach the evidence they write. LOREMASON_ACTOR says who ran it.\n" +
 	"\n" +
 	"`mason session <initiative>` names the session's initiative once. `new` then fills in\n" +
 	"part_of from it when the type's part_of is only an initiative and --part-of is left\n" +

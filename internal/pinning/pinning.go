@@ -15,6 +15,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -492,6 +493,75 @@ type noRevisionNeeded struct {
 }
 
 func (e *noRevisionNeeded) Error() string { return e.msg }
+
+// Rewrite plans replacing header fields and the whole body of a record in one
+// edit, together with the revision it needs, so that the file is changed all
+// at once or not at all. values is the fields to set, and body the new text,
+// without the blank line that parts it from the header. It opens a revision
+// when Revise would, breaking or not as breaking says, and refuses what Revise
+// refuses. A record nothing seals is edited in place, where a breaking change
+// makes an open non-breaking revision after the first breaking. A change to a
+// locked record puts the status back as Revise does. A field the header
+// already holds keeps its place. When the record already holds values and
+// body, the plan is empty. commit is as for Revise.
+func Rewrite(n *graph.Node, values map[string]record.Out, body string, breaking bool, broken Broken, today, commit string) (*Plan, error) {
+	if err := unreadHolder(n); err != nil {
+		return nil, err
+	}
+	p, opened, err := openRevision(n, breaking, broken, today, commit)
+	var inPlace *noRevisionNeeded
+	switch {
+	case errors.As(err, &inPlace):
+		p = newPlan()
+	case err != nil:
+		return nil, err
+	}
+	f := n.File
+	set := map[string]string{}
+	for field, value := range values {
+		v, ok := n.Fields.Get(field)
+		switch {
+		case !ok:
+			set[field] = record.Render(field, value)
+		case !reflect.DeepEqual(v.Plain(), value.Plain()):
+			if _, list := v.Plain().([]any); !list {
+				value = value.WithCommentsOf(v) // Rewrite keeps a list's comment itself
+			}
+			set[field] = v.Rewrite(value)
+		}
+	}
+	text := strings.Trim(strings.ReplaceAll(body, "\r\n", "\n"), "\n")
+	newBody := text != strings.Trim(strings.ReplaceAll(f.Record.Body, "\r\n", "\n"), "\n")
+	if len(set) == 0 && !newBody {
+		return newPlan(), nil
+	}
+
+	switch {
+	case opened > 0:
+		p.say(f, "open revision %d (%s) for the change", opened, revisionKind(breaking))
+	case breaking && inPlace.rev > 1 && !inPlace.breaking:
+		rs := slices.Clone(n.Revisions)
+		rs[len(rs)-1].Breaking = true
+		p.edit(f).revisions = rs
+		p.say(f, "make revision %d, still open, breaking", inPlace.rev)
+	}
+	e := p.edit(f)
+	e.set = set
+	if len(set) > 0 {
+		p.say(f, "set %s", joinAnd(slices.Sorted(maps.Keys(set))))
+	}
+	if newBody {
+		if text != "" {
+			text = "\n" + text + "\n"
+		}
+		e.body = &text
+		p.say(f, "replace the text")
+	}
+	if err := p.reopen(n, broken, graph.SetByRevise, Trail{}); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
 
 // CheckHollow returns why task can't be promoted to an issue now, or nil when
 // Hollow would go ahead (given an artifact that is an issue). It writes

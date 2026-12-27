@@ -11,6 +11,7 @@ import (
 	"github.com/andycondon/loremason/internal/index"
 	"github.com/andycondon/loremason/internal/observe"
 	"github.com/andycondon/loremason/internal/words"
+	"github.com/andycondon/loremason/internal/workspace"
 )
 
 var validateCmd = &cli.Command{
@@ -30,6 +31,12 @@ func validate(env *cli.Env, args []string) error {
 	if err != nil {
 		return err
 	}
+	return validateWorkspace(env, w, args)
+}
+
+// validateWorkspace is validate on a workspace already opened: opening it again
+// would repeat open's warnings.
+func validateWorkspace(env *cli.Env, w *workspace.Workspace, args []string) error {
 	res, x, err := load(w)
 	if err != nil {
 		return err

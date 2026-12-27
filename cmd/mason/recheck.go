@@ -97,7 +97,7 @@ var recheckCmd = &cli.Command{
 			if cur := target.Current(); cur != nil {
 				title = fmt.Sprintf("%s@r%d", title, cur.Rev)
 			}
-			ev, madeActv, err := writeEvidence(env, w, title, rec.ID, *reason, now)
+			ev, madeActv, err := writeEvidence(env, w, title, map[string][]string{"about": {rec.ID}}, *reason, now)
 			if err != nil {
 				return err
 			}

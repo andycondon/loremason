@@ -263,6 +263,29 @@ func TestHeldFilesOnDiskNeverAsksForASpacedPath(t *testing.T) {
 	}
 }
 
+func TestSameFiles(t *testing.T) {
+	fsys := fstest.MapFS{
+		"b.pdf":      {Data: []byte("good")},
+		"other.pdf":  {Data: []byte("other")},
+		"deep/a.pdf": {Data: []byte("good")},
+		"folder.pdf": {Mode: fs.ModeDir},
+	}
+
+	same, unread := SameFiles(fsys, []string{"deep/a.pdf", "gone.pdf", "other.pdf", "folder.pdf", "b.pdf"}, testws.SumHex([]byte("good")))
+
+	if got := strings.Join(same, ","); got != "deep/a.pdf,b.pdf" {
+		t.Errorf("same = %s, want deep/a.pdf,b.pdf", got)
+	}
+	var got []string
+	for _, err := range unread {
+		got = append(got, err.Error())
+	}
+	want := "gone.pdf: file does not exist|folder.pdf: not a regular file"
+	if strings.Join(got, "|") != want {
+		t.Errorf("unread = %q, want %q", got, want)
+	}
+}
+
 func TestDiskSum(t *testing.T) {
 	good := testws.SumHex([]byte("good"))
 	d := Disk{

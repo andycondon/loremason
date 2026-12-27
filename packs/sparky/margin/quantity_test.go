@@ -329,7 +329,7 @@ func TestCellValuesSigns(t *testing.T) {
 				s = "±" + s
 			}
 			if v.label != unlabelled {
-				s += " " + v.label.word()
+				s += " " + v.label.Word()
 			}
 			got = append(got, s)
 		}

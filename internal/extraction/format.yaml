@@ -1,0 +1,150 @@
+# The extraction file: what was read from one datasheet, as YAML. It is all the
+# part record is written from, so what isn't here is lost. The part below is
+# made up.
+#
+# The Ratings guide line in the part template is the home of the rules for
+# reading a sheet: the labels, the form of a number, held numbers and the
+# read_from flags.
+#
+# A file is refused, and nothing is written, when it is empty, isn't YAML, holds
+# a second document, has a field that isn't here or a value of another kind
+# (words for a page number), or breaks a rule in the comments here. Text that is
+# only white space counts as none.
+#
+# Needed: part.manufacturer, part.part_number, part.title_words,
+# datasheet.artifact and summary. A rating needs its item, and either a value
+# (min, typ, nom, max or unlabelled) or a statement; a statement has no label or
+# unit beside it. A package entry needs its item and value, a pin its name (its
+# number may be empty), and an erratum its summary.
+#
+# A number in min, typ, nom, max or unlabelled is digits, or digits, a point and
+# digits, unless it is held: then its entry has an unsettled item for that
+# field, and its read_from is check.
+#
+# An entry is one item of ratings, package, pinout or errata. Every entry needs
+# page and read_from. In every entry:
+#   page       the PDF page, counted from 1 (not the number printed in a footer)
+#   read_from  how the value was read: text, image or check. A judged number
+#              isn't check for that alone.
+#   judged     only when a number in the entry needs a note: one item for each
+#              such number, to say why it was read so
+#   unsettled  only when the entry holds a held number (a "?" after its digits):
+#              one item for each, apart from judged and note
+#
+# The in of a judged or unsettled item names a field with text beside it. A
+# judged item needs its reading and reason. An unsettled item needs a held
+# number in its field, two readings and looked_at.
+
+part:
+  manufacturer: Example Corp
+  part_number: EX1234
+  lifecycle: unknown             # active, not_recommended, obsolete or unknown
+  # The words the title needs after the maker and part number: the main ratings,
+  # and what the part is, in a few words, its numbers in the one form. Never the
+  # initiative or the role.
+  title_words: "5 V, 1.25 A linear regulator"
+
+datasheet:
+  artifact: art_xxxxxx           # the ID of the datasheet's artifact
+  title: "EX1234 example regulator"
+  version: "Rev. B, March 2026"  # as printed
+  # The one on the artifact: point or comma, or null when it has none.
+  decimal_marker: point
+  # Which page, table or drawing uses the other marker than the sheet's; "" when
+  # none does.
+  departs_from_marker: "the ratings table on page 4 uses a decimal comma"
+
+summary: >
+  A linear regulator that gives 5 V at up to 1.25 A, draws 1.125 mA at rest and
+  is rated for 2,500? h at full load.
+
+# judged and unsettled beside the summary are only for a number that stands in
+# no entry: one in the summary or in title_words. There in is summary or
+# title_words.
+judged:
+  - {in: summary, reading: "1.125 mA", reason: "the table it comes from uses a decimal comma"}
+unsettled:
+  - {in: summary, readings: ["2.5 h", "2500 h"], looked_at: "the text around it on page 1, which fits both"}
+
+ratings:
+  - item: Input voltage, recommended
+    min: "6"                     # min, typ, nom, max, unlabelled: the label the
+    typ: null                    # value has, null where there is none
+    nom: null
+    max: "12"
+    unlabelled: null
+    unit: V
+    condition: ""
+    page: 4
+    read_from: text
+    note: ""                     # free text about the value
+
+  - item: Output current
+    min: null
+    typ: null
+    nom: null
+    max: null
+    unlabelled: "1.25"
+    unit: A
+    condition: ""
+    page: 4
+    read_from: text
+    note: ""
+    judged:
+      # in names the field the number is in. reading is the number exactly as
+      # the value has it, with the same sign, ±, unit and prefix, and no label
+      # word, < or >. reason describes the evidence in words: it holds no number
+      # with a unit, and never the reading turned down or the digits as printed.
+      - {in: unlabelled, reading: "1.25 A", reason: "the other values in this table use a decimal comma"}
+
+  - item: Reverse voltage
+    min: "1,250?"
+    typ: null
+    nom: null
+    max: null
+    unlabelled: null
+    unit: V
+    condition: ""
+    page: 5
+    read_from: check
+    note: ""
+    unsettled:
+      # in names the field. readings is both ways the number can be read, each
+      # in the one form with its unit, sign, ± and prefix as the value has them;
+      # their order means nothing. looked_at says in words what evidence was
+      # looked at. The page is the entry's.
+      - {in: min, readings: ["1.25 V", "1250 V"], looked_at: "the other values in this table and the rest of the row, which fit both"}
+
+  # A fact with no value has a statement, and no label or unit.
+  - item: Input capacitor placement
+    statement: "as close to the input pin as possible"
+    condition: ""
+    page: 9
+    read_from: text
+    note: ""
+
+package:
+  - {item: "Package", value: "an 8-pin package", page: 1, read_from: text}
+
+pinout:
+  - {pin: "1", name: "EN", function: "enable, active high", page: 3, read_from: image}
+
+# Each erratum, the chip versions it applies to, and its workaround as the sheet
+# gives it, with every condition it lists. A sheet with no errata has
+# errata: []
+errata:
+  - id: "E1"                     # the sheet's own name for it, "" when it has none
+    summary: "the output overshoots at start-up"
+    applies_to: "revision A"
+    workaround: "raise the enable pin only after the input has settled"
+    page: 14
+    read_from: text
+
+not_stated:                      # what the sheet doesn't say
+  - "which revisions are still made"
+
+not_read:                        # what of the sheet wasn't read
+  - "pages 18 to 24: packaging, tape and reel"
+
+pages_read: "1-17"
+method: "mason pdf-text; pages 4 and 6 rendered at 150 dpi. Printed page numbers match PDF pages."
