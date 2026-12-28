@@ -74,7 +74,7 @@ Beliefs that rest on the old file aren't listed. Find their evidence with `mason
 
 ## Bills of materials
 
-A bill of materials is the lines of one initiative. Each line is a role to fill, such as "input fuse", and a record of its own. Create one with `mason new bom_line`.
+A bill of materials is the lines of one initiative. Each line is a role to fill, such as "input fuse", and a record of its own. Create one with `mason new bom_line`, or let [part intake](#candidates-that-part-intake-adds) make it.
 
 | Field | Holds |
 |---|---|
@@ -103,3 +103,22 @@ candidates:
 Edit all of these in the file. `mason status` doesn't set a line's status, and no change here needs `mason revise`. If the requirement in `serves` changes, `mason stale` doesn't list the line.
 
 `mason where <initiative>` lists the lines under "bill of materials".
+
+### Candidates that part intake adds
+
+Name an initiative and a role in a request to `loremason:part-intake`, and it adds the part to that initiative's line whose title is the role, ignoring case. If you name only one of the two, Claude asks for the other. With neither, no line is made or changed. A newly read part is added only once its record is written and passes `mason validate`. If that fails, no line is made or changed for it, and the report says why. A part already filed is added without reading its datasheet again. The report names the line.
+
+The entry links the part. Its `status` is always `candidate`, even for a part read in only to rule it out, and its `title` gives the request's reason for reading the part in. If the request gives none, the title says just that: Claude is told not to invent a reason or ask for one. A part already on the line isn't added again, and its entry stays as it is.
+
+If no title is the role but one is close, such as "Level-shifting buffer" for "level shifter", Claude names each close line and asks which you mean, or whether to make a new one. It asks before it writes anything, the part record included, and never adds to a close line without asking. A line you pick keeps its title.
+
+If no title is close, or you ask for a new line, part intake makes one once the part record is written and passes `mason validate`, or straight away for a part already filed. The report says that the line is new. It starts with:
+
+- **title:** the role as you worded it, without a leading "the", "a" or "an", and with a capital first letter
+- **`quantity`:** 1
+- **`status`:** `decide`
+- **candidates:** that part alone, with the same entry as on any other line
+
+Several parts for one new role share one line. Claude doesn't ask for the quantity or the status.
+
+Selecting a part, setting one aside, and the line's `status` and `quantity` are left to you, on a new line too.
