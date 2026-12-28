@@ -173,6 +173,7 @@ classDiagram
     scenario: string
     test: string
     layer: Layer
+    whyNotDomain: string
   }
   class Brief {
     id: BriefID
@@ -256,7 +257,7 @@ The task order isn't here: it is read from the tasks' `blocked_by` links.
 | `tasks/<task>/plan-draft.json` | the Plan as the planner writes it, before its review or while checking it |
 | `tasks/<task>/check.json` | what `check-task` last printed, with the slow tests' output |
 | `log.jsonl` | one line for each agent: its part, its task and brief, its tokens and its time |
-| `end-of-run.md` | the open items, stops and decisions to make (every proposed decision that bears on one of the PRD's requirements), for a person |
+| `end-of-run.md` | the planned tests at each layer, the open items, stops and decisions to make (every proposed decision that bears on one of the PRD's requirements), for a person |
 | `finished.json` | marks the run over; without it, `start` takes the run up again |
 
 One line of stats goes to `.loremason/build-stats.jsonl` in the main checkout, outside the run folder.
@@ -270,7 +271,7 @@ Each reads and writes the state itself, and prints JSON. The session that starts
 | `start` | Makes the run, or finds the unfinished one. A new run starts at the latest commit of the branch `--from-branch` names. With none named, it starts at what the product's folder has checked out, but only when that is the default branch. On another branch, or none, it fails and makes nothing; the message says what is checked out, which is the default and how to name a branch. When git doesn't know the default branch, the run starts from what is checked out. An unfinished run is taken up whatever is checked out. Prints the branch and commit the run started from, the branch left out when there was none. Puts the worktree back if it is missing, and clears what a cut-off run left uncommitted. Prints every task's state. |
 | `save-tasks` | Takes the written tasks, and the product's full-suite and slow-test commands. Refuses one that isn't accepted or is blocked by something outside the run that isn't done, a circle of blockers, or a missing full-suite command. Saves each as waiting, in build order. |
 | `begin-task` | Starts planning a task. Refuses while a task it is blocked by is neither finished nor being built (building or in review). |
-| `save-plan` | Refuses a plan where a wave has two briefs changing one file, a scenario has no test, or a brief has no test command. Saves it, and the task is planned. Takes a planned task's plan again only when a check of it is due. |
+| `save-plan` | Refuses a plan where a wave has two briefs changing one file, a scenario has no test, a test above the domain gives no reason, or a brief has no test command. Saves it, and the task is planned. Takes a planned task's plan again only when a check of it is due. |
 | `begin-build` | Starts building a planned task, and records the commit its own work starts from. Refuses while a task it is blocked by isn't finished, or another task is being built. When files the plan names have changed, it lists them, and the task [stays planned](#when-a-plans-files-have-changed) until the plan is saved again. |
 | `check-wave --wave N --try N` | Finds the commits of each brief of wave N, then, on a clean checkout, runs the fixers, format, build and static check the toolset has, and its test. Commits what the fixers change in the brief's files. Records what passed. A brief that already has that many tries, or a wave that isn't the current one, isn't checked again: its kept result is shown, so the command can be run twice. |
 | `check-task` | Runs the full test suite, which fails if it takes over 20 minutes. When it passes, mutation-tests what the task changed, once per task and for at most 2 minutes, then runs the slow tests under a time limit. |

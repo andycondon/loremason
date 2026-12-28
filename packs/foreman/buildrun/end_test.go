@@ -80,7 +80,7 @@ func TestTheListShowsOwnCodeInPlaceOfAToolFirst(t *testing.T) {
 	f.build(run, taskA, p)
 	f.finish(run, taskA, buildrun.CodeReview{})
 	_, list := f.end(run)
-	assert.Contains(t, list, "0 not built.\n\n## Own code in place of a tool the PRD names\n\n- task_aaaaaa (task_aaaaaa): lychee can't read it\n")
+	assert.Contains(t, list, "a whole journey.\n\n## Own code in place of a tool the PRD names\n\n- task_aaaaaa (task_aaaaaa): lychee can't read it\n")
 	assert.Contains(t, list, "## Left open\n\n### task_aaaaaa (task_aaaaaa)\n\n- plan, low: a page\n")
 }
 
@@ -156,6 +156,47 @@ func TestTheListSaysWhenNothingWasLeftOpen(t *testing.T) {
 	f.finish(run, taskA, buildrun.CodeReview{})
 	_, list := f.end(run)
 	assert.Contains(t, list, "Nothing was left open.")
+}
+
+func TestTheListCountsThePlannedTestsOfEachLayer(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.started(taskA, taskC)
+	f.planned(run, taskA)
+	f.beginBuild(run, taskA)
+	p := plan()
+	p.Tests = append(p.Tests, buildrun.ScenarioTest{Scenario: "Two", Test: "TestJourney", Layer: buildrun.UserJourney, WhyNotDomain: "two commands in turn"})
+	f.begin(run, taskC)
+	_, err := run.SavePlan(f.ws.Load(), taskC, p)
+	require.NoError(t, err)
+	_, list := f.end(run)
+	assert.Contains(t, list, "0 stopped, 2 not built.\n\nPlanned tests: 2 in the domain, 2 in commands, 1 over a whole journey.\n")
+}
+
+func TestTheListLeavesOutPlannedTestsWhenNothingWasPlanned(t *testing.T) {
+	f := newFixture(t, nil)
+	_, list := f.end(f.started(taskA))
+	assert.NotContains(t, list, "Planned tests")
+}
+
+func TestARunPlannedWithoutReasonsIsResumedAndFinished(t *testing.T) {
+	f := newFixture(t, nil)
+	run := f.started(taskA)
+	f.planned(run, taskA)
+	// The plan as an earlier version saved it, which SavePlan now refuses.
+	old := task(t, run, taskA)
+	old.Plan.Tests[1].WhyNotDomain = ""
+	require.NoError(t, buildrun.Store{Folder: string(run.Folder)}.SaveTask(old))
+
+	again := f.start()
+	require.Equal(t, run.ID, again.ID)
+	require.NotEmpty(t, task(t, again, taskA).Plan.Check(scenarios))
+	f.beginBuild(again, taskA)
+	require.NoError(t, task(t, again, taskA).RecordBrief(passed("b1")))
+	require.NoError(t, task(t, again, taskA).RecordBrief(passed("b2")))
+	f.finish(again, taskA, buildrun.CodeReview{})
+	got, list := f.end(again)
+	assert.True(t, got.Finished)
+	assert.Contains(t, list, "Planned tests: 1 in the domain, 1 in commands, 0 over a whole journey.\n")
 }
 
 // ---- the run log ----

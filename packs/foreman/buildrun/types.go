@@ -208,6 +208,9 @@ type ScenarioTest struct {
 	Scenario string `json:"scenario"`
 	Test     string `json:"test"`
 	Layer    Layer  `json:"layer"`
+	// WhyNotDomain is why the domain can't prove the scenario, which a test
+	// in a layer above it has to say.
+	WhyNotDomain string `json:"whyNotDomain,omitempty"`
 }
 
 // Brief is what one implementer builds. Briefs of one wave are built at the

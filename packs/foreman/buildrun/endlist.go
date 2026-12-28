@@ -24,10 +24,10 @@ var words = map[string]string{
 	string(FromSlowTests):       "slow tests",
 }
 
-// endList writes, as Markdown for a person, how the run's tasks stand, where
-// the run wrote its own code in place of a tool the PRD names, which tasks
-// stopped and why, what they hold back, what each task left open, and the
-// decisions still to make.
+// endList writes, as Markdown for a person, how the run's tasks stand, how
+// many tests its plans put in each layer, where the run wrote its own code in
+// place of a tool the PRD names, which tasks stopped and why, what they hold
+// back, what each task left open, and the decisions still to make.
 func (r *Run) endList(records *graph.Graph) (string, error) {
 	blockers := r.BlockersOf(records)
 	tasks, err := r.InOrder(blockers)
@@ -50,6 +50,9 @@ func (r *Run) endList(records *graph.Graph) (string, error) {
 	finished, stopped, notBuilt := r.count()
 	var b strings.Builder
 	fmt.Fprintf(&b, "# End of run %s\n\n%d of %d tasks finished, %d stopped, %d not built.\n", r.ID, finished, len(r.Tasks), stopped, notBuilt)
+	if n := r.PlannedTests(); len(n) > 0 {
+		fmt.Fprintf(&b, "\nPlanned tests: %d in the domain, %d in commands, %d over a whole journey.\n", n[Domain], n[CommandTest], n[UserJourney])
+	}
 
 	var own []string
 	for _, t := range tasks {

@@ -51,7 +51,7 @@ test('a plan is reviewed for its boundaries only', async function () {
   await runScript()
   var asked = prompt('review plan: A')
   ;['a scenario of the task that no brief builds', 'two briefs of one wave', 'a contradiction of an accepted decision', "lose the user's data"].forEach(function (f) { has('asks for ' + f, asked, f) })
-  has('nothing else', asked, 'Report only these four faults, and nothing else')
+  has('nothing else', asked, 'Report only these five faults, and nothing else')
 })
 
 test('the second try of a brief goes to a stronger model', async function () {
