@@ -62,6 +62,8 @@ Each of these is decided in one place, and other code calls it.
 | A volt, amp or ohm quantity, and those in a rating cell                                                  | `packs/sparky/margin/quantity.go`  |
 | A part record's sections, tables and columns                                                             | `internal/partrecord`              |
 | The extraction file's format                                                                             | `internal/extraction/format.yaml`  |
+| A list's items in a body | `internal/graph/listitems.go` |
+| Whether a drawn part's value is the intended one, however each is written, such as `4k7` or `100nF` | `packs/sparky/circuit/values.go` |
 
 When a schema states the same rule, a test keeps the two in agreement, as `TestParseRefAgreesWithTheSchema` does. `TestCellValuesAgreesWithRatingcell` does the same for the two readers of a rating cell.
 
@@ -90,8 +92,8 @@ If you declare `url`, declare it together with `held_file`, because both say whe
 `make check` runs golangci-lint with [`.golangci.yml`](../.golangci.yml), whose messages say what to do instead.
 
 - **Imports:** which part of the code may use which. [How the code is organised](internals/code-layout.md) shows them.
-- **Calls:** outside tests, nothing in `internal/` or `packs/` reads the environment or `time.Now`. Only a command calls `registry.Parse`, which builds the types.
-- **Tests:** a test that runs another program goes in a `*_slow_test.go` file with `//go:build slow`, so `make test` leaves it out. Helpers for such tests go in `internal/slowtest`. A package of test helpers needs a name that ends in `test`, or the linters treat it as ordinary code.
+- **Calls:** outside tests, nothing in `internal/` or `packs/` calls `os.Getenv`, `os.LookupEnv`, `os.Environ` or `time.Now`. The linters don't catch `Environ` on an `exec.Cmd`, which `vcs.LastCommitted` calls so that it can run git without `GIT_DIR` and similar variables. Only a command calls `registry.Parse`, which builds the types.
+- **Tests:** a test that imports `os/exec` goes in a `*_slow_test.go` file with `//go:build slow`, so `make test` leaves it out. Helpers for such tests go in `internal/slowtest`. A fast test can still have the code it tests run a stand-in shell script, as those that use `sparkytest.FakeKiCad` or `sparkytest.FakeGit` do. A package of test helpers needs a name that ends in `test`, or the linters treat it as ordinary code.
 
 To make an exception in the code, put `//nolint` with the linter's name and your reason on the line. Without a reason, the lint fails.
 

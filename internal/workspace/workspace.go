@@ -298,12 +298,12 @@ func (w *Workspace) ReviewCommand(id string) (string, error) {
 	if strings.TrimSpace(w.Config.Review) == "" {
 		return "", ErrNoReview
 	}
-	return "cd " + shellQuote(w.Root) + " && " + strings.TrimSpace(w.Config.Review) + " " + shellQuote(id), nil
+	return "cd " + ShellQuote(w.Root) + " && " + strings.TrimSpace(w.Config.Review) + " " + ShellQuote(id), nil
 }
 
-// shellQuote returns s as one shell word: unchanged when every character is
+// ShellQuote returns s as one shell word: unchanged when every character is
 // ordinary, otherwise in single quotes.
-func shellQuote(s string) string {
+func ShellQuote(s string) string {
 	plain := s != ""
 	for _, r := range s {
 		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_-./:@%+=,", r)) {

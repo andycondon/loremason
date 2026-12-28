@@ -1,0 +1,18 @@
+$ sparky check board.kicad_sch
+exit 1
+--- stdout
+intended circuit  board.circuit.yaml
+
+the drawing against the intended circuit:
+no differences
+
+R2's pins aren't checked by name: bom_r2r2r2 has no selected part
+
+the drawing against the records (part numbers, datasheet links and footprints):
+U1: the drawing's part number is BUF2, and the selected part's is BUF1
+U1: the drawing's datasheet link is https://example.com/buf2.pdf, and the selected part's datasheet is at https://example.com/buf1.pdf
+R2: its BOM line, bom_r2r2r2 ("A line"), has candidates and none is selected
+warning: U1: its footprint wasn't checked against its packages, since the drawing gives it none
+
+result: the drawing has the same parts and connects the same pins as the intended circuit, with the same values where the circuit gives them; 3 differences from the records, 1 warning
+--- stderr

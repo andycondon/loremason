@@ -111,3 +111,27 @@ func TestBlocksKeepsCodeNestedInAListItem(t *testing.T) {
 		{Text: "```\nunclosed"},
 	}, got)
 }
+
+func TestTables(t *testing.T) {
+	first := Table{Columns: []string{"Item", "Value"}, Rows: [][]string{{"a", "1 A"}}}
+	second := Table{Columns: []string{"Pin", "Name", "Type"}, Rows: [][]string{{"1", "OE", "input"}, {"2", "1A", "input"}}}
+	const one = "| Item | Value |\n| --- | --- |\n| a | 1 A |\n"
+	const two = "| Pin | Name | Type |\n| --- | --- | --- |\n| 1 | OE | input |\n| 2 | 1A | input |\n"
+	for _, c := range []struct {
+		name string
+		body string
+		want []Table
+	}{
+		{"prose between", "## Pins\n\n" + one + "\nThe pins:\n\n" + two, []Table{first, second}},
+		{"only a blank line between", "## Pins\n\n" + one + "\n" + two, []Table{first, second}},
+		{"a row followed by a delimiter row stays a row", "## Pins\n\n" + one + "| --- | --- |\n", []Table{{Columns: first.Columns, Rows: [][]string{{"a", "1 A"}, {"---", "---"}}}}},
+		{"a fenced table is left out", "## Pins\n\n```\n" + one + "```\n\n" + two, []Table{second}},
+		{"the next section's table is left out", "## Pins\n\n" + one + "\n## Other\n\n" + two, []Table{first}},
+		{"a section with no table", "## Pins\n\nProse.\n\n## Other\n\n" + two, nil},
+		{"a missing section", "## Other\n\n" + two, nil},
+	} {
+		if got := taskWithBody(t, "\n"+c.body).Tables("Pins"); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+}

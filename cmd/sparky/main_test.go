@@ -9,13 +9,17 @@ import (
 
 // This is sparky's own help, which is part of its documentation.
 const help = "sparky checks the electrical design records of a context graph: the chains\n" +
-	"of parts that carry power from a supply to its loads.\n" +
+	"of parts that carry power from a supply to its loads, the circuit a board\n" +
+	"is meant to be wired as, and the drawing of the board. It changes an intended\n" +
+	"circuit only when a person approves.\n" +
 	"\n" +
 	"Usage:\n" +
 	"  sparky <command> [arguments]\n" +
 	"\n" +
 	"Commands:\n" +
 	"  margin   compute a chain's voltage and current margins, from the supply to each load\n" +
+	"  check    check a board's intended circuit against the records, and its drawing against both\n" +
+	"  accept   show what a drawing would change in an intended circuit, and write it once approved\n" +
 	"\n" +
 	"Run `sparky <command> --help` for a command's arguments and flags.\n" +
 	"\n" +

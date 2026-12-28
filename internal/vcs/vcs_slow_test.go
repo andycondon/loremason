@@ -209,3 +209,71 @@ func TestListedGivesGitsWarningWhenItSucceeds(t *testing.T) {
 	assert.Equal(t, []string{"sub/f"}, paths)
 	assert.Contains(t, said, ".gitignore")
 }
+
+func TestLastCommittedReadsTheFileAsCommitted(t *testing.T) {
+	root := setup(t)
+	repo(t, root)
+	path := filepath.Join(root, "sub", "board.yaml")
+	commit := func(file, text, subject string) {
+		require.NoError(t, os.WriteFile(file, []byte(text), 0o644))
+		slowtest.Git(t, root, "add", file)
+		slowtest.Git(t, root, "commit", "-q", "-m", subject)
+	}
+	commit(path, "first\n", "add the board")
+	commit(path, "second\n\n\n", "change the board")
+	changed := slowtest.Git(t, root, "log", "-1", "--format=%h %as")
+	commit(filepath.Join(root, "other"), "x", "a later commit")
+	require.NoError(t, os.WriteFile(path, []byte("staged\n"), 0o644))
+	slowtest.Git(t, root, "add", path)
+	require.NoError(t, os.WriteFile(path, []byte("on disk\n"), 0o644))
+
+	got, err := LastCommitted(path)
+
+	require.NoError(t, err)
+	assert.Equal(t, "second\n\n\n", string(got.Text))
+	assert.Equal(t, changed, got.Hash+" "+got.Date)
+	assert.Equal(t, "T", got.Author)
+	assert.Equal(t, "change the board", got.Subject)
+}
+
+func TestLastCommittedSaysWhyThereIsNone(t *testing.T) {
+	root := setup(t)
+	repo(t, root)
+	staged := filepath.Join(root, "staged")
+	require.NoError(t, os.WriteFile(staged, []byte("x"), 0o644))
+	slowtest.Git(t, root, "add", staged)
+	outside := filepath.Join(setup(t), "board.yaml")
+	require.NoError(t, os.WriteFile(outside, []byte("x"), 0o644))
+
+	_, err := LastCommitted(staged)
+	assert.ErrorContains(t, err, "isn't committed")
+
+	_, err = LastCommitted(outside)
+	assert.ErrorContains(t, err, "isn't in a git repository")
+}
+
+// A git hook sets GIT_DIR and GIT_WORK_TREE, which would otherwise have git
+// read another repository than the file's.
+func TestLastCommittedReadsTheFilesOwnRepository(t *testing.T) {
+	tmp := setup(t)
+	commit := func(name, text, subject string) string {
+		dir := filepath.Join(tmp, name)
+		repo(t, dir)
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "sub", "f"), []byte(text), 0o644))
+		slowtest.Git(t, dir, "commit", "-q", "-a", "-m", subject)
+		return dir
+	}
+	lamp := commit("lamp", "lamp board\n", "draw the lamp")
+	fan := commit("fan", "fan board\n", "draw the fan")
+	hash := slowtest.Git(t, lamp, "log", "-1", "--format=%h")
+	// slowtest.Git clears these, so don't call it from here on.
+	t.Setenv("GIT_DIR", filepath.Join(fan, ".git"))
+	t.Setenv("GIT_WORK_TREE", fan)
+
+	got, err := LastCommitted(filepath.Join(lamp, "sub", "f"))
+
+	require.NoError(t, err)
+	assert.Equal(t, "lamp board\n", string(got.Text))
+	assert.Equal(t, hash, got.Hash)
+	assert.Equal(t, "draw the lamp", got.Subject)
+}

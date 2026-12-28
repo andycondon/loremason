@@ -11,7 +11,7 @@ Each pack is a tradesperson on `mason`'s crew. A pack's one name covers its fold
 | Pack | Discipline | Folder, binary, plugin | Design series |
 |---|---|---|---|
 | Core | Records, links, re-checks, tasks, parts | `mason` | `docs/` |
-| Sparky | Electrical: chains, margins, later power systems | `sparky` | [`docs/sparky/`](sparky/01-objective.md) |
+| Sparky | Electrical: chains, margins, a board's circuit and KiCad drawing, part swaps, later power systems | `sparky` | [`docs/sparky/`](sparky/01-objective.md) |
 | Foreman | Delivery: trackers, the build agents | `packs/foreman/` (in `mason`), `foreman` | [`docs/foreman/`](foreman/01-objective.md) |
 | Wright (later) | Mechanical: fits, tolerances, loads | `wright` | none yet |
 
@@ -64,7 +64,7 @@ flowchart LR
   end
   subgraph sp[packs/sparky/]
     sps[schema: chain]
-    spc[margin, chain checks]
+    spc[margin, circuit, drawing and part swap checks]
   end
   subgraph fm[packs/foreman/]
     fmc[issues, toolsets, build runs, docs]
@@ -83,7 +83,7 @@ flowchart LR
 Dashed: schema only. Foreman's package is compiled into `mason`, for the commands that use records, and into a binary of its own, for those that don't. The binaries live in one Go module and share `internal/` directly, so there's no public API.
 
 - **Import rules, in the golangci-lint config:** core never imports a pack; packs never import each other; `mason` imports a pack's schema, never its code, except foreman's, which it compiles in. The depguard lists in `.golangci.yml` that hold them are written per pack: a new pack adds its own pack-, cmd- and schema- lists, modelled on sparky's, adds its folders to the exclusions of `unlisted-pack` and `cmd-other`, and adds its schema (`packs/<pack>/schema$` and `packs/<pack>/schema/`) to `cmd-mason`'s allow list. Until then `unlisted-pack` refuses its every pack import, its own included.
-- **Plugins:** `plugins/core`, `plugins/sparky` (a reviewer lens for now), `plugins/foreman`. [Commands and skills](reference/commands-and-skills.md) lists what each holds.
+- **Plugins:** `plugins/core`, `plugins/sparky` (a reviewer lens and the `swap-part` skill), `plugins/foreman`. [Commands and skills](reference/commands-and-skills.md) lists what each holds.
 - **Install:** `make install` from a clone.
 
 | Before | After |

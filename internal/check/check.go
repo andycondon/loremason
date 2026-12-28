@@ -168,7 +168,7 @@ func (c *checker) duplicates() {
 
 // warnDuplicate warns, at id's place, that other has the same identity.
 func warnDuplicate(ds *diag.List, id graph.Identity, other *graph.Node) {
-	ds.Warnf(id.At, "same %s as %s; if they're the same thing, use that record instead", andList(id.Fields), other.ID)
+	ds.Warnf(id.At, "same %s as %s; if they're the same thing, use that record instead", words.AndList(id.Fields), other.ID)
 }
 
 // duplicatesAfter returns the warnings duplicates reports at later files about

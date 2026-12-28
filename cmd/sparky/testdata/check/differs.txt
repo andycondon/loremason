@@ -1,0 +1,21 @@
+$ sparky check board.kicad_sch
+exit 1
+--- stdout
+intended circuit  board.circuit.yaml
+
+the drawing against the intended circuit:
+R3 is missing from the drawing
+R2's value is "10k" in the intended circuit and "1k" in the drawing
+net SIGNAL: the drawing doesn't connect U1.1A (pin 2) and R2.1 as one net
+U1.1Y (pin 3) is listed as unconnected, and the drawing connects it to R2.1
+R2.2 is listed as unconnected, and the drawing connects it to U1's pin 8, which its part record doesn't list
+U1's pin 8, which its part record doesn't list: the intended circuit neither puts this drawn pin on a net nor lists it as unconnected
+
+R2's pins aren't checked by name: bom_r2r2r2 has no selected part
+R3's pins aren't checked by name: bom_r2r2r2 has no selected part
+
+the drawing against the records (part numbers, datasheet links and footprints):
+no differences
+
+result: 6 differences between the drawing and the intended circuit; no differences from the records
+--- stderr

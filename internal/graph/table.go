@@ -2,8 +2,8 @@ package graph
 
 import "strings"
 
-// Table is the first markdown table in a body section: its column headings
-// and its rows, each cell trimmed, with \| read as |.
+// Table is a markdown table in a body section: its column headings and its
+// rows, each cell trimmed, with \| read as |.
 type Table struct {
 	Columns []string
 	Rows    [][]string
@@ -24,13 +24,25 @@ func (t Table) Cell(row []string, name string) string {
 }
 
 // Table returns the first table in the section called name, and false when
-// there is no such section or it holds no table. Fenced code isn't searched. A table is a line starting
+// there is no such section or it holds no table. Call it when the section's
+// table comes first; call Tables to pick among several.
+func (n *Node) Table(section string) (Table, bool) {
+	tables := n.Tables(section)
+	if len(tables) == 0 {
+		return Table{}, false
+	}
+	return tables[0], true
+}
+
+// Tables returns every table in the section called name, in order, and nil
+// when there is no such section or it holds no table; call Table when only
+// the first matters. Fenced code isn't searched. A table is a line starting
 // with |, then a delimiter row (| --- |), then rows up to the first line not
 // starting with |. It is the one home for markdown table syntax.
-func (n *Node) Table(section string) (Table, bool) {
+func (n *Node) Tables(section string) []Table {
 	text, ok := n.Section(section)
 	if !ok {
-		return Table{}, false
+		return nil
 	}
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	var f fence
@@ -38,15 +50,17 @@ func (n *Node) Table(section string) (Table, bool) {
 	for i, line := range lines {
 		fenced[i] = f.skips(line)
 	}
+	var tables []Table
 	for i := 0; i+1 < len(lines); i++ {
 		if fenced[i] || fenced[i+1] {
 			continue
 		}
-		if t, _, ok := readTable(lines, i); ok {
-			return t, true
+		if t, end, ok := readTable(lines, i); ok {
+			tables = append(tables, t)
+			i = end - 1 // a row is never the next table's heading
 		}
 	}
-	return Table{}, false
+	return tables
 }
 
 // TableRow returns one table row, without a line ending, that Table reads back

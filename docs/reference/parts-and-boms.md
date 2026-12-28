@@ -43,6 +43,15 @@ Write the number in every value, wherever it stands in the record, in digits, wi
 
 If you can't tell whether a printed `1,250 V` means 1250 V or 1.25 V, don't guess. Copy the number with a `?` after its digits, as in `min 1,250? V (unsettled)`, and put `check` under Read from. Give both readings under `## Extraction`. sparky doesn't read this number either, until you settle it and rewrite it.
 
+### What `sparky check` reads
+
+`sparky check` compares a KiCad drawing with the records. It reads these from each selected part, and `mason validate` checks none of the rules for them. The first three stand under `## Package and pinout`:
+
+- **Pins:** one table with the columns `Pin` and `Name`. A second table with a `Pin` column, or a pin table with no `Name` column, is a fault, and the drawing isn't compared until you fix it. Pins are checked by name only if a `Pin` cell is a number.
+- **Packages:** table rows whose Item is `Package` or `Packages`, or list lines such as `- Package: SOIC-14`. A comma and a detail can follow the Item. A footprint for another package fails the check. If sparky can't tell, it only warns.
+- **Order codes:** a drawing can give an order code that starts with the `part_number` in its place, but only one that the record lists. List it, outside brackets, in a row or list line whose Item starts with `Orderable`, `Ordering` or `Order code`. Listing doesn't help when the `part_number` ends in a digit and the code goes on with another, such as `RC0402FR-07` and `RC0402FR-0710KL`. sparky takes that code for another part number and reports a difference.
+- **Datasheet link:** a link in the drawing has to match the `url` of an artifact in `datasheets`. If none matches but one has an empty `url`, or `datasheets` is empty, sparky only warns.
+
 ## Held files
 
 A *held file* is a file, such as a datasheet, whose checksum loremason keeps so that it can notice a change. Its record is an artifact:

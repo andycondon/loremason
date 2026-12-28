@@ -40,7 +40,7 @@ func (c *checker) sealed(f *graph.File) {
 	case !n.Sealed(cur.Rev):
 		// What the record's state seals counts only once the revision is written down.
 		if _, pending := n.Seals(cur.Rev); len(pending) > 0 {
-			c.ds.Warnf(cur.At.Pos, "revision %d isn't written down yet, and %s will seal it once it is; %s", cur.Rev, andList(pendingReasons(pending)), c.nextStep(n))
+			c.ds.Warnf(cur.At.Pos, "revision %d isn't written down yet, and %s will seal it once it is; %s", cur.Rev, words.AndList(pendingReasons(pending)), c.nextStep(n))
 		}
 	case cur.FP.IsZero():
 		// Sealed before sync wrote the revision down: sync records it.
@@ -48,9 +48,9 @@ func (c *checker) sealed(f *graph.File) {
 	case cur.FP != n.Fingerprint() && listLostMarker(n):
 		// The marker's loss is what changed the meaning: list reports it, and
 		// putting it back is the fix, not a revision.
-		c.ds.Errorf(f.At(meaningLine(f)), "the meaning changed, but revision %d is sealed (%s): its list has lost a marker, reported below; put it back", cur.Rev, andList(n.SealedBy(cur.Rev)))
+		c.ds.Errorf(f.At(meaningLine(f)), "the meaning changed, but revision %d is sealed (%s): its list has lost a marker, reported below; put it back", cur.Rev, words.AndList(n.SealedBy(cur.Rev)))
 	case cur.FP != n.Fingerprint():
-		c.ds.Errorf(f.At(meaningLine(f)), "the meaning changed, but revision %d is sealed (%s): undo the change, run `mason revise %s --breaking` (or `--non-breaking`), then make it again", cur.Rev, andList(n.SealedBy(cur.Rev)), n.ID)
+		c.ds.Errorf(f.At(meaningLine(f)), "the meaning changed, but revision %d is sealed (%s): undo the change, run `mason revise %s --breaking` (or `--non-breaking`), then make it again", cur.Rev, words.AndList(n.SealedBy(cur.Rev)), n.ID)
 	}
 }
 

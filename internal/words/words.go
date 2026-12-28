@@ -6,6 +6,14 @@ import (
 	"strings"
 )
 
+// AndList joins names as "a, b and c".
+func AndList(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
 // OrList joins names as "a, b or c".
 func OrList(names []string) string {
 	if len(names) < 2 {

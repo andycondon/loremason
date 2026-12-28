@@ -102,7 +102,7 @@ open questions
 <details>
 <summary>Optional tools, and how to update</summary>
 
-- Reading datasheets needs Poppler. Moving tasks to GitHub issues needs [`gh`](https://cli.github.com/).
+- Datasheets need Poppler. KiCad drawings need `kicad-cli`. GitHub issues need [`gh`](https://cli.github.com/).
 - To update, repeat step 1. Then run `claude plugin marketplace update loremason`, and `claude plugin update` for each plugin, such as `loremason@loremason`.
 
 </details>

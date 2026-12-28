@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"flag"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -58,6 +59,28 @@ func goldenRun(t *testing.T, sb *strings.Builder, args ...string) {
 	sb.WriteString("$ sparky " + strings.Join(args, " ") + "\n")
 	fmt.Fprintf(sb, "exit %d\n", code)
 	sb.WriteString("--- stdout\n" + out + "--- stderr\n" + errOut)
+}
+
+// compareGolden holds got to the golden file at path, or rewrites the file with
+// it under -update.
+func compareGolden(t *testing.T, path, got string) {
+	t.Helper()
+	if *update {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != string(want) {
+		t.Errorf("differs from %s; run with -update to rewrite it\n--- got\n%s\n--- want\n%s", path, got, want)
+	}
 }
 
 // normalise hides what differs between runs: the workspace path,

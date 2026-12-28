@@ -1,0 +1,14 @@
+$ sparky accept board.kicad_sch --line R11=bom_r2r2r2
+exit 1
+--- stdout
+intended circuit  board.circuit.yaml
+
+what accepting the drawing would change:
+give R2 value 10k in place of 4k7
+add R11 on BOM line bom_r2r2r2 ("A line"), with the value 330
+net SIGNAL: gain R11.1
+
+nothing was written: a person has to approve these changes, in a terminal of their own
+that no agent started. To approve them, run this there:
+  cd <board> && LOREMASON_WORKSPACE=<ws> sparky accept board.kicad_sch --line R11=bom_r2r2r2
+--- stderr

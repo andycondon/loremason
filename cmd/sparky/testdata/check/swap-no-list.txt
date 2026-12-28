@@ -1,0 +1,23 @@
+$ sparky check --swap board.kicad_sch
+exit 1
+--- stdout
+intended circuit  board.circuit.yaml
+
+the drawing against the intended circuit:
+no differences
+
+R2's pins aren't checked by name: bom_r2r2r2 has no selected part
+
+the drawing against the records (part numbers, datasheet links and footprints):
+no differences
+
+result: the drawing has the same parts and connects the same pins as the intended circuit, with the same values where the circuit gives them; no differences from the records
+
+list of matched pins  board.swap.yaml
+intended circuit from before the swap  commit 1a2b3c4, <date>, by Sam Example: Draw the board
+
+the swap's faults:
+a swap needs a list of matched pins; looked for it at board.swap.yaml
+
+swap result: the swap fails, with 1 fault
+--- stderr
