@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/andycondon/loremason/internal/check"
 	sparkyschema "github.com/andycondon/loremason/packs/sparky/schema"
 	"github.com/andycondon/loremason/packs/sparky/sparkytest"
@@ -186,6 +189,9 @@ func TestFieldsAgreeWithTheSchema(t *testing.T) {
 	if _, ok := sub.Edges[fieldPart]; !ok {
 		t.Errorf("the elements sub-record kind has no `part` edge")
 	}
+	if _, ok := sub.Edges[fieldOtherRail]; !ok {
+		t.Errorf("the elements sub-record kind has no `other_rail` edge")
+	}
 	props := chainSchema.Properties.Elements.Items.Properties
 
 	var roles []string
@@ -206,7 +212,7 @@ func TestFieldsAgreeWithTheSchema(t *testing.T) {
 		}
 	}
 	slices.Sort(valueFields)
-	named := []string{fieldVoltage, fieldResistance, fieldDrop, fieldCurrentRating}
+	named := []string{fieldVoltage, fieldTotal, fieldResistance, fieldDrop, fieldCurrentRating}
 	slices.Sort(named)
 	if !slices.Equal(valueFields, named) {
 		t.Errorf("value fields in chain.go = %v, in chain.json = %v", named, valueFields)
@@ -227,4 +233,65 @@ func TestFieldsAgreeWithTheSchema(t *testing.T) {
 	if !reflect.DeepEqual(keys, namedKeys) {
 		t.Errorf("value keys in chain.go = %v, in chain.json = %v", namedKeys, keys)
 	}
+}
+
+// railChain is one rail's chain: a supply and a load that needs a total and
+// links to the chain named other.
+func railChain(id, supply, other string) string {
+	return chainRecord(id, "20 mA", []string{"variant A"},
+		"{id: e1, title: Rail, role: supply, voltage: {value: "+supply+", source: bench}}",
+		"{id: e2, title: Amplifier, role: load, part: "+testBufID+", other_rail: "+other+", "+
+			"total: {value: 9 V, rating: Supply voltage, condition: variant A}}")
+}
+
+func TestFindReadsATotalAndItsOtherRail(t *testing.T) {
+	const positive, negative = "chain_p1p1p1", "chain_n1n1n1"
+	_, g := loadChain(t, map[string]string{
+		"part/" + testBufID + ".md": partRecord(testBufID, "Amplifier", [3]string{"Supply voltage", "9 to 36 V", "variant A"}),
+		"chain/" + positive + ".md": railChain(positive, "12 V", negative),
+		"chain/" + negative + ".md": railChain(negative, "5 V", positive),
+	})
+	for _, side := range [][2]string{{positive, negative}, {negative, positive}} {
+		asked, other := side[0], side[1]
+		c, err := Find(g, asked, nil)
+		require.NoError(t, err)
+		require.Len(t, c.Elements, 2)
+		load := c.Elements[1]
+		require.NotNil(t, load.Total)
+		assert.Equal(t, Cited{Field: "total", Raw: "9 V", Quantity: load.Total.Quantity, Rating: "Supply voltage", Condition: "variant A"}, *load.Total)
+		assert.Equal(t, 9.0, load.Total.Quantity.Value)
+		assert.Equal(t, Volt, load.Total.Quantity.Unit)
+		assert.Nil(t, load.Voltage)
+		require.NotNil(t, load.OtherRail)
+		assert.Equal(t, other, load.OtherRail.ID)
+
+		require.Len(t, c.Linked, 1)
+		linked := c.Linked[other]
+		require.NoError(t, linked.Err)
+		assert.Equal(t, other, linked.Chain.Node.ID)
+		assert.Nil(t, linked.Chain.Linked)
+		require.Len(t, linked.Chain.Elements, 2)
+		back := linked.Chain.Elements[1]
+		require.NotNil(t, back.OtherRail)
+		assert.Equal(t, asked, back.OtherRail.ID)
+		require.NotNil(t, back.Total)
+		assert.Equal(t, "9 V", back.Total.Raw)
+	}
+}
+
+func TestFindKeepsAnOtherRailItCannotRead(t *testing.T) {
+	const positive, negative = "chain_p1p1p1", "chain_n1n1n1"
+	w, g := loadChain(t, map[string]string{
+		"part/" + testBufID + ".md": partRecord(testBufID, "Amplifier"),
+		"chain/" + positive + ".md": railChain(positive, "12 V", negative),
+		"chain/" + negative + ".md": chainRecord(negative, "20 mA", nil, "{id: e1, title: Rail, role: regulator}"),
+	})
+	res, err := check.Run(w.Root, sparkytest.Registry(t), nil)
+	require.NoError(t, err)
+
+	c, err := Find(g, positive, res.Broken())
+	require.NoError(t, err)
+	assert.Len(t, c.Elements, 2)
+	require.Contains(t, c.Linked, negative)
+	assert.ErrorContains(t, c.Linked[negative].Err, "graph/chain/"+negative+".md has errors")
 }

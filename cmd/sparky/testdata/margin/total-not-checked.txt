@@ -1,0 +1,13 @@
+$ sparky margin chain_c1c1c1
+exit 1
+--- stdout
+chain_c1c1c1  chain  -  Positive rail
+current  20 mA
+
+  e1  supply  Rail    12 V  stated: bench measurement  current 20 mA
+  e2  series  Cable   drop 500 mV (stated: bench measurement)  leaves 11.5 V  current 20 mA
+  e3  load    Op-amp  11.5 V reaches it  needs 4 V (stated: datasheet)  margin 7.5 V  ? in total reaches it  needs 10 V (Supply voltage, part_a1b2c3)  margin ?  current 20 mA
+      NOT CHECKED: e3 (Op-amp): the other rail's chain, chain_n1n1n1, is no match: its load doesn't link back to chain_c1c1c1
+
+result: not checked: e3 (Op-amp)
+--- stderr

@@ -38,6 +38,19 @@
     "sha256": {
       "$ref": "common.json#/$defs/sha256"
     },
+    "conventions": {
+      "description": "a map of how the document writes numbers",
+      "type": "object",
+      "properties": {
+        "decimal_marker": {
+          "enum": [
+            "point",
+            "comma"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "acked_fp": {
       "description": "the fingerprint of the content tracked at url as last acknowledged; written by mason",
       "$ref": "common.json#/$defs/fingerprint"

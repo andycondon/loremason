@@ -34,7 +34,7 @@
       "description": "a list of the chain's elements",
       "type": "array",
       "items": {
-        "description": "a map with id, title, role, and optionally part, voltage, resistance, drop, current_rating",
+        "description": "a map with id, title, role, and optionally part, voltage, total, other_rail, resistance, drop, current_rating",
         "type": "object",
         "required": [
           "id",
@@ -60,6 +60,14 @@
           },
           "voltage": {
             "$ref": "#/$defs/value"
+          },
+          "total": {
+            "description": "the lowest total supply the part needs, from the negative rail to the positive one",
+            "$ref": "#/$defs/value"
+          },
+          "other_rail": {
+            "description": "the chain of the other rail",
+            "$ref": "https://github.com/andycondon/loremason/schema/common.json#/$defs/ref"
           },
           "resistance": {
             "$ref": "#/$defs/value"

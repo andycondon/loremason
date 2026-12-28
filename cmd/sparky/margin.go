@@ -107,13 +107,28 @@ func stepFigures(s margin.Step) string {
 	case margin.Series:
 		return fmt.Sprintf("drop %s (%s)  leaves %s  %s", quantity(s.Drop), s.How, quantity(s.Out), current(s))
 	case margin.Load:
+		return fmt.Sprintf("%s  %s", loadFigures(s), current(s))
+	}
+	return current(s)
+}
+
+// loadFigures writes what reaches a load and what it needs: on its own rail,
+// then in total when it gives a total. A load that gives only a total has no
+// need or margin on its own rail to write.
+func loadFigures(s margin.Step) string {
+	e := s.Element
+	out := quantity(s.In) + " reaches it"
+	if e.Voltage != nil || e.Total == nil {
 		needs := "?"
 		if e.Voltage != nil {
 			needs = e.Voltage.Raw
 		}
-		return fmt.Sprintf("%s reaches it  needs %s (%s)  margin %s  %s", quantity(s.In), needs, s.How, quantity(s.Margin), current(s))
+		out += fmt.Sprintf("  needs %s (%s)  margin %s", needs, s.How, quantity(s.Margin))
 	}
-	return current(s)
+	if e.Total != nil {
+		out += fmt.Sprintf("  %s in total reaches it  needs %s (%s)  margin %s", quantity(s.Total), e.Total.Raw, s.TotalHow, quantity(s.TotalMargin))
+	}
+	return out
 }
 
 // resultLine writes the result and the elements that decided it, and how many

@@ -10,7 +10,7 @@ A part record keeps one part's datasheet facts together: ratings with their page
 
 You run the cheap, exact steps here and leave the PDF to the agents, so the datasheet never fills this session's context: you render a page only to settle a value the spot check disputes.
 
-Several parts may be taken at once: the extract steps run in parallel, then the write steps run in parallel in the same workspace. Each writer validates only its own record (`mason validate <id>`), so another writer's unfinished record doesn't hold it up.
+Several parts may be taken at once: the extract steps run in parallel, then the write steps run in parallel in the same workspace. Parts that share a sheet are the exception: one is extracted before the others, and none is written until all are extracted ("Extract and write"). Each writer validates only its own record (`mason validate <id>`), so another writer's unfinished record doesn't hold it up.
 
 ## Before you start
 
@@ -53,7 +53,7 @@ Do this before asking anyone for a sheet. Asking for a sheet the workspace alrea
 
 1. **By part.** `mason find` matches whole words, so try the part number as given, the base part number without its package or ordering suffix (for an ordering code such as `EX1234-TR`, also `EX1234`), and the manufacturer's name, and look at every record of type `part` in the results. A part record for the same part means it is already filed (see below).
 2. **By content.** Get the file: a path the user gave, or a download of the URL into scratch (`curl -fL -o <scratch>/<name>.pdf <url>`). Take its checksum, then `grep -rlE 'sha256: "?<sum>' graph/` to find a file artifact with it (a sum may be quoted or not; `mason rehash` writes it quoted). If one exists, the sheet is held: name the artifact, and the part records that link to it (`mason show <artifact>` lists links in). If one of them is this part's, it is already filed (see below); a record for another part of the same series doesn't make this part filed. Don't file the sheet twice: if no part record links to it for this part, go straight to "Extract and write" with that artifact. If none exists, the sheet may still sit elsewhere in the workspace, unrecorded: hash the PDFs git knows of (`git ls-files -z -co --exclude-standard -- '*.pdf' '*.PDF' | xargs -0 shasum -a 256`, or `sha256sum`, which skips ignored folders) and name any copy you find. When the user asked for a sheet by part number, that copy is the sheet to file; don't ask for it.
-3. **By name.** If a held sheet has the name you'd give this one but a different checksum, it is probably another version of the same document. Tell the user both versions (the dates or revisions printed on them) and ask whether to replace the held one. A revised sheet replaces the held one in place, under the same artifact: copy it over the old file, and `mason validate` then warns on the artifact, naming the records that cite it. Run `mason rehash <artifact> -m "<why>"` to record the new file's checksum; each part citing it is then flagged. Re-read each of those ("Extract and write", revising the part record), then close its flag with `mason recheck <part> <artifact> -m "<why>"`. Don't hold two versions side by side.
+3. **By name.** If a held sheet has the name you'd give this one but a different checksum, it is probably another version of the same document. Tell the user both versions (the dates or revisions printed on them) and ask whether to replace the held one. A revised sheet replaces the held one in place, under the same artifact: copy it over the old file, and `mason validate` then warns on the artifact, naming the records that cite it. Run `mason rehash <artifact> -m "<why>"` to record the new file's checksum; each part citing it is then flagged. A decimal marker on the artifact belonged to the old file, so take `conventions` off it before any part is read again. Re-read each of those ("Extract and write", revising the part record), then close its flag with `mason recheck <part> <artifact> -m "<why>"`. Don't hold two versions side by side.
 
 **A part already filed,** found by its number or by its sheet's checksum: show its record. With no initiative and role, stop there. With them, go straight to "Add the part to the line": don't fetch or read the sheet for its values, and run no extract, write or spot check. When the user asks for the part to be read again, go to "Extract and write" instead, with that record as the one to revise. Naming an initiative and a role isn't such a request.
 
@@ -67,27 +67,43 @@ Do this before asking anyone for a sheet. Asking for a sheet the workspace alrea
 
 ## 3. Extract and write
 
-Start the `loremason:part-intake` agent twice, one step each, so the step that writes the record never sees the datasheet.
+Run the `loremason:part-intake` agent for two steps, one step a run, so the step that writes the record never sees the datasheet. Between the two, you record the sheet's decimal marker on its artifact.
 
 1. **Extract.** The brief says "Step: Extract" and names:
    - the datasheet's absolute path and its artifact ID;
    - which part to file, when the sheet covers a series (the exact part number);
    - what the values are needed for, if the user said, so it reads those sections first, without naming the initiative or the role;
+   - the decimal marker the artifact already has (`decimal_marker` under `conventions`), if it has one;
    - its scratch folder.
 
-   It returns the extraction file's path and the values it flagged `check`.
-2. **Write.** A new run, whose brief says "Step: Write" and names only the extraction file, the workspace path (it runs `mason` there with `LOREMASON_WORKSPACE`) and, when the part was already filed, the part record to revise. It runs `mason validate <id>` on its own record and reports it done only when that is clean; otherwise it reports the record's ID, path and validate's output, and says the record is not done. It returns the part record's ID. The record labels every value in one form, `min`, `typ`, `nom`, `max` or `unlabelled` before the number; the part type's Ratings guide line is the one home of that form.
+   It returns the extraction file's path, the sheet's decimal marker and the values it flagged `check`. The marker is a point or a comma, and it says when it went by the sheet against the one in its brief. A marker that isn't settled comes with why: no number on the sheet shows it, or the sheet uses both and neither more than the other.
+
+   With several parts from one sheet, marker recorded or not, run one Extract first and record or correct its marker on the artifact (next step). Then run the others, each briefed with the marker the artifact now has.
+2. **Record the marker,** yourself, when an Extract returns and before Write starts. In the artifact's header, write `conventions: {decimal_marker: comma}` or `conventions: {decimal_marker: point}` with the Edit tool; it needs no `mason revise`. Then `mason sync` and `mason validate <the artifact ID>`, which must be clean. This holds for a sheet just filed, and for one already held whose artifact has no marker.
+   - **Not settled:** leave `decimal_marker` out of the artifact, which already means that.
+   - **The artifact has the same marker:** change nothing.
+   - **The artifact has the other marker,** and Extract only kept the one in its brief, or had none there: leave the artifact as it is.
+   - **The artifact has the other marker,** and Extract says it went by the sheet against the one in its brief: correct the artifact, and name in your report the other part records that link to it (`mason show <artifact>`), since their numbers may be misread.
+3. **Write.** Start it only from an extraction whose `decimal_marker` agrees with the artifact (`null` agrees with an artifact that has none). When the artifact's marker is set or corrected after a part of this request was extracted with another one, or with none, extract that part again, briefed with the artifact's marker, before its Write starts. With several parts from one sheet, start no Write until all their Extracts have returned.
+
+   When a filed part is read again, don't ask twice about a number. Before Write starts, note which numbers the record says the user settled, the answers, and how the sheet prints them. After Write returns, use an answer wherever the sheet's file is the same and prints the number the same way: put it back in the record as "Ask about held numbers" says, without asking. A replaced sheet is asked about afresh.
+
+   Write is a new run, whose brief says "Step: Write" and names only the extraction file, the workspace path (it runs `mason` there with `LOREMASON_WORKSPACE`) and, when the part was already filed, the part record to revise. It runs `mason validate <id>` on its own record and reports it done only when that is clean; otherwise it reports the record's ID, path and validate's output, and says the record is not done. It returns the part record's ID. The record labels every value in one form, `min`, `typ`, `nom`, `max` or `unlabelled` before the number, and writes every number in one form, whatever the sheet's marker, except that a number that can be read two ways, and that neither the marker nor the evidence around it settles, is held: as printed, with a `?` straight after its digits, then its unit, and `(unsettled)` in brackets of its own at the end of a Value cell, as in `min 1,250? V (unsettled)`, with a line in Extraction that gives the row, the page, both readings and what was looked at. sparky can't pass on a held number. The part type's Ratings guide line is the one home of the label and both forms. Where the evidence around a number, not the marker, settled it, the record says why in a note that starts `read as`.
 
 ## 4. Spot-check
 
-Start the `loremason:part-spot-check` agent with **only** the datasheet's absolute path, the part record's ID and the workspace path. Don't pass the extraction, the intake agent's reports or your own notes: the check is worth having because it doesn't see how the record was made.
+Start the `loremason:part-spot-check` agent with **only** the datasheet's absolute path, the part record's ID, the workspace path and the sheet's decimal marker: a point or a comma, as the artifact now has it (`decimal_marker` under `conventions`), or that it isn't settled when the artifact has none. Don't say how the marker was settled or which numbers were judged: the agent finds those in the record. Don't pass the extraction, the intake agent's reports or your own notes: the check is worth having because it doesn't see how the record was made.
 
 It reports each value it sampled as confirmed, wrong (with what the sheet says and on which page) or not found on the cited page.
 
 ## 5. Act on the spot check
 
-1. For each value reported wrong or not found, render only that page (`pdftoppm -f <page> -l <page> -r 150 -png <pdf> <scratch>/p`) and read it. Fix the record where the spot check is right. A wrong value is never left in.
-2. A value flagged `check` that the spot check confirmed becomes `image` (it was read from the rendered page).
+1. For each value reported wrong or not found, render only that page (`pdftoppm -f <page> -l <page> -r 150 -png <pdf> <scratch>/p`) and read it. Take these in order:
+   - **Read the sheet's number,** and only then judge the difference. The decimal marker on the artifact is a guide, not a lock: the evidence around the number counts too, such as the other numbers in its table, drawing or page, the same value written clearly elsewhere in the sheet, the rest of its row, or only one reading being physically possible. Where that fits one reading and rules out the other, follow it. A number that reads only one way is read that way whatever the marker. One that can be read two ways, and that neither the marker nor the evidence around it settles, is held: don't guess it either. A held number is never wrong only for being unsettled. A reading that its `read as` note explains isn't wrong just because it goes against the marker; render another page only when the note's reason points to one. A number whose note says the user settled it (a line in Extraction, for a number in an Item, a Condition or the title) keeps the user's reading as long as the page prints the same digits: the spot check calling it wrong doesn't change it, and it is never held again or asked about again. If the page prints other digits, the answer doesn't cover them, and you read the number like any other.
+   - **Judge the difference.** If your reading gives the record's value and only the digits are written differently, there is nothing to fix. If it gives another value, the record is wrong: `1,250 V` on a sheet with a decimal point and nothing around it against that, against `1.25 V` in the record, is out by 1000 times.
+   - **Correct the record and its note.** Fix the record where the spot check is right, except that a number the user settled keeps the user's reading, as above. A wrong value is never left in. A number you correct yourself goes in the form of the part template's Ratings guide line, or, when nothing settles it, in the held form with its Extraction line, and you add, correct or remove its `read as` note to match. A number needs one when the evidence, not the artifact's marker, settled it. The note stands in brackets of its own after the value and any other note, as in `max 1.25 A (read as 1.25 A: the other values in this table use a decimal comma)`, one to a cell. Its only numbers with a unit are the readings, exactly as the value has them, with no label word, `<` or `>`; give the evidence in words. Several readings go in the cell's order, separated by ", " and never as a range (which would label them min and max), then a colon and the reason they share, as in `read as 1 V, 1.25 V: <reason>`; readings with different reasons are each followed by their own, separated by "; ". For a number in an Item, a Condition or the title, the note goes in a line in Extraction that names the row, never in that place.
+   - **Keep Extraction true.** When a correction shows that a page, table or drawing uses the other marker than the artifact's, or doesn't after all, add, correct or remove the line in the record's Extraction section that says where the sheet differs from its marker.
+2. A value flagged `check` that the spot check confirmed becomes `image` (it was read from the rendered page). One exception: a number that can be read two ways, and that neither the marker nor the evidence around it settles, stays held and `check`, since seeing the same digits on the page doesn't settle the reading. When you find evidence that does settle it, as the spot check may point out even for a number it confirmed, read that page, write the number with its `read as` note as under "Correct the record and its note", and remove its `?`, its `(unsettled)` (unless another number in the cell is still held) and its Extraction line.
 3. Record the spot check as evidence: `mason new evidence --title "Spot check of <part>" --from <the datasheet artifact> --about <the part record>`. The body is the spot check's table as it reported it, and what you fixed. Evidence is never edited afterwards.
 4. In the part record's Extraction section, say how many values were checked, how many were wrong, and name the evidence.
 5. `mason sync`, then `mason validate <id>` for each record you wrote (a workspace-wide `mason validate` at the end of the whole run is fine). Fix what it reports about those records.
@@ -113,9 +129,22 @@ This is for a part with an initiative and a role, whether you found its line or 
 3. Change nothing else on the line: not its status, quantity, body or other candidates. Edit the file with the Edit tool; it needs no `mason revise`.
 4. `mason sync`, then `mason validate <the line's ID>`. Fix only what your new entry caused, and report the rest.
 
-## 7. Report
+## 7. Ask about held numbers
 
-The part record and the datasheet artifact, each as `[title](file:///abs/path) (id)`; the values still flagged `check`; what the spot check found wrong and how it was fixed; and anything the sheet doesn't say that the user asked about.
+Ask the user about every number still held in the part records you wrote or revised, of all the parts, in one go. For each, give the item, the page, both readings (such as 1.25 V or 1250 V) and what was looked at. You ask, never an agent, and you recommend neither reading. Nothing else waits for the answer: the records are already written and the parts are on their lines.
+
+When an answer settles a number:
+
+1. Run `mason revise <id> --breaking -m "<why>"` first, if the record is sealed.
+2. Write the number in the one form, with the note `(read as 1.25 V: the user settled it)`, under the rules for `read as` notes in "Act on the spot check". Remove its `?`, and `(unsettled)` when no other number in the cell is held. Do the same wherever else in the record the number stands.
+3. Change its line in Extraction to say that the user settled it, and how the sheet prints it. Its Read from becomes `image` when the page was seen, unless something else in the row still calls for `check`.
+4. `mason sync`, then `mason validate <id>`, which must be clean.
+
+With no answer, or one that settles nothing, the number stays held.
+
+## 8. Report
+
+The part record and the datasheet artifact, each as `[title](file:///abs/path) (id)`; the sheet's decimal marker, or why it isn't settled, as Extract said; the values still flagged `check`; each number still held, as unsettled, with both readings and the page, saying that sparky can't pass on it until it is settled; what the user settled; what the spot check found wrong and how it was fixed; and anything the sheet doesn't say that the user asked about.
 
 For a part with an initiative and a role, name its line in the same form. When the part was already on the line, say so, with its entry's status, and that nothing changed. For a line you made, say that it is new, with quantity 1 and status `decide` for the user to adjust; with several parts on it, report it once as new, with each part added to it. When the part record isn't done, say why, and that the part wasn't added to the line you found, or that no line was made for it. For a part already filed and not read again, report only the part record and the line.
 

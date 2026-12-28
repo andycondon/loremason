@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/andycondon/loremason/internal/fingerprint"
 	"github.com/andycondon/loremason/internal/graph"
 	"github.com/andycondon/loremason/internal/observe/observetest"
@@ -701,6 +704,39 @@ func TestStaleListsOnlyTheDoubtedBeliefInTheWorkedExample(t *testing.T) {
 			t.Errorf("link %+v: concerns = %v, want only a doubt", l, l.Concerns)
 		}
 	}
+}
+
+// Recording a filed sheet's conventions says nothing new about the sheet.
+func TestStaleSaysNothingWhenASheetGainsItsConventions(t *testing.T) {
+	const sheet, path = "art_a1a1a1", "artifact/art_a1a1a1.md"
+	sum := testws.SumHex([]byte("a datasheet"))
+	w := newWS(t, map[string]string{
+		path: record(sheet, "Sheet", "kind: file", "path: datasheets/a.pdf", "sha256: "+sum),
+	})
+	o, ok := w.Node(sheet).Outside()
+	require.True(t, ok)
+	put(t, w, "part/part_a1a1a1.md", record("part_a1a1a1", "A part", "manufacturer: Acme", "part_number: AC100",
+		"lifecycle: active", `datasheets: [{to: art_a1a1a1, acked: "`+o.Acked.String()+`"}]`))
+	before := w.Node(sheet).Fingerprint()
+
+	stale := func() []Change {
+		t.Helper()
+		got, err := open(t, w).Stale()
+		require.NoError(t, err)
+		return got
+	}
+	require.Empty(t, stale())
+
+	edit(t, w, path, "kind: file\n", "kind: file\nconventions:\n  decimal_marker: comma\n")
+	assert.Empty(t, stale())
+	assert.Equal(t, before, w.Node(sheet).Fingerprint())
+
+	// The control: a new checksum does list the part, so the link is followed.
+	edit(t, w, path, sum, testws.SumHex([]byte("another datasheet")))
+	got := stale()
+	require.Len(t, got, 1)
+	require.Len(t, got[0].Links, 1)
+	assert.Equal(t, "part_a1a1a1", got[0].Links[0].Other.ID)
 }
 
 // ---- errors ----
