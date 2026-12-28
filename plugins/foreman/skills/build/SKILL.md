@@ -48,7 +48,7 @@ What the workflow does:
 The workflow returns `ok`, `problem`, `runFolder` and `docs`. When it ends, with or without a result:
 
 1. Run `mason run end --run <run folder>`. It writes `<run folder>/end-of-run.md`, and marks the run finished only when every task is.
-2. Read `end-of-run.md` and tell the person, in its order, where own code replaced a tool the PRD names, what stopped and why, what that holds back, what was left open, and the decisions to make, which are theirs to accept or reject.
+2. Read `end-of-run.md` and tell the person the planned tests by layer, where own code replaced a tool the PRD names, what stopped and why, what that holds back, what was left open, and the decisions to make, which are theirs to accept or reject.
 3. Give any `problem` too.
 4. From `docs`, give the pages `corrected`, what is `left`, the `notes` and any `problem`. With no `docs`, say they weren't checked; offer `foreman:recheck-docs` on the run's branch.
 5. When a task isn't finished, say that running the build again takes up the same run.

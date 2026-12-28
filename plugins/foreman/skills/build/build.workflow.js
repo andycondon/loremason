@@ -165,7 +165,7 @@ Review the plan drafted for task ${task}, before anything is built from it. Chan
   2. two briefs of one wave that change the same file, or one that needs the other's code;
   3. a contradiction of an accepted decision or requirement;
   4. something that would lose the user's data;
-  5. a rule that a domain package could hold, but that a brief builds in a command or that \`tests\` proves above the domain, a \`whyNotDomain\` that doesn't hold up included. The testing method, ${skillFile('testing-method')}, says which layer proves what; a command's wiring and output are not rules.
+  5. a rule that a domain package could hold, but that a brief builds in a command or that \`tests\` proves above the domain, whatever its \`whyNotDomain\` says. The testing method, ${skillFile('testing-method')}, says which layer proves what; a command's wiring and output are not rules. Judge the layer, not the wording: a weak reason for a test that does belong in the command is not a fault.
 - The plan leaves the code to its builders on purpose. A choice it leaves open is not a fault, and neither is a corner case the task doesn't name. So 5 is only about where the plan does put a rule, never a place it leaves to the builder. Faults in how the code behaves are for the code review, which comes later.
 Return findings, each with severity, text (the problem and its fix) and file; none when there are none. ${REVIEW_OK}`, reviewer)
 
