@@ -49,8 +49,29 @@ Before writing, list the questions that a reader of this kind of page would ask.
 - **`readme`:** say what this is and show it working, so that someone can tell whether they want it. [A plain README](#a-plain-readme) says how.
 - **`guide`:** getting one thing done. Give the steps in order, with what the reader sees and what to do when a step fails, and warn of what could cost them work. Leave out how it works underneath and where the code is: link to the `internals` page on the subject, when there is one.
 - **`internals`:** what happens underneath, for a reader who wants to know. Say in a sentence or two what it is, and link to the `guide` page on the subject, when there is one, in place of saying how to use it. Then how it works, following one real example from start to finish and bringing in an idea or a term when the example first needs it; then where to look in the code. Show it before you tell it: draw each thing that has parts, an order or states as a small Mermaid diagram, built on the page's example where it can be, and let the prose say only what the diagram can't, such as why, what nothing checks and what goes wrong. A page usually has two to four. Keep each to about ten boxes, with labels in plain words, and split a bigger one.
-- **`runbook`:** changing or fixing a live system safely. Say what to have ready. Then give each step with its command, what should be seen, what to do otherwise, and how to undo it. Don't run a command against a live system. `last_followed` in the front matter records that somebody really followed the runbook: never add that date or change it.
+- **`runbook`:** changing or fixing a live system safely. Give only what the program can't: the order, the choices and the warnings that prevent a loss. [A runbook](#a-runbook) says how.
 - **`reference`:** exact and complete, for looking things up. Tables are fine. Point to a program's own help rather than copy what will go stale.
+
+### A runbook
+
+Its reader is in the middle of a job on a live system, with the program's own messages in front of them. The program says what it did and what it refuses, so the page doesn't.
+
+- **One job a page.** Open with when to use it. When what could be lost decides whether to start at all, as with an undo, say that there too.
+- **Don't repeat the program.** Leave out what it prints, asks or refuses. Say what to look for only where a wrong result would pass unnoticed.
+- **Warn at the step, before the command,** and only when a wrong move loses something the program doesn't protect. Add half a sentence of reason when it stops a dangerous shortcut.
+- **Write no section on failures.** What holds for every failure is written once, on a page the runbooks share. A problem with steps of its own goes on the page of the job where it is met. A page that a message names opens with that message's situation.
+- **Write the usual path.** A rare case gets a line or a link.
+- **Say how to undo a step** only when it isn't obvious.
+- **Make placeholders explain themselves,** such as `<backup-folder>`, and define shared ones once.
+- **Link to how it works,** at most.
+- **Prefer a command that fails safely to a warning,** such as `mv -T`. When the page has to work around the program, name that in your reply as a fault in the program.
+- **End with the one check** that proves the job is done.
+- **Repeat a short command** rather than send the reader to another page in the middle of a job. Every other fact has one home.
+- **Write for the page's own reader.** Somebody who uses the system needs more help than the person who runs it.
+
+**Before you cut or rewrite a runbook, list its dangers:** each warning whose loss could cost data or a secret. Afterwards, find each one in the new page, as strong as it was, or find the code that now prevents the loss. A warning can be weakened without being removed, for example when a new heading tells the reader who needs it to skip the section. Put back any that is neither kept nor covered.
+
+Don't run a command against a live system. `last_followed` in the front matter records that somebody really followed the runbook: never add that date or change it.
 
 ### A plain README
 
@@ -94,6 +115,6 @@ Check each problem against the code first: the list can be wrong. Then change on
 
 Keep it short.
 
-After writing, give the page's kind, the reader's questions, the example you used, the claims you are least sure of, mistakes you saw in other docs, likely bugs in the code, and what you left out.
+After writing, give the page's kind, the reader's questions, the example you used, the claims you are least sure of, mistakes you saw in other docs, likely bugs in the code, and what you left out. For a runbook that you cut or rewrote, add the list of dangers, each with the line that keeps it or the code that covers it.
 
 After correcting, list each problem as **corrected**, with the new sentence, or **left**, with why.
