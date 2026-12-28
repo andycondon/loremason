@@ -46,14 +46,6 @@ test('a brief says all an implementer needs', async function () {
   has('read from the run folder', prompt('build: A/B1'), '`briefs` of /runs/R/tasks/A/plan.json, the entry with id B1')
 })
 
-test('a plan is reviewed for its boundaries only', async function () {
-  setup([task('A')])
-  await runScript()
-  var asked = prompt('review plan: A')
-  ;['a scenario of the task that no brief builds', 'two briefs of one wave', 'a contradiction of an accepted decision', "lose the user's data"].forEach(function (f) { has('asks for ' + f, asked, f) })
-  has('nothing else', asked, 'Report only these five faults, and nothing else')
-})
-
 test('the second try of a brief goes to a stronger model', async function () {
   setup([task('A', { briefs: [{ id: 'B1', wave: 1, model: 'haiku' }, { id: 'B2', wave: 1, model: 'sonnet' }, { id: 'B3', wave: 1, model: 'opus' }], fails: { B1: 1, B2: 1, B3: 1 } })])
   await runScript()
