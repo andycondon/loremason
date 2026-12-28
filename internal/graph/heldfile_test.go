@@ -219,6 +219,34 @@ func TestGraphHeldFiles(t *testing.T) {
 	}
 }
 
+func TestGraphHeldWithSum(t *testing.T) {
+	other := strings.Repeat("0", 64)
+	g := load(t,
+		file("art_p4n2xa", "kind: file", "path: c.pdf", `sha256: "`+goodSum+`"`),
+		file("art_2b4cdf", "kind: file", "path: a.pdf", `sha256: "`+other+`"`),
+		file("art_7k3m9q", "kind: file", "path: none.pdf"),
+		file("art_5r8tqz", "kind: file", "path: bad.pdf", `sha256: "abc"`),
+		file("art_9w4hzd", "kind: file", "path: iot:b.pdf", `sha256: "`+goodSum+`"`),
+	)
+	var want, got []string
+	for _, h := range g.HeldFiles() {
+		if h.SHA256 == goodSum {
+			want = append(want, h.Node.ID)
+		}
+	}
+	for _, h := range g.HeldWithSum(goodSum) {
+		got = append(got, h.Node.ID)
+	}
+	if len(got) != 2 || strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("HeldWithSum = %v, want %v, two in file order", got, want)
+	}
+	for _, sum := range []string{"", "abc"} {
+		if held := g.HeldWithSum(sum); len(held) != 0 {
+			t.Errorf("HeldWithSum(%q) = %d files, want none", sum, len(held))
+		}
+	}
+}
+
 func TestHeldFileOfOnlyWhitespaceHoldsNothing(t *testing.T) {
 	for _, path := range []string{`" "`, `"  "`, `"\t"`} {
 		// The schema's line rule reports the blank; this test is about HeldFile.

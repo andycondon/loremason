@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/andycondon/loremason/internal/check"
+	"github.com/andycondon/loremason/internal/registry"
 	sparkyschema "github.com/andycondon/loremason/packs/sparky/schema"
 	"github.com/andycondon/loremason/packs/sparky/sparkytest"
 )
@@ -192,6 +193,7 @@ func TestFieldsAgreeWithTheSchema(t *testing.T) {
 	if _, ok := sub.Edges[fieldOtherRail]; !ok {
 		t.Errorf("the elements sub-record kind has no `other_rail` edge")
 	}
+	assert.Equal(t, &registry.RowCitation{Edge: fieldPart, Item: keyRating, Condition: keyCondition, Accepts: fieldAccepts}, sub.CitesRows)
 	props := chainSchema.Properties.Elements.Items.Properties
 
 	var roles []string

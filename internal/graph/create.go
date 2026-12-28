@@ -28,8 +28,8 @@ type Created struct {
 	Path string // relative to the root, slash-separated
 }
 
-// CreateOptions are extras for a new record: header links, values for fields
-// the template lacks, and a body. The zero value adds none.
+// CreateOptions are extras for a new record: header links, values for header
+// fields, and a body. The zero value adds none.
 type CreateOptions struct {
 	GeneratedBy string // the ID of the activity that produced the record; it is Links["generated_by"]
 	// Links are IDs by the edge, and so the header field, they go under, in
@@ -39,8 +39,15 @@ type CreateOptions struct {
 	// follows the template's fields, mixed with Values, in name order. A
 	// field given no IDs is left out, its template field included.
 	Links map[string][]string
-	// Values are fields the template doesn't have, such as an activity's
-	// session; placed like links, after the template's fields in name order.
+	// Values are header fields by name. One the template gives a fixed value,
+	// such as a part's lifecycle, replaces that value in its place; one the
+	// template lacks, such as an activity's session, is placed like a link,
+	// after the template's fields in name order. A template field with a
+	// placeholder, and a key that is also in Links (generated_by counts when
+	// GeneratedBy is set), can't be given here (see Render). A link's field
+	// given only here is written just as given, not shaped into a list or a
+	// single value as Links shapes it; internal/session relies on that to keep
+	// part_of a single ID.
 	Values map[string]record.Out
 	Body   string // replaces the type's body when set
 }
@@ -86,11 +93,15 @@ func CleanTitle(s string) (string, error) {
 // writes it under a fresh ID, and a session's activity is written with it
 // under its derived ID. The header is id, title, the template's fields in order,
 // the remaining links and opts.Values together in name order, then created.
+// An opts.Values entry for a template field with a fixed value is written
+// there instead of the fixed value.
 // A link sits in its template field's place; a link given no IDs is left out,
 // its template field included. opts.GeneratedBy counts as the generated_by
 // link, so the field is written once. opts.Body replaces the type's body when
 // set. A type that declares a list gets it, empty, at the end of the body
-// (see withEmptyList). Render panics when a Values key is a template field or a link.
+// (see withEmptyList). Render panics when a Values key is also in opts.Links
+// (opts.GeneratedBy counts as generated_by there), or is a template field
+// with a placeholder.
 func Render(t *registry.Type, rid, title string, now time.Time, opts CreateOptions) string {
 	links := maps.Clone(opts.Links)
 	if opts.GeneratedBy != "" {
@@ -117,16 +128,19 @@ func Render(t *registry.Type, rid, title string, now time.Time, opts CreateOptio
 	var header strings.Builder
 	header.WriteString(record.Render("id", record.Str(rid)))
 	header.WriteString(record.Render("title", record.Str(title)))
-	inTemplate := map[string]bool{}
+	inTemplate := map[string]registry.Placeholder{}
 	for _, f := range t.Template {
-		inTemplate[f.Name] = true
+		inTemplate[f.Name] = f.Placeholder
 		if _, ok := links[f.Name]; ok {
 			header.WriteString(link(f.Name))
 			continue
 		}
 		value := f.Value
 		switch f.Placeholder {
-		case "": // a fixed value
+		case "": // a fixed value, unless opts.Values gives one
+			if v, ok := opts.Values[f.Name]; ok {
+				value = v
+			}
 		case registry.PlaceholderTitle:
 			value = record.Str(title)
 		case registry.PlaceholderSlug:
@@ -142,15 +156,18 @@ func Render(t *registry.Type, rid, title string, now time.Time, opts CreateOptio
 	}
 	var rest []string
 	for name := range links {
-		if !inTemplate[name] {
+		if _, ok := inTemplate[name]; !ok {
 			rest = append(rest, name)
 		}
 	}
 	for name := range opts.Values {
-		if _, isLink := links[name]; isLink || inTemplate[name] {
-			panic(fmt.Sprintf("graph: Values has `%s`, which the template or a link already writes", name))
+		placeholder, ok := inTemplate[name]
+		if _, isLink := links[name]; isLink || placeholder != "" {
+			panic(fmt.Sprintf("graph: Values has `%s`, which a placeholder or a link already writes", name))
 		}
-		rest = append(rest, name)
+		if !ok { // a fixed template field is already written
+			rest = append(rest, name)
+		}
 	}
 	slices.Sort(rest)
 	for _, name := range rest {

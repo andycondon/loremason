@@ -92,15 +92,30 @@ func (n *Node) RepeatedHeadings() []Repeat {
 // of the body, with the space around it trimmed. ok is false when there is no
 // such heading, for a sub-record, and for a file that couldn't be read.
 func (n *Node) Section(name string) (text string, ok bool) {
-	if n.IsSubrecord() || n.File == nil || n.File.Record == nil {
-		return "", false
+	sec, ok := n.section(name)
+	return sec.text, ok
+}
+
+// SectionLines returns where the lines Section reads are: the indexes, into
+// the body split on "\n", of the first line under the heading and of the line
+// after the last one. ok is false wherever Section's is.
+func (n *Node) SectionLines(name string) (start, end int, ok bool) {
+	sec, ok := n.section(name)
+	if !ok {
+		return 0, 0, false
 	}
+	return sec.start + 1, sec.end, true
+}
+
+// section returns the first level-2 section whose heading matches name
+// (sameName).
+func (n *Node) section(name string) (level2, bool) {
 	for _, sec := range n.level2Sections() {
 		if sameName(sec.Heading.Text, name) {
-			return sec.text, true
+			return sec, true
 		}
 	}
-	return "", false
+	return level2{}, false
 }
 
 // sameName reports whether two section names match: compared without case or

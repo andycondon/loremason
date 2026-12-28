@@ -1,0 +1,18 @@
+$ mason held held.pdf
+exit 0
+--- stdout
+held: art_a1a1a1  Sheet art_a1a1a1
+  file: datasheets/a.pdf
+  part: part_a1b2c3  AC100
+--- stderr
+$ mason held copied.pdf
+exit 0
+--- stdout
+no record holds it
+  copy: inbox/new.pdf
+--- stderr
+$ mason held unknown.pdf
+exit 0
+--- stdout
+not held
+--- stderr

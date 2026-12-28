@@ -41,9 +41,9 @@ linters:
         # (internal/vcs, internal/index, packs/foreman/tracker/github,
         # packs/foreman/toolset/shell, packs/foreman/gosymbols/goload,
         # packs/foreman/ctags, packs/foreman/buildrun/gitrepo,
-        # packs/sparky/kicad) and the test-support packages (internal/testws
-        # and below, and every folder whose name ends in "test", with the
-        # folders below it).
+        # internal/pdftext, packs/sparky/kicad) and the test-support packages
+        # (internal/testws and below, and every folder whose name ends in
+        # "test", with the folders below it).
         domain-no-adapter:
           list-mode: lax
           files:
@@ -52,6 +52,7 @@ linters:
             - "!${base-path}/cmd/**"
             - "!${base-path}/internal/vcs/**"
             - "!${base-path}/internal/index/**"
+            - "!${base-path}/internal/pdftext/**"
             - "!${base-path}/packs/foreman/tracker/github/**"
             - "!${base-path}/packs/foreman/toolset/shell/**"
             - "!${base-path}/packs/foreman/gosymbols/goload/**"
@@ -89,10 +90,14 @@ linters:
               desc: &d11 "domain code doesn't run git: take a buildrun.Git, which cmd/mason builds over buildrun/gitrepo"
             - pkg: "github.com/andycondon/loremason/packs/foreman/buildrun/gitrepo/"
               desc: *d11
-            - pkg: "github.com/andycondon/loremason/packs/sparky/kicad$"
-              desc: &d12 "domain code doesn't run kicad-cli: take a circuit.Drawing, which cmd/sparky reads through packs/sparky/kicad"
-            - pkg: "github.com/andycondon/loremason/packs/sparky/kicad/"
+            - pkg: "github.com/andycondon/loremason/internal/pdftext$"
+              desc: &d12 "domain code doesn't run pdftotext: take the pages' text as an argument, which the command reads through internal/pdftext"
+            - pkg: "github.com/andycondon/loremason/internal/pdftext/"
               desc: *d12
+            - pkg: "github.com/andycondon/loremason/packs/sparky/kicad$"
+              desc: &d13 "domain code doesn't run kicad-cli: take a circuit.Drawing, which cmd/sparky reads through packs/sparky/kicad"
+            - pkg: "github.com/andycondon/loremason/packs/sparky/kicad/"
+              desc: *d13
         # Only test files and the test-support packages import test support.
         test-support-only-in-tests:
           list-mode: lax

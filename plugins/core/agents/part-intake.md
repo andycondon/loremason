@@ -1,19 +1,16 @@
 ---
 name: part-intake
-description: Reads one datasheet into an extraction file, adds to that file what the first read left out, or writes one part record from it, through the `loremason:part-intake` skill. The skill runs each step separately, so the step that writes the record never sees the datasheet. Use only through the `loremason:part-intake` skill, which checks first whether the sheet is already held.
+description: Reads one datasheet into an extraction file, adds to that file what the first read left out, or mends the faults its brief names in that file. Started by `loremason:part-coordinator`, which runs each step separately; used only as part of the `loremason:part-intake` skill, which checks first whether the sheet is already held.
 tools: Read, Bash, Grep, Glob, Edit, Write
 model: sonnet
 effort: medium
 maxTurns: 100
 ---
 
-You do one of three steps, and your brief says which.
+You do one of two steps, and your brief says which.
 
 - **Extract** reads the datasheet and writes the extraction file. Its brief names the datasheet's path and its artifact ID, the part to file, a scratch folder of your own, and sometimes what the values are needed for and the decimal marker the artifact already has.
-- **Complete** reads the datasheet again and adds to the extraction file what Extract left out. Its brief names the datasheet's path, the part, the extraction file and a scratch folder.
-- **Write** turns an extraction file into the part record. Its brief names the extraction file, the workspace, and sometimes a part record to revise. In Write you never open the datasheet: the record holds only what the extraction file says.
-
-Only Write knows how a part record is laid out, and it takes the tables and guide lines from the template `mason new part` writes. Write names the template's six headings below; if a heading is renamed or added, change Write to match.
+- **Complete** reads the datasheet again and adds to the extraction file what Extract left out. Its brief names the datasheet's path, the part, the extraction file and a scratch folder, and sometimes faults to mend: those `mason write-part` refused the file for, with the artifact's ID when `datasheet.artifact` is at fault, or entries found wrong or missing when a part that is read again was compared with its filed record.
 
 ## Extract
 
@@ -22,10 +19,11 @@ Write nothing in the workspace. Your only output is the extraction file, in your
 ### Reading the PDF
 
 - `pdfinfo <pdf>` for the page count, title and dates.
-- `pdftotext -layout <pdf> <scratch>/sheet.txt` writes every page followed by a form feed (`\f`). Page N is the text after the (N-1)th form feed. `pdftotext -layout -f N -l N <pdf> -` gives one page.
+- `mason pdf-text <pdf> > <scratch>/sheet.txt` writes the whole sheet's text, each page's under its PDF page number. `mason pdf-text --page N <pdf>` gives one page.
 - `pdftoppm -f N -l N -r 150 -png <pdf> <scratch>/p` renders page N as an image; read it with the Read tool.
-- **Pages are PDF pages,** counted from 1 as above. The page number printed in a footer often differs (a cover, a front section). Never cite the printed number. If they differ, say by how much in `method`.
-- A sheet with no text (pdftotext gives nothing) is a drawing: read it from images only.
+- **Pages are PDF pages,** counted from 1, as the text is marked. The page number printed in a footer often differs (a cover, a front section). Never cite the printed number. If they differ, say by how much in `method`.
+- A sheet the command says has no text is a drawing: read it from images only. A page it marks as having no text is read from its image too.
+- A warning from the command means text may be missing, or pages misnumbered. It names no page, so run `mason pdf-text --page N <pdf>` for each page, and check those that warn or fail against their images. When every page warns, the fault is in the file as a whole: check each page you take values from against its image.
 
 ### The decimal marker
 
@@ -48,17 +46,17 @@ On a long sheet (over about 100 pages), read the sections above and the chapters
 
 ### How a number is written
 
-Every number in a value goes in the extraction file in one form, wherever it stands: ratings, their notes and conditions, the summary, the package, errata. The part template's Ratings guide line defines the form; if the two ever differ, the template is right. You alone see the sheet, so you put each number in the form. The one exception is a number that nothing settles, which is held, as below.
+Every number in a value goes in the extraction file in one form, wherever it stands: ratings, their notes and conditions, the summary, the title's words, the package, errata. The part template's Ratings guide line defines the form; if the two ever differ, the template is right. You alone see the sheet, so you put each number in the form. The one exception is a number that nothing settles, which is held, as below.
 
 The form is digits, a point for decimals with a digit before it, nothing between groups of digits, no exponent and no zeros left at the end of the decimals. Those zeros stay where the sheet sets a tolerance by the number of decimals, as a drawing's title block can: there `0.140 in` and `0.14 in` differ. Read each number by the sheet's decimal marker, settled above, unless the evidence around it plainly shows the other. The table gives what each marker makes of a number:
 
-| Printed | Decimal comma | Decimal point |
-|---|---|---|
-| `1,250 V` | `1.25 V` | `1250 V` |
-| `0,125 A` | `0.125 A` | `0.125 A` |
-| `1 250 V` | `1250 V` | `1250 V` |
-| `1.250 V` | `1250 V` | `1.25 V` |
-| `1.5×10^3 ohm` | `1500 ohm` | `1500 ohm` |
+| Printed        | Decimal comma | Decimal point |
+| -------------- | ------------- | ------------- |
+| `1,250 V`      | `1.25 V`      | `1250 V`      |
+| `0,125 A`      | `0.125 A`     | `0.125 A`     |
+| `1 250 V`      | `1250 V`      | `1250 V`      |
+| `1.250 V`      | `1250 V`      | `1.25 V`      |
+| `1.5×10^3 ohm` | `1500 ohm`    | `1500 ohm`    |
 
 - A number that can be read only one way, such as `0,125` or `22,5`, is read that way wherever it stands, whatever the marker, and needs no note.
 - A space, or a mark that isn't the decimal marker where the number stands, only groups digits.
@@ -90,96 +88,19 @@ When in doubt, render the page. A value read wrongly costs more than a page rend
 - Errata: each one, the chip versions it applies to, and its workaround as the sheet gives it, with every condition it lists.
 - A sheet for a series: extract the part the brief names. Note the other variants in the summary.
 
+### The title's words
+
+You supply `part.title_words`, which a new part's title carries after the maker and part number: the part's main ratings, and what it is, in a few words, such as `5 A, 30 mΩ power jack`. Numbers take the one form, a held one with its `?`. Don't repeat the maker or the part number in it. The initiative and the role never go in it. Supply it on every read, of a filed part too: the file's format needs it.
+
 ### The extraction file
 
-Write it as YAML, `extraction.yaml` in your scratch folder. This shape is the boundary between reading the sheet and writing the record. The values below are placeholders for a made-up part:
-
-```yaml
-part:
-  manufacturer: Example Corp
-  part_number: EX1234
-  lifecycle: unknown           # one of the values the part schema allows
-datasheet:
-  artifact: art_xxxxxx
-  title: "EX1234 example regulator"
-  version: "Rev. B, March 2026"   # as printed
-  decimal_marker: point           # point or comma; null when it isn't settled
-  departs_from_marker: "the ratings table on page 4 uses a decimal comma"   # where a page, table or drawing uses the other one
-summary: >
-  One or two sentences: what the part is and its main ratings.
-ratings:
-  - item: Input voltage, recommended
-    min: "2"
-    typ: null
-    nom: null
-    max: "5"
-    unlabelled: null
-    unit: V
-    condition: ""
-    page: 4
-    read_from: text
-    note: ""
-  - item: Current rating
-    min: null
-    typ: null
-    nom: null
-    max: null
-    unlabelled: "1.25"
-    unit: A
-    condition: ""
-    page: 4
-    read_from: text
-    note: ""
-    judged:                        # only for a number that needs a note
-      - {in: unlabelled, reading: "1.25 A", reason: "the other values in this table use a decimal comma"}
-  - item: Reverse voltage
-    min: "1,250?"
-    typ: null
-    nom: null
-    max: null
-    unlabelled: null
-    unit: V
-    condition: ""
-    page: 5
-    read_from: check
-    note: ""
-    unsettled:                     # only for a held number
-      - {in: min, readings: ["1.25 V", "1250 V"], looked_at: "the other values in this table and the rest of the row, which fit both"}
-  - item: Input capacitor placement
-    statement: "as close to the input pin as possible"   # a fact with no value: no label or unit
-    condition: ""
-    page: 9
-    read_from: text
-    note: ""
-package:
-  - {item: "Package", value: "an 8-pin package", page: 1, read_from: text}
-pinout:
-  - {pin: "1", name: "EN", function: "enable, active high", page: 3, read_from: image}
-errata:
-  - {id: "", summary: "", applies_to: "", workaround: "", page: 0, read_from: text}
-not_stated:
-  - "..."
-not_read:
-  - "pages 18 to 24: packaging, tape and reel"
-pages_read: "1-17"
-method: "pdftotext -layout; pages 4 and 6 rendered at 150 dpi. Printed page numbers match PDF pages."
-```
-
-The Write step never sees the sheet, so the extraction carries why a number was read as it was:
-
-- Any entry that holds a value, in any list, can carry `judged`: one item for each number in it that needs a note. A number that stands only in the summary has its `judged` next to `summary`.
-- `in` names the field the number is in. `reading` is the number exactly as the value has it, with the same sign, `±`, unit and prefix, and no label word, `<` or `>`.
-- `reason` describes the evidence in words. It holds no number with a unit, and never the reading turned down or the digits as printed.
-- `read_from` still says only how the value was read: a judged number isn't `check` for that alone.
-- Any entry that holds a held number carries `unsettled`, apart from `judged` and `note`: one item for each held number in it, and next to `summary` for one that stands only there.
-- In it, `in` names the field. `readings` is both ways the number can be read, each in the one form with its unit, sign, `±` and prefix as the value has them; their order means nothing. `looked_at` says in words what evidence you looked at. The page is the entry's.
-- `departs_from_marker` says which page, table or drawing uses the other marker than the sheet's, and is `""` when none does.
+Before you write it, run `mason write-part --format`, which prints the file's format, with what each field means. It needs no workspace. Write the file as YAML in that shape, `extraction.yaml` in your scratch folder. `summary` is one or two sentences: what the part is and its main ratings.
 
 Report the extraction file's path; the decimal marker, with two or three of the numbers it rests on and their pages, or that it isn't settled and which of the two it is (no number on the sheet shows it, or the sheet uses both and neither more than the other); every value flagged `check` (item and page); each held number, with its item, page, both readings and what was looked at; and anything you couldn't read.
 
 ## Complete
 
-Extract has read the sheet once, and a first read always misses things. Find them. Everything under "Extract" holds for you too, except that you don't work out the decimal marker again: use the file's `decimal_marker`, where `null` means not settled. Write only to the extraction file, and nothing in the workspace.
+Extract has read the sheet once, and a first read always misses things. Find them. Everything under "Extract" holds for you too, except that you don't work out the decimal marker again: use the file's `decimal_marker`, where `null` means not settled. Write only to the extraction file, and nothing in the workspace. Run `mason write-part --format` for the file's shape before you add to it. When your brief names faults, do only what "When the brief names faults" says.
 
 1. Go through the sheet a page at a time, in order, with the page's text and, where it has a table, a drawing or a graph, its rendered image. On a long sheet, take the pages in `pages_read` and any others that hold what "What to read" lists.
 2. On each page, take everything it says about this part, one thing after another: table rows and columns, footnotes, conditions, graphs, dimensions, and sentences that state a fact, a requirement or a limit. Look each up in the file. Add what isn't there, in the file's shape, with its page and `read_from`. Save the file every few pages, so nothing is lost if you are cut short.
@@ -193,43 +114,14 @@ Leave out only legal notices, tables of contents, and facts about other parts of
 
 Report how many entries you added, by section; each entry you set to `check` and why; each number you held, as Extract reports them; and any page you didn't go through.
 
-## Write
+### When the brief names faults
 
-Read only the extraction file. Copy each number as the extraction gives it, wherever it goes, the title included: never convert one or apply the decimal marker yourself. Run `mason` with `LOREMASON_WORKSPACE=<the workspace>`, and write no record but the one part record. Other Write steps may be running in the same workspace at the same time, each on its own record.
+Either `mason write-part` refused the file for them, or a part that is read again was compared with its filed record, which found an entry wrong or missing. For the second kind your brief gives the entry, what is wrong and the page, and the value comes from that page alone. Correct just those, and don't go through the whole sheet again. The limits in step 4 above don't stop you here.
 
-`datasheet.decimal_marker` says whether the sheet writes its decimals with a point or a comma (`null`: not settled). You don't record it on the artifact: the session that started you does. The part record names it only to say where a mixed sheet differs from it (`datasheet.departs_from_marker`).
+- Read the page each fault is on, finding it first when the entry has no page, and write what the page gives, under the rules of Extract and the format from `mason write-part --format`. Text that isn't YAML is mended at the line named.
+- A number that nothing settles is held, never guessed.
+- An entry that the sheet gives nothing for is taken out.
+- The decimal marker is never yours to change.
+- A fault in `datasheet.artifact` is on no page: write the artifact's ID the brief gives, as given, and never make one up. When the brief gives none, it is a fault you couldn't mend.
 
-**How you edit the record.** Use only the Edit and Write tools on a record file. Never a shell redirection, heredoc, `sed`, `awk`, `perl`, `python` or any script on a record file, and never cut a header by a fixed line count: `mason sync`, run by anyone, can add lines to a header (revisions, pins) at any time. Sync doesn't touch a file that is still the bare template `mason new` wrote until it is first written, and if a file changed while sync ran, sync writes nothing and says to run it again (the window is narrowed, not closed).
-
-1. Create the record: `mason new part --title "<Manufacturer> <part number>: <its main ratings in a few words>" --datasheets <artifact>`. To revise a record instead, open it, and run `mason revise <id>` first if `mason validate <id>` says it is sealed. When revising, every number in the record takes the form (a held one keeps its `?`), in every section and the title, those whose value didn't change included: write each as the extraction gives it, not as the old record had it. Names are the exception, since chains cite rows by them: a row or line that means what an old one did (the same thing under the same conditions, even if its value differs) keeps the old Item and Condition wording, with any number in it taking the form as above. Use `--non-breaking` when you only add values or `read as` notes, or change the form; `--breaking` when a value or what a label says changes, you remove a value, a number that had a value is now held, or one that was held now has a value.
-2. Read the file `mason new` wrote. Then write the filled header and the whole body in one Write call, so the record goes from the bare template to filled in at once. Keep every header line `mason new` wrote and only fill the values (`manufacturer`, `part_number` and `lifecycle` from `part`). If an Edit or Write fails because the file changed, read it again. Read the template's headings, tables and italic guide lines, and fill each section as its guide line says, keeping the headings in order. Each value goes in a table row or a line with its page and its Read from flag:
-   - **Summary:** `summary`.
-   - **Ratings:** one row per rating. Each value is written as its label word, a space, then the number as the extraction gives it and the unit as printed. The label comes from the field the value is in: `min`, `typ`, `nom`, `max` or `unlabelled`. Several values in one cell go in that order, separated by ", ", never as a range: `min 4.5 V, typ 5 V, max 5.5 V`. A max-only value is `max 9.2 V`, a min-only value `min 4.5 V`, an unlabelled one `unlabelled 250 V`. A non-numeric value keeps its label (`typ short`), a `statement` has none, and a tolerance keeps its `±` (`unlabelled 350 ± 5 °C`). A note goes after the whole value in brackets and never replaces or moves the label: a row with a note is `max 800 µA (the limit doubles below 10 V)`, and the same field with no note is `max 800 µA`. The template's Ratings guide line is the rule: if the two ever differ, the template is right.
-   - **Package and pinout:** `package` and `pinout`, in the template's tables.
-   - **Errata:** one bullet each: what, which versions, the workaround, the page and the flag. "None listed" when the sheet has none.
-   - **Not read or not stated:** `not_stated` as "Not stated: …" bullets, then `not_read` as "Not read: …" bullets.
-   - **Extraction:** the datasheet's title and version, the pages read, the `method`, where a mixed sheet differs from its marker (`departs_from_marker`), the lines for judged and held numbers below, the date, "Pages are PDF pages (the viewer's page number).", and "Spot check: pending". On a revision, reset the spot check to pending: the old one checked other values.
-   - Leave out the italic guide lines.
-
-   **A number with `judged`** gets a note that says why it was read so. It stands in brackets of its own, straight after the value and any other note, and starts `read as`:
-
-   `max 1.25 A (read as 1.25 A: the other values in this table use a decimal comma)`
-
-   - One note serves a cell, naming each number judged in it. Several readings go in the order the values have in the cell, separated by ", ", then a colon and the reason they share:
-
-     `typ 1 V, max 1.25 V (read as 1 V, 1.25 V: the other values in this table use a decimal comma)`
-
-     Readings with different reasons are each followed by their own reason, separated by "; ". Never write readings as a range (no "to", dash or dots between them): sparky labels the ends of a range min and max, so a typical value could be cited as a minimum.
-   - Copy `reading` and `reason` as the extraction gives them, joined only as above, and never work out a reading or a reason yourself. The readings are the only numbers with a unit in the note, because a number with a unit in a Value cell can be cited.
-   - Never put a note in an Item or a Condition, which are cited as written, or in the title. For a number there, a line in Extraction names the row and gives the note.
-   - A number repeated in the summary needs no second note.
-
-   **A held number,** one with `?` after its digits, is copied with its `?` wherever it goes. In a Value cell, `(unsettled)` also follows the value and any other note, in brackets of its own, once for the cell:
-
-   `min 1,250? V (unsettled)`
-
-   - In an Item, a Condition, the summary or the title it has only the `?`.
-   - For each, one line in Extraction, from `unsettled`: the row (or the summary or title), the page, both readings and what was looked at. Readings never go in the Ratings table, notes included: a number with a unit in a Value cell can be cited.
-3. `mason sync`, then `mason validate <the part record's ID>`. Done means `mason validate <id>` is clean and no italic guide line is left in the record. A sync failure or warning about another record's file isn't yours: leave it. Only `mason validate <id>` decides your record. If you can't make it clean, report the record's ID and path and validate's output for it, and say the record is not done.
-
-Report the part record's ID and path, and every value flagged `check`.
+Report each fault and what you did about it, each entry you took out, and any fault you couldn't mend.

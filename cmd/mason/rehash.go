@@ -89,7 +89,7 @@ var rehashCmd = &cli.Command{
 			}
 			h, _ := n.HeldFile()
 			title := fmt.Sprintf("Rehash of %s: %s", n.ID, h.Path)
-			ev, madeActv, err := writeEvidence(env, w, title, n.ID, *reason, time.Now().Truncate(time.Second))
+			ev, madeActv, err := writeEvidence(env, w, title, map[string][]string{"about": {n.ID}}, *reason, time.Now().Truncate(time.Second))
 			if err != nil {
 				return err
 			}
@@ -139,7 +139,7 @@ func rehashTracked(env *cli.Env, w *workspace.Workspace, n *graph.Node, o graph.
 		return err
 	}
 	title := fmt.Sprintf("Rehash of %s: %s", n.ID, url)
-	ev, madeActv, err := writeEvidence(env, w, title, n.ID, reason+"\n\n"+change.String(), time.Now().Truncate(time.Second))
+	ev, madeActv, err := writeEvidence(env, w, title, map[string][]string{"about": {n.ID}}, reason+"\n\n"+change.String(), time.Now().Truncate(time.Second))
 	if err != nil {
 		return err
 	}

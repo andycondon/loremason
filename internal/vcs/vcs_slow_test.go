@@ -179,6 +179,37 @@ func TestFilesSaysWhatGitSaidWhenItFails(t *testing.T) {
 	assert.ErrorContains(t, err, "not a git repository")
 }
 
+func TestListedGivesEveryKindOfPathOnDisk(t *testing.T) {
+	m := filepath.Join(setup(t), "m")
+	repo(t, m)
+	require.NoError(t, os.WriteFile(filepath.Join(m, "deleted.md"), []byte("x"), 0o644))
+	slowtest.Git(t, m, "add", ".")
+	slowtest.Git(t, m, "commit", "-q", "-m", "two")
+	require.NoError(t, os.Remove(filepath.Join(m, "deleted.md")))
+	require.NoError(t, os.Symlink("nowhere", filepath.Join(m, "dangling.md")))
+
+	paths, said, err := Listed(m, "*.md")
+
+	require.NoError(t, err)
+	assert.Empty(t, said)
+	assert.Equal(t, []string{"dangling.md"}, paths)
+	files, err := Files(m, "*.md")
+	require.NoError(t, err)
+	assert.Empty(t, files)
+}
+
+func TestListedGivesGitsWarningWhenItSucceeds(t *testing.T) {
+	m := filepath.Join(setup(t), "m")
+	repo(t, m)
+	require.NoError(t, os.Symlink(".gitignore", filepath.Join(m, ".gitignore")))
+
+	paths, said, err := Listed(m, "sub/*")
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"sub/f"}, paths)
+	assert.Contains(t, said, ".gitignore")
+}
+
 func TestLastCommittedReadsTheFileAsCommitted(t *testing.T) {
 	root := setup(t)
 	repo(t, root)

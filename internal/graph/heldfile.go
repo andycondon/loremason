@@ -213,3 +213,16 @@ func (g *Graph) HeldFiles() []HeldFile {
 	}
 	return out
 }
+
+// HeldWithSum gives the held files whose recorded checksum is sum, in file
+// order, those in a product's checkout included. An artifact with no checksum,
+// or a malformed one, never matches.
+func (g *Graph) HeldWithSum(sum string) []HeldFile {
+	var held []HeldFile
+	for _, h := range g.HeldFiles() {
+		if h.SumWellFormed() && h.SHA256 == sum {
+			held = append(held, h)
+		}
+	}
+	return held
+}

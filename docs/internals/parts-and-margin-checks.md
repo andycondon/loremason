@@ -8,44 +8,46 @@ In our made-up example, an adapter feeds a buffer, a chip that needs at least 4.
 
 ### From a PDF to a part record
 
-Claude is told to file the PDF, then run four *agents*, one after the other. Yellow is for agents, blue for a command and orange for a person.
+Claude is told to file the PDF, then start one *agent*, the coordinator, for each part to be read. It runs three more agents in turn, and a command to write the record. Parts from different sheets run together. Yellow is for agents, blue for a command and orange for a person.
 
 ```mermaid
 flowchart TD
   pdf[("PDF")]
   extract["<b>Extract</b><br/>reads the PDF"]:::agent
-  mark["<b>Claude</b><br/>records the sheet's<br/>decimal marker"]:::agent
+  mark["<b>Coordinator</b><br/>records the sheet's<br/>decimal marker"]:::agent
   complete["<b>Complete</b><br/>reads the PDF again<br/>for what was missed"]:::agent
-  write["<b>Write</b><br/>isn't given the PDF"]:::agent
+  write["<b>mason write-part</b><br/>writes from the file,<br/>not the PDF"]:::mason
   part[("Part record")]
   validate["<b>mason validate</b><br/>checks the form,<br/>not the numbers"]:::mason
   spot["<b>Spot check</b><br/>compares a sample<br/>with the PDF"]:::agent
-  claude["<b>Claude</b><br/>settles it from<br/>the PDF page,<br/>or holds it"]:::agent
+  settle["<b>Coordinator</b><br/>settles it from<br/>the PDF page,<br/>or holds it"]:::agent
   user["<b>The user</b><br/>is asked about each<br/>held number"]:::person
-  pdf --> extract --> mark -->|"temporary file<br/>of values"| complete --> write --> part
+  pdf --> extract --> mark -->|"extraction file<br/>of values"| complete --> write --> part
   pdf --> complete
   part --> validate
   part --> spot
   pdf --> spot
-  spot -->|"what differs"| claude
-  claude -->|"if held"| user
+  spot -->|"what differs"| settle
+  settle -->|"if held"| user
   part -->|"if held"| user
   classDef agent fill:#ffe9bf,stroke:#b37400,color:#111
   classDef mason fill:#cfe3ff,stroke:#2f6db5,color:#111
   classDef person fill:#ffd8a8,stroke:#e8590c,color:#1a1a1a
 ```
 
-The writer isn't given the PDF, so that the record holds only what was extracted. The second reader gets the first one's file, to add what isn't there. The spot check isn't given the readers' notes, so that it reads the page for itself. These are instructions: the agents could open any file.
+`mason write-part` never takes a value from the PDF, and for a new part it uses only the extraction file. When a filed part is read again, it also keeps the old record's datasheet links, the title's words and a lifecycle the file doesn't give. Rows that are certainly the same keep their old names, but take the new values. A rating in the title that it can't be sure of keeps its old value, and is listed.
 
-The spot check is told to look at every value the readers were unsure of, and at least eight others. The rest get no independent check. When a part is read again, Claude is told to compare the new record with the old one first, so that what it puts back can be sampled.
+The second reader gets the first one's file, to add what isn't there. The spot check isn't given the readers' notes, so that it reads the page for itself. For the agents these are instructions: they could open any file.
 
-Claude is told to record the sheet's *decimal marker*, a point or a comma, on the PDF's own record. A number that can still be read two ways is *held*, as in `1,250? V (unsettled)`. A check that cites it can't pass until it's settled.
+The spot check is told to look at every value the readers were unsure of, and at least eight others. The rest get no independent check. When a part is read again, the coordinator is told to compare the new record with the old one first, so that what it puts back can be sampled.
+
+The coordinator is told to record the sheet's *decimal marker*, a point or a comma, on the PDF's own record. A number that can still be read two ways is *held*, as in `1,250? V (unsettled)`. A check that cites it can't pass until it's settled.
 
 This is the jack's row in the record:
 
-| Item | Value | Condition | Page | Read from |
-|---|---|---|---|---|
-| Contact resistance | max 30 mΩ | 25 °C | 4 | text |
+| Item               | Value     | Condition | Page | Read from |
+| ------------------ | --------- | --------- | ---- | --------- |
+| Contact resistance | max 30 mΩ | 25 °C     | 4    | text      |
 
 30 mΩ is 30 thousandths of an ohm, the unit of resistance. `max` is the label the datasheet gives the number. Sheets often print a typical value beside the maximum, and the jack you buy may be worse than typical. A number with no label is written as `unlabelled`.
 
@@ -141,4 +143,4 @@ It never lists the chain, and `mason validate` doesn't run the margin check. `sp
 
 ## Where to look in the code
 
-Start with `Check` in `packs/sparky/margin/check.go`. `quantity.go` beside it reads numbers and labels, and `cmd/sparky/margin.go` prints the report. The steps for a datasheet are in `plugins/core/skills/part-intake/SKILL.md`, and its agents in `plugins/core/agents/`.
+Start with `Check` in `packs/sparky/margin/check.go`. `quantity.go` beside it reads numbers and labels, and `cmd/sparky/margin.go` prints the report. For a datasheet, Claude's own steps are in `plugins/core/skills/part-intake/SKILL.md`, and the coordinator's in `plugins/core/agents/part-coordinator.md`, beside its agents. `cmd/mason/writepart.go` writes the record, through `internal/extraction` for a new part and `internal/reread` for a filed one, and `cmd/mason/filespotcheck.go` files the spot check, through `internal/spotcheck`.

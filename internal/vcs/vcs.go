@@ -5,40 +5,64 @@ package vcs
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 )
 
 // Files returns the files under root that match one of the patterns, git
 // pathspecs in which * also matches a slash, and that git tracks, or that are
 // new and not ignored. The paths are relative to root, with slashes, sorted,
 // each once. A path that is no longer on disk as a regular file is left out.
-// No pattern matches no file.
+// No pattern matches no file. Listed also gives the other kinds of path, and
+// git's warnings.
 func Files(root string, patterns ...string) ([]string, error) {
-	if len(patterns) == 0 {
-		return nil, nil // git would list every file
-	}
-	args := []string{"-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"}
-	out, err := exec.Command("git", append(args, patterns...)...).Output()
+	paths, _, err := Listed(root, patterns...)
 	if err != nil {
-		var said []byte
-		if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
-			said = exit.Stderr
-		}
-		return nil, fmt.Errorf("git ls-files in %s: %w: %s", root, err, strings.TrimSpace(string(said)))
+		return nil, err
 	}
-	names := strings.FieldsFunc(string(out), func(r rune) bool { return r == 0 })
-	slices.Sort(names)
 	var files []string
-	for _, name := range slices.Compact(names) { // a conflicted file is listed once per side
+	for _, name := range paths {
 		if info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(name))); err == nil && info.Mode().IsRegular() {
 			files = append(files, name)
 		}
 	}
 	return files, nil
+}
+
+// Listed is the listing Files rests on. paths holds every path git names, as
+// Files describes, that is on disk, whatever kind of file it is: a symlink is
+// in it, a dangling one too, and so is a path whose kind can't be told. A path
+// no longer on disk is left out. said is what git wrote on stderr although it
+// succeeded, trimmed, or "": git may then have listed less than there is. When
+// git fails, the error carries its words.
+func Listed(root string, patterns ...string) (paths []string, said string, err error) {
+	if len(patterns) == 0 {
+		return nil, "", nil // git would list every file
+	}
+	args := []string{"-C", root, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"}
+	cmd := exec.Command("git", append(args, patterns...)...)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	said = strings.TrimSpace(stderr.String())
+	if err != nil {
+		return nil, "", fmt.Errorf("git ls-files in %s: %w: %s", root, err, said)
+	}
+	names := strings.FieldsFunc(string(out), func(r rune) bool { return r == 0 })
+	slices.Sort(names)
+	for _, name := range slices.Compact(names) { // a conflicted file is listed once per side
+		_, err := os.Lstat(filepath.Join(root, filepath.FromSlash(name)))
+		// ENOTDIR: a folder on the way is now a file.
+		if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
+			paths = append(paths, name)
+		}
+	}
+	return paths, said, nil
 }
 
 // Commit returns the commit that holds a file exactly as it is now, or ""

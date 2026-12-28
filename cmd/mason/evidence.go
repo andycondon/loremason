@@ -8,12 +8,12 @@ import (
 	"github.com/andycondon/loremason/internal/workspace"
 )
 
-// writeEvidence writes an evidence record titled title, about the record
-// about, with reason as its body, attached to the session's activity. It
-// returns what graph.Create made for the evidence, and the activity's path
-// when it had to make one, so a caller whose own write fails can remove both. When it fails, it leaves
-// nothing behind.
-func writeEvidence(env *cli.Env, w *workspace.Workspace, title, about, reason string, now time.Time) (ev graph.Created, madeActv string, err error) {
+// writeEvidence writes an evidence record titled title, with the links given
+// by edge and body as its text, attached to the session's activity. It returns
+// what graph.Create made for the evidence, and the activity's path when it had
+// to make one, so a caller whose own write fails can remove both. When it
+// fails, it leaves nothing behind.
+func writeEvidence(env *cli.Env, w *workspace.Workspace, title string, links map[string][]string, body string, now time.Time) (ev graph.Created, madeActv string, err error) {
 	typ, err := types().Find("evidence")
 	if err != nil {
 		return graph.Created{}, "", err
@@ -26,7 +26,7 @@ func writeEvidence(env *cli.Env, w *workspace.Workspace, title, about, reason st
 	if err != nil {
 		return graph.Created{}, "", err
 	}
-	created, err := graph.Create(w.Root, typ, title, now, graph.CreateOptions{GeneratedBy: actv, Links: map[string][]string{"about": {about}}, Body: reason})
+	created, err := graph.Create(w.Root, typ, title, now, graph.CreateOptions{GeneratedBy: actv, Links: links, Body: body})
 	if err != nil {
 		return graph.Created{}, "", withCleanup(err, removeIf(madeActv))
 	}
