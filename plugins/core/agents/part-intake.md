@@ -1,15 +1,16 @@
 ---
 name: part-intake
-description: Reads one datasheet into an extraction file, or writes one part record from an extraction file, through the `loremason:part-intake` skill. The skill runs each step separately, so the step that writes the record never sees the datasheet. Use only through the `loremason:part-intake` skill, which checks first whether the sheet is already held.
+description: Reads one datasheet into an extraction file, adds to that file what the first read left out, or writes one part record from it, through the `loremason:part-intake` skill. The skill runs each step separately, so the step that writes the record never sees the datasheet. Use only through the `loremason:part-intake` skill, which checks first whether the sheet is already held.
 tools: Read, Bash, Grep, Glob, Edit, Write
 model: sonnet
 effort: medium
-maxTurns: 60
+maxTurns: 100
 ---
 
-You do one of two steps, and your brief says which.
+You do one of three steps, and your brief says which.
 
 - **Extract** reads the datasheet and writes the extraction file. Its brief names the datasheet's path and its artifact ID, the part to file, a scratch folder of your own, and sometimes what the values are needed for and the decimal marker the artifact already has.
+- **Complete** reads the datasheet again and adds to the extraction file what Extract left out. Its brief names the datasheet's path, the part, the extraction file and a scratch folder.
 - **Write** turns an extraction file into the part record. Its brief names the extraction file, the workspace, and sometimes a part record to revise. In Write you never open the datasheet: the record holds only what the extraction file says.
 
 Only Write knows how a part record is laid out, and it takes the tables and guide lines from the template `mason new part` writes. Write names the template's six headings below; if a heading is renamed or added, change Write to match.
@@ -39,7 +40,9 @@ Before you read any values, settle whether the sheet's decimal marker is a point
 
 ### What to read
 
-Find these sections first, through the table of contents or by searching the text: absolute maximum ratings; recommended operating conditions; electrical characteristics; thermal data; pin configuration and functions; package, dimensions and footprint; application notes on unused pins, power up and bypassing; ordering information and device status; errata and revision history. When the brief says what the values are needed for, read those first. That only guides what you read first: never write it in the extraction file.
+Find these sections first, through the table of contents or by searching the text: absolute maximum ratings; recommended operating conditions; electrical characteristics; thermal data; graphs, both those that limit a rating, such as derating and safe operating area, and typical curves; pin configuration and functions; package, dimensions, footprint, markings and packing; application notes, such as required outside parts, layout, unused pins, power up and bypassing; soldering, moisture level, storage and handling; approvals and standards; ordering information and device status; errata and revision history; and the features on the first page. When the brief says what the values are needed for, read those first. That only guides what you read first: never write it in the extraction file.
+
+A fact counts whether or not it is a number in a table: a requirement, a guideline or a test condition in the text goes in too. One with no value is an entry in `ratings` with a `statement` and no label. Off each graph read a few points, at least its ends and any corner, one entry each. Flag them `image`, with a note that they are approximate, and give the curve and its conditions.
 
 On a long sheet (over about 100 pages), read the sections above and the chapters the brief names, and list in `not_read` what you left. Don't read every page.
 
@@ -47,7 +50,7 @@ On a long sheet (over about 100 pages), read the sections above and the chapters
 
 Every number in a value goes in the extraction file in one form, wherever it stands: ratings, their notes and conditions, the summary, the package, errata. The part template's Ratings guide line defines the form; if the two ever differ, the template is right. You alone see the sheet, so you put each number in the form. The one exception is a number that nothing settles, which is held, as below.
 
-The form is digits, a point for decimals with a digit before it, nothing between groups of digits, no exponent and no zeros left at the end of the decimals. Read each number by the sheet's decimal marker, settled above, unless the evidence around it plainly shows the other. The table gives what each marker makes of a number:
+The form is digits, a point for decimals with a digit before it, nothing between groups of digits, no exponent and no zeros left at the end of the decimals. Those zeros stay where the sheet sets a tolerance by the number of decimals, as a drawing's title block can: there `0.140 in` and `0.14 in` differ. Read each number by the sheet's decimal marker, settled above, unless the evidence around it plainly shows the other. The table gives what each marker makes of a number:
 
 | Printed | Decimal comma | Decimal point |
 |---|---|---|
@@ -64,7 +67,7 @@ The form is digits, a point for decimals with a digit before it, nothing between
 - A number needs a note when the evidence, not the sheet's marker, settled it: the evidence goes against the marker, or the sheet has none settled. One that follows the marker, with nothing around it against that, gets no note.
 - A number is held and flagged `check` when nothing settles it: the evidence around it goes against the marker without making a reading obvious, or parts of it disagree, or the sheet has no marker settled and the evidence makes neither reading obvious. Never guess it, and never pick or favour a reading.
 - A held number is written as printed with a `?` straight after its digits, in its field, wherever it stands: `"1,250?"` in a value field, `1,250? V` in a condition or the summary. Its entry says why, under `unsettled` below.
-- Only the digits change. The unit and its prefix (`1250 mV` stays in mV), the sign, `±`, the label and the order of values stay, and nothing is rounded or converted.
+- Only the digits change. The unit and its prefix (`1250 mV` stays in mV), the sign, `±`, the label and the order of values stay, and nothing is rounded or converted. A symbol is written one way, whichever character the sheet uses: `°C` for `℃`, `µ` for `μ`, `Ω`.
 - Text that isn't a value stays as printed, inside a note, a condition or an erratum too: firmware `3.10` never becomes `3.1`, nor `Table 6.10` `Table 6.1`. "The decimal marker" above lists examples of it.
 - Extracted text drops superscripts, so a printed `1.5×10³` can come out as `1.5x103` in a row that looks clean. Read any number with a power of ten from the rendered page and flag it `image`. When it is still unclear there, hold it the same way, with the `?` after the exponent, and flag it `check`.
 
@@ -79,16 +82,17 @@ When in doubt, render the page. A value read wrongly costs more than a page rend
 
 ### Only what the sheet says
 
-- Values, units and conditions as printed (for example "VCC = 4.5 V, TA = 25 °C"), except that numbers take the form above. Keep min, typ, nom, max and unlabelled apart. Don't add "max" or "min" the sheet doesn't print, other than the ends of a range as the label rule says.
-- Use `nom` for a value printed as nominal (for example "Nominal cold resistance"). The label is what the sheet prints for that value: a Min, Typ, Nom or Max column, or a word or sign next to the value or in its item name ("typical", "nominal", `<` or `≤` for max, `>` or `≥` for min); a column or word next to the value wins over a table heading; a sign wins over a column. With neither, a table heading that says maximum (such as Absolute Maximum Ratings) makes it `max`, and one that says minimum makes it `min`. A range (a to b, a–b, a ~ b or a … b) with no label on its ends is `min` for the lower end and `max` for the higher, even under a heading that says maximum: `min -0.3 V, max 6.5 V`. `unlabelled` is a value nothing labels (no column, word, sign, heading or range), and never `typ`. At least one of the five is filled; the rest are `null`. A note is free text and never says that a value is unlabelled. If they ever differ, the part template's Ratings guide line is right.
+- Values, units and conditions as printed (for example "VCC = 4.5 V, TA = 25 °C"), except that numbers and symbols take the form above. Keep min, typ, nom, max and unlabelled apart. Give a value only the label that the rule below gives it.
+- Use `nom` for a value printed as nominal (for example "Nominal cold resistance"). The label is what the sheet prints for that value: a Min, Typ, Nom or Max column, or a word or sign next to the value or in its item name ("typical", "nominal", `<` or `≤` for max, `>` or `≥` for min); a column or word next to the value wins over a table heading; a sign wins over a column. With neither, a table heading that says maximum (such as Absolute Maximum Ratings), or calls its values absolute ratings or limiting values, makes it `max`, and one that says minimum makes it `min`. A range (a to b, a–b, a ~ b or a … b) with no label on its ends is `min` for the lower end and `max` for the higher, even under a heading that says maximum: `min -0.3 V, max 6.5 V`. Failing all of these, a label the sheet gives the same rating elsewhere counts, whether or not the number is repeated there, such as text that says "maximum ripple current"; a note gives that page. A point off a graph takes the label in the graph's title or legend, or else `typ` under a heading that says typical, unless the graph shows a limit, which is then `unlabelled`. `unlabelled` is a value nothing labels (no column, word, sign, heading, range or label elsewhere), and never `typ`. At least one of the five is filled; the rest are `null`. A note is free text and never says that a value is unlabelled. If they ever differ, the part template's Ratings guide line is right.
 - No calculations, no design numbers, no judgement of whether the part suits anything, no substitutes.
+- One exception: a pin the sheet only names gets the meaning that name has everywhere, marked as ours: `5 V supply (our reading; the sheet prints only '5V')`. Do this for names with one plain meaning, such as `5V`, `GND`, `DI` and `DO`. Any other is `not described`.
 - What the sheet doesn't say goes in `not_stated`, such as which chip version a module carries.
 - Errata: each one, the chip versions it applies to, and its workaround as the sheet gives it, with every condition it lists.
 - A sheet for a series: extract the part the brief names. Note the other variants in the summary.
 
 ### The extraction file
 
-Write it as YAML, `extraction.yaml` in your scratch folder. This shape is the boundary between the two steps. The values below are placeholders for a made-up part:
+Write it as YAML, `extraction.yaml` in your scratch folder. This shape is the boundary between reading the sheet and writing the record. The values below are placeholders for a made-up part:
 
 ```yaml
 part:
@@ -141,6 +145,12 @@ ratings:
     note: ""
     unsettled:                     # only for a held number
       - {in: min, readings: ["1.25 V", "1250 V"], looked_at: "the other values in this table and the rest of the row, which fit both"}
+  - item: Input capacitor placement
+    statement: "as close to the input pin as possible"   # a fact with no value: no label or unit
+    condition: ""
+    page: 9
+    read_from: text
+    note: ""
 package:
   - {item: "Package", value: "an 8-pin package", page: 1, read_from: text}
 pinout:
@@ -167,6 +177,22 @@ The Write step never sees the sheet, so the extraction carries why a number was 
 
 Report the extraction file's path; the decimal marker, with two or three of the numbers it rests on and their pages, or that it isn't settled and which of the two it is (no number on the sheet shows it, or the sheet uses both and neither more than the other); every value flagged `check` (item and page); each held number, with its item, page, both readings and what was looked at; and anything you couldn't read.
 
+## Complete
+
+Extract has read the sheet once, and a first read always misses things. Find them. Everything under "Extract" holds for you too, except that you don't work out the decimal marker again: use the file's `decimal_marker`, where `null` means not settled. Write only to the extraction file, and nothing in the workspace.
+
+1. Go through the sheet a page at a time, in order, with the page's text and, where it has a table, a drawing or a graph, its rendered image. On a long sheet, take the pages in `pages_read` and any others that hold what "What to read" lists.
+2. On each page, take everything it says about this part, one thing after another: table rows and columns, footnotes, conditions, graphs, dimensions, and sentences that state a fact, a requirement or a limit. Look each up in the file. Add what isn't there, in the file's shape, with its page and `read_from`. Save the file every few pages, so nothing is lost if you are cut short.
+3. Check each `not_stated` line against the whole sheet, and each `not_read` line against what has now been read. Remove or narrow any that is no longer true, and bring `pages_read` and `method` up to date.
+4. An entry already there is only completed or flagged:
+   - Fill in a field that is `null`, empty or `not described`, and add to a condition or note that is incomplete. Never add a second entry for the same row.
+   - Correct a label when the label rule gives another one, with the note it asks for.
+   - When anything else looks wrong, leave it, set its `read_from` to `check` and say why in your report.
+
+Leave out only legal notices, tables of contents, and facts about other parts of the series.
+
+Report how many entries you added, by section; each entry you set to `check` and why; each number you held, as Extract reports them; and any page you didn't go through.
+
 ## Write
 
 Read only the extraction file. Copy each number as the extraction gives it, wherever it goes, the title included: never convert one or apply the decimal marker yourself. Run `mason` with `LOREMASON_WORKSPACE=<the workspace>`, and write no record but the one part record. Other Write steps may be running in the same workspace at the same time, each on its own record.
@@ -175,10 +201,10 @@ Read only the extraction file. Copy each number as the extraction gives it, wher
 
 **How you edit the record.** Use only the Edit and Write tools on a record file. Never a shell redirection, heredoc, `sed`, `awk`, `perl`, `python` or any script on a record file, and never cut a header by a fixed line count: `mason sync`, run by anyone, can add lines to a header (revisions, pins) at any time. Sync doesn't touch a file that is still the bare template `mason new` wrote until it is first written, and if a file changed while sync ran, sync writes nothing and says to run it again (the window is narrowed, not closed).
 
-1. Create the record: `mason new part --title "<Manufacturer> <part number>: <its main ratings in a few words>" --datasheets <artifact>`. To revise a record instead, open it, and run `mason revise <id>` first if `mason validate <id>` says it is sealed. When revising, every number in the record takes the form (a held one keeps its `?`), in every section and the title, those whose value didn't change included: write each as the extraction gives it, not as the old record had it. Use `--non-breaking` when you only add values or `read as` notes, or change the form; `--breaking` when a value or what a label says changes, you remove a value, a number that had a value is now held, or one that was held now has a value.
+1. Create the record: `mason new part --title "<Manufacturer> <part number>: <its main ratings in a few words>" --datasheets <artifact>`. To revise a record instead, open it, and run `mason revise <id>` first if `mason validate <id>` says it is sealed. When revising, every number in the record takes the form (a held one keeps its `?`), in every section and the title, those whose value didn't change included: write each as the extraction gives it, not as the old record had it. Names are the exception, since chains cite rows by them: a row or line that means what an old one did (the same thing under the same conditions, even if its value differs) keeps the old Item and Condition wording, with any number in it taking the form as above. Use `--non-breaking` when you only add values or `read as` notes, or change the form; `--breaking` when a value or what a label says changes, you remove a value, a number that had a value is now held, or one that was held now has a value.
 2. Read the file `mason new` wrote. Then write the filled header and the whole body in one Write call, so the record goes from the bare template to filled in at once. Keep every header line `mason new` wrote and only fill the values (`manufacturer`, `part_number` and `lifecycle` from `part`). If an Edit or Write fails because the file changed, read it again. Read the template's headings, tables and italic guide lines, and fill each section as its guide line says, keeping the headings in order. Each value goes in a table row or a line with its page and its Read from flag:
    - **Summary:** `summary`.
-   - **Ratings:** one row per rating. Each value is written as its label word, a space, then the number as the extraction gives it and the unit as printed. The label comes from the field the value is in: `min`, `typ`, `nom`, `max` or `unlabelled`. Several values in one cell go in that order, separated by ", ", never as a range: `min 4.5 V, typ 5 V, max 5.5 V`. A max-only value is `max 9.2 V`, a min-only value `min 4.5 V`, an unlabelled one `unlabelled 250 V`. A non-numeric value keeps its label (`typ short`), and a tolerance keeps its `±` (`unlabelled 350 ± 5 °C`). A note goes after the whole value in brackets and never replaces or moves the label: a row with a note is `max 800 µA (the limit doubles below 10 V)`, and the same field with no note is `max 800 µA`. The template's Ratings guide line is the rule: if the two ever differ, the template is right.
+   - **Ratings:** one row per rating. Each value is written as its label word, a space, then the number as the extraction gives it and the unit as printed. The label comes from the field the value is in: `min`, `typ`, `nom`, `max` or `unlabelled`. Several values in one cell go in that order, separated by ", ", never as a range: `min 4.5 V, typ 5 V, max 5.5 V`. A max-only value is `max 9.2 V`, a min-only value `min 4.5 V`, an unlabelled one `unlabelled 250 V`. A non-numeric value keeps its label (`typ short`), a `statement` has none, and a tolerance keeps its `±` (`unlabelled 350 ± 5 °C`). A note goes after the whole value in brackets and never replaces or moves the label: a row with a note is `max 800 µA (the limit doubles below 10 V)`, and the same field with no note is `max 800 µA`. The template's Ratings guide line is the rule: if the two ever differ, the template is right.
    - **Package and pinout:** `package` and `pinout`, in the template's tables.
    - **Errata:** one bullet each: what, which versions, the workaround, the page and the flag. "None listed" when the sheet has none.
    - **Not read or not stated:** `not_stated` as "Not stated: …" bullets, then `not_read` as "Not read: …" bullets.

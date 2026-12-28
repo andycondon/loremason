@@ -23,7 +23,7 @@ Create one with `mason new part`, or ask Claude to use the `loremason:part-intak
 - **It belongs to no initiative**, so that any design can use it.
 - **The title** has the manufacturer and part number, because `mason find` searches only titles and body text. Fill in `manufacturer` and `part_number` too: `mason validate` warns if two parts have the same ones.
 - **`lifecycle`** is `active`, `not_recommended`, `obsolete` or `unknown`. Edit it in the file.
-- **Only facts from the datasheet** go in the body. What the sheet doesn't say goes under `## Not read or not stated`.
+- **Only facts from the datasheet** go in the body, except the standard meaning of a pin the sheet only names, marked `our reading`. What the sheet doesn't say goes under `## Not read or not stated`.
 
 You can edit a part without `mason revise`. Nothing then lists the designs that use it: `mason show <part>` names them, so check those yourself.
 
@@ -37,9 +37,9 @@ You can edit a part without `mason revise`. Nothing then lists the designs that 
 | Page | the page in the PDF viewer, not the number printed on it |
 | Read from | `text`, `image`, or `check` if it needs a second look |
 
-The labels are `min`, `typ`, `nom`, `max` and `unlabelled`. Use the one the datasheet gives, and never guess `typ`. The template that `mason new part` writes has the full rule. Keep the Item, Value and Condition headings, because [the margin check](margin-checks.md) reads them.
+The labels are `min`, `typ`, `nom`, `max` and `unlabelled`. Use the one the datasheet gives, and never guess `typ`. A guideline or other fact with no value has no label. The template that `mason new part` writes has the full rule. Keep the Item, Value and Condition headings, because [the margin check](margin-checks.md) reads them.
 
-Write the number in every value, wherever it stands in the record, in digits, with a point for decimals, nothing between groups of digits and no exponent: `1250 V`, `0.125 A`. Don't copy `1,250 V` or `1.5×10^3 ohm` as printed: sparky, which runs the margin check, doesn't read such a number. Keep the unit as printed.
+Write the number in every value, wherever it stands in the record, in digits, with a point for decimals, nothing between groups of digits and no exponent: `1250 V`, `0.125 A`. Don't copy `1,250 V` or `1.5×10^3 ohm` as printed: sparky, which runs the margin check, doesn't read such a number. Leave out zeros at the end of the decimals, unless the sheet sets a tolerance by the number of decimals. Keep the unit, but write its symbols as `°C`, `µ` and `Ω`, whichever character the sheet uses.
 
 If you can't tell whether a printed `1,250 V` means 1250 V or 1.25 V, don't guess. Copy the number with a `?` after its digits, as in `min 1,250? V (unsettled)`, and put `check` under Read from. Give both readings under `## Extraction`. sparky doesn't read this number either, until you settle it and rewrite it.
 

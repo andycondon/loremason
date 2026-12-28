@@ -135,7 +135,7 @@ An agent works apart from your conversation and reports back. Apart from `forema
 |---|---|---|
 | `loremason:reviewer` | Reviews work against what it was meant to do | the review skills except `foreman:review-task`, and `foreman:build` |
 | `loremason:prd-drafter` | Drafts or revises a PRD and its requirements | `loremason:draft-prd` |
-| `loremason:part-intake` | Reads a datasheet, then in a second run writes the part record | `loremason:part-intake` |
+| `loremason:part-intake` | Reads a datasheet, reads it again in a second run for what the first missed, then in a third writes the part record | `loremason:part-intake` |
 | `loremason:part-spot-check` | Compares some of a part's values with the datasheet | `loremason:part-intake` |
 | `foreman:task-drafter` | Drafts one task | `foreman:draft-task`, which `foreman:group-findings` also uses |
 | `foreman:task-reviewer` | Lists the problems in a task | `foreman:review-task` |
