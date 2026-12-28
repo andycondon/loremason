@@ -136,7 +136,9 @@ A [build run](internals/build-runs.md) from a PRD has its own, shorter steps and
 
 A page is for one kind of reader. [`.loremason.yaml`](../.loremason.yaml) says which folder is for which, and each kind of page has a word limit, which `foreman docs --help` gives.
 
-`go run ./cmd/foreman docs check` checks every Markdown file in the repo. Run `git add` on a new page first, because the checks of links, diagrams and style skip a file git doesn't know. `make check` doesn't run it, but CI does on every pull request. It fails on a dead link inside the repo, a file path, command or flag that doesn't exist, and a diagram that doesn't render. Style and length only get a warning. It needs git, lychee, Vale and Mermaid's `mmdc`, and the `install` line in [`markdown.yaml`](../packs/foreman/toolset/toolsets/markdown.yaml) gets the last three.
+`go run ./cmd/foreman docs check` checks every Markdown file in the repo. Run `git add` on a new page first, because the checks of links, diagrams and style skip a file git doesn't know. `make check` doesn't run it, but CI does on every pull request. It fails on a dead link inside the repo, a file path, command or flag that doesn't exist, and a diagram that doesn't render. Style and length only get a warning. It needs git, lychee, Vale and Mermaid's `mmdc`.
+
+With [Nix](https://nixos.org), `nix profile add github:andycondon/loremason#docs-tools` installs the last three, along with the browser that `mmdc` draws with. CI gets them the same way. [`flake.nix`](../flake.nix) lists them, and `nix flake update` moves them to newer versions. Without Nix, use the `install` line in [`markdown.yaml`](../packs/foreman/toolset/toolsets/markdown.yaml).
 
 Before you merge a change to what someone sees, run the `foreman:recheck-docs` skill. An agent reads all the pages against the change, and what it made wrong is corrected. Nothing reminds you: CI can't tell whether a sentence is still true.
 
