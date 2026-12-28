@@ -129,7 +129,7 @@ func plan() *buildrun.Plan {
 	return &buildrun.Plan{
 		Tests: []buildrun.ScenarioTest{
 			{Scenario: "One", Test: "TestOne", Layer: buildrun.Domain},
-			{Scenario: "Scenario: Two", Test: "TestTwo", Layer: buildrun.CommandTest},
+			{Scenario: "Scenario: Two", Test: "TestTwo", Layer: buildrun.CommandTest, WhyNotDomain: "the flag it reads"},
 		},
 		Briefs: []buildrun.Brief{
 			{ID: "b1", Wave: 1, Files: []buildrun.Path{"a.go"}, Test: "go test ./a"},

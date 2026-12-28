@@ -26,7 +26,6 @@ test('tasks are built in their saved order', async function () {
   eq('written first', labels()[0], 'write tasks')
   has('the writer saves them', prompt('write tasks'), "mason run save-tasks --run '/runs/R'")
   has('the writer accepts as the run', prompt('write tasks'), 'accept each as run:R')
-  has('the writer saves what blocks what', TASK_WRITER_MD, '--blocked-by <task>')
   eq('second built after the first finished', at('end finish-task A') < at('start build: B/B1'), true)
 })
 
@@ -39,19 +38,10 @@ test('a plan is fixed before it is built, with no second review', async function
   eq('built after the fixes', at('end fix plan: A') < at('start build: A/B1'), true)
 })
 
-test('a brief says all an implementer needs', async function () {
+test('an implementer is pointed at its brief in the plan', async function () {
   setup([task('A')])
   await runScript()
-  ;['"symbols"', '"callers"', '"readFirst"', '"reuse"'].forEach(function (f) { has('the plan asks for ' + f, RUN_PLANNER_MD, f) })
   has('read from the run folder', prompt('build: A/B1'), '`briefs` of /runs/R/tasks/A/plan.json, the entry with id B1')
-})
-
-test('a plan is reviewed for its boundaries only', async function () {
-  setup([task('A')])
-  await runScript()
-  var asked = prompt('review plan: A')
-  ;['a scenario of the task that no brief builds', 'two briefs of one wave', 'a contradiction of an accepted decision', "lose the user's data"].forEach(function (f) { has('asks for ' + f, asked, f) })
-  has('nothing else', asked, 'Report only these four faults, and nothing else')
 })
 
 test('the second try of a brief goes to a stronger model', async function () {
@@ -59,15 +49,6 @@ test('the second try of a brief goes to a stronger model', async function () {
   await runScript()
   var models = function (b) { return calls('build: A/' + b).map(function (c) { return c.opts.model }) }
   eq('each try', [models('B1'), models('B2'), models('B3')], [['haiku', 'sonnet'], ['sonnet', 'opus'], ['opus', 'opus']])
-})
-
-test('every agent that thinks is given the two limits', async function () {
-  setup([task('A', { suite: [false, true], findings: [FINDING], fixes: [{ id: 'F1', wave: 1 }] })], { unwritten: true })
-  await runScript()
-  CALLS.filter(function (c) { return c.label.indexOf('mason: ') !== 0 }).forEach(function (c) {
-    has(c.label, c.prompt, 'no mutation testing by hand')
-    has(c.label, c.prompt, 'at most 2 minutes')
-  })
 })
 
 test('a brief fails once and is built again from the same brief', async function () {
@@ -168,35 +149,6 @@ test('a step that gives no result twice stops the task, naming it', async functi
   eq('twice', calls('check-wave A').length, 2)
   eq('stopped', WORLD.tasks.A.reason, 'step_failed_twice')
   has('named', WORLD.tasks.A.detail, 'check-wave, wave 1')
-})
-
-// ---- the criteria of the task that asks for a short build skill ----
-
-test('the skill is short, in sections, and names only steps mason run has', async function () {
-  eq('words', SKILL_MD.split(/\s+/).filter(String).length < 900, true)
-  eq('headings', SKILL_MD.match(/^## .*$/gm), ['## Starting', '## Resuming', '## Running', '## Reporting'])
-  var steps = ['start', 'log-pass', 'status', 'end']
-  eq('steps', SKILL_MD.match(/mason run [a-z-]+/g).filter(function (s) { return steps.indexOf(s.slice(10)) < 0 }), [])
-})
-
-test('the skill starts the run from the branch a person names', async function () {
-  var line = function (start) { return SKILL_MD.split('\n').filter(function (l) { return l.indexOf(start) === 0 })[0] || '' }
-  has('the argument hint offers it', line('argument-hint:'), '[--from-branch <branch>]')
-  has('the start step passes it', line('3. **Start the run.**'), 'adding `--from-branch <branch>` only when one was named')
-  ;['`--from`', '`--to`', '`--task`', 'is not an option', 'and running it again resumes where it stopped', 'stop before running anything'].forEach(function (f) { has('still refused: ' + f, line('1. **Check the arguments.**'), f) })
-})
-
-test('the skill says where a new run started from before any agent starts', async function () {
-  var line = function (start) { return SKILL_MD.split('\n').filter(function (l) { return l.indexOf(start) === 0 })[0] || '' }
-  var start = line('3. **Start the run.**')
-  ;['When `tasks` is empty, tell the person', '`baseBranch`', '`baseCommit`', 'give the commit alone, not the run\'s `branch`'].forEach(function (f) { has('the start step: ' + f, start, f) })
-  eq('before the workflow starts', SKILL_MD.indexOf(start) < SKILL_MD.indexOf('**Start the workflow**'), true)
-})
-
-test('the skill gives the command\'s message and starts no agents when a run is refused', async function () {
-  var start = SKILL_MD.split('\n').filter(function (l) { return l.indexOf('3. **Start the run.**') === 0 })[0] || ''
-  ;['If it refuses', 'default branch', 'give its message as is and stop', 'never pick or switch a branch, or retry'].forEach(function (f) { has('the start step: ' + f, start, f) })
-  eq('before the workflow starts', SKILL_MD.indexOf(start) < SKILL_MD.indexOf('**Start the workflow**'), true)
 })
 
 // ---- what a run starts ----

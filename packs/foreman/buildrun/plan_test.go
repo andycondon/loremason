@@ -23,6 +23,9 @@ func TestAPlanThatCantBeBuiltIsRefused(t *testing.T) {
 		{"no id", func(p *buildrun.Plan) { p.Briefs[1].ID = "" }, "a brief has no id"},
 		{"an unknown op", func(p *buildrun.Plan) { p.Symbols = []buildrun.Symbol{{Name: "F", Op: "rename"}} }, "symbol F has no known op"},
 		{"an unknown layer", func(p *buildrun.Plan) { p.Tests[0].Layer = "unit" }, "test TestOne has no known layer"},
+		{"a command test with no reason", func(p *buildrun.Plan) { p.Tests[1].WhyNotDomain = "" }, "test TestTwo is in the command layer with no `whyNotDomain`"},
+		{"a command test with a blank reason", func(p *buildrun.Plan) { p.Tests[1].WhyNotDomain = "  " }, "test TestTwo is in the command layer with no `whyNotDomain`"},
+		{"a user journey with no reason", func(p *buildrun.Plan) { p.Tests[0].Layer = buildrun.UserJourney }, "test TestOne is in the user_journey layer with no `whyNotDomain`"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -41,6 +44,12 @@ func TestEveryProblemOfAPlanIsNamed(t *testing.T) {
 	p.Briefs[0].Test, p.Briefs[1].Files, p.Tests = "", []buildrun.Path{"a.go"}, p.Tests[:1]
 	assert.Len(t, p.Check(scenarios), 3)
 	assert.Empty(t, plan().Check(scenarios))
+}
+
+func TestATestAboveTheDomainIsTakenWithAReason(t *testing.T) {
+	p := plan()
+	p.Tests[0].Layer, p.Tests[0].WhyNotDomain = buildrun.UserJourney, "two commands in turn"
+	assert.Empty(t, p.Check(scenarios))
 }
 
 func TestBriefsOfDifferentWavesMayShareAFile(t *testing.T) {

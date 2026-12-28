@@ -13,8 +13,9 @@ import (
 // Check returns every problem that keeps the plan from being built: no
 // briefs, two briefs with one ID, two briefs of a wave listing the same file,
 // a brief with no test command, a scenario with no test, a symbol's op or a
-// test's layer that isn't one, and an open item missing what it needs. scenarios are the names of the task's
-// scenarios, each of which needs a test.
+// test's layer that isn't one, a test above the domain that doesn't say why
+// (ScenarioTest.WhyNotDomain), and an open item missing what it needs.
+// scenarios are the names of the task's scenarios, each of which needs a test.
 func (p *Plan) Check(scenarios []string) []string {
 	var problems []string
 	if len(p.Briefs) == 0 {
@@ -33,6 +34,8 @@ func (p *Plan) Check(scenarios []string) []string {
 			problems = append(problems, fmt.Sprintf("scenario %q has no test", name))
 		} else if !slices.Contains([]Layer{Domain, CommandTest, UserJourney}, t.Layer) {
 			problems = append(problems, fmt.Sprintf("test %s has no known layer: %q", t.Test, t.Layer))
+		} else if t.Layer != Domain && strings.TrimSpace(t.WhyNotDomain) == "" {
+			problems = append(problems, fmt.Sprintf("test %s is in the %s layer with no `whyNotDomain`: say what it needs that the domain can't give, or prove it in the domain", t.Test, t.Layer))
 		}
 		tested[name] = true
 	}
@@ -132,6 +135,22 @@ func pathStarts(text, name string) []int {
 // or digit of any script, with the marks written on them, "_", "-" or "/".
 func continuesName(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r) || strings.ContainsRune("_-/", r)
+}
+
+// PlannedTests counts the tests of the run's plans by the layer that proves
+// them, one for each entry of a plan's tests. It is empty when no task has a
+// plan.
+func (r *Run) PlannedTests() map[Layer]int {
+	counts := map[Layer]int{}
+	for _, t := range r.Tasks {
+		if t.Plan == nil {
+			continue
+		}
+		for _, test := range t.Plan.Tests {
+			counts[test.Layer]++
+		}
+	}
+	return counts
 }
 
 // itemProblems are the problems of a list of open items: each needs a source
