@@ -167,6 +167,29 @@ func TestSectionNoneToRead(t *testing.T) {
 	}
 }
 
+func TestSectionLines(t *testing.T) {
+	for _, c := range []struct {
+		name       string
+		body       string
+		section    string
+		start, end int
+		ok         bool
+	}{
+		{"a section in the middle", "## Intent\nA.\n## Value\nB.\nC.\n## Scope\nD.\n", "Value", 3, 5, true},
+		{"the last section", "## Intent\nA.\n## Value\nB.\n", "Value", 3, 5, true},
+		{"the first of two with a name", "## Value\nA.\n## Value\nB.\n", "Value", 1, 2, true},
+		{"a name in another case", "## intent\nA.\n", "INTENT", 1, 3, true},
+		{"CRLF body", "## Intent\r\nA.\r\n## Value\r\nB.\r\n", "Intent", 1, 2, true},
+		{"a fenced heading doesn't end it", "## Intent\n```\n## Value\n```\n## Scope\n", "Intent", 1, 4, true},
+		{"no such section", "## Intent\nA.\n", "Value", 0, 0, false},
+	} {
+		start, end, ok := taskWithBody(t, c.body).SectionLines(c.section)
+		if start != c.start || end != c.end || ok != c.ok {
+			t.Errorf("%s: got %d, %d, %v; want %d, %d, %v", c.name, start, end, ok, c.start, c.end, c.ok)
+		}
+	}
+}
+
 func TestUnready(t *testing.T) {
 	const placeholder = "```gherkin\nFeature: <what the task delivers>\n\n  Scenario: <one observable behaviour>\n    Given <the starting state>\n    When <what someone does>\n    Then <what they can see>\n```\n"
 	for _, c := range []struct {

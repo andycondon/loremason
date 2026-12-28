@@ -199,6 +199,46 @@ const (
 `
 )
 
+// ---- held ----
+
+const heldSheet = "sheet v1"
+
+// useFiles makes held find these files in the workspace, or fail with err, for
+// the rest of the test. It returns what was asked for.
+func useFiles(t *testing.T, err error, names ...string) *[]string {
+	t.Helper()
+	return useListing(t, "", err, names...)
+}
+
+// useListing is useFiles with git also warning with said.
+func useListing(t *testing.T, said string, err error, names ...string) *[]string {
+	t.Helper()
+	asked := &[]string{}
+	old := filesOf
+	filesOf = func(root string, patterns ...string) ([]string, string, error) {
+		*asked = append(*asked, patterns...)
+		return names, said, err
+	}
+	t.Cleanup(func() { filesOf = old })
+	return asked
+}
+
+// putFile writes text at rel under dir and returns its path.
+func putFile(t *testing.T, dir, rel, text string) string {
+	t.Helper()
+	p := filepath.Join(dir, filepath.FromSlash(rel))
+	require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
+	require.NoError(t, os.WriteFile(p, []byte(text), 0o644))
+	return p
+}
+
+// sheetRecords is one artifact holding heldSheet at datasheets/a.pdf.
+func sheetRecords() map[string]string {
+	return map[string]string{
+		"artifact/art_a1a1a1.md": fileArtifact("art_a1a1a1", "datasheets/a.pdf", testws.SumHex([]byte(heldSheet))),
+	}
+}
+
 // writeTables writes each file, named relative to dir.
 func writeTables(t *testing.T, dir string, files map[string]string) {
 	t.Helper()

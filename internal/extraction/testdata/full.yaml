@@ -1,0 +1,65 @@
+part:
+  manufacturer: Example Corp
+  part_number: EX1234
+  lifecycle: active
+  title_words: "5 V, 1.25 A linear regulator"
+datasheet:
+  artifact: art_7k3m9q
+  title: "EX1234 example regulator"
+  version: "Rev. B, March 2026"
+  decimal_marker: point
+  departs_from_marker: "the ratings table on page 4 uses a decimal comma"
+summary: >
+  A linear regulator that gives 5 V at up to 1.25 A
+  and is rated for 2,500? h.
+judged:
+  - {in: summary, reading: "5 V", reason: "the table it comes from uses a decimal comma"}
+unsettled:
+  - {in: title_words, readings: ["2.5 h", "2500 h"], looked_at: "the text on page 1"}
+ratings:
+  - {item: "Input voltage", min: "6", max: "12", unit: V, condition: "a | b", page: 4, read_from: text}
+  - item: Output current
+    unlabelled: "1.25"
+    unit: A
+    page: 4
+    read_from: text
+    judged:
+      - {in: unlabelled, reading: "1.25 A", reason: "the other values in this table use a decimal comma"}
+  - item: Reverse voltage
+    min: "1,250?"
+    unit: V
+    page: 5
+    read_from: check
+    unsettled:
+      - {in: min, readings: ["1.25 V", "1250 V"], looked_at: "the rest of the row, which fits both"}
+  - {item: Capacitor placement, statement: "as close to the input pin as possible", page: 9, read_from: text}
+package:
+  - item: "Package"
+    value: "an 8-pin package, 1,250? mm high"
+    page: 1
+    read_from: text
+    unsettled: [{in: value, readings: ["1.25 mm", "1250 mm"], looked_at: "the package drawing"}]
+pinout:
+  - pin: "1"
+    name: "EN 1.8V"
+    function: "enable above 1.5 V, off below 1,250? V"
+    page: 3
+    read_from: image
+    judged:
+      - {in: function, reading: "1.5 V", reason: "the drawing beside it"}
+      - {in: name, reading: "1.8V", reason: "the pin table beside it"}
+    unsettled: [{in: function, readings: ["1.25 V", "1250 V"], looked_at: "the text on page 3"}]
+errata:
+  - id: E1
+    summary: "the output overshoots at start-up by 1,250? V"
+    applies_to: "revision A"
+    workaround: "raise the enable pin only after the input has settled"
+    page: 14
+    read_from: text
+    unsettled: [{in: summary, readings: ["1.25 V", "1250 V"], looked_at: "the figure with the erratum"}]
+not_stated:
+  - "which revisions are still made"
+not_read:
+  - "pages 18 to 24: packaging"
+pages_read: "1-17"
+method: "pdftotext -layout"

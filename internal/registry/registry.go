@@ -85,6 +85,19 @@ type SubKind struct {
 	// statuses. A bill-of-materials line allows one selected candidate. Only
 	// a sub-record kind declares it.
 	AtMostOne []string `yaml:"at_most_one"`
+	// CitesRows says how an entry cites rows of a record it links to, such as
+	// a chain element copying a value from its part's ratings; nil for none.
+	CitesRows *RowCitation `yaml:"cites_rows"`
+}
+
+// RowCitation names what a sub-record cites a row with: the link to the record
+// that has the row, and, in each of the entry's values that is a map, the keys
+// naming the row.
+type RowCitation struct {
+	Edge      string `yaml:"edge"`      // the entry's link to the cited record
+	Item      string `yaml:"item"`      // the key of a value in the entry that names the row's item
+	Condition string `yaml:"condition"` // the key of a value in the entry that names the row's condition
+	Accepts   string `yaml:"accepts"`   // the record's header field listing the conditions it accepts; "" for none
 }
 
 // ProgressSpec says where a type keeps how far its work has got.
@@ -421,10 +434,10 @@ func (t *Type) Default(field string) string {
 	return str
 }
 
-// statuses lists the values the kind's schema allows for its status field, or
-// nil when it has no status or doesn't list them.
-func (k *Kind) statuses() []string {
-	s := k.field(k.StatusName())
+// Values lists the values the kind's schema allows for one of its fields, or
+// nil when the kind has no such field or the schema doesn't list them.
+func (k *Kind) Values(field string) []string {
+	s := k.field(field)
 	if s == nil || s.Enum == nil {
 		return nil
 	}
@@ -436,6 +449,10 @@ func (k *Kind) statuses() []string {
 	}
 	return out
 }
+
+// statuses lists the values the kind's schema allows for its status field, or
+// nil when it has no status or doesn't list them.
+func (k *Kind) statuses() []string { return k.Values(k.StatusName()) }
 
 // checkStatusField reports a status_field that is status itself, isn't a
 // field of the kind's schema, has no enum there, or sits beside a status
@@ -504,6 +521,47 @@ func (k *SubKind) checkAtMostOne(label string) error {
 	return nil
 }
 
+// checkCitesRows reports a cites_rows edge the kind doesn't have, an empty item
+// or condition, an item and condition that no one field of the entries' schema
+// has both as keys, and an accepts that isn't a list field of the record's
+// schema. label names the kind in the message.
+func (k *SubKind) checkCitesRows(label string, record *Kind) error {
+	c := k.CitesRows
+	if c == nil {
+		return nil
+	}
+	if _, ok := k.Edges[c.Edge]; !ok {
+		return fmt.Errorf("types.yaml: %s has cites_rows edge `%s`, but it isn't one of its edges", label, c.Edge)
+	}
+	if c.Item == "" || c.Condition == "" {
+		return fmt.Errorf("types.yaml: %s has cites_rows, which needs both an item and a condition", label)
+	}
+	if !k.holdsKeys(c.Item, c.Condition) {
+		return fmt.Errorf("types.yaml: %s has cites_rows item `%s` and condition `%s`, but its schema has no field with both as keys", label, c.Item, c.Condition)
+	}
+	if c.Accepts == "" {
+		return nil
+	}
+	if f := record.field(c.Accepts); f == nil || f.Types == nil || !slices.Contains(f.Types.ToStrings(), "array") {
+		return fmt.Errorf("types.yaml: %s has cites_rows accepts `%s`, but the record's schema has no such list field", label, c.Accepts)
+	}
+	return nil
+}
+
+// holdsKeys reports whether one field of the kind's schema is a map that may
+// have both keys.
+func (k *Kind) holdsKeys(a, b string) bool {
+	if k.schema == nil {
+		return false
+	}
+	for name := range k.schema.Properties {
+		if f := k.field(name); f.Properties[a] != nil && f.Properties[b] != nil {
+			return true
+		}
+	}
+	return false
+}
+
 // checkSubrecords applies the kind rules to each of the type's sub-record
 // kinds against its list's entries schema.
 func (t *Type) checkSubrecords() error {
@@ -517,6 +575,9 @@ func (t *Type) checkSubrecords() error {
 			return err
 		}
 		if err := k.checkAtMostOne(label); err != nil {
+			return err
+		}
+		if err := k.checkCitesRows(label, &t.Kind); err != nil {
 			return err
 		}
 	}

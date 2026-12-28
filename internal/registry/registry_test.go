@@ -9,6 +9,9 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/andycondon/loremason/schema"
 )
 
@@ -260,6 +263,13 @@ func TestTypeDefault(t *testing.T) {
 			t.Errorf("%s Default(%q) = %q, want %q", c.typ.Name, c.field, got, c.want)
 		}
 	}
+}
+
+func TestKindValues(t *testing.T) {
+	part := typ(t, "part")
+	assert.Equal(t, []string{"active", "not_recommended", "obsolete", "unknown"}, part.Values("lifecycle"))
+	assert.Nil(t, part.Values("title"))   // a field the schema lists no values for
+	assert.Nil(t, part.Values("nothing")) // no such field
 }
 
 func TestTypeValidate(t *testing.T) {
@@ -1094,6 +1104,34 @@ func TestTypeCheckSubrecordsRefusals(t *testing.T) {
 	}
 	if err := typ(t, "bom_line").checkSubrecords(); err != nil {
 		t.Errorf("bom_line's own keys: %v", err)
+	}
+}
+
+// The good pack's gizmo entries have values with rating and condition keys, so
+// it shows cites_rows accepted and each way of refusing it.
+func TestParseChecksCitesRows(t *testing.T) {
+	parse := func(citesRows string) (*Registry, error) {
+		return Parse(schema.FS, goodPack(t, "good", packEdit{
+			"types.yaml", "        shown: [role]\n", "        shown: [role]\n        cites_rows: " + citesRows + "\n",
+		}))
+	}
+	r, err := parse("{edge: part, item: rating, condition: condition, accepts: accepts}")
+	require.NoError(t, err)
+	assert.Equal(t, &RowCitation{Edge: "part", Item: "rating", Condition: "condition", Accepts: "accepts"}, r.Types["widget"].Subrecords["elements"].CitesRows)
+	_, err = parse("{edge: part, item: rating, condition: condition}")
+	assert.NoError(t, err, "accepts may be left out")
+
+	const list = "pack good, types.yaml, type widget: the elements list of widget has cites_rows"
+	for _, c := range []struct{ name, citesRows, want string }{
+		{"no such edge", "{edge: gone, item: rating, condition: condition}", list + " edge `gone`, but it isn't one of its edges"},
+		{"no item", "{edge: part, condition: condition}", list + ", which needs both an item and a condition"},
+		{"no condition", "{edge: part, item: rating}", list + ", which needs both an item and a condition"},
+		{"a key no field has", "{edge: part, item: gone, condition: condition}", list + " item `gone` and condition `condition`, but its schema has no field with both as keys"},
+		{"accepts names no field", "{edge: part, item: rating, condition: condition, accepts: gone}", list + " accepts `gone`, but the record's schema has no such list field"},
+		{"accepts isn't a list", "{edge: part, item: rating, condition: condition, accepts: current}", list + " accepts `current`, but the record's schema has no such list field"},
+	} {
+		_, err := parse(c.citesRows)
+		assert.EqualError(t, err, c.want, c.name)
 	}
 }
 

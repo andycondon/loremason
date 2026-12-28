@@ -44,3 +44,29 @@ func OrDash(status string) string {
 func RecordLine(id, typ, status, title string) string {
 	return fmt.Sprintf("%s  %s  %s  %s", id, typ, OrDash(status), title)
 }
+
+// OneLine puts a text on one line, with one space between its words.
+func OneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// Unspaced is a text without its white space.
+func Unspaced(s string) string { return strings.Join(strings.Fields(s), "") }
+
+// Beside puts a space between the two texts that aren't empty.
+func Beside(a, b string) string { return strings.TrimSpace(a + " " + b) }
+
+// OrSay is a text on one line, or none when it is empty.
+func OrSay(s, none string) string {
+	if s = OneLine(s); s != "" {
+		return s
+	}
+	return none
+}
+
+// Bullets writes each text as a list item on one line.
+func Bullets(lines []string) string {
+	var b strings.Builder
+	for _, line := range lines {
+		b.WriteString("- " + OneLine(line) + "\n")
+	}
+	return b.String()
+}

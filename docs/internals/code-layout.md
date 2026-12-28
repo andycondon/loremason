@@ -99,33 +99,41 @@ flowchart LR
 
 So the core's code never calls GitHub, and a test can put a stand-in at either interface.
 
-The adapters are `internal/vcs` for git, `internal/index` for SQLite, and foreman's `tracker/github`, `toolset/shell`, `gosymbols/goload`, `ctags` and `buildrun/gitrepo`. Two packages break the rule: `page` and `session` import `index`, and a comment in each leaves that for later.
+The adapters are `internal/vcs` for git, `internal/index` for SQLite, `internal/pdftext` for Poppler's `pdftotext`, and foreman's `tracker/github`, `toolset/shell`, `gosymbols/goload`, `ctags` and `buildrun/gitrepo`. Two packages break the rule: `page` and `session` import `index`, and a comment in each leaves that for later.
 
 ## Where to look in the code
 
 Start with `internal/graph/graph.go`, then `load.go` beside it, then `internal/check/check.go`. `go doc ./internal/graph` prints what a package says about itself, and works for almost every one below.
 
-| To change | Open, in `internal/` |
-|---|---|
-| How a file is read, or a type is defined | `record`, `registry`, `id`, and `schema/` at the top of the repo |
-| What a record or a link means | `graph`, `fingerprint` |
-| What `mason validate` reports | `check`, `diag` |
-| What a command writes | `pinning` and `splice` for existing records, `graph/create.go` and `publish` for new ones |
-| What `where`, `show` and `find` answer | `index`, `observe` |
-| The pages `mason pages` writes | `page`, `mdlink` |
-| Workspaces, sessions and versions | `workspace`, `session`, `version` |
-| Help, flags and wording | `cli`, `suggest`, `words` |
-| Comparing texts or tables of symbols | `textdiff`, `symbols` |
-| Workspaces and helpers for tests | `testws`, `slowtest`, `observe/observetest` |
+| To change                                                                     | Open, in `internal/`                                                                      |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| How a file is read, or a type is defined                                      | `record`, `registry`, `id`, and `schema/` at the top of the repo                          |
+| What a record or a link means                                                 | `graph`, `fingerprint`                                                                    |
+| What `mason validate` reports                                                 | `check`, `diag`                                                                           |
+| What a command writes                                                         | `pinning` and `splice` for existing records, `graph/create.go` and `publish` for new ones |
+| What `where`, `show` and `find` answer                                        | `index`, `observe`                                                                        |
+| The pages `mason pages` writes                                                | `page`, `mdlink`                                                                          |
+| How a PDF's text is read                                                      | `pdftext`                                                                                 |
+| The extraction file's format and checks, and the new part record made from it | `extraction`                                                                              |
+| How a part record's sections, tables and rows are laid out                    | `partrecord`                                                                              |
+| What a reread keeps, changes and reports, the title included                  | `reread`, `retitle`                                                                       |
+| How a spot check's report is read and filed                                   | `spotcheck`                                                                               |
+| Whether two texts say the same, and the quantities in a text                  | `wording`                                                                                 |
+| How a rating's Value cell is written: its labels, ranges and notes            | `ratingcell`                                                                              |
+| How a number is found in text, however it's written                           | `number`                                                                                  |
+| Workspaces, sessions and versions                                             | `workspace`, `session`, `version`                                                         |
+| Help, flags and wording                                                       | `cli`, `suggest`, `words`                                                                 |
+| Comparing texts or tables of symbols                                          | `textdiff`, `symbols`                                                                     |
+| Workspaces and helpers for tests                                              | `testws`, `slowtest`, `observe/observetest`                                               |
 
-| To change | Open, in `packs/` |
-|---|---|
-| foreman's commands in `mason` | `foreman` itself |
-| Issues: fetching, keeping and showing them | `foreman/tracker`, `foreman/issuecache`, `foreman/issues` |
-| What `mason run` does in a build | `foreman/buildrun` |
-| Which tools a language uses | `foreman/toolset` |
-| `foreman docs` | `foreman/docscheck`, `foreman/repoprofile` |
+| To change                                         | Open, in `packs/`                                         |
+| ------------------------------------------------- | --------------------------------------------------------- |
+| foreman's commands in `mason`                     | `foreman` itself                                          |
+| Issues: fetching, keeping and showing them        | `foreman/tracker`, `foreman/issuecache`, `foreman/issues` |
+| What `mason run` does in a build                  | `foreman/buildrun`                                        |
+| Which tools a language uses                       | `foreman/toolset`                                         |
+| `foreman docs`                                    | `foreman/docscheck`, `foreman/repoprofile`                |
 | `foreman`'s lists of symbols, and its code lookup | `foreman/gosymbols`, `foreman/ctags`, `foreman/mcpfilter` |
-| The margin check | `sparky/margin`, `sparky/schema` |
+| The margin check                                  | `sparky/margin`, `sparky/schema`                          |
 
 `cmd/mason/foreman.go` and `cmd/mason/provider.go` join foreman to `mason`, and `cmd/mason/types.go` adds the record types.

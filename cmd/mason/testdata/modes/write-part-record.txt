@@ -1,0 +1,91 @@
+$ mason write-part --record part_<id> <ws>/extraction.yaml
+exit 0
+--- stdout
+<ws>/graph/part/part_<id>.md
+graph/part/part_<id>.md: set lifecycle and title
+graph/part/part_<id>.md: replace the text
+New rows that weren't matched:
+- Ratings row: Item: Reverse voltage, absolute; Value: min 1,250? V (unsettled); Condition: (empty); Page: 5; Read from: check
+
+Filed rows that weren't matched:
+- Ratings row: Item: Reverse voltage; Value: min 1,250? V (unsettled); Condition: (empty); Page: 5; Read from: check
+
+Values that changed:
+- old: Ratings row: Item: Input voltage, recommended; Value: min 6 V, max 12 V; Condition: (empty); Page: 4; Read from: text
+  new: Ratings row: Item: Input voltage, recommended; Value: min 6 V, max 14 V; Condition: (empty); Page: 4; Read from: text
+
+Filed text no longer in the record:
+- Summary: A linear regulator that gives 5 V at up to 1.25 A, draws 1.125 mA at rest and is rated for 2,500? h at full load.
+- Extraction: Unsettled: Ratings row "Reverse voltage", page 5: 1.25 V or 1250 V; looked at: the other values in this table and the rest of the row, which fit both
+
+Header changes:
+- lifecycle: unknown -> active
+- title: Example Corp EX1234: 5 V, 12 V in, 1.25 A linear regulator -> Example Corp EX1234: 5 V, 14 V in, 1.25 A linear regulator
+
+Ratings in the title to settle:
+- 5 V: no filed row gives it as a value, with this unit
+graph/part/part_<id>.md: refresh the fingerprint of revision 1, which nothing seals
+graph/part/part_<id>.md and the held files it touches: 0 errors, 0 warnings
+--- stderr
+=== graph/part/part_<id>.md
+---
+id: part_<id>
+title: 'Example Corp EX1234: 5 V, 14 V in, 1.25 A linear regulator'
+manufacturer: Example Corp
+part_number: EX1234
+lifecycle: active
+datasheets:
+  - {to: art_d1d1d1, acked: "fp1:a69bc36cd300"}
+revisions:
+  - rev: 1
+    date: <date>
+    fp: "<fp>"
+created: <date>
+---
+
+## Summary
+
+A low-dropout regulator that gives 5 V at up to 1.25 A, draws 1.125 mA at rest and is rated for 2,500? h at full load.
+
+## Ratings
+
+| Item | Value | Condition | Page | Read from |
+| --- | --- | --- | --- | --- |
+| Input voltage, recommended | min 6 V, max 14 V |  | 4 | text |
+| Output current | unlabelled 1.25 A (read as 1.25 A: the other values in this table use a decimal comma) |  | 4 | text |
+| Reverse voltage, absolute | min 1,250? V (unsettled) |  | 5 | check |
+| Input capacitor placement | as close to the input pin as possible |  | 9 | text |
+
+## Package and pinout
+
+| Item | Value | Page | Read from |
+| --- | --- | --- | --- |
+| Package | an 8-pin package | 1 | text |
+
+| Pin | Name | Function | Page | Read from |
+| --- | --- | --- | --- | --- |
+| 1 | EN | enable, active high | 3 | image |
+
+## Errata
+
+- E1: the output overshoots at start-up; applies to: revision A; workaround: raise the enable pin only after the input has settled; page 14; read from: text
+- E2: the reference drifts when cold; applies to: revision B; workaround: none; page 15; read from: text
+
+## Not read or not stated
+
+- Not stated: which revisions are still made
+- Not read: pages 18 to 24: packaging, tape and reel
+
+## Extraction
+
+- Datasheet: EX1234 example regulator
+- Version: Rev. B, March 2026
+- Pages read: 1-17
+- Method: mason pdf-text; pages 4 and 6 rendered at 150 dpi. Printed page numbers match PDF pages.
+- Departs from the decimal marker: the ratings table on page 4 uses a decimal comma
+- Unsettled: Ratings row "Reverse voltage, absolute", page 5: 1.25 V or 1250 V; looked at: the other values in this table and the rest of the row, which fit both
+- Summary: read as 1.125 mA: the table it comes from uses a decimal comma
+- Unsettled: Summary: 2.5 h or 2500 h; looked at: the text around it on page 1, which fits both
+- Date: <date>
+- Pages are PDF pages (the viewer's page number).
+- Spot check: pending

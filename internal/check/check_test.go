@@ -272,3 +272,34 @@ func TestAboutSkipsALinkThatNamesNoRecord(t *testing.T) {
 		t.Errorf("%q, %v, %v", path, lines(ds), err)
 	}
 }
+
+// Graph warns only at the later file; About shows the pair from either record.
+func TestAboutShowsADuplicateFromEitherSide(t *testing.T) {
+	part := func(id, maker string) string {
+		return "---\nid: " + id + "\ntitle: A part\nmanufacturer: " + maker + "\npart_number: AC100\nlifecycle: active\ndatasheets: []\ncreated: 2026-11-22\n---\n"
+	}
+	w := testws.New(t, map[string]string{
+		"part/part_a1a1a1.md": part("part_a1a1a1", "Acme"),
+		"part/part_b2b2b2.md": part("part_b2b2b2", "ACME"),
+	})
+	res, all := run(t, w.Root)
+	if n := strings.Count(all, "same manufacturer and part_number"); n != 1 {
+		t.Errorf("the whole list holds %d warnings:\n%s", n, all)
+	}
+	for name, other := range map[string]string{"part_a1a1a1": "part_b2b2b2", "part_b2b2b2": "part_a1a1a1"} {
+		path, ds, err := res.About(Disk{}, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var found []diag.Diagnostic
+		for _, d := range ds {
+			if strings.Contains(d.String(), "same manufacturer and part_number") {
+				found = append(found, d)
+			}
+		}
+		want := path + ":4: warning: same manufacturer and part_number as " + other + "; if they're the same thing, use that record instead"
+		if len(found) != 1 || found[0].String() != want {
+			t.Errorf("About(%s) = %v, want %q", name, found, want)
+		}
+	}
+}

@@ -123,7 +123,7 @@ func (d Disk) Sum(h graph.HeldFile) (string, error) {
 		}
 		fsys = c.FS
 	}
-	sum, err := sumOf(fsys, h.Rel)
+	sum, err := FileSum(fsys, h.Rel)
 	if err != nil {
 		return "", &FileError{Held: h, Err: err}
 	}
@@ -188,9 +188,25 @@ func heldFilesOnDisk(d Disk, held []graph.HeldFile) diag.List {
 
 var errNotRegular = errors.New("not a regular file")
 
-// sumOf returns the hex SHA-256 of the regular file at name. It stats first
+// SameFiles returns those of names in fsys whose checksum is sum, in the order
+// given, and one error, naming the file, for each it can't read. It goes on past
+// those.
+func SameFiles(fsys fs.FS, names []string, sum string) (same []string, unread []error) {
+	for _, name := range names {
+		got, err := FileSum(fsys, name)
+		switch {
+		case err != nil:
+			unread = append(unread, fmt.Errorf("%s: %s", name, reasonOf(err)))
+		case got == sum:
+			same = append(same, name)
+		}
+	}
+	return same, unread
+}
+
+// FileSum returns the hex SHA-256 of the regular file at name. It stats first
 // and opens only a regular file, so a FIFO or a device can't block.
-func sumOf(fsys fs.FS, name string) (string, error) {
+func FileSum(fsys fs.FS, name string) (string, error) {
 	info, err := fs.Stat(fsys, name)
 	if err != nil {
 		return "", err

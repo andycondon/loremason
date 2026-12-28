@@ -1,0 +1,69 @@
+$ mason write-part <ws>/extraction.yaml
+exit 0
+--- stdout
+<ws>/graph/part/part_<id>.md
+graph/part/part_<id>.md: write revision 1
+graph/part/part_<id>.md: record `datasheets[0]` as checked against art_d1d1d1's acknowledgement
+graph/part/part_<id>.md and the held files it touches: 0 errors, 0 warnings
+--- stderr
+=== graph/part/part_<id>.md
+---
+id: part_<id>
+title: 'Example Corp EX1234: 5 V, 1.25 A linear regulator'
+manufacturer: Example Corp
+part_number: EX1234
+lifecycle: unknown
+datasheets:
+  - {to: art_d1d1d1, acked: "fp1:a69bc36cd300"}
+revisions:
+  - rev: 1
+    date: <date>
+    fp: "<fp>"
+created: <date>
+---
+
+## Summary
+
+A linear regulator that gives 5 V at up to 1.25 A, draws 1.125 mA at rest and is rated for 2,500? h at full load.
+
+## Ratings
+
+| Item | Value | Condition | Page | Read from |
+| --- | --- | --- | --- | --- |
+| Input voltage, recommended | min 6 V, max 12 V |  | 4 | text |
+| Output current | unlabelled 1.25 A (read as 1.25 A: the other values in this table use a decimal comma) |  | 4 | text |
+| Reverse voltage | min 1,250? V (unsettled) |  | 5 | check |
+| Input capacitor placement | as close to the input pin as possible |  | 9 | text |
+
+## Package and pinout
+
+| Item | Value | Page | Read from |
+| --- | --- | --- | --- |
+| Package | an 8-pin package | 1 | text |
+
+| Pin | Name | Function | Page | Read from |
+| --- | --- | --- | --- | --- |
+| 1 | EN | enable, active high | 3 | image |
+
+## Errata
+
+- E1: the output overshoots at start-up; applies to: revision A; workaround: raise the enable pin only after the input has settled; page 14; read from: text
+
+## Not read or not stated
+
+- Not stated: which revisions are still made
+- Not read: pages 18 to 24: packaging, tape and reel
+
+## Extraction
+
+- Datasheet: EX1234 example regulator
+- Version: Rev. B, March 2026
+- Pages read: 1-17
+- Method: mason pdf-text; pages 4 and 6 rendered at 150 dpi. Printed page numbers match PDF pages.
+- Departs from the decimal marker: the ratings table on page 4 uses a decimal comma
+- Unsettled: Ratings row "Reverse voltage", page 5: 1.25 V or 1250 V; looked at: the other values in this table and the rest of the row, which fit both
+- Summary: read as 1.125 mA: the table it comes from uses a decimal comma
+- Unsettled: Summary: 2.5 h or 2500 h; looked at: the text around it on page 1, which fits both
+- Date: <date>
+- Pages are PDF pages (the viewer's page number).
+- Spot check: pending

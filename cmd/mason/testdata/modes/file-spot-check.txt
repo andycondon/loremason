@@ -1,0 +1,28 @@
+$ mason file-spot-check --part part_<id> <ws>/report.md
+exit 0
+--- stdout
+<ws>/graph/evidence/ev_<id>.md
+<ws>/graph/part/part_<id>.md
+graph/part/part_<id>.md: replace the text
+--- stderr
+note: this evidence isn't attached to a session; set LOREMASON_SESSION (inside Claude Code, CLAUDE_CODE_SESSION_ID names it) to attach records you write
+=== graph/evidence/ev_<id>.md
+---
+id: ev_<id>
+title: 'Spot check of Example Corp EX1234: 5 V, 1.25 A linear regulator'
+observed_at: <time>
+from:
+  - art_d1d1d1
+about:
+  - part_<id>
+created: <date>
+---
+
+Checked against the sheet.
+
+| Item | Record says | Sheet says | Page | Verdict |
+| --- | --- | --- | --- | --- |
+| Item 1 | 1 V | 1 V | 4 | confirmed |
+| Item 2 | 1 V | 1 V | 4 | confirmed |
+=== graph/part/part_<id>.md, the line about the check
+- Spot check: 2 values checked, none wrong (ev_<id>)

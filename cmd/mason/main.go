@@ -27,15 +27,15 @@ var app = &cli.App{
 		"\n" +
 		"To name a session, " + howToNameSession + ".\n" +
 		"`new` attaches the record it writes to the session's activity when its type takes\n" +
-		"--initiative (see `new <type> --help`), and `recheck -m` and `rehash -m` attach the\n" +
-		"evidence they write. " + actorEnv + " says who ran it.\n" +
+		"--initiative (see `new <type> --help`), and `recheck -m`, `rehash -m` and\n" +
+		"`file-spot-check` attach the evidence they write. " + actorEnv + " says who ran it.\n" +
 		"\n" +
 		"`mason session <initiative>` names the session's initiative once. `new` then fills in\n" +
 		"part_of from it when the type's part_of is only an initiative and --part-of is left\n" +
 		"out, `new initiative` makes the new initiative the session's if it has none, and\n" +
 		"`where` with no argument shows it. With no session, pass --part-of.",
-	Commands: slices.Concat([]*cli.Command{initCmd, validateCmd, newCmd}, foremanCmds,
-		[]*cli.Command{syncCmd, pagesCmd, reviseCmd, statusCmd, progressCmd, recheckCmd, rehashCmd, findCmd, showCmd, gateCmd, dependentsCmd, staleCmd, reopenedCmd, whereCmd, sessionCmd, symbolsCmd}),
+	Commands: slices.Concat([]*cli.Command{initCmd, validateCmd, newCmd, writePartCmd, fileSpotCheckCmd}, foremanCmds,
+		[]*cli.Command{syncCmd, pagesCmd, reviseCmd, statusCmd, progressCmd, recheckCmd, rehashCmd, findCmd, heldCmd, pdfTextCmd, showCmd, gateCmd, dependentsCmd, staleCmd, reopenedCmd, whereCmd, sessionCmd, symbolsCmd}),
 	Moved: map[string]string{"margin": "sparky margin"},
 }
 

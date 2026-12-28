@@ -8,6 +8,9 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	num "github.com/andycondon/loremason/internal/number"
+	"github.com/andycondon/loremason/internal/ratingcell"
 )
 
 // Unit is what a quantity measures.
@@ -80,7 +83,7 @@ func ParseQuantity(s string) (Quantity, error) {
 	m := quantityPattern.FindStringSubmatch(s)
 	if m == nil {
 		rest := s[len(signAtStart.FindString(s)):]
-		if loc := writtenNumber(rest); loc != nil && loc[0] == 0 && !inOneForm(rest[:loc[1]]) {
+		if loc := num.Find(rest, 0); loc != nil && loc[0] == 0 && !num.InOneForm(rest[:loc[1]]) {
 			return Quantity{}, fmt.Errorf("can't read %q as a quantity: %s", s, howToRewrite(rest[:loc[1]]))
 		}
 		return Quantity{}, fmt.Errorf("can't read %q as a quantity: %s", s, errExpected)
@@ -141,7 +144,7 @@ var (
 	// mega) and one unit, as a word or a symbol. V and A may carry DC or AC.
 	cellUnitPattern = regexp.MustCompile(`^\s*(?:(?i:(milli|micro|kilo|kil|mega|meg))|([mMuUkK\x{b5}\x{3bc}]))?\s*(?:((?i:ohms?)|[\x{3a9}\x{2126}])|((?i:volts?)|V(?:DC|AC|dc|ac)?)|((?i:amperes?|amps?)|A(?:DC|AC|dc|ac)?))`)
 	// Between two numbers of one range.
-	rangePattern = regexp.MustCompile(`^\s*(?:[` + hyphensAndDashes + `]|(?i:to)|\.\.\.?)\s*$`)
+	rangePattern = regexp.MustCompile(`^\s*` + ratingcell.RangeJoin + `\s*$`)
 	// The spaces, of any kind, before the unit of a number that isn't read.
 	leadingSpaces = regexp.MustCompile(`^` + anySpace + `*`)
 	// A run of spaces of any kind.
@@ -150,12 +153,13 @@ var (
 	minusOrToAtEnd = regexp.MustCompile(`(?i)(?:^|[^\pL_])(?:minus|to)$`)
 )
 
-// The characters a cell writes a sign with. hyphensAndDashes may also be a
-// range's dash; the minus sign U+2212, the soft hyphen U+00AD and the
-// superscript minus U+207B are only ever a minus.
+// Short names for the parts that the patterns here build on. A hyphen or dash
+// may also be a range's dash.
 const (
-	hyphensAndDashes = `-\x{2010}-\x{2015}\x{fe63}\x{ff0d}`
-	minusChars       = `[` + hyphensAndDashes + `\x{2212}\x{ad}\x{207b}]`
+	anySpace         = num.AnySpace
+	hyphensAndDashes = num.HyphensAndDashes
+	minusChars       = num.MinusChars
+	powerSign        = num.PowerSign
 )
 
 var (
@@ -163,8 +167,6 @@ var (
 	plusMinusAtEnd = regexp.MustCompile(`(?:\x{b1}|\x{2213}|\+/?` + minusChars + `|` + minusChars + `/\+)$`)
 	// A minus at the end of the text before a number.
 	minusAtEnd = regexp.MustCompile(`(?:` + minusChars + `|(?i:minus))$`)
-	// A hyphen or dash alone, spaces aside.
-	loneDash = regexp.MustCompile(`^[` + hyphensAndDashes + `]$`)
 	// A whole label word at the end of the text before a number.
 	labelWordAtEnd = regexp.MustCompile(`(?i)(?:^|[^\pL\pN_])(?:` + labelWords + `)$`)
 )
@@ -179,45 +181,15 @@ var prefixNames = map[string]string{
 // label says which bound or kind of value a rating cell gives a number: the
 // word written beside it (min, typ, nom, max), or a sign such as < or >.
 // unlabelled, the zero value, is a number with none.
-type label int
+type label = ratingcell.Label
 
 const (
-	unlabelled label = iota
-	labelMin
-	labelTyp
-	labelNom
-	labelMax
+	unlabelled = ratingcell.Unlabelled
+	labelMin   = ratingcell.Min
+	labelTyp   = ratingcell.Typ
+	labelNom   = ratingcell.Nom
+	labelMax   = ratingcell.Max
 )
-
-// String writes the label as a message says it: "maximum".
-func (l label) String() string {
-	switch l {
-	case labelMin:
-		return "minimum"
-	case labelTyp:
-		return "typical"
-	case labelNom:
-		return "nominal"
-	case labelMax:
-		return "maximum"
-	}
-	return "no label"
-}
-
-// word is the short word a cell writes for the label: "max".
-func (l label) word() string {
-	switch l {
-	case labelMin:
-		return "min"
-	case labelTyp:
-		return "typ"
-	case labelNom:
-		return "nom"
-	case labelMax:
-		return "max"
-	}
-	return ""
-}
 
 // cellValue is a quantity a rating cell holds, with the label the cell gives it.
 // Number and Value carry the cell's sign; a plus-or-minus number is positive,
@@ -772,10 +744,10 @@ func negativeRewrites(cell string, unit Unit) []string {
 	return out
 }
 
-// The patterns that read a label. labelWords is every word that labels a
-// number, longest first so that "minimum" isn't read as "min".
-const labelWords = `minimum|min|typical|typ|nominal|nom|maximum|max|unlabelled`
+// labelWords is every word that labels a number.
+const labelWords = ratingcell.LabelWords
 
+// The patterns that read a label.
 var (
 	// A label word, with an optional . or : after it, then only spaces and a
 	// sign, at the end of the text before a number.
@@ -793,12 +765,6 @@ var (
 	// What may sit between a label word and the number it labels by rule 1.
 	wordThenNumber = regexp.MustCompile(`^\.?:?\s*[-+\x{2212}\x{b1}]{0,2}\s*$`)
 )
-
-// labelNames maps a label word, in lower case, to its label.
-var labelNames = map[string]label{
-	"min": labelMin, "minimum": labelMin, "typ": labelTyp, "typical": labelTyp, "nom": labelNom, "nominal": labelNom,
-	"max": labelMax, "maximum": labelMax, "unlabelled": unlabelled,
-}
 
 // unreadNumber is a number with a unit that a rating cell writes in a form
 // sparky doesn't read, such as 1,5 V, or marks as unsettled, such as 1.250? V.
@@ -824,7 +790,7 @@ func (n unreadNumber) rewrite() string {
 	}
 	space := spaces.FindStringIndex(n.number)
 	name, rest := n.number[:space[0]], n.number[space[1]:]
-	whole, ok := rewritten(n.number)
+	whole, ok := num.Rewritten(n.number)
 	if !ok {
 		whole = "written in digits, with a point for decimals, nothing between groups of digits and no exponent,"
 	} else {
@@ -832,7 +798,7 @@ func (n unreadNumber) rewrite() string {
 	}
 	s := fmt.Sprintf("\"%s\" is either one number, to be %s with a space between it and the name, or a name ending in %s followed by %s, to be parted with a colon, as in \"%s: %s\"",
 		n.number, whole, name, rest, name, rest)
-	if !inOneForm(rest) {
+	if !num.InOneForm(rest) {
 		s += ", and then " + howToRewrite(rest)
 	}
 	return s
@@ -893,7 +859,7 @@ func (n unreadNumber) rewrite() string {
 //     typ 11.8 mΩ max 14.8 mΩ" gives 4 A none, 11.8 typical and 14.8 maximum;
 //     "30 mΩ max 2 A" is 30 none and 2 maximum;
 //  4. the two numbers of a range with units on both ends or one (4.5 to 5.5 V,
-//     4.5 V - 5.5 V, 4.5 V...5.5 V), in the same unit and the same sign
+//     4.5 V - 5.5 V, 4.5 V...5.5 V, 4.5 V…5.5 V), in the same unit and the same sign
 //     (plus-or-minus being a third), when neither has a label: min to the
 //     smaller magnitude, max to the other
 //     (5.5 V - 4.5 V is 4.5 min, 5.5 max). A range whose ends have different
@@ -955,7 +921,7 @@ func cellValues(cell string) (read []cellValue, unread []unreadNumber, rates []c
 		}
 		at := toks[i].end // where the unit is looked for
 		n, err := strconv.ParseFloat(number, 64)
-		if !toks[i].marked && inOneForm(number) && err == nil {
+		if !toks[i].marked && num.InOneForm(number) && err == nil {
 			toks[i].q.Number = n
 		} else {
 			toks[i].unread = true
@@ -1026,7 +992,7 @@ func cellValues(cell string) (read []cellValue, unread []unreadNumber, rates []c
 			continue
 		}
 		if i > 0 && !toks[i-1].inName && (!toks[i-1].hasUnit || toks[i].hasUnit && toks[i-1].q.Unit == toks[i].q.Unit) &&
-			isRangeDash(cell[textAfter(i-1):locs[i][0]]) {
+			ratingcell.IsRangeDash(cell[textAfter(i-1):locs[i][0]]) {
 			continue
 		}
 		toks[i].neg, toks[i].signAt = true, at
@@ -1088,6 +1054,10 @@ func cellValues(cell string) (read []cellValue, unread []unreadNumber, rates []c
 		next, ok := wordBeforeNumber(i, toks[i].unitEnd+m[1])
 		return !ok || ownsTrailing(next)
 	}
+	labelOf := func(word string) label {
+		l, _ := ratingcell.LabelOf(word) // the patterns match only labels
+		return l
+	}
 	claimed := -1            // where in cell the label word that rule 3 gave the number before starts
 	for i, t := range toks { // rules 1 to 3
 		if !t.hasUnit {
@@ -1100,7 +1070,7 @@ func cellValues(cell string) (read []cellValue, unread []unreadNumber, rates []c
 			m = labelBracketedBefore.FindStringSubmatchIndex(before)
 		}
 		if m != nil && m[2] != claimed {
-			set(labelNames[strings.ToLower(before[m[2]:m[3]])])
+			set(labelOf(before[m[2]:m[3]]))
 			continue
 		}
 		if m := signBefore.FindStringSubmatch(before); m != nil {
@@ -1117,13 +1087,13 @@ func cellValues(cell string) (read []cellValue, unread []unreadNumber, rates []c
 		}
 		after := cell[t.unitEnd:]
 		if m := labelBracketed.FindStringSubmatchIndex(after); m != nil {
-			set(labelNames[strings.ToLower(after[m[2]:m[3]])])
+			set(labelOf(after[m[2]:m[3]]))
 			claimed = t.unitEnd + m[2]
 		} else if m := labelAfter.FindStringSubmatchIndex(after); m != nil {
 			if next, ok := wordBeforeNumber(i, t.unitEnd+m[1]); ok && !ownsTrailing(next) {
 				continue // a word just before a number labels that number, by rule 1
 			}
-			set(labelNames[strings.ToLower(after[m[2]:m[3]])])
+			set(labelOf(after[m[2]:m[3]]))
 			claimed = t.unitEnd + m[2]
 		}
 	}
@@ -1190,7 +1160,7 @@ func numberLocations(cell string) [][]int {
 // numberLocationFrom is numberLocations' first number at or after the byte at;
 // nil when there is none.
 func numberLocationFrom(cell string, at int) []int {
-	loc := writtenNumberFrom(cell, at)
+	loc := num.Find(cell, at)
 	if loc == nil {
 		return nil
 	}
@@ -1198,7 +1168,7 @@ func numberLocationFrom(cell string, at int) []int {
 	return []int{loc[0], loc[0] + len(number)}
 }
 
-// withoutName cuts number, as writtenNumber finds it after before, at its first
+// withoutName cuts number, as num.Find gives it after before, at its first
 // space when the digits ahead of that space end a name and digits follow it:
 // VDD1 3.3 V is 1 and 3.3, while the space of VDD1.5 e3 V is inside one number.
 // With exactly three digits after the space (VDD1 250 V) a name's digit can't be
@@ -1214,7 +1184,7 @@ func withoutName(before, number string) (kept string, ambiguous bool) {
 		return number, false
 	}
 	rest := number[space[1]:]
-	next := digitRuns.FindString(rest)
+	next := num.DigitRuns.FindString(rest)
 	if next == "" || !strings.HasPrefix(rest, next) {
 		return number, false
 	}
@@ -1232,16 +1202,4 @@ func negativeBefore(before string) (int, bool) {
 		return 0, false
 	}
 	return loc[0], true
-}
-
-// isRangeDash reports whether the text between two numbers is a range's dash: a
-// hyphen or dash alone, without a space before it and none after, which is a
-// minus.
-func isRangeDash(between string) bool {
-	if !loneDash.MatchString(strings.TrimFunc(between, unicode.IsSpace)) {
-		return false
-	}
-	spaceBefore := strings.TrimLeftFunc(between, unicode.IsSpace) != between
-	spaceAfter := strings.TrimRightFunc(between, unicode.IsSpace) != between
-	return spaceAfter || !spaceBefore
 }
